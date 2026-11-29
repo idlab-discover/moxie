@@ -156,6 +156,15 @@ declaration in the child's `Classes` type and forwards it to the child's
 resolve classes and weights from separate typed dictionaries. A caller can
 also pass `classes` explicitly to a direct estimator call.
 
+## Transform copy requests
+
+`TransformCopyRequestProvider` extends `TransformerMixin` with an owned
+`get_transform_request()` snapshot and `transform(X, copy=...)` overload.
+A parent resolves the request from a `Dict[String, Bool]` and forwards the
+result as `Optional[Bool]`. Both Boolean values are present metadata. The
+child's transform contract determines how it handles copying and ownership.
+StandardScaler implements this capability.
+
 ## Estimator tags
 
 Estimators can opt into `EstimatorTagsProvider` from `moxie.base`. Call

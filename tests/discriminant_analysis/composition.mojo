@@ -108,6 +108,8 @@ def scaled_lda_projection[dtype: DType](emit: Bool) raises:
     )
     with assert_raises(contains="NotFittedError"):
         _ = pipe.transform(query)
+    with assert_raises(contains="NotFittedError"):
+        _ = pipe.transform(query, metadata={"copy": True})
     with assert_raises(contains="requires y"):
         _ = pipe.fit_transform(x)
     with assert_raises(contains="NotFittedError"):
@@ -116,7 +118,23 @@ def scaled_lda_projection[dtype: DType](emit: Bool) raises:
         _ = pipe.fit_transform_table(x)
     assert_false(pipe.transformer.__sklearn_is_fitted__())
     var training = fit_labeled(pipe, x, Optional(y.copy()))
-    var validation = pipe.transform_table(query)
+    var original_query = query.copy()
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = pipe.transform(query, metadata={"copy": True})
+    _ = pipe.transformer.set_transform_request(copy=False)
+    with assert_raises(contains="unexpected metadata"):
+        _ = pipe.transform_table(query, metadata={"copy": True})
+    _ = pipe.transformer.set_transform_request(copy=True)
+    same(pipe.transform(query, metadata={"copy": False}), project(pipe, query))
+    _ = pipe.transformer.set_transform_request(copy=String("scaler_copy"))
+    with assert_raises(contains="unexpected metadata"):
+        _ = pipe.transform(query, metadata={"copy": True})
+    with assert_raises(contains="unexpected metadata"):
+        _ = pipe.transform_table(query, metadata={"scaler_copy": True, "extra": False})
+    var validation = pipe.transform_table(query, metadata={"scaler_copy": False})
+    same(query, original_query)
+    var default_table = pipe.transform_table(query, metadata=Dict[String, Bool]())
+    same(validation.values(), default_table.values())
     ref transformed = training.values()
     ref labeled_query = validation.values()
     var projected = project(pipe, query)

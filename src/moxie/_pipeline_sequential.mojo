@@ -14,6 +14,7 @@ from moxie._pipeline_contracts import PipelineEstimator, PredictivePipeline, Sli
 from moxie._pipeline_union import UnionFeatureNames, UnionInputFeatures
 from moxie.metadata_routing import (
     FitMetadataRequestProvider, FitScoreMetadataRequestProvider, SampleWeightRequest,
+    TransformCopyRequestProvider,
 )
 from moxie.utils.validation import check_is_fitted
 
@@ -366,6 +367,35 @@ struct Pipeline[
         else:
             comptime assert False, "pipeline needs destructible intermediate values"
 
+    def _transform_prefix_with_copy(
+        self, X: Self.Input, metadata: Dict[String, Bool], method: String,
+    ) raises -> Self.P.Transformed where conforms_to(Self.P, TransformCopyRequestProvider):
+        check_is_fitted(self)
+        if len(metadata) == 1:
+            var request = self.transformer.get_transform_request()
+            var copy = request.route(metadata)
+            if copy:
+                return self.transformer.transform(X, copy=copy)
+        raise Error("TypeError: Pipeline." + method + " got unexpected metadata keys")
+
+    def transform(
+        self, X: Self.Input, *, metadata: Dict[String, Bool],
+    ) raises -> Self.Transformed where conforms_to(
+        Self.P, TransformCopyRequestProvider
+    ) and conforms_to(Self.E, TransformerMixin) and not conforms_to(
+        Self.E, TransformCopyRequestProvider
+    ):
+        """Route the prefix's transform copy argument before the final projection."""
+        if len(metadata) == 0:
+            return self.transform(X)
+        comptime if conforms_to(Self.P.Transformed, Deinitable):
+            var transformed = self._transform_prefix_with_copy(X, metadata, "transform")
+            return rebind_var[Self.Transformed](
+                self.estimator.transform(rebind[Self.E.Input](transformed))
+            )
+        else:
+            comptime assert False, "pipeline needs destructible intermediate values"
+
     def fit_transform(
         mut self, X: Self.Input, y: Optional[Self.Target] = None,
     ) raises -> Self.Transformed where conforms_to(Self.E, FitTransformer) or conforms_to(
@@ -429,6 +459,22 @@ struct Pipeline[
         check_is_fitted(self)
         comptime if conforms_to(Self.P.Transformed, Deinitable):
             var transformed = self.transformer.transform(X)
+            return self.estimator.transform_table(rebind[Self.E.Input](transformed))
+        else:
+            comptime assert False, "pipeline needs destructible intermediate values"
+
+    def transform_table(
+        self, X: Self.Input, *, metadata: Dict[String, Bool],
+    ) raises -> Self.LabeledOutput where conforms_to(
+        Self.P, TransformCopyRequestProvider
+    ) and conforms_to(Self.E, LabeledTransformer) and not conforms_to(
+        Self.E, TransformCopyRequestProvider
+    ):
+        """Route the prefix's transform copy argument before the labeled projection."""
+        if len(metadata) == 0:
+            return self.transform_table(X)
+        comptime if conforms_to(Self.P.Transformed, Deinitable):
+            var transformed = self._transform_prefix_with_copy(X, metadata, "transform_table")
             return self.estimator.transform_table(rebind[Self.E.Input](transformed))
         else:
             comptime assert False, "pipeline needs destructible intermediate values"

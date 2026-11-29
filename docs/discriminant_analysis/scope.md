@@ -39,7 +39,8 @@
   The [Pipeline fit overload](../pipeline/sequential.md#prefix-sample-weight-routing)
   routes weights to StandardScaler before fitting either classifier. The
   dense and labeled training projection overloads route the same weights
-  before fitting LDA.
+  before fitting LDA. Held-out dense and labeled projections route the
+  StandardScaler prefix's transform copy request.
   Broader parent-side routing, pandas integration, pickling and `set_output`
   remain open.
 - Inherited restrictions: mojo-linalg factorizations are scalar Float64 kernels

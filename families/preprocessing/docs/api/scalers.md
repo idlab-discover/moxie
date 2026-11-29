@@ -113,8 +113,10 @@ var Z = scaler.transform(X, copy=copy)
 
 Calling a borrowed transform always yields an owned array. A caller with
 mutable input can select `transform_inplace` or `inverse_transform_inplace`
-for an in-place operation. The request getters are concrete StandardScaler
-methods. Automatic forwarding of copy metadata by compositions remains open.
+for an in-place operation. StandardScaler implements
+`TransformCopyRequestProvider` for forward transforms. The
+[supervised Pipeline projection methods](../../../../docs/pipeline/sequential.md#supervised-predictors-with-transforms)
+can forward that request from a Boolean metadata dictionary.
 
 ## Memory
 

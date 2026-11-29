@@ -346,11 +346,18 @@ def check_mutable_prefix_output(output):
     pls = _module('sklearn.cross_decomposition._da_pinned_pls', paths[0]).PLSRegression
     frozen = _module('sklearn.frozen._da_pinned_frozen', paths[1]).FrozenEstimator
     projections = defaultdict(list)
+    projection_methods = ('mutable_prefix_output', 'mutable_prefix_table')
     for line in output.splitlines():
-        if line.startswith('mutable_prefix_output '):
-            _, dtype, copy, value = line.split()
-            projections[dtype, int(copy)].append(float(value))
-    assert set(projections) == {(dtype, copy) for dtype in ('float32', 'float64') for copy in (0, 1)}
+        method, _, record = line.partition(' ')
+        if method in projection_methods:
+            dtype, copy, value = record.split()
+            projections[method, dtype, int(copy)].append(float(value))
+    assert set(projections) == {
+        (method, dtype, copy)
+        for method in projection_methods
+        for dtype in ('float32', 'float64')
+        for copy in (0, 1)
+    }
     with config_context(enable_metadata_routing=True):
         # Float32 scaling rounds before the Float64 PLS and LDA projections.
         for dtype, tolerance in ((np.float32, 2e-6), (np.float64, 1e-10)):
@@ -365,13 +372,15 @@ def check_mutable_prefix_output(output):
                 table = pipe.transform(query, scale_copy=True, pls_copy=copy)
                 assert table.columns.tolist() == ['lineardiscriminantanalysis0']
                 expected = table.to_numpy().ravel()
-                actual = np.asarray(projections[dtype.__name__, int(copy)])
-                # The sign of the single LDA singular vector can differ across solvers.
-                if np.dot(actual, expected) < 0:
-                    actual = -actual
-                np.testing.assert_allclose(actual, expected, rtol=tolerance, atol=tolerance)
+                for method in projection_methods:
+                    actual = np.asarray(projections[method, dtype.__name__, int(copy)])
+                    # The sign of the single LDA singular vector can differ across solvers.
+                    if np.dot(actual, expected) < 0:
+                        actual = -actual
+                    np.testing.assert_allclose(actual, expected, rtol=tolerance, atol=tolerance,
+                                               err_msg=f'{method} {dtype.__name__} copy={copy}')
                 np.testing.assert_array_equal(query, X[45:])
-    print('PASS: pinned sklearn scaler → frozen PLS → LDA copy routing, four comparisons')
+    print('PASS: pinned sklearn scaler → frozen PLS → LDA output and table copy routing, eight comparisons')
 
 
 def check_pipeline_routed_inference(output, *, nested=False):

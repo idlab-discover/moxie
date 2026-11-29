@@ -271,6 +271,13 @@ dtype. For classifiers that take `List[Float64]` weights, the adapter converts
 the vector to that list. Score-only adapters without the weight contract raise
 on supplied weights.
 
+`SVCAdapter` and `CalibratedClassifierAdapter` use the wrapped classifier's
+`set_score_request` configuration for routed weights. Set it on the classifier
+before wrapping it. `SVCAdapter` materializes strided Float32 weights before
+widening them to Float64 for SVC. `CalibratedClassifierAdapter` uses Float64
+weights and materializes strided vectors for calibration's linear weight
+access. Calibration requires nonnegative weights with a positive finite sum.
+
 An integer-target model with a scoring adapter, or a pipeline ending in one,
 can use model selection's `DenseSupervisedAdapter` with `List[Int]` targets
 and the matching feature dtype. Use the same adapter for `cross_val_score`
@@ -445,3 +452,6 @@ with Float32 and Float64 features check probabilities, log probabilities, and
 decision values within 3e-5 absolute, allowing for differences in LIBSVM
 kernel arithmetic and probability fitting. They check classes, predictions,
 score, pseudo-labels, iteration counts, and termination exactly.
+The direct and calibrated SVC fixtures also compare exact weighted scores
+using strided vectors and aliased metadata, verify clone request preservation,
+and check that matrix-shaped weights raise.

@@ -6,7 +6,8 @@ from moxie._calibration_cv import (
     CalibrationEstimator,
     MAX_INTEGRAL_LABEL,
 )
-from ._contracts import ScoringEstimatorAdapter
+from moxie.metadata_routing import SampleWeightRequest
+from ._contracts import ScoreWeightEstimatorAdapter
 from ._self_training import PredictingEstimatorAdapter
 
 
@@ -29,7 +30,7 @@ def _integer_labels(values: NDArray[DType.float64]) raises -> List[Int]:
 
 @fieldwise_init
 struct CalibratedClassifierAdapter[E: CalibrationEstimator](
-    PredictingEstimatorAdapter, ScoringEstimatorAdapter,
+    PredictingEstimatorAdapter, ScoreWeightEstimatorAdapter,
 ):
     """Expose a calibrated classifier with Float64 features and integer labels."""
 
@@ -54,4 +55,18 @@ struct CalibratedClassifierAdapter[E: CalibrationEstimator](
         return self.estimator.predict_proba(X)
 
     def score(self, X: Self.Input, y: List[Int]) raises -> Float64:
-        return self.estimator.score(X, _calibration_targets(y))
+        return self.score_with_weights(X, y, None)
+
+    def score_weight_request(self) -> SampleWeightRequest:
+        return self.estimator.get_metadata_routing().score.copy()
+
+    def score_with_weights(
+        self, X: Self.Input, y: List[Int], sample_weight: Optional[Self.Input],
+    ) raises -> Float64:
+        var targets = _calibration_targets(y)
+        if sample_weight:
+            ref weights = sample_weight.value()
+            # Calibration reads weights with NuMojo's linear item accessor.
+            if weights.ndim == 1 and weights.size > 0 and not weights.is_c_contiguous():
+                return self.estimator.score(X, targets, weights.contiguous())
+        return self.estimator.score(X, targets, sample_weight)

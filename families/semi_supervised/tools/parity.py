@@ -680,6 +680,35 @@ def svc_reference():
     return SVC, hashes
 
 
+def svc_score_weights_case(model, X, dtype):
+    # Flip one known prediction so the weights change the measured accuracy.
+    labels = model.predict(X).copy()
+    labels[-1] = next(label for label in model.classes_ if label != labels[-1])
+    weights = np.arange(1, len(labels) + 1, dtype=dtype)
+    with sklearn.config_context(enable_metadata_routing=True):
+        model.estimator.set_score_request(sample_weight='validation_weights')
+        weighted = model.score(X, labels, validation_weights=weights)
+        assert weighted != model.score(X, labels)
+        with np.testing.assert_raises(ValueError):
+            model.score(X, labels, validation_weights=weights[:, None])
+        with np.testing.assert_raises(ValueError):
+            model.score(X, labels, validation_weights=weights[:0])
+    return array('weights_buffer', np.column_stack((np.full_like(weights, -99), weights)), dtype) + [
+        f'    var weights = weights_buffer.view_with_layout(Shape({len(labels)}), NDArrayStrides(2), 1)',
+        f'    var labels = {ints(labels)}',
+        '    with assert_raises(contains="UnsetMetadataPassedError"):',
+        '        _ = model.score(X, labels, metadata={"sample_weight": weights.view()})',
+        f'    assert_equal(model.score(X, labels, sample_weight=weights.view()), {literal(weighted)})',
+        '    with assert_raises(contains="ValueError"):',
+        '        _ = model.score(X, labels, sample_weight=weights_buffer.view())',
+        '    var empty = weights_buffer.view_with_layout(Shape(0), NDArrayStrides(2), 1)',
+        '    with assert_raises(contains="ValueError"):',
+        '        _ = model.score(X, labels, sample_weight=empty^)',
+        '    _ = model.estimator.value().estimator.set_score_request(sample_weight="validation_weights")',
+        f'    assert_equal(model.score(X, labels, metadata={{"validation_weights": weights.view()}}), {literal(weighted)})',
+    ]
+
+
 def calibrated_svc_cases(training, calibration, svc):
     rng = np.random.default_rng(CALIBRATED_SVC_SEED)
     for n_classes in (2, 3):
@@ -724,11 +753,13 @@ def calibrated_svc_cases(training, calibration, svc):
                 f'    assert_equal(model.predict(Q), {ints(model.predict(query))})',
                 f'    assert_equal(model.score(X, {ints(truth + offset)}), {literal(model.score(X, truth + offset))})',
             ]
+        lines += svc_score_weights_case(model, X, 'float64')
         lines += [
             '    var cloned = model.__sklearn_clone__()',
             '    assert_true(not cloned.__sklearn_is_fitted__())',
             '    assert_true(not base.estimator.__sklearn_is_fitted__())',
             '    assert_equal(cloned.threshold, .88)',
+            '    assert_equal(cloned.get_metadata_routing().score.requested_name().value(), "validation_weights")',
             '    assert_equal(cloned.estimator.value().estimator.estimator.estimator().random_state, 42)',
             '    var overflowing_labels = List[Int](length=X.shape[0], fill=9007199254740993)',
             '    with assert_raises():',
@@ -788,6 +819,7 @@ def direct_svc_cases(training, svc):
                 lines += check_array(
                     f'model.decision_function(Q).reshape(Shape({len(query)}, {decision.shape[1]}))',
                     decision, DIRECT_SVC_TOLERANCE)
+            lines += svc_score_weights_case(model, X, dtype)
             lines += [
                 '    var cloned = model.__sklearn_clone__()',
                 '    assert_true(not cloned.__sklearn_is_fitted__())',
@@ -796,6 +828,7 @@ def direct_svc_cases(training, svc):
                 '    assert_true(cloned.estimator.value().estimator.probability.enabled())',
                 '    assert_equal(cloned.estimator.value().estimator.random_state, 42)',
                 '    assert_equal(cloned.threshold, .98)',
+                '    assert_equal(cloned.get_metadata_routing().score.requested_name().value(), "validation_weights")',
             ]
             yield name, '\n'.join(lines)
 
@@ -1216,7 +1249,7 @@ struct CallableRBF[dtype: DType](DenseAffinity, Copyable, Movable):
             )
             if name in ('pipeline_base', 'self_training_routing'):
                 imports += 'from moxie.naive_bayes import StringDomain\n'
-            if name == 'self_training_routing':
+            if name in ('self_training_routing', 'svc'):
                 imports += 'from numojo import NDArrayStrides\n'
             result = run_batch(name, preamble + imports, cases[start:stop], source[start:stop])
             log.write(result.stdout + result.stderr)

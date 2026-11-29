@@ -385,8 +385,8 @@ strided views before conversion. Log probabilities and decision values are
 available when the classifier implements the corresponding trait with dense
 Float32 or Float64 outputs.
 The adapter uses the base's `ProbabilityAvailability` trait when it calls the
-native probability method. An explicit probability reader supplies its own
-capability.
+native probability method. An explicit probability reader can supply its own
+availability check.
 `NumericClassifierAdapter` selects the integer-label specialization.
 Use it for pipelines ending in an integer-label `SelfTrainingClassifier`
 with the locked Mojo compiler, which can leave the generic label default
@@ -563,10 +563,16 @@ defaults to Float64. For a Float32 response, set the adapter's compile-time
 `NumericClassifierAdapter[MyClassifier, DType.float32](base^, read_classes, read_probabilities)`.
 The adapter widens the response to Float64 in logical row and column order,
 including for strided arrays. Feature dtype still follows the base's input type.
+If the reader is conditional, pass `has_predict_proba=check`, where `check`
+is a non-capturing function that takes the base estimator and returns `Bool`.
+The adapter retains the check when cloned and defaults to reporting that an
+explicit reader is available. The self-training wrapper checks the configured
+base before fit and the fitted base after a successful fit.
 Use `fit`, `get_classes`, and `predict_proba` directly on the self-training
 wrapper. The shared pipeline prediction interface requires the base to
 provide `predict`. To nest probability-only self-training wrappers, pass
 readers that call the inner wrapper's `get_classes()` and `predict_proba(X)`.
+For a conditional inner reader, also forward its `has_predict_proba()` result.
 The outer adapter uses the default Float64 response type for that probability
 reader.
 
@@ -784,3 +790,8 @@ conditional pipeline methods. The cases cover built-in and callable
 SVC kernels and the generic classifier adapter, including configuration
 replacement, cloning, and refitting. Fitted probabilities and log probabilities
 use the same 3e-5 absolute SVC tolerance.
+
+Run `python families/semi_supervised/tools/parity.py --unscored-classifier`
+to check fit-dependent availability with an explicit probability reader.
+The probability-only fixture checks cloning, refitting with the reader
+disabled, and returning probabilities after fit when the reader is available.

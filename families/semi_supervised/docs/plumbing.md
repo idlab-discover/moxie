@@ -108,6 +108,11 @@ and a non-capturing reader returning its owned probability matrix. Its
 compile-time `probability_dtype` defaults to Float64 and also accepts
 Float32. Float32 readers use the same stride-aware widening as shared-trait
 probability responses.
+The explicit probability reader can also take a keyword-only
+`has_predict_proba` function. This non-capturing function borrows the base
+estimator, may raise, and returns whether the reader is currently available.
+Configuration clones retain it with the response reader. The default for an
+explicit reader is always available.
 Prediction, scoring, and score-weight routing follow the base's
 prediction, scoring, and metadata request traits.
 The scorer may use a Float64 weight vector with Float32 features, as native

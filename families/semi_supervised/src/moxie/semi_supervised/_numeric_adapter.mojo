@@ -50,6 +50,7 @@ comptime _ClassReader[E: SupervisedEstimator] = def(E) thin raises -> E.Target
 comptime _ProbabilityReader[E: SupervisedEstimator, dtype: DType] = (
     def(E, E.Input) thin raises -> NDArray[dtype]
 )
+comptime _ProbabilityCheck[E: SupervisedEstimator] = def(E) thin raises -> Bool
 
 
 struct ClassifierAdapter[
@@ -132,7 +133,7 @@ struct ClassifierAdapter[
     var estimator: Self.E
     var _read_classes: _ClassReader[Self.E]
     var _read_probabilities: _ProbabilityReader[Self.E, Self.probability_dtype]
-    var _uses_native_probabilities: Bool
+    var _check_probabilities: _ProbabilityCheck[Self.E]
 
     def __init__(
         out self, var estimator: Self.E
@@ -146,14 +147,18 @@ struct ClassifierAdapter[
     ) where Self.probability_dtype == DType.float64 and conforms_to(
         Self.E, ProbabilityPredictor
     ):
-        self = Self(estimator^, read_classes, Self._native_probabilities)
-        self._uses_native_probabilities = True
+        self = Self(
+            estimator^, read_classes, Self._native_probabilities,
+            has_predict_proba=Self._native_probability_check,
+        )
 
     def __init__(
         out self,
         var estimator: Self.E,
         read_classes: _ClassReader[Self.E],
         read_probabilities: _ProbabilityReader[Self.E, Self.probability_dtype],
+        *,
+        has_predict_proba: _ProbabilityCheck[Self.E] = Self._always_available,
     ):
         comptime assert (
             Self.probability_dtype == DType.float32 or Self.probability_dtype == DType.float64
@@ -174,7 +179,7 @@ struct ClassifierAdapter[
         self.estimator = estimator^
         self._read_classes = read_classes
         self._read_probabilities = read_probabilities
-        self._uses_native_probabilities = False
+        self._check_probabilities = has_predict_proba
 
     @staticmethod
     def _ordered_classes(
@@ -183,13 +188,12 @@ struct ClassifierAdapter[
         return model.get_classes()
 
     def clone_unfitted(self) raises -> Self:
-        var adapter = Self(
+        return Self(
             self.estimator.__sklearn_clone__(),
             self._read_classes,
             self._read_probabilities,
+            has_predict_proba=self._check_probabilities,
         )
-        adapter._uses_native_probabilities = self._uses_native_probabilities
-        return adapter^
 
     @staticmethod
     def _converted_target(y: List[Self.Label]) raises -> Self._ConvertedTarget:
@@ -291,9 +295,16 @@ struct ClassifierAdapter[
             return Self._widen_float32(response)
 
     def has_predict_proba(self) raises -> Bool:
+        return self._check_probabilities(self.estimator)
+
+    @staticmethod
+    def _always_available(model: Self.E) -> Bool:
+        return True
+
+    @staticmethod
+    def _native_probability_check(model: Self.E) raises -> Bool:
         comptime if conforms_to(Self.E, ProbabilityAvailability):
-            if self._uses_native_probabilities:
-                return self.estimator.has_predict_proba()
+            return model.has_predict_proba()
         return True
 
     def predict_proba(self, X: Self.Input) raises -> NDArray[DType.float64]:

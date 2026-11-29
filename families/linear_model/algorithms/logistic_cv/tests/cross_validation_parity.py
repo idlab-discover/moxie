@@ -35,6 +35,7 @@ ROC_SCORERS = ("roc_auc", "roc_auc_ovr", "roc_auc_ovr_weighted",
 LABEL_METRICS = ("precision", "recall", "f1", "jaccard")
 LABEL_AVERAGES = ("macro", "micro", "weighted")
 QUALIFIED_LABEL_SCORERS = {f"{metric}_{average}" for metric in LABEL_METRICS for average in LABEL_AVERAGES}
+PROBABILITY_SCORERS = ("neg_log_loss", "neg_brier_score", "d2_log_loss_score", "d2_brier_score")
 
 
 def oracle(sag_folder):
@@ -80,6 +81,9 @@ def oracle(sag_folder):
         ("balanced_accuracy", metrics.balanced_accuracy_score),
         ("matthews_corrcoef", metrics.matthews_corrcoef),
         ("neg_log_loss", metrics.log_loss),
+        ("neg_brier_score", metrics.brier_score_loss),
+        ("d2_log_loss_score", metrics.d2_log_loss_score),
+        ("d2_brier_score", metrics.d2_brier_score),
     ):
         scorer._SCORERS[name]._score_func = metric
         pinned_code(metric, CLASSIFICATION)
@@ -150,7 +154,8 @@ def fixtures():
                 Cs=[.1, 1., 10.], cv=3, refit=True, fit_intercept=True,
                 max_iter=120, tol=1e-5 if bits == 32 else 1e-8, solver="newton-cholesky",
             )
-            for scoring in ("accuracy", "neg_log_loss", "warn", "balanced_accuracy", "matthews_corrcoef"):
+            for scoring in ("accuracy", "warn", "balanced_accuracy", "matthews_corrcoef",
+                            *PROBABILITY_SCORERS):
                 yield (f"{bits}-{classes}-scoring-{scoring}", bits,
                        scoring_grid | {"scoring": scoring}, X, y, Z, None)
             # One test fold contains a single class. Negative log loss must
@@ -168,6 +173,22 @@ def fixtures():
                 yield (f"{bits}-{classes}-scoring-weighted-{scoring}", bits,
                        scoring_grid | {"scoring": scoring, "refit": False, "cv": splits},
                        X, y[:, None], Z, sw)
+            for scoring in PROBABILITY_SCORERS[1:]:
+                # Keep the D² comparison folds away from a degenerate baseline.
+                if scoring == "neg_brier_score":
+                    probability_splits = splits
+                elif classes > 2:
+                    partial_test = np.flatnonzero(indices != classes - 1)[::2]
+                    probability_splits = [
+                        (np.setdiff1d(np.arange(y.size), partial_test), partial_test),
+                        splits[1],
+                    ]
+                else:
+                    probability_splits = 3
+                yield (f"{bits}-{classes}-scoring-weighted-{scoring}", bits,
+                       scoring_grid | {"scoring": scoring, "cv": probability_splits, "refit": False,
+                                       "class_weight": {-3: 1.7}},
+                       X, y, Z, sw)
             # Exercise public binary scoring with label 1 at either end of
             # the sorted class list. Folds always use the higher label.
             binary_y = np.where(indices == 1, 1, -3) if bits == 32 else np.where(indices == 1, 8, 1)
@@ -578,7 +599,7 @@ def main(binary):
             atol = 0
             if field in ("Cs", "C", "scores", "score"):
                 atol = 3e-7 if bits == 32 else 3e-12
-            if field in ("scores", "score") and params.get("scoring") == "neg_log_loss":
+            if field in ("scores", "score") and params.get("scoring") in PROBABILITY_SCORERS:
                 atol = 2e-6 if bits == 32 else 2e-8
             if solver == "liblinear" and field in ("coef", "intercept", "path", "decision", "probability"):
                 atol = 5e-6 if field == "decision" else 2e-6

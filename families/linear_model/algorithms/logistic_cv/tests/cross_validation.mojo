@@ -275,6 +275,19 @@ def scoring_contract[dtype: DType]() raises:
     assert_equal(model.C_, strength)
     assert_almost_equal(model.score(X, y), 1.0)
 
+    params.scoring = "neg_brier_score"
+    var brier = clone(model)
+    _ = brier.set_params(params).fit(X, y)
+    assert_true(brier.scores_.unsafe_get(0) < 0)
+    assert_true(brier.score(X, y) < 0)
+    params.scoring = "d2_brier_score"
+    _ = model.set_params(params)
+    with assert_raises(contains="requires finite validation scores"):
+        _ = model.fit(X, y)
+    assert_equal(model.C_, strength)
+    assert_true(model.score(X, y) > 0)
+    assert_true(isnan(model.score(extreme[Slice(0, 1), Slice(0, 2)], pair[Slice(0, 1)])))
+
     for i in range(12):
         y.unsafe_set(i, Int32(i % 3))
     var multiclass = LogisticRegressionCV[dtype, DType.int32](

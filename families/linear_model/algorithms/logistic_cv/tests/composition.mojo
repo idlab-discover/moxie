@@ -29,7 +29,7 @@ def check[dtype: DType](solver: String, var scoring: Optional[String] = None) ra
     if scoring_name:
         var score = pipeline.score(X, y)
         assert_equal(score, pipeline.estimator.score(pipeline.transformer.transform(X), y))
-        if scoring_name.value() == "neg_log_loss":
+        if scoring_name.value() in ("neg_log_loss", "neg_brier_score"):
             assert_false(score >= 0)
         else:
             assert_false(score <= 0 or score >= 1)
@@ -60,4 +60,6 @@ def main() raises:
     check[DType.float64]("lbfgs", scoring="roc_auc_ovr")
     check[DType.float32]("lbfgs", scoring="f1_macro")
     check[DType.float64]("lbfgs", scoring="jaccard_weighted")
+    check[DType.float32]("lbfgs", scoring="neg_brier_score")
+    check[DType.float64]("lbfgs", scoring="neg_brier_score")
     print("PASS: StandardScaler and LogisticRegressionCV pipelines in both dtypes")

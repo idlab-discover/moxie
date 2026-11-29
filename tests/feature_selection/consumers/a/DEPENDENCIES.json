@@ -403,6 +403,9 @@
         "moxie.linear_model._logistic_cv": {
           "file": "src/moxie/linear_model/_logistic_cv.mojo"
         },
+        "moxie.metrics._brier": {
+          "file": "src/moxie/metrics/_brier.mojo"
+        },
         "moxie.metrics._classification": {
           "file": "src/moxie/metrics/_classification.mojo"
         },

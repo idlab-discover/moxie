@@ -734,11 +734,25 @@ struct _ExactRatioDistance[input_dtype: DType](DenseMetric):
         return total if self._canberra else total / denominator
 
 
-@fieldwise_init
 struct _ExactNanEuclidean[input_dtype: DType](DenseMetric):
     comptime dtype = Self.input_dtype
     var missing_value: Float64
     var squared: Bool
+    var norms: List[Float64]
+
+    def __init__(
+        out self, X: NDArray[Self.dtype], missing_value: Float64, squared: Bool,
+    ) raises:
+        self.missing_value = missing_value
+        self.squared = squared
+        self.norms = List[Float64](capacity=X.shape[0])
+        for row in range(X.shape[0]):
+            var norm: Float64 = 0
+            for feature in range(X.shape[1]):
+                var value = at(X, row, feature)
+                if value != missing_value:
+                    norm += value * value
+            self.norms.append(norm)
 
     def validate_features(self, n_features: Int) raises:
         if n_features <= 0:
@@ -747,20 +761,33 @@ struct _ExactNanEuclidean[input_dtype: DType](DenseMetric):
     def distance(
         self, x: NDArray[Self.dtype], i: Int, y: NDArray[Self.dtype], j: Int,
     ) raises -> Float64:
-        var total: Float64 = 0
+        var dot: Float64 = 0
+        var left_only = Scalar[Self.dtype](0)
+        var right_only = Scalar[Self.dtype](0)
         var common = 0
         for feature in range(x.shape[1]):
             var left = at(x, i, feature)
             var right = at(y, j, feature)
-            if left != self.missing_value and right != self.missing_value:
-                var delta = left - right
-                total += delta * delta
+            var left_present = left != self.missing_value
+            var right_present = right != self.missing_value
+            if left_present and right_present:
+                dot += left * right
                 common += 1
+            elif left_present:
+                left_only += (left * left).cast[Self.dtype]()
+            elif right_present:
+                right_only += (right * right).cast[Self.dtype]()
         if common == 0:
             return nan[DType.float64]()
-        # The pairwise function rescales the squared distances in the input dtype.
+        # Round the zero-filled Euclidean distance before removing the two
+        # missing-feature contributions, in the same order as sklearn.
+        var base = (-2 * dot + self.norms[i]) + self.norms[j]
+        var rounded = max(Float64(0), base).cast[Self.dtype]()
+        var corrected = (rounded - left_only) - right_only
+        if not isfinite(base) or not isfinite(corrected):
+            raise Error("ValueError: pairwise distance overflow")
         var distance = (
-            total.cast[Self.dtype]() / Scalar[Self.dtype](common)
+            max(Scalar[Self.dtype](0), corrected) / Scalar[Self.dtype](common)
             * Scalar[Self.dtype](x.shape[1])
         )
         return Float64(distance if self.squared else sqrt(distance))
@@ -1021,9 +1048,9 @@ def _squared_distances[dtype: DType](
         # TSNE has already checked finite inputs, so a NaN sentinel matches no feature.
         var squared = options.value().squared.or_else(False) if options else False
         var nan_euclidean = _ExactNanEuclidean[dtype](
-            Float64(kernel.missing_values.cast[dtype]()), squared,
+            X, Float64(kernel.missing_values.cast[dtype]()), squared,
         )
-        return _dense_squared_distances(nan_euclidean, X, name, jobs)
+        return _dense_squared_distances[symmetric=False](nan_euclidean, X, name, jobs)
     kernel = kernel.self_query_metric(X)
     return _dense_squared_distances(kernel, X, name, jobs)
 

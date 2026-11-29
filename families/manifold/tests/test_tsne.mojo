@@ -728,6 +728,21 @@ def unsquared_nan_euclidean_contract[dtype: DType]() raises:
     assert_equal(at(X, 0, 0), Float64(Scalar[dtype](-8.1)))
 
 
+def masked_euclidean_rounding_contract[dtype: DType]() raises:
+    var backing = zeros[dtype](Shape(2, 6))
+    var X = backing.view_with_layout(Shape(2, 3), NDArrayStrides(6, -2), 5)
+    X.unsafe_set(0, 1)
+    X.unsafe_set(-2, Scalar[dtype](4096 if dtype == DType.float32 else 134217728))
+    X.unsafe_set(6, 3)
+    X.unsafe_set(2, 1)
+    var options = Optional(TSNEMetricParams[dtype](missing_values=0.0, squared=True))
+    for jobs in [1, 2]:
+        var distances = _squared_distances(X, "nan_euclidean", options, n_jobs=jobs)
+        assert_equal(distances.unsafe_get(1), Float32(81))
+        assert_equal(distances.unsafe_get(2), Float32(144))
+    assert_equal(at(X, 1, 1), Float64(0))
+
+
 def exact_euclidean_contract[dtype: DType]() raises:
     var backing = zeros[dtype](Shape(4, 4))
     var X = backing.view_with_layout(Shape(4, 2), NDArrayStrides(4, -2), 3)
@@ -857,6 +872,8 @@ def main() raises:
     squared_nan_euclidean_contract[DType.float64]()
     unsquared_nan_euclidean_contract[DType.float32]()
     unsquared_nan_euclidean_contract[DType.float64]()
+    masked_euclidean_rounding_contract[DType.float32]()
+    masked_euclidean_rounding_contract[DType.float64]()
     exact_cosine_contract[DType.float32](1e-7)
     exact_cosine_contract[DType.float64](1e-16)
     weighted_boolean_contract[DType.float32]()

@@ -92,6 +92,10 @@ clone retains the setting, as does a refit. `transform_output` and
 `fit_transform_output` return `Variant[NDArray[dtype], ColumnTable[dtype]]`.
 Both methods accept arrays and homogeneous numeric tables. StandardScaler
 also accepts `sample_weight=weights` with positional `fit_transform_output`.
+With positional array input, its `transform_output(X, copy=...)` and
+`transform_table(X, copy=...)` use the same copy request as `transform`.
+Both flag values produce owned results and preserve the input. A pipeline
+ending in StandardScaler can route that request to either projection.
 
 ```mojo
 var scaler = StandardScaler()

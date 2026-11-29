@@ -22,7 +22,9 @@ from moxie.metadata_routing import (
     PartialFitMetadataRequestProvider,
     SampleWeightRequest,
     SampleWeightUpdate,
-    TransformCopyRequestProvider, InverseTransformCopyRequestProvider,
+    InverseTransformCopyRequestProvider,
+    TransformOutputCopyRequestProvider,
+    TransformTableCopyRequestProvider,
 )
 from moxie.preprocessing._base import InvertiblePreprocessor, OnlinePreprocessor
 from moxie.preprocessing._common import (
@@ -220,11 +222,10 @@ struct StandardScaler[dtype: DType = DType.float64](
     InputFeatureCount,
     FitMetadataRequestProvider,
     PartialFitMetadataRequestProvider,
-    LabeledTransformer,
-    ConfigurableTransformOutput,
+    TransformTableCopyRequestProvider,
+    TransformOutputCopyRequestProvider,
     WeightedFitTransformer,
     WeightedUnsupervisedEstimator,
-    TransformCopyRequestProvider,
     InverseTransformCopyRequestProvider,
 ):
     """Standardize features by removing the mean and scaling to unit variance.
@@ -620,6 +621,12 @@ struct StandardScaler[dtype: DType = DType.float64](
         """Return scaled values with the fitted or generated feature names."""
         return Self.LabeledOutput(self.transform(X), self.get_feature_names_out())
 
+    def transform_table(
+        self, X: Self.Input, *, copy: Optional[Bool],
+    ) raises -> Self.LabeledOutput:
+        """Return an owned table for either copy flag."""
+        return Self.LabeledOutput(self.transform(X, copy=copy), self.get_feature_names_out())
+
     def transform_table(self, X: Self.LabeledOutput) raises -> Self.LabeledOutput:
         """Check fitted feature names before scaling a dense numeric table."""
         return Self.LabeledOutput(self._transform_named(X), self.get_feature_names_out())
@@ -644,6 +651,12 @@ struct StandardScaler[dtype: DType = DType.float64](
     def transform_output(self, X: Self.Input) raises -> Self.TransformOutput:
         """Scale positional input using the container selected by set_output."""
         return self._selected_output(self.transform(X))
+
+    def transform_output(
+        self, X: Self.Input, *, copy: Optional[Bool],
+    ) raises -> Self.TransformOutput:
+        """Return an owned result in the selected container for either copy flag."""
+        return self._selected_output(self.transform(X, copy=copy))
 
     def transform_output(self, X: Self.LabeledOutput) raises -> Self.TransformOutput:
         """Check input names and scale a numeric table using the selected container."""

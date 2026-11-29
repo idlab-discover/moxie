@@ -167,6 +167,28 @@ trait TransformCopyRequestProvider(TransformerMixin):
         ...
 
 
+trait TransformOutputCopyRequestProvider(
+    TransformCopyRequestProvider, ConfigurableTransformOutput,
+):
+    """Use the borrowed-input copy request for the selected result container."""
+
+    def transform_output(
+        self, X: Self.Input, *, copy: Optional[Bool],
+    ) raises -> Self.TransformOutput:
+        ...
+
+
+trait TransformTableCopyRequestProvider(
+    TransformCopyRequestProvider, LabeledTransformer,
+):
+    """Use the borrowed-input copy request for the labeled result."""
+
+    def transform_table(
+        self, X: Self.Input, *, copy: Optional[Bool],
+    ) raises -> Self.LabeledOutput:
+        ...
+
+
 trait MutableTransformCopyRequestProvider(TransformerMixin):
     """Expose transform copy metadata for a transform that may mutate its input."""
 

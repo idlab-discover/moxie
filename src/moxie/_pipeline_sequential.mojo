@@ -32,6 +32,7 @@ from moxie.metadata_routing import (
     MutableTransformTableCopyRequestProvider,
     PredictCopyRequestProvider,
     SampleWeightRequest, TransformCopyRequestProvider,
+    TransformOutputCopyRequestProvider, TransformTableCopyRequestProvider,
 )
 from moxie.utils.validation import check_is_fitted
 
@@ -394,14 +395,16 @@ comptime _RoutesOutputProjectionCopy[P: TransformerMixin, E: BaseEstimator] = (
     conforms_to(E, ConfigurableTransformOutput) and (
         _RoutesPrefixProjectionCopy[P]
         or conforms_to(E, _OutputProjectionCopyRoutingPipeline)
+        or conforms_to(E, TransformOutputCopyRequestProvider)
         or conforms_to(E, MutableTransformOutputCopyRequestProvider)
     )
 )
 comptime _RoutesTableProjectionCopy[P: TransformerMixin, E: BaseEstimator] = (
     conforms_to(E, LabeledTransformer) and (
-        conforms_to(E, _LabeledProjectionCopyRoutingPipeline)
+        _RoutesPrefixProjectionCopy[P]
+        or conforms_to(E, _LabeledProjectionCopyRoutingPipeline)
+        or conforms_to(E, TransformTableCopyRequestProvider)
         or conforms_to(E, MutableTransformTableCopyRequestProvider)
-        or (_RoutesPrefixProjectionCopy[P] and not conforms_to(E, TransformCopyRequestProvider))
     )
 )
 
@@ -412,6 +415,8 @@ def _resolve_output_projection_step[E: ConfigurableTransformOutput](
 ) raises -> Bool:
     comptime if conforms_to(E, _OutputProjectionCopyRoutingPipeline):
         return step._resolve_output_projection_copy[True](metadata, accepted, requests)
+    elif conforms_to(E, TransformOutputCopyRequestProvider):
+        return _resolve_copy_request(step.get_transform_request(), metadata, accepted, requests)
     elif conforms_to(E, MutableTransformOutputCopyRequestProvider):
         return _resolve_copy_request(step.get_transform_request(), metadata, accepted, requests)
     else:
@@ -424,6 +429,11 @@ def _project_output_step_with_copy[E: ConfigurableTransformOutput](
     comptime if conforms_to(E, _OutputProjectionCopyRoutingPipeline):
         check_is_fitted(step)
         return step._project_output_mutable_with_copy(X, requests, index)
+    elif conforms_to(E, TransformOutputCopyRequestProvider):
+        var copy = requests[index]
+        index += 1
+        if copy:
+            return step.transform_output(X, copy=copy)
     elif conforms_to(E, MutableTransformOutputCopyRequestProvider):
         var copy = requests[index]
         index += 1
@@ -438,6 +448,8 @@ def _resolve_labeled_projection_step[E: LabeledTransformer](
 ) raises -> Bool:
     comptime if conforms_to(E, _LabeledProjectionCopyRoutingPipeline):
         return step._resolve_labeled_projection_copy[True](metadata, accepted, requests)
+    elif conforms_to(E, TransformTableCopyRequestProvider):
+        return _resolve_copy_request(step.get_transform_request(), metadata, accepted, requests)
     elif conforms_to(E, MutableTransformTableCopyRequestProvider):
         return _resolve_copy_request(step.get_transform_request(), metadata, accepted, requests)
     else:
@@ -450,6 +462,11 @@ def _project_table_step_with_copy[E: LabeledTransformer](
     comptime if conforms_to(E, _LabeledProjectionCopyRoutingPipeline):
         check_is_fitted(step)
         return step._project_mutable_table_with_copy(X, requests, index)
+    elif conforms_to(E, TransformTableCopyRequestProvider):
+        var copy = requests[index]
+        index += 1
+        if copy:
+            return step.transform_table(X, copy=copy)
     elif conforms_to(E, MutableTransformTableCopyRequestProvider):
         var copy = requests[index]
         index += 1

@@ -397,6 +397,49 @@ def test_named_scoring_entry_point() raises:
     assert_false(model.__sklearn_is_fitted__())
 
 
+def test_multimetric_metadata_validation() raises:
+    comptime Adapter = IsotonicCVAdapter[DType.float64, True]
+    var model = IsotonicRegression(out_of_bounds="clip")
+    _ = model.set_fit_request(sample_weight="training")
+    var x: List[Float64] = [0, 1, 2, 3, 4, 5]
+    var y: List[Float64] = [1, 0, 3, 2, 5, 4]
+    var weights: List[Float64] = [1, 2, 3, 4, 5, 6]
+    var metadata = {"training": weights.copy()}
+    var names: List[String] = ["r2", "neg_mean_absolute_error"]
+
+    var named = cross_validate[Adapter](
+        model, x, y, Adapter(), scoring=names, cv=KFold(3), metadata=metadata,
+        return_estimator=True, return_indices=True,
+    )
+    assert_equal(named.scores.metric_names, names)
+    assert_equal(len(named.estimators.value()), 3)
+    assert_equal(len(named.indices.value()), 3)
+
+    var r2 = Adapter.Scorer("r2")
+    _ = r2.set_score_request(sample_weight="scoring")
+    var mae = Adapter.Scorer("neg_mean_absolute_error")
+    _ = mae.set_score_request(sample_weight=None)
+    var scorers: List[Adapter.Scorer] = [r2^, mae^]
+    var short_weights: List[Float64] = [1.0]
+    metadata["scoring"] = short_weights^
+    with assert_raises(contains="one value per sample"):
+        _ = cross_validate[Adapter](
+            model, x, y, Adapter(), scorers, names, cv=KFold(3), metadata=metadata,
+            error_score=ErrorPolicy(False, -123.0),
+        )
+    with assert_raises(contains="unexpected metadata scoring"):
+        _ = cross_validate[Adapter](
+            model, x, y, Adapter(), scoring=names, cv=KFold(3), metadata=metadata,
+        )
+    metadata["scoring"] = weights.copy()
+    metadata["sample_weight"] = weights.copy()
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = cross_validate[Adapter](
+            model, x, y, Adapter(), scorers, names, cv=KFold(3), metadata=metadata,
+        )
+    assert_false(model.__sklearn_is_fitted__())
+
+
 def test_search_named_metadata() raises:
     comptime Adapter = IsotonicCVAdapter[DType.float64, True]
     comptime Grid = GridSearchCV[Adapter, CV=GroupKFold]
@@ -512,4 +555,5 @@ def main() raises:
     test_named_prediction_entry_point()
     test_named_scoring_entry_point()
     test_search_named_metadata()
+    test_multimetric_metadata_validation()
     print("PASS: isotonic model selection against pinned sklearn")

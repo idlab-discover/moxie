@@ -184,6 +184,34 @@ def main():
                 str(search.best_index_), search.predict(x), validation_scores["train_score"],
                 refit_score)
 
+    def model_selection_multimetric():
+        x = np.arange(10, dtype=dtype)
+        y = np.asarray([0, 2, 1, 4, 3, 6, 5, 8, 7, 9], dtype=dtype)
+        fit = np.asarray([1, 2, 5, 3, 1, 4, 2, 4, 8, 6], dtype=dtype)
+        score = np.asarray([5, 1, 9, 3, 6, 13, 8, 2, 4, 19], dtype=dtype)
+        with sklearn.config_context(enable_metadata_routing=True), patch.multiple(
+            validation, check_scoring=scorer_registry.check_scoring,
+            _MultimetricScorer=scorer_registry._MultimetricScorer,
+        ):
+            model = reference.IsotonicRegression(out_of_bounds="clip")
+            model.set_fit_request(sample_weight="training").set_score_request(sample_weight="unused")
+            mse = scorer_registry.make_scorer(regression.mean_squared_error, greater_is_better=False)
+            r2 = scorer_registry.make_scorer(regression.r2_score)
+            mse.set_score_request(sample_weight="scoring")
+            r2.set_score_request(sample_weight="training")
+            for scorers, metadata in (
+                ({"mse": mse, "weighted_r2": r2, "mae": "neg_mean_absolute_error"},
+                 {"training": fit, "scoring": score}),
+                (["neg_mean_absolute_error", "r2"], {"training": fit}),
+            ):
+                results = validation.cross_validate(
+                    model, x, y, scoring=scorers, params=metadata,
+                    return_train_score=True, error_score="raise",
+                )
+                test = np.column_stack([results[f"test_{name}"] for name in scorers]).ravel()
+                train = np.column_stack([results[f"train_{name}"] for name in scorers]).ravel()
+                add("model_selection_multimetric", x, y, fit, metadata.get("scoring"), test, train)
+
     def model_selection_named_scorers():
         x = np.arange(10, dtype=dtype)
         y = np.asarray([0, 2, 1, 4, 3, 6, 5, 8, 7, 9], dtype=dtype)
@@ -684,6 +712,7 @@ def main():
     model_selection_rejects_misaligned_weights()
     model_selection_routes_aliases()
     model_selection_named_scorers()
+    model_selection_multimetric()
     model_selection_predictions()
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
@@ -762,6 +791,7 @@ def main():
     model_selection_rejects_misaligned_weights()
     model_selection_routes_aliases()
     model_selection_named_scorers()
+    model_selection_multimetric()
     model_selection_predictions()
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")

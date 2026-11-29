@@ -1,5 +1,6 @@
 """Typed model-selection integration for isotonic regression."""
 
+from std.collections import Set
 from std.utils import Variant
 
 from moxie.isotonic import Increasing, IsotonicRegression
@@ -15,6 +16,7 @@ from moxie.model_selection import (
     select_rows,
 )
 from moxie.model_selection._evaluation import _NamedScorer
+from moxie.model_selection._validation import _RoutedMultimetricScoringAdapter
 from numojo import NDArray, array
 
 
@@ -113,7 +115,7 @@ struct IsotonicScorer[dtype: DType = DType.float64, list_inputs: Bool = False](
 
 
 struct IsotonicCVAdapter[dtype: DType = DType.float64, list_inputs: Bool = False](
-    RoutedSearchScoringAdapter, RoutedPredictionAdapter
+    RoutedSearchScoringAdapter, RoutedPredictionAdapter, _RoutedMultimetricScoringAdapter
 ):
     """Adapt isotonic data for cross-validation and typed parameter search."""
 
@@ -166,6 +168,28 @@ struct IsotonicCVAdapter[dtype: DType = DType.float64, list_inputs: Bool = False
             return self.route_metadata(estimator, metadata, scoring=scoring.value())._into_arguments()
         return self.route_metadata(estimator, metadata)._into_arguments()
 
+    def route_multimetric_metadata(
+        self,
+        estimator: Self.Scorer.Estimator,
+        metadata: Dict[String, Self.ScoringMetadataValue],
+        scorers: List[Self.Scorer],
+    ) raises -> Tuple[Self.Scorer.Metadata, List[Self.Scorer.Metadata]]:
+        var fit = estimator.get_metadata_routing().fit.copy()
+        var requests = List[Optional[SampleWeightRequest]](capacity=len(scorers) + 1)
+        requests.append(fit.copy())
+        for scorer in scorers:
+            requests.append(scorer.get_metadata_routing())
+        self._validate_requests(requests, metadata)
+        var fit_weights = fit.route(metadata)
+        var score_weights = List[Self.Scorer.Metadata](capacity=len(scorers))
+        for metric in range(len(scorers)):
+            ref request = requests[metric + 1]
+            if request:
+                score_weights.append(request.value().route(metadata))
+            else:
+                score_weights.append(None)
+        return (fit_weights^, score_weights^)
+
     def route_score_metadata(
         self,
         estimator: Self.Scorer.Estimator,
@@ -201,25 +225,25 @@ struct IsotonicCVAdapter[dtype: DType = DType.float64, list_inputs: Bool = False
         score_request: Optional[SampleWeightRequest],
         metadata: Dict[String, Self.Scorer.Target],
     ) raises:
-        var fit_name: Optional[String] = None
-        var score_name: Optional[String] = None
-        var rejects_standard_name = False
-        if fit_request:
-            ref request = fit_request.value()
-            fit_name = request.requested_name()
-            rejects_standard_name = request.value().isa[NoneType]()
-        if score_request:
-            ref request = score_request.value()
-            score_name = request.requested_name()
-            rejects_standard_name = rejects_standard_name or request.value().isa[NoneType]()
+        self._validate_requests([fit_request.copy(), score_request.copy()], metadata)
+
+    def _validate_requests(
+        self,
+        requests: List[Optional[SampleWeightRequest]],
+        metadata: Dict[String, Self.Scorer.Target],
+    ) raises:
+        var names = Set[String]()
+        for maybe_request in requests:
+            if maybe_request:
+                ref request = maybe_request.value()
+                var name = request.requested_name()
+                if name:
+                    names.add(name.take())
+                elif request.value().isa[NoneType]():
+                    names.add("sample_weight")
         for key in metadata.keys():
-            if (
-                (fit_name and key == fit_name.value())
-                or (score_name and key == score_name.value())
-                or (rejects_standard_name and key == "sample_weight")
-            ):
-                continue
-            raise Error("TypeError: unexpected metadata " + key)
+            if key not in names:
+                raise Error("TypeError: unexpected metadata " + key)
 
     def n_samples(self, X: Self.Scorer.Input, y: Self.Scorer.Target) raises -> Int:
         var n: Int

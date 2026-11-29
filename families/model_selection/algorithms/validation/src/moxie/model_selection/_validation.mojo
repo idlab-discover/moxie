@@ -56,6 +56,18 @@ trait RoutedScoringAdapter(DefaultCVAdapter):
         ...
 
 
+trait _RoutedMultimetricScoringAdapter(RoutedScoringAdapter):
+    """Resolve fit metadata and independent metadata for each explicit scorer."""
+
+    def route_multimetric_metadata(
+        self,
+        estimator: Self.Scorer.Estimator,
+        metadata: Dict[String, Self.ScoringMetadataValue],
+        scorers: List[Self.Scorer],
+    ) raises -> Tuple[Self.Scorer.Metadata, List[Self.Scorer.Metadata]]:
+        ...
+
+
 comptime _TargetlessScorerFunction[E: BaseEstimator, X: Movable] = def(
     E, X,
 ) thin raises -> Float64
@@ -240,11 +252,24 @@ def _score[A: CVAdapter](scorer: A.Scorer, estimator: A.Scorer.Estimator, X: A.S
         return (policy.error_score, String(err))
 
 
+def _score_fold_metric[A: CVAdapter](
+    model: A.Scorer.Estimator, X: A.Scorer.Input, y: A.Scorer.Target,
+    adapter: A, scorer: A.Scorer, metric: Int, rows: IndexArray,
+    shared_metadata: A.Scorer.Metadata, score_metadata_by_metric: List[A.Scorer.Metadata],
+    error_score: ErrorPolicy,
+) raises -> Tuple[Float64, String]:
+    if len(score_metadata_by_metric) == 0:
+        return _score[A](scorer, model, X, y, shared_metadata, error_score)
+    var metadata = adapter.metadata_rows(score_metadata_by_metric[metric], rows)
+    return _score[A](scorer, model, X, y, metadata, error_score)
+
+
 def _evaluate_fold[A: CVAdapter](
     mut model: A.Scorer.Estimator, X: A.Scorer.Input, y: A.Scorer.Target,
     adapter: A, scorers: List[A.Scorer], split: IndexSplit,
     fit_metadata: A.Scorer.Metadata, score_metadata: A.Scorer.Metadata,
     mut scores: ScoreTable, candidate: Int, fold: Int, error_score: ErrorPolicy,
+    *, score_metadata_by_metric: List[A.Scorer.Metadata] = [],
 ) raises -> FitStatus:
     """Fit a fresh caller-owned clone and fill its score cells; no aggregate policy."""
     var X_train = adapter.input_rows(X, split.train, split.train)
@@ -267,7 +292,10 @@ def _evaluate_fold[A: CVAdapter](
     for metric in range(len(scorers)):
         var value = error_score.error_score
         if not record.failed:
-            var outcome = _score[A](scorers[metric], model, X_test, y_test, test_meta, error_score)
+            var outcome = _score_fold_metric[A](
+                model, X_test, y_test, adapter, scorers[metric], metric, split.test,
+                test_meta, score_metadata_by_metric, error_score,
+            )
             value = outcome[0]
             if outcome[1].byte_length() > 0:
                 record.message += outcome[1] + "\n"
@@ -278,7 +306,10 @@ def _evaluate_fold[A: CVAdapter](
         for metric in range(len(scorers)):
             var value = error_score.error_score
             if not record.failed:
-                var outcome = _score[A](scorers[metric], model, X_train, y_train, train_score_meta, error_score)
+                var outcome = _score_fold_metric[A](
+                    model, X_train, y_train, adapter, scorers[metric], metric, split.train,
+                    train_score_meta, score_metadata_by_metric, error_score,
+                )
                 value = outcome[0]
                 if outcome[1].byte_length() > 0:
                     record.message += outcome[1] + "\n"
@@ -292,13 +323,20 @@ def _cross_validate[A: CVAdapter](
     cv: List[IndexSplit], fit_metadata: A.Scorer.Metadata, score_metadata: A.Scorer.Metadata,
     *, return_train_score: Bool = False, return_estimator: Bool = False,
     return_indices: Bool = False, allow_all_failed: Bool = False,
+    score_metadata_by_metric: List[A.Scorer.Metadata] = [],
     error_score: ErrorPolicy = ErrorPolicy(False, bitcast[DType.float64](UInt64(0x7ff8000000000000))),
 ) raises -> CVResult[A.Scorer.Estimator]:
     var n = adapter.n_samples(X, y)
     _checked_splits(cv, n)
     adapter.validate_metadata(fit_metadata, n)
-    adapter.validate_metadata(score_metadata, n)
     var metrics = len(scorers)
+    if len(score_metadata_by_metric) == 0:
+        adapter.validate_metadata(score_metadata, n)
+    else:
+        if len(score_metadata_by_metric) != metrics:
+            raise Error("ValueError: score metadata must align with scorers")
+        for metadata in score_metadata_by_metric:
+            adapter.validate_metadata(metadata, n)
     if metrics == 0 or len(metric_names) != metrics:
         raise Error("ValueError: scorers and metric names must be nonempty and aligned")
     var scores = ScoreTable(NDArray[DType.float64](Shape(1, len(cv), metrics)), None, metric_names.copy())
@@ -315,7 +353,10 @@ def _cross_validate[A: CVAdapter](
     var failed = 0
     for fold in range(len(cv)):
         var model = clone(estimator)
-        var record = _evaluate_fold[A](model, X, y, adapter, scorers, cv[fold], fit_metadata, score_metadata, scores, 0, fold, error_score)
+        var record = _evaluate_fold[A](
+            model, X, y, adapter, scorers, cv[fold], fit_metadata, score_metadata,
+            scores, 0, fold, error_score, score_metadata_by_metric=score_metadata_by_metric,
+        )
         if record.failed:
             failed += 1
         if return_estimator:
@@ -572,6 +613,79 @@ def _resolve_cv_scorers[A: CVAdapter](
         seen.add(name.copy())
         scorers.append(A.Scorer(name))
     return scorers^
+
+
+def cross_validate[A: _RoutedMultimetricScoringAdapter](
+    estimator: A.Scorer.Estimator, X: A.Scorer.Input, y: A.Scorer.Target,
+    adapter: A, scorers: List[A.Scorer], metric_names: List[String],
+    *, metadata: Dict[String, A.ScoringMetadataValue],
+    var cv: Optional[List[IndexSplit]] = None, return_train_score: Bool = False,
+    return_estimator: Bool = False, return_indices: Bool = False,
+    error_score: ErrorPolicy = ErrorPolicy(False, bitcast[DType.float64](UInt64(0x7ff8000000000000))),
+) raises -> CVResult[A.Scorer.Estimator] where conforms_to(A.Scorer.Metadata, Defaultable):
+    """Route named metadata independently to each scorer in metric order."""
+    if not cv:
+        cv = adapter.default_cv(X, y)
+    var routed = adapter.route_multimetric_metadata(estimator, metadata, scorers)
+    if len(routed[1]) != len(scorers):
+        raise Error("ValueError: score metadata must align with scorers")
+    return _cross_validate[A](
+        estimator, X, y, adapter, scorers, metric_names, cv.value(),
+        routed[0], A.Scorer.Metadata(), score_metadata_by_metric=routed[1],
+        return_train_score=return_train_score, return_estimator=return_estimator,
+        return_indices=return_indices, error_score=error_score,
+    )
+
+
+def cross_validate[C: CrossValidator, //, A: _RoutedMultimetricScoringAdapter](
+    estimator: A.Scorer.Estimator, X: A.Scorer.Input, y: A.Scorer.Target,
+    adapter: A, scorers: List[A.Scorer], metric_names: List[String],
+    *, cv: C, metadata: Dict[String, A.ScoringMetadataValue],
+    var split_target: Optional[C.Target] = None, groups: Optional[C.Groups] = None,
+    return_train_score: Bool = False, return_estimator: Bool = False,
+    return_indices: Bool = False,
+    error_score: ErrorPolicy = ErrorPolicy(False, bitcast[DType.float64](UInt64(0x7ff8000000000000))),
+) raises -> CVResult[A.Scorer.Estimator] where conforms_to(A.Scorer.Metadata, Defaultable) and C.Input == Int and conforms_to(C.Input, Deinitable) and conforms_to(C.Target, Deinitable) and conforms_to(C.Splits, SplitCursor & Deinitable):
+    """Route named metadata with splitter-generated folds."""
+    var folds = _splitter_folds(cv, adapter.n_samples(X, y), y, split_target^, groups)
+    return cross_validate[A](
+        estimator, X, y, adapter, scorers, metric_names, cv=folds^, metadata=metadata,
+        return_train_score=return_train_score, return_estimator=return_estimator,
+        return_indices=return_indices, error_score=error_score,
+    )
+
+
+def cross_validate[A: _RoutedMultimetricScoringAdapter](
+    estimator: A.Scorer.Estimator, X: A.Scorer.Input, y: A.Scorer.Target,
+    adapter: A, *, scoring: List[String], metadata: Dict[String, A.ScoringMetadataValue],
+    var cv: Optional[List[IndexSplit]] = None, return_train_score: Bool = False,
+    return_estimator: Bool = False, return_indices: Bool = False,
+    error_score: ErrorPolicy = ErrorPolicy(False, bitcast[DType.float64](UInt64(0x7ff8000000000000))),
+) raises -> CVResult[A.Scorer.Estimator] where conforms_to(A.Scorer.Metadata, Defaultable) and conforms_to(A.Scorer, _NamedScorer):
+    """Route named metadata with registered scorer names as ordered metric labels."""
+    var scorers = _resolve_cv_scorers[A](scoring)
+    return cross_validate[A](
+        estimator, X, y, adapter, scorers, scoring, cv=cv^, metadata=metadata,
+        return_train_score=return_train_score, return_estimator=return_estimator,
+        return_indices=return_indices, error_score=error_score,
+    )
+
+
+def cross_validate[C: CrossValidator, //, A: _RoutedMultimetricScoringAdapter](
+    estimator: A.Scorer.Estimator, X: A.Scorer.Input, y: A.Scorer.Target,
+    adapter: A, *, scoring: List[String], cv: C, metadata: Dict[String, A.ScoringMetadataValue],
+    var split_target: Optional[C.Target] = None, groups: Optional[C.Groups] = None,
+    return_train_score: Bool = False, return_estimator: Bool = False,
+    return_indices: Bool = False,
+    error_score: ErrorPolicy = ErrorPolicy(False, bitcast[DType.float64](UInt64(0x7ff8000000000000))),
+) raises -> CVResult[A.Scorer.Estimator] where conforms_to(A.Scorer.Metadata, Defaultable) and conforms_to(A.Scorer, _NamedScorer) and C.Input == Int and conforms_to(C.Input, Deinitable) and conforms_to(C.Target, Deinitable) and conforms_to(C.Splits, SplitCursor & Deinitable):
+    """Route named metadata with registered scorer names and an explicit splitter."""
+    var scorers = _resolve_cv_scorers[A](scoring)
+    return cross_validate[A](
+        estimator, X, y, adapter, scorers, scoring, cv=cv, metadata=metadata,
+        split_target=split_target^, groups=groups, return_train_score=return_train_score,
+        return_estimator=return_estimator, return_indices=return_indices, error_score=error_score,
+    )
 
 
 def cross_validate[A: DefaultCVAdapter](

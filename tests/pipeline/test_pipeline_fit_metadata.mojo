@@ -25,6 +25,10 @@ def check[dtype: DType]() raises:
     var shared = {"sample_weight": model_weights.copy()}
     with assert_raises(contains="UnsetMetadataPassedError"):
         _ = pipe.fit(X, y, metadata=shared)
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = pipe.fit_transform(X, y.copy(), metadata=shared)
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = pipe.fit_transform_table(X, y.copy(), metadata=shared)
     assert_false(pipe.transformer.__sklearn_is_fitted__())
     assert_false(pipe.__sklearn_is_fitted__())
 
@@ -35,10 +39,27 @@ def check[dtype: DType]() raises:
     invalid["typo"] = scale_weights.copy()
     with assert_raises(contains="unexpected metadata keys"):
         _ = pipe.fit(X, y, metadata=invalid)
+    with assert_raises(contains="Pipeline.fit_transform got unexpected metadata keys"):
+        _ = pipe.fit_transform(X, y.copy(), metadata=invalid)
+    with assert_raises(contains="Pipeline.fit_transform_table got unexpected metadata keys"):
+        _ = pipe.fit_transform_table(X, y.copy(), metadata=invalid)
+    with assert_raises(contains="requires y"):
+        _ = pipe.fit_transform(X, metadata=separate)
+    with assert_raises(contains="requires y"):
+        _ = pipe.fit_transform_table(X, metadata=separate)
     assert_false(pipe.transformer.__sklearn_is_fitted__())
     assert_false(pipe.__sklearn_is_fitted__())
 
     var result = ResultLine(String(dtype))
+    var training = pipe.fit_transform(X, y.copy(), metadata=separate)
+    assert_equal(training.shape.tolist(), [4])
+    result.add("separate_training", training)
+    result.add("separate_training_mean", pipe.transformer.mean_.value())
+    var table = pipe.fit_transform_table(X, y.copy(), metadata=separate)
+    assert_equal(table.schema().names, ["isotonicregression0"])
+    assert_equal(table.schema().dtypes, [String(dtype)])
+    assert_equal(table.values().shape.tolist(), [4, 1])
+    result.add("separate_labeled_training", table.values())
     var fitted = pipe.fit(X, y, metadata=separate).predict(X)
     assert_equal(fitted.ndim, 1)
     assert_equal(fitted.shape[0], 4)
@@ -53,18 +74,22 @@ def check[dtype: DType]() raises:
     _ = pipe.estimator.set_fit_request(sample_weight=True)
     result.add("shared", pipe.fit(X, y, metadata=shared).predict(X))
     result.add("shared_mean", pipe.transformer.mean_.value())
+    result.add("shared_training", pipe.fit_transform(X, y.copy(), metadata=shared))
 
     _ = pipe.estimator.set_fit_request(sample_weight=False)
     result.add("prefix_only", pipe.fit(X, y, metadata=shared).predict(X))
+    result.add("prefix_only_training", pipe.fit_transform(X, y.copy(), metadata=shared))
     _ = pipe.estimator.set_fit_request(sample_weight=True)
     _ = pipe.transformer.set_fit_request(sample_weight=False)
     result.add("declined", pipe.fit(X, y, metadata=shared).predict(X))
     result.add("declined_mean", pipe.transformer.mean_.value())
     result.add("empty", pipe.fit(X, y, metadata={}).predict(X))
+    result.add("empty_training", pipe.fit_transform(X, y.copy(), metadata={}))
 
     var terminal_only = make_pipeline(Passthrough[NDArray[dtype]](), IsotonicRegression[dtype]())
     _ = terminal_only.estimator.set_fit_request(sample_weight=True)
     result.add("terminal_only", terminal_only.fit(X, y, metadata=shared).predict(X))
+    result.add("terminal_only_training", terminal_only.fit_transform(X, y.copy(), metadata=shared))
     assert_equal(scale_weights.item(3), Scalar[dtype](5))
     assert_equal(model_weights.item(2), Scalar[dtype](3))
     check_nested(X, y, scale_weights, model_weights, result)

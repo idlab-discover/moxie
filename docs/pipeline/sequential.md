@@ -374,6 +374,14 @@ fit request also applies to `fit_transform(X, y, metadata=...)` and
 `fit_transform_table(X, y, metadata=...)`. Both methods use the weighted
 prefix output to fit the final step and return its training projection.
 
+When the final estimator itself requests fit weights, as isotonic regression
+does, both training transform methods accept the same typed dictionary as
+`fit`. They resolve all supplied keys before fitting either step. The prefix
+produces the training intermediate once. A weighted final fit then applies
+`transform` or `transform_table` to that intermediate. The optional target
+and typed output follow the corresponding unweighted method. The same key can
+serve both requests, or each step can request its own alias.
+
 ## Probability prediction
 
 `predict_proba(X)` is available when the final estimator implements

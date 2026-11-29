@@ -126,6 +126,21 @@ def main() raises:
     print(f1_score(truth, predicted, average="macro"))  # 0.4
 ```
 
+## Jaccard similarity
+
+`jaccard_score` divides the weighted intersection by the weighted union. It
+accepts the same dense targets, label selection, and five averages as
+precision and recall. Multiclass targets require a nonbinary average. Use
+`jaccard_score_raw` for scikit-learn's `average=None` behavior. It returns a
+`List[Float64]` in the supplied label order, or sorted label order by default.
+
+Omit `zero_division` to return zero for an empty union and emit an
+`UndefinedMetricWarning` on stderr. Pass `0.0` or `1.0` for a silent
+fallback. A nondefault `pos_label` used outside binary averaging emits a
+`UserWarning` on stderr. If every selected support is zero, weighted
+averaging uses the unweighted mean. If nonzero weights cancel in a weighted
+or samples average, the metric raises `ZeroDivisionError:`.
+
 ## Classification reports
 
 `classification_report` returns a text table with precision, recall, F1,
@@ -209,9 +224,9 @@ def main() raises:
     var adapter = Adapter(scoring=scorer^)
 ```
 
-`get_scorer_names()` returns the 17 registered names in alphabetical order.
+`get_scorer_names()` returns the 22 registered names in alphabetical order.
 The registry covers `accuracy`, `balanced_accuracy`, and the binary, macro,
-micro, samples, and weighted forms of `f1`, `precision`, and `recall`.
+micro, samples, and weighted forms of `f1`, `jaccard`, `precision`, and `recall`.
 The base names use binary averaging with the numeric positive label 1.
 The `_samples` names require multilabel indicator arrays. For string labels,
 use a nonbinary average or supply a custom typed scorer that passes `pos_label`
@@ -341,6 +356,15 @@ Reports reuse those counts for the per-label, micro, macro, and weighted
 scores. Multilabel reports also reuse the existing samplewise reduction.
 Report formatting uses the same fixed-decimal operation as the tree exporter.
 
+Jaccard reuses the same counts and reduces in Float64. Its focused oracle
+checks label order, signed and strided weights, empty unions, the warning
+categories, and invalid inputs within the same `1e-14` absolute tolerance.
+
+```sh
+mojo build -I builds/deps tests/metrics/jaccard.mojo -o builds/metrics/jaccard
+"$SKLEARN_PYTHON" tests/metrics/jaccard_parity.py builds/metrics/jaccard
+```
+
 To verify the public registry and the existing model-selection aliases:
 
 ```sh
@@ -351,7 +375,7 @@ mojo build -I builds/deps "$validation_tests/named_classification_scoring.mojo" 
 ```
 
 The registry suite checks the supported name order, weighted binary scores,
-multilabel samples averages, lookup and scoring errors, and three named metrics
+multilabel samples averages, lookup and scoring errors, and four named metrics
 in one weighted logistic-regression CV run. It also checks the existing type
 aliases across nine target representations with strided Float32 score weights.
 

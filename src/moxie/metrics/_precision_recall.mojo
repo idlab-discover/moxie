@@ -1,5 +1,5 @@
 # Classification semantics from scikit-learn; BSD-3-Clause, see LICENSES/scikit-learn.txt.
-"""Precision, recall and F-scores on dense classification targets."""
+"""Precision, recall, F-scores and Jaccard on dense classification targets."""
 from std.builtin.sort import sort
 from std.math import isfinite, isinf, isnan, nan
 from std.sys import stderr
@@ -53,6 +53,13 @@ struct _Counts(ImplicitlyCopyable, Movable):
         self.true_positive += other.true_positive
         self.predicted += other.predicted
         self.actual += other.actual
+
+    def union(self) -> Float64:
+        return (
+            self.true_positive
+            + (self.predicted - self.true_positive)
+            + (self.actual - self.true_positive)
+        )
 
 
 def _weight(weights: _Weights, row: Int) raises -> Float64:
@@ -380,6 +387,136 @@ def _averaged_scores(
         fscore.add(scores.fscore, weight)
     ratios.report(metric)
     return AveragedClassificationScores(precision.value(), recall.value(), fscore.value())
+
+
+def _jaccard_division(zero_division: Optional[Float64]) raises -> _Division:
+    var fallback = zero_division.or_else(0.0)
+    if fallback != 0 and fallback != 1:
+        raise Error("ValueError: zero_division must be 0 or 1")
+    return _Division(fallback, not zero_division, False)
+
+
+def _per_label_jaccard(
+    counts: List[_Counts], zero_division: Optional[Float64],
+) raises -> List[Float64]:
+    var division = _jaccard_division(zero_division)
+    var result = List[Float64](capacity=len(counts))
+    for tally in counts:
+        result.append(division.divide(tally.true_positive, tally.union()))
+    division.report("Jaccard")
+    return result^
+
+
+def _averaged_jaccard(
+    counts: List[_Counts], average: String, sample_weight: _Weights,
+    zero_division: Optional[Float64], nondefault_positive: Bool,
+) raises -> Float64:
+    var division = _jaccard_division(zero_division)
+    if average != "binary" and average != "micro" and average != "macro" and (
+        average != "weighted" and average != "samples"
+    ):
+        raise Error("ValueError: average must be binary, micro, macro, weighted, or samples")
+    if average != "binary" and nondefault_positive:
+        print("UserWarning: pos_label is ignored outside binary averaging", file=stderr)
+
+    if average == "binary" or average == "micro":
+        var intersection: Float64 = 0
+        var union: Float64 = 0
+        for tally in counts:
+            intersection += tally.true_positive
+            union += tally.union()
+        var result = division.divide(intersection, union)
+        division.report("Jaccard")
+        return result
+
+    var sum: Float64 = 0
+    var weighted_sum: Float64 = 0
+    var total_weight: Float64 = 0
+    var has_support = False
+    for i in range(len(counts)):
+        var tally = counts[i]
+        var weight: Float64 = 1
+        if average == "weighted":
+            weight = tally.actual
+            has_support = has_support or weight != 0
+        elif average == "samples":
+            weight = _weight(sample_weight, i)
+        var score = division.divide(tally.true_positive, tally.union())
+        sum += score
+        weighted_sum += weight * score
+        total_weight += weight
+    division.report("Jaccard")
+    if has_support or (average == "samples" and sample_weight):
+        if total_weight == 0:
+            raise Error("ZeroDivisionError: average weights sum to zero")
+        return weighted_sum / total_weight
+    return sum / Float64(len(counts))
+
+
+def jaccard_score[dtype: DType](
+    y_true: NDArray[dtype], y_pred: NDArray[dtype], *,
+    average: String = "binary", labels: Optional[List[Scalar[dtype]]] = None,
+    pos_label: Scalar[dtype] = 1, sample_weight: _Weights = None,
+    zero_division: Optional[Float64] = None,
+) raises -> Float64:
+    """Return intersection over union for the requested dense label average."""
+    var counts = _numeric_counts(y_true, y_pred, labels, pos_label, average, sample_weight)
+    return _averaged_jaccard(counts, average, sample_weight, zero_division, pos_label != 1)
+
+
+def jaccard_score(
+    y_true: StringTarget, y_pred: StringTarget, *,
+    average: String = "binary", labels: Optional[List[String]] = None,
+    pos_label: Optional[String] = None, sample_weight: _Weights = None,
+    zero_division: Optional[Float64] = None,
+) raises -> Float64:
+    """Return intersection over union for the requested string label average."""
+    var counts = _string_counts(y_true, y_pred, labels, pos_label, average, sample_weight)
+    return _averaged_jaccard(counts, average, sample_weight, zero_division, Bool(pos_label))
+
+
+def jaccard_score[Label: _Label](
+    y_true: List[Label], y_pred: List[Label], *,
+    average: String = "binary", labels: Optional[List[Label]] = None,
+    pos_label: Optional[Label] = None, sample_weight: _Weights = None,
+    zero_division: Optional[Float64] = None,
+) raises -> Float64:
+    """Return intersection over union for the requested list label average."""
+    var counts = _list_counts(y_true, y_pred, labels, pos_label, average, sample_weight)
+    var nondefault_positive = Bool(pos_label)
+    comptime if Label == Int:
+        nondefault_positive = pos_label and rebind[Int](pos_label.value()) != 1
+    return _averaged_jaccard(counts, average, sample_weight, zero_division, nondefault_positive)
+
+
+def jaccard_score_raw[dtype: DType](
+    y_true: NDArray[dtype], y_pred: NDArray[dtype], *,
+    labels: Optional[List[Scalar[dtype]]] = None, sample_weight: _Weights = None,
+    zero_division: Optional[Float64] = None,
+) raises -> List[Float64]:
+    """Return one Jaccard score per selected label or indicator column."""
+    var counts = _numeric_counts(y_true, y_pred, labels, 1, "", sample_weight)
+    return _per_label_jaccard(counts, zero_division)
+
+
+def jaccard_score_raw(
+    y_true: StringTarget, y_pred: StringTarget, *,
+    labels: Optional[List[String]] = None, sample_weight: _Weights = None,
+    zero_division: Optional[Float64] = None,
+) raises -> List[Float64]:
+    """Return one Jaccard score per selected string label."""
+    var counts = _string_counts(y_true, y_pred, labels, None, "", sample_weight)
+    return _per_label_jaccard(counts, zero_division)
+
+
+def jaccard_score_raw[Label: _Label](
+    y_true: List[Label], y_pred: List[Label], *,
+    labels: Optional[List[Label]] = None, sample_weight: _Weights = None,
+    zero_division: Optional[Float64] = None,
+) raises -> List[Float64]:
+    """Return one Jaccard score per selected list label."""
+    var counts = _list_counts(y_true, y_pred, labels, None, "", sample_weight)
+    return _per_label_jaccard(counts, zero_division)
 
 
 def precision_recall_fscore_support[dtype: DType](

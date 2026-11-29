@@ -60,7 +60,7 @@ def check_cv() raises:
     var X = array[DType.float64]([0, 1, 7, 8, 2, 3, 6, 9, 0.5, 2.5, 7.5, 9.5], [12, 1])
     var y = array[DType.int64]([0, 0, 1, 1, 0, 1, 1, 1, 0, 0, 0, 1], [12])
     var weights = array[DType.float64]([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], [12])
-    var names: List[String] = ["accuracy", "balanced_accuracy", "f1_weighted"]
+    var names: List[String] = ["accuracy", "balanced_accuracy", "f1_weighted", "jaccard_weighted"]
     var scorers = List[Scorer]()
     for name in names:
         scorers.append(get_scorer[Estimator](name))

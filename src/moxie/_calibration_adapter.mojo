@@ -249,29 +249,12 @@ def adapt_classifier(
     return adapter^
 
 
-def _logistic_classes(model: LogisticRegression[]) raises -> Array:
-    var result = Array(model.classes_.shape)
-    for i in range(model.classes_.size):
-        var label = model.classes_.item(i)
-        if label < -MAX_INTEGRAL_LABEL or label > MAX_INTEGRAL_LABEL:
-            raise Error(
-                "ValueError: classifier class is outside the supported integral label range"
-            )
-        result[nm.Item(i)] = label.cast[DType.float64]()
-    return result^
-
-
-def adapt_classifier(
-    var estimator: LogisticRegression[],
-) -> ClassifierCalibrationAdapter[LogisticRegression[]]:
-    return ClassifierCalibrationAdapter(estimator^, _logistic_classes, "LogisticRegression")
-
-
-def adapt_classifier(
-    var estimator: FrozenEstimator[LogisticRegression[]],
-) -> ClassifierCalibrationAdapter[FrozenEstimator[LogisticRegression[]]]:
-    def classes(model: FrozenEstimator[LogisticRegression[]]) raises -> Array:
-        return _logistic_classes(model.estimator())
+def adapt_classifier[dtype: DType, label_dtype: DType](
+    var estimator: LogisticRegression[dtype, label_dtype],
+) -> ClassifierCalibrationAdapter[LogisticRegression[dtype, label_dtype]]:
+    """Calibrate decision scores from a typed dense LogisticRegression."""
+    def classes(model: LogisticRegression[dtype, label_dtype]) raises -> Array:
+        return _dense_numeric_classes(model.get_classes())
 
     return ClassifierCalibrationAdapter(estimator^, classes, "LogisticRegression")
 

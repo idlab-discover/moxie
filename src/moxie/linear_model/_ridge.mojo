@@ -742,14 +742,14 @@ struct RidgeClassifierParams(Copyable, Movable):
 
 
 def fit_classifier_targets[
-    dtype: DType, label_dtype: DType
+    dtype: DType, label_dtype: DType, weight_dtype: DType = dtype
 ](
     X: NDArray[dtype],
     y: NDArray[label_dtype],
     sample_weight: Optional[NDArray[dtype]],
     class_weight: Optional[ClassWeight],
     owner: String,
-) raises -> Tuple[LabelEncoding[label_dtype], NDArray[dtype], NDArray[dtype]]:
+) raises -> Tuple[LabelEncoding[label_dtype], NDArray[dtype], NDArray[weight_dtype]]:
     """_RidgeClassifierMixin._prepare_data: encoding, +/-1 targets Y, sample weights."""
     if X.ndim != 2 or (y.ndim != 1 and y.ndim != 2):
         raise Error(String("ValueError: ", owner, ": X must be a matrix and y a vector or matrix"))
@@ -759,7 +759,7 @@ def fit_classifier_targets[
         raise Error(String("ValueError: ", owner, ": X has ", X.shape[0], " samples but y has ", y.shape[0]))
     var encoding = fit_labels(y, owner)
     var Y = binarize[dtype](encoding, y)
-    var weights = zeros[dtype](Shape(X.shape[0]))
+    var weights = zeros[weight_dtype](Shape(X.shape[0]))
     for i in range(X.shape[0]):
         weights.unsafe_set(i, 1)
     if sample_weight:
@@ -767,9 +767,9 @@ def fit_classifier_targets[
         if sw.ndim != 1 or sw.shape[0] != X.shape[0]:
             raise Error(String("ValueError: ", owner, ": sample_weight must have shape (n_samples,)"))
         for i in range(X.shape[0]):
-            weights.unsafe_set(i, sw.unsafe_get(i * Int(sw.strides[0])))
+            weights.unsafe_set(i, sw.unsafe_get(i * Int(sw.strides[0])).cast[weight_dtype]())
     if class_weight:
-        var reweighting = class_sample_weight[dtype](class_weight.value(), encoding, y)
+        var reweighting = class_sample_weight[weight_dtype](class_weight.value(), encoding, y)
         for i in range(X.shape[0]):
             weights.unsafe_set(i, weights.unsafe_get(i) * reweighting.unsafe_get(i))
     return (encoding^, Y^, weights^)

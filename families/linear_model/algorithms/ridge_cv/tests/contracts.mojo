@@ -2,7 +2,7 @@ from std.testing import assert_almost_equal, assert_equal, assert_false, assert_
 from numojo import NDArrayStrides, Shape, full, zeros
 
 from moxie.base import clone
-from moxie.linear_model import LinearCV, RidgeCV
+from moxie.linear_model import ClassWeight, LinearCV, RidgeCV, RidgeClassifierCV
 from moxie.linear_model._ridge import ScalarOrVector
 from moxie.model_selection import IndexArray, IndexSplit
 from callable_scorer import ValidationScorer
@@ -153,9 +153,71 @@ def check_callable[dtype: DType]() raises:
     assert_true(scored.score(x, y) > 0.99)
 
 
+def check_classifier[dtype: DType]() raises:
+    var x = zeros[dtype](Shape(8, 1))
+    var storage = zeros[DType.int32](Shape(16))
+    var y = storage.view_with_layout(Shape(8, 1), NDArrayStrides(-2, 1), 14)
+    var weight_storage = full[dtype](Shape(16), -1)
+    var weights = weight_storage.view_with_layout(Shape(8), NDArrayStrides(2), 0)
+    for i in range(8):
+        x.unsafe_set(i, Scalar[dtype](i) - 3.5)
+        y.unsafe_set(-2 * i, Int32(-4 if i < 4 else 7))
+        weights.unsafe_set(2 * i, 2)
+    var model = RidgeClassifierCV[dtype, DType.int32](
+        class_weight=ClassWeight.balanced_weights(), store_cv_results=True,
+    )
+    with assert_raises(contains="NotFittedError"):
+        _ = model.get_classes()
+    with assert_raises(contains="NotFittedError"):
+        _ = model.predict(x)
+    var predicted = model.fit(x, y, sample_weight=weights).predict(x)
+    assert_equal(predicted.shape, Shape(8))
+    assert_equal(model.class_weight.value().balanced, True)
+    assert_equal(model.get_classes().unsafe_get(0), -4)
+    assert_equal(model.get_classes().unsafe_get(1), 7)
+    assert_equal(model.decision_function(x).shape, Shape(8))
+    assert_equal(model.cv_results_.value().shape, Shape(8, 1, 3))
+    assert_equal(model.score(x, y, sample_weight=weights.copy()), 1.0)
+    assert_equal(y.unsafe_get(0), -4)
+    assert_equal(weight_storage.unsafe_get(1), -1)
+
+    var fresh = clone(model)
+    assert_false(fresh.__sklearn_is_fitted__())
+    assert_false(Bool(fresh.cv_results_))
+    _ = fresh.fit(x, y, sample_weight=2.0)
+    assert_equal(fresh.alpha_, model.alpha_)
+    assert_equal(fresh.best_score_, model.best_score_)
+    _ = fresh.set_params(alphas=ScalarOrVector(3.0), store_cv_results=False).fit(x, y)
+    assert_equal(fresh.alpha_, 3.0)
+    assert_false(Bool(fresh.cv_results_))
+    assert_equal(model.cv_results_.value().shape, Shape(8, 1, 3))
+    var previous = fresh.predict(x)
+    with assert_raises(contains="ValueError"):
+        _ = fresh.fit(x, y, sample_weight=zeros[dtype](Shape(8)))
+    with assert_raises(contains="ValueError"):
+        _ = fresh.fit(x, y, sample_weight=zeros[dtype](Shape(8, 1)))
+    with assert_raises(contains="ValueError"):
+        _ = fresh.fit(x, zeros[DType.int32](Shape(7)))
+    with assert_raises(contains="ValueError"):
+        _ = fresh.predict(zeros[dtype](Shape(8, 2)))
+    _ = fresh.set_params(cv=LinearCV(3))
+    with assert_raises(contains="explicit folds"):
+        _ = fresh.fit(x, y)
+    assert_equal(fresh.predict(x).unsafe_get(0), previous.unsafe_get(0))
+    var params = model.get_params()
+    params.scoring = String("accuracy")
+    _ = fresh.set_params(params)
+    with assert_raises(contains="scoring overrides"):
+        _ = fresh.fit(x, y)
+    _ = fresh.set_params(model.get_params()).fit(x, y)
+    assert_true(Bool(fresh.cv_results_))
+
+
 def main() raises:
     check[DType.float32]()
     check[DType.float64]()
     check_callable[DType.float32]()
     check_callable[DType.float64]()
-    print("PASS: RidgeCV contracts in Float32 and Float64")
+    check_classifier[DType.float32]()
+    check_classifier[DType.float64]()
+    print("PASS: RidgeCV and RidgeClassifierCV contracts in Float32 and Float64")

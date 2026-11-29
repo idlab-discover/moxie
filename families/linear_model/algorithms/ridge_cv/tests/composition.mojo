@@ -3,7 +3,7 @@ from std.testing import assert_almost_equal, assert_equal, assert_false
 from numojo import Shape, zeros
 
 from moxie.base import clone
-from moxie.linear_model import LinearCV, RidgeCV
+from moxie.linear_model import LinearCV, RidgeCV, RidgeClassifierCV
 from moxie.linear_model._ridge import ScalarOrVector
 from moxie.pipeline import make_pipeline
 from moxie.preprocessing import StandardScaler
@@ -68,7 +68,29 @@ def check[dtype: DType]() raises:
     assert_equal(pipe.estimator.alpha_[Float64], 0.1)
 
 
+def check_classifier[dtype: DType]() raises:
+    var x = zeros[dtype](Shape(8, 1))
+    var y = zeros[DType.int64](Shape(8))
+    for i in range(8):
+        x.unsafe_set(i, Scalar[dtype](i) - 3.5)
+        y.unsafe_set(i, Int64(-7 if i < 4 else 3))
+    var pipe = make_pipeline(StandardScaler[dtype](), RidgeClassifierCV[dtype]())
+    var predicted = pipe.fit(x, y).predict(x)
+    assert_equal(predicted.unsafe_get(0), -7)
+    assert_equal(predicted.unsafe_get(7), 3)
+    assert_equal(pipe.score(x, y), 1.0)
+    var fresh = clone(pipe)
+    assert_false(fresh.__sklearn_is_fitted__())
+    var params = fresh.get_params()
+    params.estimator.alphas = ScalarOrVector(2.0)
+    _ = fresh.set_params(params).fit(x, y)
+    assert_equal(fresh.estimator.alpha_, 2.0)
+    assert_equal(fresh.score(x, y), 1.0)
+
+
 def main() raises:
     check[DType.float32]()
     check[DType.float64]()
-    print("PASS: StandardScaler and RidgeCV pipelines in both dtypes")
+    check_classifier[DType.float32]()
+    check_classifier[DType.float64]()
+    print("PASS: StandardScaler with RidgeCV and RidgeClassifierCV in both dtypes")

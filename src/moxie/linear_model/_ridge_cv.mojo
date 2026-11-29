@@ -5,7 +5,7 @@ at 4358542a1b (BSD-3-Clause, see the linear_model family license).
 """
 from std.math import isfinite
 from numojo import NDArray, Shape, full, zeros
-from moxie.base import Predictor, WeightedSupervisedEstimator
+from moxie.base import NumericClassifierClasses, Predictor, WeightedSupervisedEstimator
 from moxie.model_selection._classification_scoring import (
     NamedScorer,
     _regression_metrics,
@@ -18,7 +18,7 @@ from moxie.utils.validation import check_is_fitted
 from moxie._linear_linalg import svd
 from moxie._linear_linalg.symmetric import symmetric_eigh
 
-from ._base import LinearRegressor
+from ._base import LinearClassifier, LinearRegressor
 from ._contracts import PreparedData, validate_weights, validate_xy
 from ._linear_cv import LinearCV
 from ._linear_base import (
@@ -34,10 +34,12 @@ from ._linear_base import (
     public_coef,
     public_prediction,
     r2_score,
+    scalar_weights,
     set_intercept,
     transpose_product,
 )
-from ._ridge import Ridge, ScalarOrVector, _column, alpha_values, solve_ridge
+from ._ridge import Ridge, ScalarOrVector, _column, alpha_values, fit_classifier_targets, solve_ridge
+from ._ridge_labels import ClassWeight, LabelEncoding, accuracy
 
 
 trait RidgeCVScorer(Copyable, Deinitable):
@@ -565,3 +567,186 @@ struct RidgeCV[dtype: DType = DType.float64, Scorer: RidgeCVScorer = _NoRidgeCVS
 
     def score(self, X: Self.Input, y: Self.Target, sample_weight: Optional[Self.SampleWeight] = None) raises -> Float64:
         return r2_score(y, self.predict(X), sample_weight)
+
+
+@fieldwise_init
+struct RidgeClassifierCVParams(Copyable, Movable):
+    var alphas: ScalarOrVector
+    var fit_intercept: Bool
+    var scoring: Optional[String]
+    var cv: Optional[LinearCV]
+    var class_weight: Optional[ClassWeight]
+    var store_cv_results: Bool
+
+
+struct RidgeClassifierCV[
+    dtype: DType = DType.float64, label_dtype: DType = DType.int64,
+](Copyable, LinearClassifier, NumericClassifierClasses, WeightedSupervisedEstimator):
+    """Dense ridge classifier with efficient leave-one-out alpha selection."""
+
+    comptime Input = NDArray[Self.dtype]
+    comptime Target = NDArray[Self.label_dtype]
+    comptime Prediction = Self.Target
+    comptime Decision = Self.Input
+    comptime SampleWeight = Self.Input
+    comptime ClassLabelDType = Self.label_dtype
+    comptime Params = RidgeClassifierCVParams
+
+    var alphas: ScalarOrVector
+    var fit_intercept: Bool
+    var scoring: Optional[String]
+    var cv: Optional[LinearCV]
+    var class_weight: Optional[ClassWeight]
+    var store_cv_results: Bool
+    var alpha_: Float64
+    var best_score_: Float64
+    var cv_results_: Optional[Self.Input]
+    var classes_: Self.Target
+    var coef_: Self.Input
+    var intercept_: Self.Input
+    var n_features_in_: Int
+    var _encoding: Optional[LabelEncoding[Self.label_dtype]]
+
+    def __init__(
+        out self,
+        var alphas: ScalarOrVector = _default_alphas(),
+        *,
+        fit_intercept: Bool = True,
+        var scoring: Optional[String] = None,
+        var cv: Optional[LinearCV] = None,
+        var class_weight: Optional[ClassWeight] = None,
+        store_cv_results: Bool = False,
+    ) raises:
+        comptime assert Self.dtype == DType.float32 or Self.dtype == DType.float64
+        comptime assert Self.label_dtype.is_integral() or Self.label_dtype.is_floating_point()
+        self.alphas = alphas^
+        self.fit_intercept = fit_intercept
+        self.scoring = scoring^
+        self.cv = cv^
+        self.class_weight = class_weight^
+        self.store_cv_results = store_cv_results
+        self.alpha_ = 0
+        self.best_score_ = 0
+        self.cv_results_ = None
+        self.classes_ = zeros[Self.label_dtype](Shape(0))
+        self.coef_ = zeros[Self.dtype](Shape(0))
+        self.intercept_ = zeros[Self.dtype](Shape(0))
+        self.n_features_in_ = 0
+        self._encoding = None
+
+    def get_params(self, deep: Bool = True) raises -> Self.Params:
+        return Self.Params(
+            self.alphas.copy(), self.fit_intercept, self.scoring.copy(),
+            self.cv.copy(), self.class_weight.copy(), self.store_cv_results,
+        )
+
+    def set_params[origin: MutOrigin, params_origin: ImmOrigin](
+        ref[origin] self, ref[params_origin] params: Self.Params,
+    ) raises -> ref[self] Self:
+        self.alphas = params.alphas.copy()
+        self.fit_intercept = params.fit_intercept
+        self.scoring = params.scoring.copy()
+        self.cv = params.cv.copy()
+        self.class_weight = params.class_weight.copy()
+        self.store_cv_results = params.store_cv_results
+        return self
+
+    def set_params[origin: MutOrigin](
+        ref[origin] self,
+        *,
+        alphas: Optional[ScalarOrVector] = None,
+        fit_intercept: Optional[Bool] = None,
+        var scoring: Optional[String] = None,
+        var cv: Optional[LinearCV] = None,
+        var class_weight: Optional[ClassWeight] = None,
+        store_cv_results: Optional[Bool] = None,
+    ) raises -> ref[self] Self:
+        if alphas:
+            self.alphas = alphas.value().copy()
+        if fit_intercept:
+            self.fit_intercept = fit_intercept.value()
+        if scoring:
+            self.scoring = scoring^
+        if cv:
+            self.cv = cv^
+        if class_weight:
+            self.class_weight = class_weight^
+        if store_cv_results:
+            self.store_cv_results = store_cv_results.value()
+        return self
+
+    def __sklearn_clone__(self) raises -> Self:
+        var cloned = Self()
+        _ = cloned.set_params(self.get_params())
+        return cloned^
+
+    def __sklearn_is_fitted__(self) -> Bool:
+        return Bool(self._encoding)
+
+    def get_classes(self) raises -> Self.Target:
+        check_is_fitted(self)
+        return self.classes_.copy()
+
+    def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
+    ) raises -> ref[self] Self:
+        self._fit(X, y, None)
+        return self
+
+    def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin, weight_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
+        *, ref[weight_origin] sample_weight: Self.SampleWeight,
+    ) raises -> ref[self] Self:
+        self._fit(X, y, Optional(sample_weight.copy()))
+        return self
+
+    def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin, weight_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
+        *, ref[weight_origin] sample_weight: Float64,
+    ) raises -> ref[self] Self:
+        self._fit(X, y, Optional(scalar_weights(X, sample_weight)))
+        return self
+
+    def _fit(
+        mut self, X: Self.Input, y: Self.Target, weights: Optional[Self.SampleWeight],
+    ) raises:
+        if self.cv:
+            raise Error("NotImplementedError: RidgeClassifierCV explicit folds")
+        if self.scoring:
+            raise Error("NotImplementedError: RidgeClassifierCV scoring overrides")
+        # The classifier combines class weights in Float64 before the GCV solve.
+        var prepared = fit_classifier_targets[weight_dtype=DType.float64](
+            X, y, weights, self.class_weight, "RidgeClassifierCV",
+        )
+        var regression = RidgeCV[Self.dtype](
+            self.alphas.copy(), fit_intercept=self.fit_intercept, store_cv_results=self.store_cv_results,
+        )
+        regression._fit(X, prepared[1], Optional(prepared[2].copy()))
+
+        var classes = prepared[0].classes_array()
+        self.alpha_ = regression.alpha_[Float64]
+        self.best_score_ = regression.best_score_[Float64]
+        self.n_features_in_ = regression.n_features_in_
+        swap(self.cv_results_, regression.cv_results_)
+        self.classes_ = classes^
+        swap(self.coef_, regression.coef_)
+        swap(self.intercept_, regression.intercept_)
+        self._encoding = prepared[0].copy()
+
+    def _decision_matrix(self, X: Self.Input) raises -> Self.Decision:
+        check_is_fitted(self)
+        check_predict_input(X, self.n_features_in_, "RidgeClassifierCV")
+        return linear_decision(X, canonical_coef(self.coef_), self.intercept_)
+
+    def decision_function(self, X: Self.Input) raises -> Self.Decision:
+        var decision = self._decision_matrix(X)
+        return public_prediction(decision, decision.shape[1] == 1)
+
+    def predict(self, X: Self.Input) raises -> Self.Prediction:
+        var decision = self._decision_matrix(X)
+        return self._encoding.value().labels_from_decision(decision)
+
+    def score(
+        self, X: Self.Input, y: Self.Target, sample_weight: Optional[Self.SampleWeight] = None,
+    ) raises -> Float64:
+        return accuracy(y, self.predict(X), sample_weight)

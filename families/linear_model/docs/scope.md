@@ -48,8 +48,10 @@ coefficients and predictions, as does this pinned reference; LinearRegression
 preserves the target rank. Integer-valued numeric classifier labels only.
 
 [RidgeCV](../algorithms/ridge_cv/docs/api.md) supports dense leave-one-out
-selection and explicit folds with named or callable regression scorers. Unfinished
-dense work includes RidgeClassifierCV,
+selection and explicit folds with named or callable regression scorers.
+[RidgeClassifierCV](../algorithms/ridge_cv/docs/api.md#ridgeclassifiercv) supports
+weighted dense leave-one-out selection with default scoring. Unfinished dense work
+includes RidgeClassifierCV explicit folds and scoring overrides,
 multi-task paths, coordinate CV, SGD/Perceptron, the remaining
 [LogisticRegressionCV options](../algorithms/logistic_cv/docs/api.md) and other family algorithms. The residual and Gram coordinate engines are consumed by
 ElasticNet/Lasso (see algorithms/elastic_net/docs/scope.md). Smooth and SGD

@@ -132,6 +132,19 @@ trait PredictionAdapter(CVAdapter):
         ...
 
 
+trait RoutedPredictionAdapter(PredictionAdapter):
+    """Resolve named estimator fit metadata before prediction folds are fitted."""
+
+    comptime FitMetadataValue: Copyable & Deinitable
+
+    def route_fit_metadata(
+        self,
+        estimator: Self.Scorer.Estimator,
+        metadata: Dict[String, Self.FitMetadataValue],
+    ) raises -> Self.Scorer.Metadata:
+        ...
+
+
 trait _NativePredictionAdapter(DefaultCVAdapter):
     """Collect a predictor's native dense output without going through scoring."""
     comptime Prediction: Movable
@@ -818,6 +831,30 @@ def cross_val_predict[C: CrossValidator, //, A: PredictionAdapter](
 ) raises -> NDArray[A.PredictionDType] where conforms_to(A.Scorer.Metadata, Defaultable) and C.Input == Int and conforms_to(C.Input, Deinitable) and conforms_to(C.Target, Deinitable) and conforms_to(C.Splits, SplitCursor & Deinitable):
     return cross_val_predict[A](
         estimator, X, y, adapter, cv=cv, fit_metadata=A.Scorer.Metadata(),
+        split_target=split_target^, groups=groups, method=method,
+    )
+
+
+def cross_val_predict[A: RoutedPredictionAdapter & DefaultCVAdapter](
+    estimator: A.Scorer.Estimator, X: A.Scorer.Input, y: A.Scorer.Target,
+    adapter: A, *, metadata: Dict[String, A.FitMetadataValue],
+    cv: Optional[List[IndexSplit]] = None, method: String = "predict",
+) raises -> NDArray[A.PredictionDType]:
+    var weights = adapter.route_fit_metadata(estimator, metadata)
+    return cross_val_predict[A](
+        estimator, X, y, adapter, fit_metadata=weights, cv=cv, method=method,
+    )
+
+
+def cross_val_predict[C: CrossValidator, //, A: RoutedPredictionAdapter](
+    estimator: A.Scorer.Estimator, X: A.Scorer.Input, y: A.Scorer.Target,
+    adapter: A, *, cv: C, metadata: Dict[String, A.FitMetadataValue],
+    var split_target: Optional[C.Target] = None, groups: Optional[C.Groups] = None,
+    method: String = "predict",
+) raises -> NDArray[A.PredictionDType] where C.Input == Int and conforms_to(C.Input, Deinitable) and conforms_to(C.Target, Deinitable) and conforms_to(C.Splits, SplitCursor & Deinitable):
+    var weights = adapter.route_fit_metadata(estimator, metadata)
+    return cross_val_predict[A](
+        estimator, X, y, adapter, cv=cv, fit_metadata=weights,
         split_target=split_target^, groups=groups, method=method,
     )
 

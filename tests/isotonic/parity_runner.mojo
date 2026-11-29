@@ -209,38 +209,50 @@ def check_cv_predictions[dtype: DType](
     var adapter = ListAdapter()
     var folds = adapter.default_cv(x, y)
     folds.reverse()
-    var fit_weights = weights.copy()
+    var list_metadata = Dict[String, List[Scalar[dtype]]]()
     if weight_name != "":
         _ = model.set_fit_request(sample_weight=weight_name.copy())
         if weight_name != "sample_weight":
             _ = model.set_score_request(sample_weight="scoring")
-        var named = Dict[String, List[Scalar[dtype]]]()
-        named[weight_name] = weights.value().copy()
-        fit_weights = adapter.route_fit_metadata(model, named)
-    var list_prediction = cross_val_predict[ListAdapter](
-        model, x, y, adapter, folds, fit_weights,
+        list_metadata[weight_name] = weights.value().copy()
+    var list_prediction = (
+        cross_val_predict[ListAdapter](
+            model, x, y, adapter, cv=folds^, metadata=list_metadata,
+        )
+        if list_metadata else
+        cross_val_predict[ListAdapter](model, x, y, adapter, folds, weights)
     )
     assert_equal(list_prediction.ndim, 1, context)
     compare(list_prediction.tolist(), expected, context)
 
     var target = array(y, [len(y)])
+    var vector = array(x, [len(x)])
+    var column = array(x, [len(x), 1])
+    var dense_adapter = DenseAdapter()
     var dense_weights: Optional[NDArray[dtype]] = None
+    var dense_metadata = Dict[String, NDArray[dtype]]()
     if weights:
         ref values = weights.value()
         var dense = array(values, [len(values)])
         if weight_name != "":
-            var named = Dict[String, NDArray[dtype]]()
-            named[weight_name] = dense^
-            dense_weights = DenseAdapter().route_fit_metadata(model, named)
+            dense_metadata[weight_name] = dense^
         else:
             dense_weights = dense^
-    var vector_prediction = cross_val_predict[DenseAdapter](
-        model, array(x, [len(x)]), target, DenseAdapter(),
-        fit_metadata=dense_weights,
+    var vector_prediction = (
+        cross_val_predict[DenseAdapter](
+            model, vector, target, dense_adapter, metadata=dense_metadata,
+        )
+        if dense_metadata else
+        cross_val_predict[DenseAdapter](model, vector, target, dense_adapter, fit_metadata=dense_weights)
     )
-    var column_prediction = cross_val_predict[DenseAdapter](
-        model, array(x, [len(x), 1]), target, DenseAdapter(),
-        cv=KFold(), fit_metadata=dense_weights,
+    var column_prediction = (
+        cross_val_predict[DenseAdapter](
+            model, column, target, dense_adapter, cv=KFold(), metadata=dense_metadata,
+        )
+        if dense_metadata else
+        cross_val_predict[DenseAdapter](
+            model, column, target, dense_adapter, cv=KFold(), fit_metadata=dense_weights,
+        )
     )
     assert_equal(vector_prediction.ndim, 1, context)
     assert_equal(column_prediction.ndim, 1, context)

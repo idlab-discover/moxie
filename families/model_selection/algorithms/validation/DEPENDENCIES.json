@@ -436,6 +436,7 @@
             "CVAdapter": "moxie.model_selection._validation",
             "DefaultCVAdapter": "moxie.model_selection._validation",
             "PredictionAdapter": "moxie.model_selection._validation",
+            "RoutedPredictionAdapter": "moxie.model_selection._validation",
             "CVResult": "moxie.model_selection._validation",
             "validation_curve": "moxie.model_selection._validation",
             "learning_curve": "moxie.model_selection._validation",

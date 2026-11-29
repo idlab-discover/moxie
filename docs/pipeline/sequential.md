@@ -912,7 +912,11 @@ weight type must match the routing-capable steps. The ordinary
 or calls weighted unsupervised `fit` followed by `transform`. Prefix weights
 also work with a training-only final step such as `ClassicalMDS`.
 For `fit`, the terminal estimator receives its requested weight through
-`WeightedUnsupervisedEstimator.fit` when it supports that trait.
+`WeightedUnsupervisedEstimator.fit` when it supports that trait. A terminal
+transformer implementing `UnsupervisedFitWeightRouter`, such as IterativeImputer
+with a routing-capable regressor, can receive multiple requested aliases in
+the same call. This also works when the terminal transformer is inside a
+nested TransformerPipeline.
 The labeled and selected training methods can also use weighted terminal
 `fit`, followed by the corresponding projection method.
 An empty dictionary uses the ordinary training path.

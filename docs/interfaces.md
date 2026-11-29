@@ -186,6 +186,11 @@ other steps. The dictionary's value type must match the prefix's copyable
 `FitMetadataWeight` type. ColumnTransformer, its named-table adapter, and
 IterativeImputer with a routing-capable regressor implement this contract.
 
+A transformer whose ordinary unsupervised `fit` accepts the same requests
+can also implement `UnsupervisedFitWeightRouter`. When it is the terminal
+step, `TransformerPipeline.fit` forwards the validated dictionary to
+`fit_with_routed_weights`. IterativeImputer implements this capability.
+
 ## Transform copy requests
 
 `TransformCopyRequestProvider` extends `TransformerMixin` with an owned

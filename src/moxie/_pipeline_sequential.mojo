@@ -37,6 +37,7 @@ from moxie.metadata_routing import (
     PredictCopyRequestProvider,
     SampleWeightRequest, TransformCopyRequestProvider,
     TransformOutputCopyRequestProvider, TransformTableCopyRequestProvider,
+    UnsupervisedFitWeightRouter,
 )
 from moxie.utils.validation import check_is_fitted
 
@@ -2097,11 +2098,13 @@ trait _OptionalFitWeightRoutingPipeline(UnsupervisedEstimator):
     comptime RoutesFitTransformWeight: Bool
     comptime ProjectionFitMetadataWeight: AnyType
     comptime RoutesProjectionFitWeight: Bool
+    comptime TerminalFitMetadataWeight: AnyType
+    comptime RoutesTerminalFitWeight: Bool
 
     def _append_training_weight_requests(self, mut requests: List[SampleWeightRequest]):
         ...
 
-    def _resolve_training_weights[projection: Bool, W: Copyable & Deinitable](
+    def _resolve_training_weights[projection: Bool, W: Copyable & Deinitable, terminal_fit: Bool = False](
         self, metadata: Dict[String, W], mut used: Set[String],
         mut keys: List[Optional[String]],
     ) raises -> Bool:
@@ -2182,25 +2185,34 @@ trait _OptionalRoutedTrainingLabeledOutput(LabeledTransformer):
         ...
 
 
-comptime _OptionalStepFitWeight[E: BaseEstimator, projection: Bool = False] = (
-    (E.ProjectionFitMetadataWeight if projection else E.FitMetadataWeight)
-    if conforms_to(E, _OptionalFitWeightRoutingPipeline) else (
-        E.FitMetadataWeight if not projection and conforms_to(E, FitTransformWeightRouter & UnsupervisedEstimator) else (
-            E.FitTransformWeight if not projection and conforms_to(E, WeightedFitTransformer) else (
-                E.FitWeight if conforms_to(E, WeightedUnsupervisedEstimator)
-                and (projection or conforms_to(E, TransformerMixin)) else Int
-            )
-        )
-    )
+comptime _RoutesOptionalStepRouter[E: BaseEstimator, projection: Bool, terminal_fit: Bool] = (
+    (terminal_fit and conforms_to(E, UnsupervisedFitWeightRouter))
+    or (not projection and conforms_to(E, FitTransformWeightRouter & UnsupervisedEstimator))
 )
-comptime _RoutesOptionalFitWeight[E: BaseEstimator, projection: Bool = False] = (
-    (E.RoutesProjectionFitWeight if projection else E.RoutesFitTransformWeight)
-    if conforms_to(E, _OptionalFitWeightRoutingPipeline) else (
-        (not projection and conforms_to(E, FitTransformWeightRouter & UnsupervisedEstimator)) or (
-            conforms_to(E, FitMetadataRequestProvider) and (
-                (conforms_to(E, WeightedUnsupervisedEstimator) and (projection or conforms_to(E, TransformerMixin)))
-                or (not projection and conforms_to(E, WeightedFitTransformer))
-            )
+
+comptime _OptionalStepFitWeight[
+    E: BaseEstimator, projection: Bool = False, terminal_fit: Bool = False,
+] = (
+    E.TerminalFitMetadataWeight if terminal_fit and conforms_to(E, _OptionalFitWeightRoutingPipeline)
+    else E.ProjectionFitMetadataWeight if projection and conforms_to(E, _OptionalFitWeightRoutingPipeline)
+    else E.FitMetadataWeight if conforms_to(E, _OptionalFitWeightRoutingPipeline)
+    else E.FitMetadataWeight if _RoutesOptionalStepRouter[E, projection, terminal_fit]
+        and conforms_to(E, FitTransformWeightRouter & UnsupervisedEstimator)
+    else E.FitTransformWeight if not projection and conforms_to(E, WeightedFitTransformer)
+    else E.FitWeight if conforms_to(E, WeightedUnsupervisedEstimator)
+        and (projection or conforms_to(E, TransformerMixin))
+    else Int
+)
+comptime _RoutesOptionalFitWeight[
+    E: BaseEstimator, projection: Bool = False, terminal_fit: Bool = False,
+] = (
+    E.RoutesTerminalFitWeight if terminal_fit and conforms_to(E, _OptionalFitWeightRoutingPipeline)
+    else E.RoutesProjectionFitWeight if projection and conforms_to(E, _OptionalFitWeightRoutingPipeline)
+    else E.RoutesFitTransformWeight if conforms_to(E, _OptionalFitWeightRoutingPipeline)
+    else _RoutesOptionalStepRouter[E, projection, terminal_fit] or (
+        conforms_to(E, FitMetadataRequestProvider) and (
+            (conforms_to(E, WeightedUnsupervisedEstimator) and (projection or conforms_to(E, TransformerMixin)))
+            or (not projection and conforms_to(E, WeightedFitTransformer))
         )
     )
 )
@@ -2219,14 +2231,16 @@ def _append_optional_step_weight_requests[E: BaseEstimator](
 
 
 def _resolve_optional_step_weights[
-    E: BaseEstimator, projection: Bool, W: Copyable & Deinitable,
+    E: BaseEstimator, projection: Bool, W: Copyable & Deinitable, terminal_fit: Bool = False,
 ](
     step: E, metadata: Dict[String, W], mut used: Set[String],
     mut keys: List[Optional[String]],
 ) raises -> Bool:
     comptime if conforms_to(E, _OptionalFitWeightRoutingPipeline):
-        return step._resolve_training_weights[projection, W](metadata, used, keys)
-    elif not projection and conforms_to(E, FitTransformWeightRouter & UnsupervisedEstimator):
+        return step._resolve_training_weights[projection, W, terminal_fit](metadata, used, keys)
+    elif _RoutesOptionalStepRouter[E, projection, terminal_fit] and conforms_to(
+        E, FitTransformWeightRouter & UnsupervisedEstimator
+    ):
         var child_keys = List[Optional[String]]()
         var unset = False
         var requested: Optional[String] = None
@@ -2237,6 +2251,9 @@ def _resolve_optional_step_weights[
             if key:
                 requested = key^
         # The router consumes the validated dictionary and takes one slot in the caller's plan.
+        comptime if terminal_fit and W != E.FitMetadataWeight:
+            if requested:
+                raise Error("TypeError: Pipeline.fit requires matching sample-weight types")
         keys.append(requested^)
         return unset
     elif _RoutesOptionalFitWeight[E, projection] and conforms_to(E, FitMetadataRequestProvider):
@@ -2441,7 +2458,8 @@ struct TransformerPipeline[
     _TrainingCopyRouter where (conforms_to(E, FitTransformer) or conforms_to(E, TransformerMixin))
         and (_RoutesTrainingCopy[P] or _RoutesTrainingCopy[E]),
     _OptionalFitWeightRoutingPipeline where (
-        _RoutesOptionalFitWeight[P] or _RoutesOptionalFitWeight[E] or _RoutesOptionalFitWeight[E, True]
+        _RoutesOptionalFitWeight[P] or _RoutesOptionalFitWeight[E]
+        or _RoutesOptionalFitWeight[E, True] or _RoutesOptionalFitWeight[E, True, True]
     ),
     _OptionalRoutedFitTransformer where (conforms_to(E, FitTransformer) or conforms_to(E, TransformerMixin)) and (
         _RoutesOptionalFitWeight[P] or _RoutesOptionalFitWeight[E] or _RoutesOptionalFitWeight[E, True]
@@ -2490,6 +2508,13 @@ struct TransformerPipeline[
     comptime ProjectionFitMetadataWeight = (
         _OptionalStepFitWeight[Self.P] if _RoutesOptionalFitWeight[Self.P]
         else _OptionalStepFitWeight[Self.E, True]
+    )
+    comptime RoutesTerminalFitWeight = (
+        _RoutesOptionalFitWeight[Self.P] or _RoutesOptionalFitWeight[Self.E, True, True]
+    )
+    comptime TerminalFitMetadataWeight = (
+        _OptionalStepFitWeight[Self.P] if _RoutesOptionalFitWeight[Self.P]
+        else _OptionalStepFitWeight[Self.E, True, True]
     )
     comptime Input = Self.P.Input
     comptime Target = Self.E.Target
@@ -2638,16 +2663,18 @@ struct TransformerPipeline[
         ref[x_origin] X: Self.Input,
         y: Optional[Self.Target] = None,
         *,
-        metadata: Dict[String, Self.ProjectionFitMetadataWeight],
+        metadata: Dict[String, Self.TerminalFitMetadataWeight],
     ) raises -> ref[self] Self where conforms_to(
         Self, _OptionalFitWeightRoutingPipeline
-    ) and Self.RoutesProjectionFitWeight and conforms_to(
-        Self.ProjectionFitMetadataWeight, Copyable & Deinitable
+    ) and Self.RoutesTerminalFitWeight and conforms_to(
+        Self.TerminalFitMetadataWeight, Copyable & Deinitable
     ):
         """Fit with sample weights requested by the prefixes and terminal fit."""
         if len(metadata) == 0:
             return self.fit(X, y)
-        var keys = self._training_weight_keys[True, Self.ProjectionFitMetadataWeight](metadata, "fit")
+        var keys = self._training_weight_keys[True, Self.TerminalFitMetadataWeight, terminal_fit=True](
+            metadata, "fit",
+        )
         var index = 0
         self._fit_optional_routed(X, y, metadata, keys, index)
         return self
@@ -2712,6 +2739,14 @@ struct TransformerPipeline[
             ref final_input = rebind[Self.E.Input](transformed)
             comptime if conforms_to(Self.E, _OptionalFitWeightRoutingPipeline):
                 self.estimator._fit_optional_routed(final_input, y, metadata, keys, index)
+            elif conforms_to(Self.E, UnsupervisedFitWeightRouter):
+                comptime if W == Self.E.FitMetadataWeight:
+                    if keys[index]:
+                        self.estimator.fit_with_routed_weights(
+                            final_input, rebind[Optional[Self.E.Target]](y), metadata,
+                        )
+                        return
+                _ = self.estimator.fit(final_input, y)
             else:
                 if not _fit_optional_weighted_step(self.estimator, final_input, metadata, keys[index]):
                     _ = self.estimator.fit(final_input, y)
@@ -2914,13 +2949,13 @@ struct TransformerPipeline[
         else:
             comptime assert False, "pipeline needs copyable targets and destructible intermediate values"
 
-    def _training_weight_keys[projection: Bool, W: Copyable & Deinitable](
+    def _training_weight_keys[projection: Bool, W: Copyable & Deinitable, terminal_fit: Bool = False](
         self, metadata: Dict[String, W], method: String,
     ) raises -> List[Optional[String]]:
         var used = Set[String]()
         # Keep one slot per leaf, in the order the training calls visit them.
         var keys = List[Optional[String]]()
-        var unset = self._resolve_training_weights[projection, W](metadata, used, keys)
+        var unset = self._resolve_training_weights[projection, W, terminal_fit](metadata, used, keys)
         _validate_training_weight_keys(method, len(metadata), len(used), unset)
         return keys^
 
@@ -2928,7 +2963,7 @@ struct TransformerPipeline[
         _append_optional_step_weight_requests(self.transformer, requests)
         _append_optional_step_weight_requests(self.estimator, requests)
 
-    def _resolve_training_weights[projection: Bool, W: Copyable & Deinitable](
+    def _resolve_training_weights[projection: Bool, W: Copyable & Deinitable, terminal_fit: Bool = False](
         self, metadata: Dict[String, W], mut used: Set[String],
         mut keys: List[Optional[String]],
     ) raises -> Bool:
@@ -2936,7 +2971,7 @@ struct TransformerPipeline[
         var prefix_unset = _resolve_optional_step_weights[Self.P, False, W](
             self.transformer, metadata, used, keys,
         )
-        var final_unset = _resolve_optional_step_weights[Self.E, projection, W](
+        var final_unset = _resolve_optional_step_weights[Self.E, projection, W, terminal_fit](
             self.estimator, metadata, used, keys,
         )
         return prefix_unset or final_unset

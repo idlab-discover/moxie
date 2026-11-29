@@ -9,7 +9,7 @@ from moxie.metadata_routing import (
     FitMetadataRequestProvider, FitScoreMetadataRequest, FitScoreMetadataRequestProvider,
     SampleWeightRequest, SampleWeightUpdate,
 )
-from moxie.pipeline import Pipeline, make_pipeline
+from moxie.pipeline import Pipeline, TransformerPipeline, make_pipeline
 from moxie.preprocessing import StandardScaler
 
 
@@ -294,12 +294,60 @@ def check_parent[nested: Bool]() raises:
     assert_equal(model.predict(X).unsafe_get(0), 30)
 
 
+def check_terminal_fit() raises:
+    comptime Leaf = RecordingRegressor[DType.float64, False]
+    var X = nm.array[DType.float64]([1, 1, 10, -99, 3, 1, 5, 1], [4, 2])
+    var weights = nm.array[DType.float64]([5, 1, 1, 8], [4])
+    var request = SampleWeightRequest()
+    request.set("training_weights")
+    var imputer = IterativeImputer[DType.float64, Leaf](
+        Leaf(request), max_iter=1, skip_complete=True, random_state=0,
+        missing_values=MissingValue[DType.float64](-99),
+    )
+    var scaler = StandardScaler(with_mean=False, with_std=False)
+    _ = scaler.set_fit_request(sample_weight="scaling_weights")
+    var direct = TransformerPipeline(scaler^, imputer^)
+    var nested = TransformerPipeline(
+        StandardScaler(with_mean=False, with_std=False), clone(direct),
+        transformer_name="outer_scaler", estimator_name="inner",
+    )
+    var metadata = {"training_weights": weights.view(), "scaling_weights": weights.view()}
+    var invalid = metadata.copy()
+    invalid["extra"] = weights.view()
+    with assert_raises(contains="Pipeline.fit got unexpected metadata keys"):
+        _ = direct.fit(X, metadata=invalid)
+    with assert_raises(contains="Pipeline.fit got unexpected metadata keys"):
+        _ = nested.fit(X, metadata=invalid)
+    assert_false(direct.transformer.__sklearn_is_fitted__())
+    assert_false(nested.transformer.__sklearn_is_fitted__())
+    assert_false(direct.__sklearn_is_fitted__())
+    assert_false(nested.__sklearn_is_fitted__())
+
+    _ = direct.fit(X, metadata=metadata)
+    _ = nested.fit(X, metadata=metadata)
+    var direct_replay = direct.transform(X)
+    var nested_replay = nested.transform(X)
+    assert_equal(direct_replay.unsafe_get(3), 13)
+    assert_equal(nested_replay.unsafe_get(3), 13)
+    for i in range(direct_replay.size):
+        print(direct_replay.unsafe_get(i))
+    for i in range(nested_replay.size):
+        print(nested_replay.unsafe_get(i))
+
+    var prefix_only = {"scaling_weights": weights.view()}
+    _ = direct.fit(X, metadata=prefix_only)
+    _ = nested.fit(X, metadata=prefix_only)
+    assert_equal(direct.transform(X).unsafe_get(3), -1)
+    assert_equal(nested.transform(X).unsafe_get(3), -1)
+
+
 def main() raises:
     check[DType.float32, False]()
     check[DType.float64, True]()
     check_nested()
     check_parent[False]()
     check_parent[True]()
+    check_terminal_fit()
     var model = IterativeImputer(max_iter=0)
     assert_false(Bool(model.get_metadata_routing()))
     var X = nm.ones[DType.float64](nm.Shape(2, 2))

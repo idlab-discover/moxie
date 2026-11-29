@@ -302,7 +302,8 @@ calibrator's base estimator. Each schema accepts fitted and unfitted models.
 | Default LinearSVC or `adapt_classifier(LinearSVC(...))` | `CalibratedClassifierCVSchema` |
 | `adapt_classifier(SVC(...))` | `CalibratedSVCClassifierCVSchema` |
 | `adapt_classifier(GaussianNB(...))` | `CalibratedGaussianNBClassifierCVSchema` |
-| `adapt_classifier(FrozenEstimator(GaussianNB(...)))` | `CalibratedFrozenGaussianNBClassifierCVSchema` |
+| `adapt_classifier(FrozenEstimator(GaussianNB(...)))` with Float64 features | `CalibratedFrozenGaussianNBClassifierCVSchema` |
+| `adapt_classifier(FrozenEstimator(GaussianNB[dtype=DType.float32](...)))` | `CalibratedFrozenGaussianNBFloat32ClassifierCVSchema` |
 | `adapt_classifier(MultinomialNB(...))` | `CalibratedMultinomialNBClassifierCVSchema` |
 | `adapt_classifier(FrozenEstimator(MultinomialNB(...)))` | `CalibratedFrozenMultinomialNBClassifierCVSchema` |
 | `adapt_classifier(ComplementNB(...))` | `CalibratedComplementNBClassifierCVSchema` |
@@ -332,8 +333,9 @@ The experimental schema stores current constructor settings, learned class
 order and feature count, and every fitted estimator and calibrator for the
 sigmoid, isotonic and temperature methods. Loading reconstructs independent
 fitted state without refitting. Parameters changed after fit apply to the next
-fit. Each schema requires the matching built-in adapter with its default
-feature dtype and label type because custom class readers have no
+fit. Use the matching built-in adapter and its default label type. The frozen
+Float32 GaussianNB schema preserves Float32 learned statistics and uses the
+calibrator's Float64 response boundary. Custom class readers have no
 representation in the file. The LDA and QDA schemas require
 `covariance_estimator=None`. For CategoricalNB, use `min_categories` for a
 scalar minimum and `min_categories_values=List[Int]([4, 3, 5])` for
@@ -369,10 +371,10 @@ probabilities. SVC, GaussianNB, MultinomialNB, ComplementNB, BernoulliNB,
 CategoricalNB, LDA and QDA cases exercise native round trips for all three
 calibration methods in ensemble and pooled modes. The weighted ComplementNB
 cases use `norm=True`.
-Frozen Naive Bayes, LDA and QDA round trips cover binary and multiclass
-classification, all three methods, automatic pooled calibration and explicit
-ensembles with sample weights. The weighted BernoulliNB cases use a nondefault
-binarization threshold.
+Frozen Naive Bayes (including Float32 GaussianNB), LDA and QDA round trips
+cover binary and multiclass classification, all three methods, automatic pooled
+calibration and explicit ensembles with sample weights. The weighted
+BernoulliNB cases use a nondefault binarization threshold.
 The weighted CategoricalNB cases use per-feature category minima and query
 categories reserved by those minima that were absent during training.
 Restored probabilities match the original Mojo outputs exactly. Against

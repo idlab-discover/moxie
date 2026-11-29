@@ -3,7 +3,8 @@ import numojo as nm
 from std.utils import Variant
 from moxie._feature_metadata import FeatureNamesOut
 from moxie._labels import StringTarget
-from moxie.base import FitTransformer
+from moxie.base import ConfigurableTransformOutput, FitTransformer, LabeledTransformer
+from moxie.compose._table import ColumnTable
 from moxie.warnings import FitWarning
 from moxie.feature_selection._base import UnsupervisedSelector
 from moxie.feature_selection._selection import SelectionState, SupportResult
@@ -116,6 +117,14 @@ def _k_best_warnings(mode: String, parameter: SelectionParameter, width: Int) ->
     return warnings^
 
 
+def _set_table_output(transform: Optional[String], mut table_output: Bool) raises:
+    if transform:
+        ref mode = transform.value()
+        if mode != "default" and mode != "table":
+            raise Error("ValueError: univariate selector output must be 'default' or 'table'")
+        table_output = mode == "table"
+
+
 @fieldwise_init
 struct SelectorParams[S: ConfiguredScorer & Deinitable](Copyable, Movable):
     var score_func: Self.S
@@ -161,6 +170,18 @@ struct _FilterState[dt: DType](Copyable, Movable):
         selected.commit(policy.select(result), self.names)
         return selected^
 
+    def check_table_names[dtype: DType](self, X: ColumnTable[dtype]) raises:
+        self.selection.check()
+        if len(self.names) != 0 and X.schema().names != self.names:
+            raise Error("ValueError: feature names must match feature_names_in_ in order")
+
+    def transform_table[dtype: DType](
+        self, X: nm.NDArray[dtype], policy: UnivariatePolicy[Self.dt],
+    ) raises -> ColumnTable[dtype]:
+        _validate_x(X)
+        var selection = self.selected(policy)
+        return ColumnTable[dtype](selection.transform(X), selection.get_feature_names_out())
+
     def feature_names_out(
         self,
         policy: UnivariatePolicy[Self.dt],
@@ -175,28 +196,39 @@ struct _FilterState[dt: DType](Copyable, Movable):
 
 struct SelectKBest[S: ConfiguredScorer & Deinitable = BuiltinScorer[DType.float64]](
     UnsupervisedSelector, FitTransformer, Copyable, FeatureNamesOut,
+    LabeledTransformer, ConfigurableTransformOutput,
 ):
     comptime Input = nm.NDArray[Self.S.dtype]
     comptime Target = Self.S.Target
     comptime Transformed = Self.Input
+    comptime LabeledOutput = ColumnTable[Self.S.dtype]
+    comptime TransformOutput = Variant[Self.Transformed, Self.LabeledOutput]
     comptime Support = SupportResult
     comptime Params = SelectorParams[Self.S]
     var score_func: Self.S
     var k: SelectionParameter
     var fit_warnings: List[FitWarning]
     var _state: _FilterState[Self.S.score_dtype]
+    var _table_output: Bool
 
     def __init__(out self, var score_func: Self.S = Self.S(), *, k: SelectionParameter = SelectionParameter(10)):
         self.score_func = score_func^
         self.k = k.copy()
         self.fit_warnings = List[FitWarning]()
         self._state = _FilterState[Self.S.score_dtype]()
+        self._table_output = False
 
     def _policy(self) raises -> UnivariatePolicy[Self.S.score_dtype]:
         return _policy[Self.S.score_dtype]("k_best", self.k.copy())
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Self.Input, y: Optional[Self.Target] = None) raises -> ref[self] Self:
         self.fit_named(X, y, List[String]())
+        return self
+
+    def fit[origin: MutOrigin](
+        ref[origin] self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+    ) raises -> ref[self] Self:
+        self.fit_named(X.values(), y, X.schema().names)
         return self
 
     def fit_named(mut self, X: Self.Input, y: Optional[Self.Target], names: List[String]) raises:
@@ -220,6 +252,52 @@ struct SelectKBest[S: ConfiguredScorer & Deinitable = BuiltinScorer[DType.float6
     def fit_transform(mut self, X: Self.Input, y: Optional[Self.Target] = None) raises -> Self.Transformed:
         _ = self.fit(X, y)
         return self.transform(X)
+
+    def set_output[origin: MutOrigin](
+        ref[origin] self, *, transform: Optional[String] = None,
+    ) raises -> ref[self] Self:
+        _set_table_output(transform, self._table_output)
+        return self
+
+    def transform_table(self, X: Self.Input) raises -> Self.LabeledOutput:
+        return self._state.transform_table(X, self._policy())
+
+    def transform_table(self, X: Self.LabeledOutput) raises -> Self.LabeledOutput:
+        self._state.check_table_names(X)
+        return self.transform_table(X.values())
+
+    def fit_transform_table(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> Self.LabeledOutput:
+        _ = self.fit(X, y)
+        return self.transform_table(X)
+
+    def fit_transform_table(
+        mut self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+    ) raises -> Self.LabeledOutput:
+        _ = self.fit(X, y)
+        return self.transform_table(X.values())
+
+    def transform_output(self, X: Self.Input) raises -> Self.TransformOutput:
+        if self._table_output:
+            return Self.TransformOutput(self.transform_table(X))
+        return Self.TransformOutput(self.transform(X))
+
+    def transform_output(self, X: Self.LabeledOutput) raises -> Self.TransformOutput:
+        self._state.check_table_names(X)
+        return self.transform_output(X.values())
+
+    def fit_transform_output(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> Self.TransformOutput:
+        _ = self.fit(X, y)
+        return self.transform_output(X)
+
+    def fit_transform_output(
+        mut self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+    ) raises -> Self.TransformOutput:
+        _ = self.fit(X, y)
+        return self.transform_output(X.values())
 
     def get_feature_names_out(self, input_features: List[String]) raises -> List[String]:
         return self._state.selected(self._policy()).get_feature_names_out(input_features)
@@ -263,35 +341,48 @@ struct SelectKBest[S: ConfiguredScorer & Deinitable = BuiltinScorer[DType.float6
         return self
 
     def __sklearn_clone__(self) raises -> Self:
-        return Self(self.score_func.clone_config(), k=self.k.copy())
+        var cloned = Self(self.score_func.clone_config(), k=self.k.copy())
+        cloned._table_output = self._table_output
+        return cloned^
 
     def __sklearn_is_fitted__(self) -> Bool:
         return self._state.selection.is_fitted()
 
 struct SelectPercentile[S: ConfiguredScorer & Deinitable = BuiltinScorer[DType.float64]](
     UnsupervisedSelector, FitTransformer, Copyable, FeatureNamesOut,
+    LabeledTransformer, ConfigurableTransformOutput,
 ):
     comptime Input = nm.NDArray[Self.S.dtype]
     comptime Target = Self.S.Target
     comptime Transformed = Self.Input
+    comptime LabeledOutput = ColumnTable[Self.S.dtype]
+    comptime TransformOutput = Variant[Self.Transformed, Self.LabeledOutput]
     comptime Support = SupportResult
     comptime Params = SelectorParams[Self.S]
     var score_func: Self.S
     var percentile: Float64
     var fit_warnings: List[FitWarning]
     var _state: _FilterState[Self.S.score_dtype]
+    var _table_output: Bool
 
     def __init__(out self, var score_func: Self.S = Self.S(), *, percentile: Float64 = 10):
         self.score_func = score_func^
         self.percentile = percentile
         self.fit_warnings = List[FitWarning]()
         self._state = _FilterState[Self.S.score_dtype]()
+        self._table_output = False
 
     def _policy(self) raises -> UnivariatePolicy[Self.S.score_dtype]:
         return _policy[Self.S.score_dtype]("percentile", SelectionParameter(self.percentile))
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Self.Input, y: Optional[Self.Target] = None) raises -> ref[self] Self:
         self.fit_named(X, y, List[String]())
+        return self
+
+    def fit[origin: MutOrigin](
+        ref[origin] self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+    ) raises -> ref[self] Self:
+        self.fit_named(X.values(), y, X.schema().names)
         return self
 
     def fit_named(mut self, X: Self.Input, y: Optional[Self.Target], names: List[String]) raises:
@@ -314,6 +405,52 @@ struct SelectPercentile[S: ConfiguredScorer & Deinitable = BuiltinScorer[DType.f
     def fit_transform(mut self, X: Self.Input, y: Optional[Self.Target] = None) raises -> Self.Transformed:
         _ = self.fit(X, y)
         return self.transform(X)
+
+    def set_output[origin: MutOrigin](
+        ref[origin] self, *, transform: Optional[String] = None,
+    ) raises -> ref[self] Self:
+        _set_table_output(transform, self._table_output)
+        return self
+
+    def transform_table(self, X: Self.Input) raises -> Self.LabeledOutput:
+        return self._state.transform_table(X, self._policy())
+
+    def transform_table(self, X: Self.LabeledOutput) raises -> Self.LabeledOutput:
+        self._state.check_table_names(X)
+        return self.transform_table(X.values())
+
+    def fit_transform_table(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> Self.LabeledOutput:
+        _ = self.fit(X, y)
+        return self.transform_table(X)
+
+    def fit_transform_table(
+        mut self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+    ) raises -> Self.LabeledOutput:
+        _ = self.fit(X, y)
+        return self.transform_table(X.values())
+
+    def transform_output(self, X: Self.Input) raises -> Self.TransformOutput:
+        if self._table_output:
+            return Self.TransformOutput(self.transform_table(X))
+        return Self.TransformOutput(self.transform(X))
+
+    def transform_output(self, X: Self.LabeledOutput) raises -> Self.TransformOutput:
+        self._state.check_table_names(X)
+        return self.transform_output(X.values())
+
+    def fit_transform_output(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> Self.TransformOutput:
+        _ = self.fit(X, y)
+        return self.transform_output(X)
+
+    def fit_transform_output(
+        mut self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+    ) raises -> Self.TransformOutput:
+        _ = self.fit(X, y)
+        return self.transform_output(X.values())
 
     def get_feature_names_out(self, input_features: List[String]) raises -> List[String]:
         return self._state.selected(self._policy()).get_feature_names_out(input_features)
@@ -357,35 +494,48 @@ struct SelectPercentile[S: ConfiguredScorer & Deinitable = BuiltinScorer[DType.f
         return self
 
     def __sklearn_clone__(self) raises -> Self:
-        return Self(self.score_func.clone_config(), percentile=self.percentile)
+        var cloned = Self(self.score_func.clone_config(), percentile=self.percentile)
+        cloned._table_output = self._table_output
+        return cloned^
 
     def __sklearn_is_fitted__(self) -> Bool:
         return self._state.selection.is_fitted()
 
 struct SelectFpr[S: ConfiguredScorer & Deinitable = BuiltinScorer[DType.float64]](
     UnsupervisedSelector, FitTransformer, Copyable, FeatureNamesOut,
+    LabeledTransformer, ConfigurableTransformOutput,
 ):
     comptime Input = nm.NDArray[Self.S.dtype]
     comptime Target = Self.S.Target
     comptime Transformed = Self.Input
+    comptime LabeledOutput = ColumnTable[Self.S.dtype]
+    comptime TransformOutput = Variant[Self.Transformed, Self.LabeledOutput]
     comptime Support = SupportResult
     comptime Params = SelectorParams[Self.S]
     var score_func: Self.S
     var alpha: Float64
     var fit_warnings: List[FitWarning]
     var _state: _FilterState[Self.S.score_dtype]
+    var _table_output: Bool
 
     def __init__(out self, var score_func: Self.S = Self.S(), *, alpha: Float64 = 0.05):
         self.score_func = score_func^
         self.alpha = alpha
         self.fit_warnings = List[FitWarning]()
         self._state = _FilterState[Self.S.score_dtype]()
+        self._table_output = False
 
     def _policy(self) raises -> UnivariatePolicy[Self.S.score_dtype]:
         return _policy[Self.S.score_dtype]("fpr", SelectionParameter(self.alpha))
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Self.Input, y: Optional[Self.Target] = None) raises -> ref[self] Self:
         self.fit_named(X, y, List[String]())
+        return self
+
+    def fit[origin: MutOrigin](
+        ref[origin] self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+    ) raises -> ref[self] Self:
+        self.fit_named(X.values(), y, X.schema().names)
         return self
 
     def fit_named(mut self, X: Self.Input, y: Optional[Self.Target], names: List[String]) raises:
@@ -408,6 +558,52 @@ struct SelectFpr[S: ConfiguredScorer & Deinitable = BuiltinScorer[DType.float64]
     def fit_transform(mut self, X: Self.Input, y: Optional[Self.Target] = None) raises -> Self.Transformed:
         _ = self.fit(X, y)
         return self.transform(X)
+
+    def set_output[origin: MutOrigin](
+        ref[origin] self, *, transform: Optional[String] = None,
+    ) raises -> ref[self] Self:
+        _set_table_output(transform, self._table_output)
+        return self
+
+    def transform_table(self, X: Self.Input) raises -> Self.LabeledOutput:
+        return self._state.transform_table(X, self._policy())
+
+    def transform_table(self, X: Self.LabeledOutput) raises -> Self.LabeledOutput:
+        self._state.check_table_names(X)
+        return self.transform_table(X.values())
+
+    def fit_transform_table(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> Self.LabeledOutput:
+        _ = self.fit(X, y)
+        return self.transform_table(X)
+
+    def fit_transform_table(
+        mut self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+    ) raises -> Self.LabeledOutput:
+        _ = self.fit(X, y)
+        return self.transform_table(X.values())
+
+    def transform_output(self, X: Self.Input) raises -> Self.TransformOutput:
+        if self._table_output:
+            return Self.TransformOutput(self.transform_table(X))
+        return Self.TransformOutput(self.transform(X))
+
+    def transform_output(self, X: Self.LabeledOutput) raises -> Self.TransformOutput:
+        self._state.check_table_names(X)
+        return self.transform_output(X.values())
+
+    def fit_transform_output(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> Self.TransformOutput:
+        _ = self.fit(X, y)
+        return self.transform_output(X)
+
+    def fit_transform_output(
+        mut self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+    ) raises -> Self.TransformOutput:
+        _ = self.fit(X, y)
+        return self.transform_output(X.values())
 
     def get_feature_names_out(self, input_features: List[String]) raises -> List[String]:
         return self._state.selected(self._policy()).get_feature_names_out(input_features)
@@ -451,35 +647,48 @@ struct SelectFpr[S: ConfiguredScorer & Deinitable = BuiltinScorer[DType.float64]
         return self
 
     def __sklearn_clone__(self) raises -> Self:
-        return Self(self.score_func.clone_config(), alpha=self.alpha)
+        var cloned = Self(self.score_func.clone_config(), alpha=self.alpha)
+        cloned._table_output = self._table_output
+        return cloned^
 
     def __sklearn_is_fitted__(self) -> Bool:
         return self._state.selection.is_fitted()
 
 struct SelectFdr[S: ConfiguredScorer & Deinitable = BuiltinScorer[DType.float64]](
     UnsupervisedSelector, FitTransformer, Copyable, FeatureNamesOut,
+    LabeledTransformer, ConfigurableTransformOutput,
 ):
     comptime Input = nm.NDArray[Self.S.dtype]
     comptime Target = Self.S.Target
     comptime Transformed = Self.Input
+    comptime LabeledOutput = ColumnTable[Self.S.dtype]
+    comptime TransformOutput = Variant[Self.Transformed, Self.LabeledOutput]
     comptime Support = SupportResult
     comptime Params = SelectorParams[Self.S]
     var score_func: Self.S
     var alpha: Float64
     var fit_warnings: List[FitWarning]
     var _state: _FilterState[Self.S.score_dtype]
+    var _table_output: Bool
 
     def __init__(out self, var score_func: Self.S = Self.S(), *, alpha: Float64 = 0.05):
         self.score_func = score_func^
         self.alpha = alpha
         self.fit_warnings = List[FitWarning]()
         self._state = _FilterState[Self.S.score_dtype]()
+        self._table_output = False
 
     def _policy(self) raises -> UnivariatePolicy[Self.S.score_dtype]:
         return _policy[Self.S.score_dtype]("fdr", SelectionParameter(self.alpha))
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Self.Input, y: Optional[Self.Target] = None) raises -> ref[self] Self:
         self.fit_named(X, y, List[String]())
+        return self
+
+    def fit[origin: MutOrigin](
+        ref[origin] self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+    ) raises -> ref[self] Self:
+        self.fit_named(X.values(), y, X.schema().names)
         return self
 
     def fit_named(mut self, X: Self.Input, y: Optional[Self.Target], names: List[String]) raises:
@@ -502,6 +711,52 @@ struct SelectFdr[S: ConfiguredScorer & Deinitable = BuiltinScorer[DType.float64]
     def fit_transform(mut self, X: Self.Input, y: Optional[Self.Target] = None) raises -> Self.Transformed:
         _ = self.fit(X, y)
         return self.transform(X)
+
+    def set_output[origin: MutOrigin](
+        ref[origin] self, *, transform: Optional[String] = None,
+    ) raises -> ref[self] Self:
+        _set_table_output(transform, self._table_output)
+        return self
+
+    def transform_table(self, X: Self.Input) raises -> Self.LabeledOutput:
+        return self._state.transform_table(X, self._policy())
+
+    def transform_table(self, X: Self.LabeledOutput) raises -> Self.LabeledOutput:
+        self._state.check_table_names(X)
+        return self.transform_table(X.values())
+
+    def fit_transform_table(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> Self.LabeledOutput:
+        _ = self.fit(X, y)
+        return self.transform_table(X)
+
+    def fit_transform_table(
+        mut self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+    ) raises -> Self.LabeledOutput:
+        _ = self.fit(X, y)
+        return self.transform_table(X.values())
+
+    def transform_output(self, X: Self.Input) raises -> Self.TransformOutput:
+        if self._table_output:
+            return Self.TransformOutput(self.transform_table(X))
+        return Self.TransformOutput(self.transform(X))
+
+    def transform_output(self, X: Self.LabeledOutput) raises -> Self.TransformOutput:
+        self._state.check_table_names(X)
+        return self.transform_output(X.values())
+
+    def fit_transform_output(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> Self.TransformOutput:
+        _ = self.fit(X, y)
+        return self.transform_output(X)
+
+    def fit_transform_output(
+        mut self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+    ) raises -> Self.TransformOutput:
+        _ = self.fit(X, y)
+        return self.transform_output(X.values())
 
     def get_feature_names_out(self, input_features: List[String]) raises -> List[String]:
         return self._state.selected(self._policy()).get_feature_names_out(input_features)
@@ -545,35 +800,48 @@ struct SelectFdr[S: ConfiguredScorer & Deinitable = BuiltinScorer[DType.float64]
         return self
 
     def __sklearn_clone__(self) raises -> Self:
-        return Self(self.score_func.clone_config(), alpha=self.alpha)
+        var cloned = Self(self.score_func.clone_config(), alpha=self.alpha)
+        cloned._table_output = self._table_output
+        return cloned^
 
     def __sklearn_is_fitted__(self) -> Bool:
         return self._state.selection.is_fitted()
 
 struct SelectFwe[S: ConfiguredScorer & Deinitable = BuiltinScorer[DType.float64]](
     UnsupervisedSelector, FitTransformer, Copyable, FeatureNamesOut,
+    LabeledTransformer, ConfigurableTransformOutput,
 ):
     comptime Input = nm.NDArray[Self.S.dtype]
     comptime Target = Self.S.Target
     comptime Transformed = Self.Input
+    comptime LabeledOutput = ColumnTable[Self.S.dtype]
+    comptime TransformOutput = Variant[Self.Transformed, Self.LabeledOutput]
     comptime Support = SupportResult
     comptime Params = SelectorParams[Self.S]
     var score_func: Self.S
     var alpha: Float64
     var fit_warnings: List[FitWarning]
     var _state: _FilterState[Self.S.score_dtype]
+    var _table_output: Bool
 
     def __init__(out self, var score_func: Self.S = Self.S(), *, alpha: Float64 = 0.05):
         self.score_func = score_func^
         self.alpha = alpha
         self.fit_warnings = List[FitWarning]()
         self._state = _FilterState[Self.S.score_dtype]()
+        self._table_output = False
 
     def _policy(self) raises -> UnivariatePolicy[Self.S.score_dtype]:
         return _policy[Self.S.score_dtype]("fwe", SelectionParameter(self.alpha))
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Self.Input, y: Optional[Self.Target] = None) raises -> ref[self] Self:
         self.fit_named(X, y, List[String]())
+        return self
+
+    def fit[origin: MutOrigin](
+        ref[origin] self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+    ) raises -> ref[self] Self:
+        self.fit_named(X.values(), y, X.schema().names)
         return self
 
     def fit_named(mut self, X: Self.Input, y: Optional[Self.Target], names: List[String]) raises:
@@ -596,6 +864,52 @@ struct SelectFwe[S: ConfiguredScorer & Deinitable = BuiltinScorer[DType.float64]
     def fit_transform(mut self, X: Self.Input, y: Optional[Self.Target] = None) raises -> Self.Transformed:
         _ = self.fit(X, y)
         return self.transform(X)
+
+    def set_output[origin: MutOrigin](
+        ref[origin] self, *, transform: Optional[String] = None,
+    ) raises -> ref[self] Self:
+        _set_table_output(transform, self._table_output)
+        return self
+
+    def transform_table(self, X: Self.Input) raises -> Self.LabeledOutput:
+        return self._state.transform_table(X, self._policy())
+
+    def transform_table(self, X: Self.LabeledOutput) raises -> Self.LabeledOutput:
+        self._state.check_table_names(X)
+        return self.transform_table(X.values())
+
+    def fit_transform_table(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> Self.LabeledOutput:
+        _ = self.fit(X, y)
+        return self.transform_table(X)
+
+    def fit_transform_table(
+        mut self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+    ) raises -> Self.LabeledOutput:
+        _ = self.fit(X, y)
+        return self.transform_table(X.values())
+
+    def transform_output(self, X: Self.Input) raises -> Self.TransformOutput:
+        if self._table_output:
+            return Self.TransformOutput(self.transform_table(X))
+        return Self.TransformOutput(self.transform(X))
+
+    def transform_output(self, X: Self.LabeledOutput) raises -> Self.TransformOutput:
+        self._state.check_table_names(X)
+        return self.transform_output(X.values())
+
+    def fit_transform_output(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> Self.TransformOutput:
+        _ = self.fit(X, y)
+        return self.transform_output(X)
+
+    def fit_transform_output(
+        mut self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+    ) raises -> Self.TransformOutput:
+        _ = self.fit(X, y)
+        return self.transform_output(X.values())
 
     def get_feature_names_out(self, input_features: List[String]) raises -> List[String]:
         return self._state.selected(self._policy()).get_feature_names_out(input_features)
@@ -639,17 +953,22 @@ struct SelectFwe[S: ConfiguredScorer & Deinitable = BuiltinScorer[DType.float64]
         return self
 
     def __sklearn_clone__(self) raises -> Self:
-        return Self(self.score_func.clone_config(), alpha=self.alpha)
+        var cloned = Self(self.score_func.clone_config(), alpha=self.alpha)
+        cloned._table_output = self._table_output
+        return cloned^
 
     def __sklearn_is_fitted__(self) -> Bool:
         return self._state.selection.is_fitted()
 
 struct GenericUnivariateSelect[S: ConfiguredScorer & Deinitable = BuiltinScorer[DType.float64]](
     UnsupervisedSelector, FitTransformer, Copyable, FeatureNamesOut,
+    LabeledTransformer, ConfigurableTransformOutput,
 ):
     comptime Input = nm.NDArray[Self.S.dtype]
     comptime Target = Self.S.Target
     comptime Transformed = Self.Input
+    comptime LabeledOutput = ColumnTable[Self.S.dtype]
+    comptime TransformOutput = Variant[Self.Transformed, Self.LabeledOutput]
     comptime Support = SupportResult
     comptime Params = SelectorParams[Self.S]
     var score_func: Self.S
@@ -657,6 +976,7 @@ struct GenericUnivariateSelect[S: ConfiguredScorer & Deinitable = BuiltinScorer[
     var mode: String
     var fit_warnings: List[FitWarning]
     var _state: _FilterState[Self.S.score_dtype]
+    var _table_output: Bool
 
     def __init__(out self, var score_func: Self.S = Self.S(), *, param: SelectionParameter = SelectionParameter(Float64(1e-5)), mode: String = "percentile"):
         self.score_func = score_func^
@@ -664,12 +984,19 @@ struct GenericUnivariateSelect[S: ConfiguredScorer & Deinitable = BuiltinScorer[
         self.mode = mode
         self.fit_warnings = List[FitWarning]()
         self._state = _FilterState[Self.S.score_dtype]()
+        self._table_output = False
 
     def _policy(self) raises -> UnivariatePolicy[Self.S.score_dtype]:
         return _policy[Self.S.score_dtype](self.mode, self.param.copy())
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Self.Input, y: Optional[Self.Target] = None) raises -> ref[self] Self:
         self.fit_named(X, y, List[String]())
+        return self
+
+    def fit[origin: MutOrigin](
+        ref[origin] self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+    ) raises -> ref[self] Self:
+        self.fit_named(X.values(), y, X.schema().names)
         return self
 
     def fit_named(mut self, X: Self.Input, y: Optional[Self.Target], names: List[String]) raises:
@@ -693,6 +1020,52 @@ struct GenericUnivariateSelect[S: ConfiguredScorer & Deinitable = BuiltinScorer[
     def fit_transform(mut self, X: Self.Input, y: Optional[Self.Target] = None) raises -> Self.Transformed:
         _ = self.fit(X, y)
         return self.transform(X)
+
+    def set_output[origin: MutOrigin](
+        ref[origin] self, *, transform: Optional[String] = None,
+    ) raises -> ref[self] Self:
+        _set_table_output(transform, self._table_output)
+        return self
+
+    def transform_table(self, X: Self.Input) raises -> Self.LabeledOutput:
+        return self._state.transform_table(X, self._policy())
+
+    def transform_table(self, X: Self.LabeledOutput) raises -> Self.LabeledOutput:
+        self._state.check_table_names(X)
+        return self.transform_table(X.values())
+
+    def fit_transform_table(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> Self.LabeledOutput:
+        _ = self.fit(X, y)
+        return self.transform_table(X)
+
+    def fit_transform_table(
+        mut self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+    ) raises -> Self.LabeledOutput:
+        _ = self.fit(X, y)
+        return self.transform_table(X.values())
+
+    def transform_output(self, X: Self.Input) raises -> Self.TransformOutput:
+        if self._table_output:
+            return Self.TransformOutput(self.transform_table(X))
+        return Self.TransformOutput(self.transform(X))
+
+    def transform_output(self, X: Self.LabeledOutput) raises -> Self.TransformOutput:
+        self._state.check_table_names(X)
+        return self.transform_output(X.values())
+
+    def fit_transform_output(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> Self.TransformOutput:
+        _ = self.fit(X, y)
+        return self.transform_output(X)
+
+    def fit_transform_output(
+        mut self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+    ) raises -> Self.TransformOutput:
+        _ = self.fit(X, y)
+        return self.transform_output(X.values())
 
     def get_feature_names_out(self, input_features: List[String]) raises -> List[String]:
         return self._state.selected(self._policy()).get_feature_names_out(input_features)
@@ -735,7 +1108,9 @@ struct GenericUnivariateSelect[S: ConfiguredScorer & Deinitable = BuiltinScorer[
         return self
 
     def __sklearn_clone__(self) raises -> Self:
-        return Self(self.score_func.clone_config(), param=self.param.copy(), mode=self.mode)
+        var cloned = Self(self.score_func.clone_config(), param=self.param.copy(), mode=self.mode)
+        cloned._table_output = self._table_output
+        return cloned^
 
     def __sklearn_is_fitted__(self) -> Bool:
         return self._state.selection.is_fitted()

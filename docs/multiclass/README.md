@@ -91,6 +91,8 @@ compositions against pinned sklearn. Pass `--group logistic`,
 check one component after assembly. The SVC group checks RBF margins in all three
 wrappers, OvR with probability enabled, and OvO with a precomputed kernel,
 including the training indices retained for each class pair.
+The LinearSVC group compares all three wrappers with Float64, Int8, Int16,
+Int32 and string component labels using the same sklearn fixtures.
 The KernelRidge group covers linear and precomputed kernels in OvR and OvO,
 including OvO's retained pairwise training indices.
 The QDA group checks the default SVD solver and the eigen solver with fixed

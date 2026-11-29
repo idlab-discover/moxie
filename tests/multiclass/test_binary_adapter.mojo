@@ -34,7 +34,9 @@ def check_class_codes[E: NumericClassifierClasses](
     assert_equal(rebind_var[nm.NDArray[DType.int64]](model.get_classes()).item(0), first)
 
 
-def check_labels[Label: Copyable & Comparable & Deinitable]() raises:
+def check_labels[
+    Label: Copyable & Comparable & Deinitable, label_dtype: DType = DType.float64,
+]() raises:
     comptime Adapter = BinaryAdapter[LinearSVC[Label]]
     comptime assert conforms_to(Adapter, DecisionFunction)
     comptime assert not conforms_to(Adapter, ProbabilityPredictor)
@@ -64,10 +66,12 @@ def check_labels[Label: Copyable & Comparable & Deinitable]() raises:
         var native_codes = rebind_var[List[String]](model.estimator.get_classes())
         assert_equal(native_codes[0], "0")
         assert_equal(native_codes[1], "1")
-    elif Label == Int32:
-        var native_codes = rebind_var[List[Int32]](model.estimator.get_classes())
-        assert_equal(native_codes[0], 0)
-        assert_equal(native_codes[1], 1)
+    elif Label == Scalar[label_dtype]:
+        var native_codes = model.estimator.get_classes()
+        assert_equal(len(native_codes), 2)
+        assert_equal(rebind[Scalar[label_dtype]](native_codes[0]), Scalar[label_dtype](0))
+        assert_equal(rebind[Scalar[label_dtype]](native_codes[1]), Scalar[label_dtype](1))
+
     assert_equal(prediction.ndim, 1)
     assert_equal(prediction.size, y.size)
     for i in range(y.size):
@@ -103,10 +107,12 @@ def check_labels[Label: Copyable & Comparable & Deinitable]() raises:
         var native_codes = rebind_var[List[String]](model.estimator.get_classes())
         assert_equal(native_codes[0], "-1")
         assert_equal(native_codes[1], "1")
-    elif Label == Int32:
-        var native_codes = rebind_var[List[Int32]](model.estimator.get_classes())
-        assert_equal(native_codes[0], -1)
-        assert_equal(native_codes[1], 1)
+    elif Label == Scalar[label_dtype]:
+        var native_codes = model.estimator.get_classes()
+        assert_equal(len(native_codes), 2)
+        assert_equal(rebind[Scalar[label_dtype]](native_codes[0]), Scalar[label_dtype](-1))
+        assert_equal(rebind[Scalar[label_dtype]](native_codes[1]), Scalar[label_dtype](1))
+
     check_class_codes(fitted_copy, 0)
     assert_equal(fitted_copy.predict(X)[nm.Item(0)], 0)
 
@@ -494,9 +500,11 @@ def check_dummy() raises:
 
 def main() raises:
     check_labels[Float64]()
-    check_labels[Float32]()
-    check_labels[Int32]()
-    check_labels[Int64]()
+    check_labels[Float32, DType.float32]()
+    check_labels[Int8, DType.int8]()
+    check_labels[Int16, DType.int16]()
+    check_labels[Int32, DType.int32]()
+    check_labels[Int64, DType.int64]()
     check_labels[String]()
     check_logistic_int32_array()
     check_lda()

@@ -319,6 +319,46 @@ def weighted_hamming_checks(reference):
             np.testing.assert_allclose(got, expected, atol=2e-5, rtol=0)
 
 
+def barnes_hut_weighted_hamming_checks(reference):
+    rng = np.random.RandomState(81)
+    # Wide input makes sklearn's auto search choose brute force. Distinct
+    # nonzero feature values also distinguish numeric Hamming from Jaccard.
+    X = rng.randint(-2, 3, size=(36, 23))
+    weights = rng.uniform(0.2, 2, size=X.shape[1])
+    weights[0] = 0
+    init = rng.normal(scale=0.1, size=(len(X), 2)).astype(np.float32)
+    for dtype in (np.float32, np.float64):
+        data = X.astype(dtype)
+        w = weights.astype(dtype)
+        nearest = reference.NearestNeighbors(n_neighbors=13, metric="hamming",
+                                            metric_params={"w": w}).fit(data)
+        assert nearest._fit_method == "brute"
+        distances = nearest.kneighbors_graph(mode="distance")
+        distances.data = distances.data.astype(dtype)
+        distances.data **= 2
+        expected_P = reference._joint_probabilities_nn(distances, 4, 0)
+        lines = native("barnes_hut_objective", dtype.__name__, matrix("X", data),
+                       matrix("Y", init), "hamming", 4, 0, matrix("weights", w[None, :])).splitlines()
+        actual_P = read_barnes_hut_probabilities(lines[1 + init.size:], len(data))
+        np.testing.assert_allclose(actual_P, expected_P.toarray(), atol=2e-8, rtol=2e-5)
+
+        model = reference.TSNE(
+            method="barnes_hut", metric="hamming", metric_params={"w": w}, init=init.copy(),
+            perplexity=4, max_iter=275, early_exaggeration=1, learning_rate=0.5,
+            min_grad_norm=0, random_state=0, angle=0,
+        )
+        expected = model.fit_transform(data)
+        iteration, kl, rate, features, actual = native_fit(
+            data, init, method="barnes_hut", metric="hamming", feature_weights=w,
+            max_iter=275, lr=0.5, angle=0,
+        )
+        assert (iteration, rate, features) == (model.n_iter_, model.learning_rate_, model.n_features_in_)
+        np.testing.assert_allclose(kl, model.kl_divergence_, atol=5e-6, rtol=0)
+        np.testing.assert_allclose(actual, expected, atol=5e-5, rtol=0)
+        with np.testing.assert_raises_regex(TypeError, "unexpected keyword argument 'w'"):
+            model.set_params(metric_params={"w": w[:5]}).fit(data[:, :5])
+
+
 def weighted_distance_checks(reference, metrics):
     rng = np.random.RandomState(68)
     X = rng.normal(size=(24, 5))
@@ -577,6 +617,8 @@ def main():
     print("PASS: 2 exact matching fits and 2 Barnes–Hut matching rejections")
     weighted_hamming_checks(reference)
     print("PASS: 4 weighted Hamming/matching distance matrices and 4 exact fits")
+    barnes_hut_weighted_hamming_checks(reference)
+    print("PASS: 2 weighted Hamming Barnes–Hut probability comparisons, 2 fits and 2 sklearn BallTree rejections")
     weighted_distance_checks(reference, ("canberra", "braycurtis"))
     print("PASS: 4 weighted Canberra/Bray–Curtis distance matrices, 4 exact fits and 4 Barnes–Hut rejections")
     weighted_distance_checks(reference, ("chebyshev", "sqeuclidean"))

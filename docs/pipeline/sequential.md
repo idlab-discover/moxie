@@ -344,6 +344,20 @@ mojo build -O1 --fp-mode=contract=off -I builds/deps -I tests/compose/support \
 python tests/pipeline/discriminant_classes_parity.py
 ```
 
+GaussianProcessClassifier forwards an owned one-dimensional array in its
+configured label dtype. The
+[Gaussian process check](../../tests/pipeline/gaussian_process_classes_parity.py)
+compares ordered classes, predictions and probability columns from nested
+StandardScaler pipelines, plus clone independence and refitting with new
+labels. Probability columns use an absolute tolerance of `1e-10` for
+rounding in the Laplace posterior and probability approximation.
+
+```sh
+mojo build -O1 --fp-mode=contract=off -I builds/deps -I tests/compose/support \
+  tests/pipeline/test_gaussian_process_classes.mojo -o builds/tests/pipeline/test_gaussian_process_classes
+python tests/pipeline/gaussian_process_classes_parity.py
+```
+
 All five Naive Bayes classifiers preserve the chosen label domain through
 `pipe.classes_()`, including numeric arrays, `StringTarget` and the default
 `List[Int]`.

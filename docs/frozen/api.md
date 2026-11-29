@@ -218,6 +218,11 @@ var copy = frozen.get_predict_request().route(metadata)
 var predictions = frozen.predict(X, copy=copy)
 ```
 
+With a frozen predictor as the final step, pass the request to
+`pipe.predict(X, metadata=...)`. The pipeline resolves the final predictor's
+copy alias along with any prefix transform aliases. This also works when the
+final predictor sits inside a nested supervised pipeline.
+
 The keyword overload takes mutable `X`. `False` centers it in place, and
 `True` or an absent key preserves it. The snapshot and overload are available
 through clones and nested wrappers. Call `predict(X)` for immutable inputs.
@@ -376,7 +381,8 @@ the score using the resolved score weight, and the transform
 alias and predictions of a pipeline with a frozen scaler prefix. The fixtures use
 exactly representable values. The frozen PLS checks compare the predict alias,
 input centering with `copy=False`, input preservation with `copy=True`, and
-predictions. The prediction tolerance is `rtol=atol=1e-12` for multiplication
+predictions, including calls to the frozen predictor through direct and nested
+pipelines. The prediction tolerance is `rtol=atol=1e-12` for multiplication
 rounding. The incremental comparison checks both aliases,
 class ordering, class counts after two weighted updates, and predictions from
 the shared frozen GaussianNB. Moxie's parity task includes these comparisons.

@@ -16,8 +16,8 @@ from moxie._pipeline import validate_names
 from moxie._pipeline_contracts import PipelineEstimator, PredictivePipeline, SliceablePipeline, TransformingPipeline
 from moxie._pipeline_union import UnionFeatureNames, UnionInputFeatures
 from moxie.metadata_routing import (
-    FitMetadataRequestProvider, FitScoreMetadataRequestProvider, SampleWeightRequest,
-    TransformCopyRequestProvider,
+    FitMetadataRequestProvider, FitScoreMetadataRequestProvider, MetadataRequest,
+    PredictCopyRequestProvider, SampleWeightRequest, TransformCopyRequestProvider,
 )
 from moxie.utils.validation import check_is_fitted
 
@@ -193,6 +193,19 @@ trait _ScoreRoutingPipeline(SupervisedScorer):
         ...
 
 
+trait _PredictCopyRoutingPipeline(Predictor):
+    def _resolve_predict_copy(
+        self, metadata: Dict[String, Bool], mut accepted: Set[String],
+        mut requests: List[Optional[Bool]],
+    ) raises -> Bool:
+        ...
+
+    def _predict_with_copy(
+        self, X: Self.Input, requests: List[Optional[Bool]], step: Int,
+    ) raises -> Self.Prediction:
+        ...
+
+
 trait _ScoreCopyRoutingPipeline(SupervisedScorer):
     def _resolve_score_copy(
         self, metadata: Dict[String, Bool], mut accepted: Set[String],
@@ -240,6 +253,22 @@ def _validate_copy_metadata(method: String, supplied: Int, accepted: Int, unset:
         raise Error("UnsetMetadataPassedError: copy was not requested")
 
 
+def _resolve_copy_request(
+    request: MetadataRequest["copy"], metadata: Dict[String, Bool],
+    mut accepted: Set[String], mut requests: List[Optional[Bool]],
+) raises -> Bool:
+    # Validate all supplied keys before reporting an unset request.
+    if "copy" in metadata and request.value().isa[NoneType]():
+        accepted.add("copy")
+        requests.append(None)
+        return True
+    var copy = request.route(metadata)
+    if copy:
+        accepted.add(request.requested_name().value())
+    requests.append(copy)
+    return False
+
+
 struct Pipeline[
     P: TransformerMixin & Deinitable,
     E: SupervisedEstimator & Predictor & Deinitable,
@@ -262,6 +291,9 @@ struct Pipeline[
       )
   ),
   SupervisedScorer where conforms_to(E, SupervisedScorer),
+  _PredictCopyRoutingPipeline where conforms_to(P, TransformCopyRequestProvider)
+      or conforms_to(E, PredictCopyRequestProvider)
+      or conforms_to(E, _PredictCopyRoutingPipeline),
   _ScoreRoutingPipeline where conforms_to(E, SupervisedScorer) and (
       conforms_to(E, FitScoreMetadataRequestProvider) or conforms_to(E, _ScoreRoutingPipeline)
   ),
@@ -595,14 +627,46 @@ struct Pipeline[
 
     def predict(
         self, X: Self.Input, *, metadata: Dict[String, Bool],
-    ) raises -> Self.Prediction where conforms_to(Self.P, TransformCopyRequestProvider):
-        """Route the prefix's transform copy argument before final inference."""
+    ) raises -> Self.Prediction where conforms_to(Self, _PredictCopyRoutingPipeline):
+        """Route copy requests for intermediate transforms and the final prediction."""
         if len(metadata) == 0:
             return self.predict(X)
-        comptime if conforms_to(Self.P.Transformed, Deinitable):
-            var transformed = self._transform_prefix_with_copy(
-                X, metadata, "predict",
+        check_is_fitted(self)
+        var accepted = Set[String]()
+        var requests = List[Optional[Bool]]()
+        var unset = self._resolve_predict_copy(metadata, accepted, requests)
+        _validate_copy_metadata("predict", len(metadata), len(accepted), unset)
+        return self._predict_with_copy(X, requests, 0)
+
+    def _resolve_predict_copy(
+        self, metadata: Dict[String, Bool], mut accepted: Set[String],
+        mut requests: List[Optional[Bool]],
+    ) raises -> Bool where conforms_to(Self, _PredictCopyRoutingPipeline):
+        var unset = self._resolve_prefix_copy(metadata, accepted, requests)
+        comptime if conforms_to(Self.E, _PredictCopyRoutingPipeline):
+            var final_unset = self.estimator._resolve_predict_copy(metadata, accepted, requests)
+            return unset or final_unset
+        elif conforms_to(Self.E, PredictCopyRequestProvider):
+            var final_unset = _resolve_copy_request(
+                self.estimator.get_predict_request(), metadata, accepted, requests,
             )
+            return unset or final_unset
+        return unset
+
+    def _predict_with_copy(
+        self, X: Self.Input, requests: List[Optional[Bool]], step: Int,
+    ) raises -> Self.Prediction where conforms_to(Self, _PredictCopyRoutingPipeline):
+        comptime if conforms_to(Self.P.Transformed, Deinitable):
+            var transformed = self._apply_prefix_copy(X, requests[step])
+            comptime if conforms_to(Self.E, _PredictCopyRoutingPipeline):
+                return self.estimator._predict_with_copy(
+                    rebind[Self.E.Input](transformed), requests, step + 1,
+                )
+            elif conforms_to(Self.E, PredictCopyRequestProvider):
+                var copy = requests[step + 1]
+                if copy:
+                    ref input = rebind[Self.E.Input](transformed)
+                    return self.estimator.predict(input, copy=copy)
             return self.estimator.predict(rebind[Self.E.Input](transformed))
         else:
             comptime assert False, "pipeline needs destructible intermediate values"
@@ -862,20 +926,12 @@ struct Pipeline[
         self, metadata: Dict[String, Bool], mut accepted: Set[String],
         mut requests: List[Optional[Bool]],
     ) raises -> Bool:
-        var copy = Optional[Bool](None)
-        var unset = False
         comptime if conforms_to(Self.P, TransformCopyRequestProvider):
-            var request = self.transformer.get_transform_request()
-            # Validate the call's keys before reporting unset requests.
-            if "copy" in metadata and request.value().isa[NoneType]():
-                accepted.add("copy")
-                unset = True
-            else:
-                copy = request.route(metadata)
-                if copy:
-                    accepted.add(request.requested_name().value())
-        requests.append(copy)
-        return unset
+            return _resolve_copy_request(
+                self.transformer.get_transform_request(), metadata, accepted, requests,
+            )
+        requests.append(None)
+        return False
 
     def _apply_prefix_copy(
         self, X: Self.Input, copy: Optional[Bool],

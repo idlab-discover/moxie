@@ -39,3 +39,7 @@ checks fitted stages and member seeds exactly. Float64 comparisons use
 absolute and relative tolerances of `1e-12` for reduction and transcendental
 rounding. Fixtures include the regression gallery's noisy sinusoid with
 the same already-advanced RNG.
+
+The [regression gallery](../../../notebooks/ensemble/plot_adaboost_regression.ipynb)
+plots the depth-four tree and boosted curves side by side. It also compares the
+staged R² scores and checks the next draw from the borrowed stream.

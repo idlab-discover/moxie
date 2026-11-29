@@ -22,7 +22,10 @@ Chain CV configuration accepts an integer fold count, a native `KFold` or
 `StratifiedKFold`, fixed `ChainFolds`, a typed `ChainSplitter`, or `None`.
 A per-fit override can also use a custom `ChainResponses` provider.
 Native CV clones components per fold and writes held-out responses in
-original sample order.
+original sample order. Numeric target columns may use Boolean, Int32, Int64,
+Float32, or Float64. Stratification and response class encoding widen Int32
+columns losslessly to Int64 for the shared helpers. The component still
+receives Int32 targets and the wrapper returns Int32 predictions.
 
 ## Current limits
 

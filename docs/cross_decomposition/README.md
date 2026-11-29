@@ -119,13 +119,21 @@ and proceeds without emitting Python's name-presence warning. Supplying
 names when present and the fitted width otherwise. Component names still use
 the estimator class prefix.
 
-Named overloads use the estimator's copying path. A table backed by its
+Named overloads borrow their inputs by default. A table backed by its
 constructor matrix is read directly. For tables with added columns, Float32,
 Float64, Int64 and Bool columns are gathered in schema order and converted to
 the table's configured dtype. Select Float64 when Float32 conversion would
 lose precision. String and categorical columns raise a type error. The
 `*_inplace` methods take NuMojo arrays. Generic compositions use the
 estimator's NDArray-associated traits.
+
+PLSRegression, PLSCanonical and CCA accept `copy=` on named `transform`,
+`transform_table` and `predict` calls. The keyword overloads require a mutable
+table and, for paired projection, a mutable target. With `copy=False`, transform
+normalizes the table's constructor matrix in place, and predict centers it.
+A table with individually added columns uses a gathered workspace and preserves
+its column storage and dtypes. Paired projection still normalizes the target
+in place. `True` and `None` preserve both inputs. The table keeps its column names.
 
 ## Labeled projections
 

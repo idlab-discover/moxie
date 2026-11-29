@@ -27,17 +27,41 @@ def load_reference_with_output():
         return load_reference()
 
 
+def check_copy_false(reference, name, record, x, y, kwargs, tol):
+    model = getattr(reference, name)(n_components=2, **kwargs)
+    model.fit(x, y)
+    # A native single-block table owns writable storage. Exercise the pinned
+    # no-copy path on writable arrays, since pandas can expose read-only views.
+    x_projected = x.copy()
+    y_projected = y.copy()
+    x_scores, y_scores = model.transform(x_projected, y_projected, copy=False)
+    x_predicted = x.copy()
+    predictions = model.predict(x_predicted, copy=False)
+    expected = x_scores, y_scores, predictions, x_projected, y_projected, x_predicted
+    for values, array in zip(record, expected, strict=True):
+        np.testing.assert_allclose(
+            np.fromstring(values, sep=",").reshape(array.shape),
+            array, atol=tol, rtol=tol, err_msg=f"{name} copy=False",
+        )
+
+
 def main(runner):
     verify_reference()
     reference = load_reference_with_output()
     completed = subprocess.run([runner], stdout=subprocess.PIPE, text=True, check=True)
     inverses = {}
+    copy_records = {}
     for line in completed.stdout.splitlines():
         if line.startswith("inverse|"):
             _, name, rows, x_back, y_back = line.split("|")
             case = name, int(rows)
             assert case not in inverses, case
             inverses[case] = (x_back, y_back)
+        if line.startswith("named_copy|"):
+            _, name, *record = line.split("|")
+            assert name not in copy_records, name
+            copy_records[name] = record
+    assert set(copy_records) == {"PLSRegression", "PLSCanonical", "CCA"}
     seen = set()
     for line in completed.stdout.splitlines():
         if not line.startswith("named|"):
@@ -81,6 +105,20 @@ def main(runner):
         # promotes these mixed columns to Float64, so PLS inference may round
         # standardization differently before multiplication.
         tol = 1e-7 if dtype == np.float32 else 1e-10
+        if target_rows == len(y) and name in copy_records:
+            record = copy_records.pop(name)
+            check_copy_false(reference, name, record, values.astype(dtype), y, kwargs, tol)
+            mixed = x.copy(deep=True)
+            mutable_y = y.copy()
+            mixed_scores, mixed_targets = model.transform(mixed, mutable_y, copy=False)
+            pd.testing.assert_frame_equal(mixed_scores, projected_x)
+            np.testing.assert_array_equal(mixed_targets, projected_y)
+            np.testing.assert_array_equal(model.predict(mixed, copy=False), model.predict(x))
+            pd.testing.assert_frame_equal(mixed, x)
+            np.testing.assert_allclose(
+                mutable_y, np.fromstring(record[4], sep=",").reshape(y.shape),
+                atol=tol, rtol=tol, err_msg=f"{name} mixed table target copy=False",
+            )
         for values, expected in zip((x_scores, y_scores), (projected_x, projected_y), strict=True):
             np.testing.assert_allclose(
                 np.fromstring(values, sep=",").reshape(expected.shape),
@@ -115,11 +153,13 @@ def main(runner):
         for rows in (3, 6)
     }, seen
     assert not inverses, inverses
+    assert not copy_records, copy_records
     print(
         "PASS: named input and paired table output parity for all four estimators "
         "with equal and unequal block lengths"
     )
     print("PASS: labeled inverse transform parity for PLSRegression, PLSCanonical and CCA")
+    print("PASS: named copy=False scores, predictions and writable input updates for PLS and CCA")
 
 
 if __name__ == "__main__":

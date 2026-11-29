@@ -73,6 +73,28 @@ def main(binary):
         # The typed Boolean domain represents the retained-empty zero as False.
         compare_matrix(records, model.fit_transform(boolean_train).astype(bool), int)
 
+    for parse, lo, hi, raw_missing in [
+        (int, 2**53, 2**53 + 1, False),
+        (float, -1.5, 0.5, True),
+        (float, -1.5, 0.5, True),
+        (int, False, True, False),
+    ]:
+        names = ["raw", "tagged"]
+        train = pd.DataFrame(
+            [[hi, hi], [np.nan if raw_missing else lo, np.nan], [hi, lo]],
+            columns=names, dtype=object,
+        )
+        query = pd.DataFrame(
+            [[lo, np.nan], [np.nan if raw_missing else hi, hi]],
+            columns=names, dtype=object,
+        )
+        for strategy in ("most_frequent", "constant"):
+            model = imputer(strategy=strategy, fill_value=lo).set_output(transform="pandas")
+            for table in (model.fit_transform(train), model.transform(query)):
+                name_count = int(next(records))
+                assert [next(records) for _ in range(name_count)] == table.columns.tolist()
+                compare_matrix(records, table.to_numpy(), parse)
+
     encoder_path = "sklearn/preprocessing/_encoders.py"
     encode_path = "sklearn/utils/_encode.py"
     pipeline_path = "sklearn/pipeline.py"
@@ -94,7 +116,10 @@ def main(binary):
     compare_matrix(records, model.transform(query), float)
     assert [next(records)] == model.get_feature_names_out().tolist()
     assert next(records, None) is None
-    print("PASS: 14 categorical cases, 24 named table comparisons, and exact ColumnTransformer pipeline parity")
+    print(
+        "PASS: 14 categorical cases, 24 named categorical table comparisons, "
+        "16 named raw and categorical table comparisons, and exact ColumnTransformer pipeline parity"
+    )
 
 
 if __name__ == "__main__":

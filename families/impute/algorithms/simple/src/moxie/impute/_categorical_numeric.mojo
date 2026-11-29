@@ -141,7 +141,7 @@ struct CategoricalNumericImputer[dtype: DType = DType.int64](
         var indices = List[Int](capacity=width)
         for index in range(width):
             indices.append(index)
-        return X.categorical_columns[Self.Domain](indices)
+        return X._numeric_categories[Self.dtype](indices)
 
     def _fit_table_input[table_dtype: DType](
         mut self, X: ColumnTable[table_dtype],

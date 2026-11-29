@@ -1,4 +1,32 @@
-# Dense least-angle paths from sufficient statistics
+# Dense least-angle paths
+
+`moxie.linear_model.lars_path(X, y, *, max_iter=500, alpha_min=0, method="lar",
+eps=2.220446049250313e-16, return_path=True, positive=False, precompute=False)`
+takes a nonempty `(samples, features)` design and one target vector of length
+`samples`. Both must be finite NuMojo arrays of the same Float32 or Float64
+dtype. The solver accepts strided views, borrows its inputs, and applies no
+centering or intercept. Input correlation is formed by the family
+`transpose_product`, which uses a compact working copy and accumulates in Float64.
+
+The typed `precompute` option maps `False` to on-demand column products,
+`True` to a computed Gram matrix, and `None` to scikit-learn's `Gram="auto"`
+rule (compute the Gram only when samples outnumber features). Pass caller-supplied
+`Gram` and `Xy` directly to `lars_path_gram`. The record always includes the
+iteration count and diagnostics, replacing `return_n_iter` and verbose output.
+Input borrowing removes the need for copy flags.
+
+The direct solver forms the equiangular direction in sample space and uses
+strided column products against it and between active columns. With
+`return_path=False`, its active-set workspace scales as
+`samples + features + min(features, max_iter)^2`, in addition to the initial
+correlation calculation. Numax's `linalg.blas.dot` and
+`linalg.array.blas.dot` require compile-time vector lengths. NuMojo's
+`dot` is excluded for vector inner products by the shared numerical policy.
+The runtime column reductions accumulate in the input dtype and use a single
+reusable sample-direction buffer. Precomputed mode reuses the family's
+`gram_matrix`.
+
+## Sufficient statistics
 
 `moxie.linear_model.lars_path_gram(Xy, Gram, *, n_samples, max_iter=500,
 alpha_min=0, method="lar", eps=2.220446049250313e-16, return_path=True,
@@ -43,7 +71,7 @@ python families/linear_model/tools/check.py lars-parity-only
 
 The differential oracle loads `_least_angle.py` at scikit-learn revision
 `4358542a1bd39af2e7e1cbace8b9fed067473c5b`. It compares shapes, dtype,
-active-set indices, iterations, diagnostic counts, alphas and coefficient
-knots. Absolute and relative tolerances are `2e-4` for Float32 and `2e-10`
+active-set indices, iterations, diagnostic counts, alphas and coefficient knots
+for design and sufficient-statistics paths. Absolute and relative tolerances are `2e-4` for Float32 and `2e-10`
 for Float64 to cover rounding in triangular solves and correlation updates,
 including accumulated error across repeated feature drops.

@@ -1,4 +1,4 @@
-"""Compare dense sufficient-statistics paths with the pinned scikit-learn solver."""
+"""Compare dense design and Gram paths with the pinned scikit-learn solver."""
 from pathlib import Path
 import subprocess
 import sys
@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools"))
 from parity_io import FAMILY, REVISION, case_line, close, load_pinned, parse_results, pinned_code, verify_reference
 
 
-def queue(gram, xy, n_samples, **options):
+def queue(first, second, n_samples=None, *, precompute=0, **options):
     kwargs = {
         "method": "lar",
         "positive": False,
@@ -24,18 +24,29 @@ def queue(gram, xy, n_samples, **options):
     }
     with warnings.catch_warnings(record=True) as diagnostics:
         warnings.simplefilter("always", ConvergenceWarning)
-        alphas, active, coefs, n_iter = reference.lars_path_gram(
-            xy, gram, n_samples=n_samples, return_n_iter=True, **kwargs
-        )
-    assert gram.dtype == alphas.dtype == coefs.dtype
-    bits = gram.dtype.itemsize * 8
+        if n_samples is None:
+            ref_gram = {-1: "auto", 0: None, 1: True}[precompute]
+            alphas, active, coefs, n_iter = reference.lars_path(
+                first, second, Gram=ref_gram, return_n_iter=True, **kwargs
+            )
+        else:
+            alphas, active, coefs, n_iter = reference.lars_path_gram(
+                second, first, n_samples=n_samples, return_n_iter=True, **kwargs
+            )
+    assert first.dtype == alphas.dtype == coefs.dtype
+    bits = first.dtype.itemsize * 8
     warning_count = sum(issubclass(w.category, ConvergenceWarning) for w in diagnostics)
     ident = str(len(fixtures))
-    params = {"n_samples": n_samples, **kwargs}
+    if n_samples is None:
+        params = {"design": 1, "precompute": precompute, **kwargs}
+        arrays = {"X": first, "y": second}
+    else:
+        params = {"design": 0, "n_samples": n_samples, **kwargs}
+        arrays = {"gram": first, "xy": second}
     for key in ("positive", "return_path"):
         params[key] = int(params[key])
-    fixtures.append(case_line(ident, bits, params, {"gram": gram, "xy": xy}))
-    expected[ident] = (bits, kwargs, alphas, np.asarray(active), coefs, n_iter, warning_count)
+    fixtures.append(case_line(ident, bits, params, arrays))
+    expected[ident] = (bits, params, alphas, np.asarray(active), coefs, n_iter, warning_count)
 
 
 def check(binary):
@@ -62,6 +73,7 @@ if __name__ == "__main__":
     source = "sklearn/linear_model/_least_angle.py"
     verify_reference([source])
     reference = load_pinned(source)
+    pinned_code(reference.lars_path, source)
     pinned_code(reference.lars_path_gram, source)
     pinned_code(reference._lars_path_solver, source)
     binary = Path(sys.argv[1]).resolve()
@@ -75,13 +87,24 @@ if __name__ == "__main__":
             gram, xy = design.T @ design, design.T @ target
             for method, positive in (("lar", False), ("lasso", False), ("lasso", True)):
                 for return_path in (True, False):
-                    for max_iter, fraction in ((0, 0), (2, 0), (12, 0.2), (12, 2)):
+                    limits = [(0, 0), (2, 0), (12, 0.2), (12, 2)]
+                    if n >= p:
+                        limits.append((12, 0))
+                    for max_iter, fraction in limits:
                         peak = max(xy) if positive else max(abs(xy))
-                        queue(
-                            gram, xy, n, method=method, positive=positive,
-                            max_iter=max_iter, return_path=return_path,
-                            alpha_min=fraction * max(0, float(peak)) / n,
+                        options = dict(
+                            method=method, positive=positive, max_iter=max_iter,
+                            return_path=return_path, alpha_min=fraction * max(0, float(peak)) / n,
                         )
+                        queue(gram, xy, n, **options)
+                        for mode in (0, 1, -1):
+                            queue(design, target, precompute=mode, **options)
+        # Use an orthogonal wide design for a reproducible full-path endpoint.
+        wide = np.eye(3, 7, dtype=dtype)
+        target = np.array([6, -3, 1], dtype=dtype)
+        for mode in (0, 1, -1):
+            queue(wide, target, precompute=mode)
+            queue(wide, target, precompute=mode, method="lasso")
         # The pinned bug-7778 fixture has repeated drops and re-entry.
         design = np.array([
             [0.47299829, 0, 0, 0, 0],
@@ -93,7 +116,9 @@ if __name__ == "__main__":
         target = np.array([-6.45006793, -3.51251449, -8.52445396, 6.12277822, -19.42109366], dtype=dtype)
         for return_path in (True, False):
             queue(design.T @ design, design.T @ target, 5, method="lasso", return_path=return_path)
+            queue(design, target, method="lasso", return_path=return_path)
+            queue(np.zeros((2, 3), dtype=dtype), np.ones(2, dtype=dtype), return_path=return_path)
             queue(np.zeros((1, 1), dtype=dtype), np.ones(1, dtype=dtype), 2, return_path=return_path)
             queue(np.zeros((1, 1), dtype=dtype), np.ones(1, dtype=dtype), 2, return_path=return_path, eps=1e-3)
     check(binary)
-    print(f"PASS: {len(fixtures)} Gram LARS path and endpoint cases against scikit-learn {REVISION}")
+    print(f"PASS: {len(fixtures)} dense design and Gram LARS path and endpoint cases against scikit-learn {REVISION}")

@@ -2,7 +2,7 @@
 from std.sys import argv
 from numojo import NDArray, Shape
 from moxie.manifold import LocallyLinearEmbedding, locally_linear_embedding
-from moxie.neighbors import KNeighborsClassifier
+from moxie.neighbors import KNeighborsClassifier, NearestNeighbors
 from moxie.pipeline import make_pipeline
 from trustworthiness_driver import read_matrix
 
@@ -24,6 +24,20 @@ def compare[dtype: DType]() raises:
     var algorithm = String(args[8])
     var solver = String(args[9])
     var operation = String(args[10])
+    if operation == "prefitted":
+        var neighbors = NearestNeighbors[dtype](3, algorithm=algorithm, metric="manhattan")
+        _ = neighbors.fit(X)
+        var result = locally_linear_embedding(
+            neighbors,
+            n_neighbors=k,
+            n_components=d,
+            method=method,
+            reg=reg,
+            eigen_solver=solver,
+        )
+        print(result.reconstruction_error)
+        write_matrix(result.embedding)
+        return
     if operation == "function":
         var result = locally_linear_embedding(
             X,

@@ -118,6 +118,22 @@ struct NearestNeighbors[dtype: DType = DType.float64, M: DenseMetric & Deinitabl
     def __sklearn_is_fitted__(self) -> Bool:
         return self.n_samples_fit_ > 0
 
+    def fitted_algorithm(self) raises -> String:
+        """Return the backend selected by the last successful fit."""
+        if not self.__sklearn_is_fitted__():
+            raise Error("NotFittedError: NearestNeighbors is not fitted")
+        return self._fit_method.copy()
+
+    def fitted_samples(self) raises -> Self.Input:
+        """Return an independently owned copy in fitted sample order."""
+        if not self.__sklearn_is_fitted__():
+            raise Error("NotFittedError: NearestNeighbors is not fitted")
+        if self._tree:
+            return self._tree.value().data.copy()
+        if self._ball:
+            return self._ball.value().data.copy()
+        return rebind[Self.Input](self._engine._fit_X.value()).copy()
+
     def fit[origin: MutOrigin, x_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Self.Input, y: Optional[Self.Target] = None) raises -> ref[self] Self:
         comptime assert Self.M.dtype == Self.dtype
         ref p = self._params

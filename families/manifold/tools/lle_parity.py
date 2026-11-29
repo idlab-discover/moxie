@@ -9,7 +9,7 @@ import numpy as np
 from numpy.testing import assert_allclose, assert_array_equal
 from scipy.linalg import eigh
 from sklearn.datasets import load_digits, make_blobs
-from sklearn.neighbors import KNeighborsClassifier
+from sklearn.neighbors import KNeighborsClassifier, NearestNeighbors
 from sklearn.pipeline import make_pipeline
 
 from check import ROOT, assemble, compile_file, environment
@@ -141,6 +141,30 @@ def composition(reference):
     print("PASS LocallyLinearEmbedding → KNeighborsClassifier pipeline")
 
 
+def prefitted_parity(reference, rng):
+    for dtype in (np.float64, np.float32):
+        X = rng.normal(size=(44, 4)).astype(dtype)
+        X /= np.linalg.norm(X, axis=1, keepdims=True)
+        for algorithm in ("brute", "kd_tree", "ball_tree"):
+            neighbors = NearestNeighbors(n_neighbors=3, algorithm=algorithm, metric="manhattan").fit(X)
+            for method in METHODS:
+                settings = dict(n_neighbors=10, n_components=2, method=method, reg=0.007,
+                                eigen_solver="dense")
+                expected, expected_error = reference.locally_linear_embedding(neighbors, **settings)
+                lines = native(X, X[:1], dict(settings, neighbors_algorithm=algorithm), "prefitted")
+                actual_error = float(next(lines))
+                actual = read_matrix(lines, np.dtype("float64"))
+                assert not list(lines)
+                label = f"{dtype.__name__} prefitted {algorithm} {method}"
+                tol = 3e-3 if dtype == np.float32 else 4e-8
+                assert_allclose(actual * signs(actual, expected), expected,
+                                atol=tol, rtol=tol, err_msg=label)
+                assert_allclose(actual_error, expected_error,
+                                atol=2e-6 if dtype == np.float32 else 5e-10,
+                                rtol=tol, err_msg=label)
+                print(f"PASS {label}")
+
+
 def estimator_parity(reference):
     WORK.mkdir(parents=True, exist_ok=True)
     assemble(ROOT)
@@ -163,6 +187,7 @@ def estimator_parity(reference):
     compare(reference, X, X[:4] + 0.01, "one component", n_neighbors=8, n_components=1,
             method="standard", neighbors_algorithm="brute")
     composition(reference)
+    prefitted_parity(reference, rng)
 
 
 def notebook_parity(reference):

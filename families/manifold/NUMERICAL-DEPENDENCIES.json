@@ -109,7 +109,11 @@
       "assets": {},
       "exports": {
         "schema": 1,
-        "packages": {}
+        "packages": {
+          "moxie.neighbors": {
+            "NearestNeighbors": "moxie.neighbors._unsupervised"
+          }
+        }
       }
     },
     {

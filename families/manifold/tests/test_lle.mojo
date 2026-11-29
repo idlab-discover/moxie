@@ -3,6 +3,7 @@ from std.math import nan
 from std.testing import assert_equal, assert_false, assert_raises, assert_true
 from moxie import clone
 from moxie.manifold import LocallyLinearEmbedding, LocallyLinearEmbeddingResult, locally_linear_embedding
+from moxie.neighbors import NearestNeighbors
 
 
 def compare(first: NDArray[DType.float64], second: NDArray[DType.float64]) raises:
@@ -65,6 +66,26 @@ def check[dtype: DType]() raises:
     )
     compare(returned.embedding, strided)
     assert_equal(returned.reconstruction_error, model.reconstruction_error_)
+
+    var prefitted = NearestNeighbors[dtype](1, algorithm="brute", metric="manhattan")
+    with assert_raises(contains="NotFittedError"):
+        _ = locally_linear_embedding(prefitted, n_neighbors=5, n_components=2)
+    _ = prefitted.fit(reverse)
+    var snapshot = prefitted.fitted_samples()
+    snapshot.unsafe_set(0, -200)
+    _ = prefitted.set_params(algorithm="ball_tree", metric="cosine")
+    assert_equal(prefitted.fitted_algorithm(), "brute")
+    var reused = locally_linear_embedding(
+        prefitted, n_neighbors=5, n_components=2, eigen_solver="dense",
+    )
+    compare(reused.embedding, returned.embedding)
+    assert_equal(reused.reconstruction_error, returned.reconstruction_error)
+    assert_equal(prefitted.get_params().n_neighbors, 1)
+    assert_equal(prefitted.get_params().algorithm, "ball_tree")
+    with assert_raises(contains="n_neighbors < n_samples"):
+        _ = locally_linear_embedding(prefitted, n_neighbors=8, n_components=2)
+    with assert_raises(contains="n_jobs cannot be zero"):
+        _ = locally_linear_embedding(prefitted, n_neighbors=5, n_components=2, n_jobs=0)
 
     with assert_raises(contains="output dimension"):
         _ = model.set_params(n_components=3).fit(query)

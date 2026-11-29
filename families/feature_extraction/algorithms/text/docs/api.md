@@ -260,8 +260,19 @@ where tokenization resumes. Variable ranges such as `(?:ab|é){2,4}`,
 `(?:ab|é)+`, `(?:ab|é)*?`, and `(?:ab|é){2,}` require each branch of
 the repeated group to include a required consuming atom or subgroup. Greedy
 ranges try an additional iteration first. Lazy ranges try the rest of the
-pattern first. Building a tokenizer still raises for a variable range with
-an upper bound above one whose body can match without consuming text.
+pattern first. For either of these modes, building a tokenizer raises for a
+variable range with an upper bound above one whose body can match without
+consuming text.
+
+Append `+` to a quantifier to make it possessive, as in `a*+`, `a++`,
+`a?+` or `[é😀]{2,4}+`. A possessive atom consumes as much input as
+its bounds allow. For a possessive group, each iteration commits to its
+first match, including iterations needed to reach the minimum. If that
+choice prevents a later required iteration or the rest of the pattern
+from matching, the tokenizer can try alternatives outside the
+repetition. For example, `(?:a|ab){2}+` has no match on `"aba"`.
+A possessive group can match empty text. After its minimum is met, the
+first optional iteration that matches empty text ends the repetition.
 
 Use a backslash in the regex to quote a metacharacter such as a period or
 parenthesis. Literal escapes also include `\a`, `\f`, `\n`, `\r`, `\t`,
@@ -358,10 +369,10 @@ python families/feature_extraction/algorithms/text/tests/count_parity.py
 
 The comparator executes the pinned scikit-learn vectorizer and tokenizer method
 bodies and compares dense counts, feature names, analyzer output and inverse
-transforms exactly, including Unicode and ASCII word patterns with greedy and
-lazy repetitions, wildcard and line modes, zero-length matches, stop words and
-n-grams. It checks both accent helpers across all Unicode scalar values and
-mixed combining sequences.
+transforms exactly, including Unicode and ASCII word patterns with greedy,
+lazy and possessive repetitions, wildcard and line modes, zero-length matches,
+stop words and n-grams. It checks both accent helpers across all Unicode scalar
+values and mixed combining sequences.
 It also checks all 256 byte values for Latin-1, Windows-1251 and Windows-1252,
 including all three error modes for both Windows code pages.
 The family contract test `tests/test_count_vectorizer.mojo` checks

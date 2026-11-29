@@ -643,6 +643,38 @@ def atomic_group_count_cases(reference, start):
     ]
 
 
+POSSESSIVE_DOCS = [
+    "", "aba aa", "ab abb aéb aab", "aé", "aaaaé😀😀é",
+    "a:b:: a+b !", "ééa éa aé éé", "a\na\nb\n",
+]
+
+
+def possessive_count_cases(reference, start):
+    patterns = (
+        r"a*+a|b", r"a++a|b", r"a?+a|b", r"[é😀]{1,2}+é|a",
+        r"\w{2}+|.", r"(?x) a {,3}+ a | \+", r"(?s:.{2,}+)a|!",
+        r"(a|ab){2}+", r"(ab|a){2,}+b|é", r"(ab|a)?+b",
+        r"(?:(a)|é){1,3}+", r"(?:(a)|é)++", r"(a?)*+", r"(a?){2,4}+",
+        r"(?:|a)++|a", r"(?=([a-z]))*+|.", r"(?<=a{2}+)b|a",
+        r"(?:(?>ab|a)|é)++b|!", r"(){5,}+|", r"(a){0}+|b",
+        r"(?:a){4294967294,}+|b", r"(?:(a)|(?=é)){0,2}+é?",
+        r"(?:(?:a|é){1,2}+b?){2,3}+", r"(?:(?:a|é)*+|b)?+c|!",
+    )
+    for pattern in (r"a*+?", r"(a)+++", r"(?x)a* +", r"(a){3,2}+", r"a{2}++"):
+        try:
+            reference(token_pattern=pattern).build_tokenizer()
+        except re.PatternError:
+            pass
+        else:
+            raise AssertionError(f"Reference accepted invalid possessive pattern {pattern!r}")
+    return [
+        mojo_case(start + i, reference, POSSESSIVE_DOCS, POSSESSIVE_DOCS[::-1],
+                  inspect=POSSESSIVE_DOCS, token_pattern=pattern, lowercase=False,
+                  ngram_range=(1, 2))
+        for i, pattern in enumerate(patterns)
+    ]
+
+
 INVALID_LOOKBEHIND_PATTERNS = (
     r"(?<=a+", r"(?<!a", r"(?<a)", r"(?<=(a))(b)",
     r"(?<=a+)", r"(?<!a|bc)", r"(?<=(?:ab)?c)d",
@@ -885,6 +917,7 @@ def main():
     cases.extend(lookahead_count_cases(reference, len(cases)))
     cases.extend(lookbehind_count_cases(reference, len(cases)))
     cases.extend(atomic_group_count_cases(reference, len(cases)))
+    cases.extend(possessive_count_cases(reference, len(cases)))
     cases.extend(verbose_count_cases(reference, len(cases)))
     cases.extend(scoped_flag_count_cases(reference, len(cases)))
     char_train = ["A\tB\t\t猫 😺", "É Éİ 👩‍🔬", "中国 中国", "  X ", ""]

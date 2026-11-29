@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[2]
 REFERENCE = ROOT.parent / 'scikit-learn'
 REVISION = '4358542a1bd39af2e7e1cbace8b9fed067473c5b'
 
-def oracle(named=False, persistence=False, string_labels=False):
+def oracle(named=False, persistence=False, string_labels=False, chain_string_labels=False):
     import numpy as np
     import sklearn.multioutput
     from sklearn import config_context
@@ -58,6 +58,40 @@ def oracle(named=False, persistence=False, string_labels=False):
     y = np.column_stack([np.arange(4)*10, 3-np.arange(4)]).astype(float)
     labels = np.column_stack([np.arange(4)%2, (np.arange(4)//2)%2])
     query = np.array([[0.4], [1.7], [2.6]])
+    if chain_string_labels:
+        from sklearn.naive_bayes import GaussianNB
+
+        X = np.arange(-3., 5.).reshape(-1, 1)
+        y = np.array([
+            ['écru', 'β'], ['écru', 'α'], ['noir', 'α'], ['écru', 'β'],
+            ['noir', 'α'], ['noir', 'β'], ['écru', 'β'], ['noir', 'α'],
+        ])
+        weights = [1., 2., 3., 1., 1., 2., 1., 4.]
+        # sklearn chains use numeric augmentation and prediction buffers.
+        domains = [np.unique(column, return_inverse=True) for column in y.T]
+        codes = np.column_stack([inverse for _, inverse in domains])
+        with config_context(enable_metadata_routing=True):
+            component = GaussianNB().set_fit_request(sample_weight=True)
+            fit = module.ClassifierChain(component, order=[1, 0]).fit(X, codes, sample_weight=weights)
+        cv = module.ClassifierChain(
+            GaussianNB(), order=[1, 0], cv=2, chain_method=['decision_function', 'predict_proba'],
+        ).fit(X, codes)
+
+        def decoded(model):
+            predictions = model.predict(X).astype(np.int64)
+            return np.column_stack([
+                classes[predictions[:, j]] for j, (classes, _) in enumerate(domains)
+            ]).ravel().tolist()
+
+        print(json.dumps({
+            'FIT_LABEL': decoded(fit),
+            'FIT_PROBA': fit.predict_proba(X).ravel().tolist(),
+            'FIT_SCORE': [fit.score(X, codes, sample_weight=weights)],
+            'CV_LABEL': decoded(cv),
+            'CV_PROBA': cv.predict_proba(X).ravel().tolist(),
+            'CV_LOG_PROBA': cv.predict_log_proba(X).ravel().tolist(),
+        }))
+        return
     if string_labels:
         from sklearn.dummy import DummyClassifier
         from sklearn.naive_bayes import GaussianNB
@@ -635,12 +669,38 @@ if __name__ == '__main__':
         oracle(
             named='--named' in sys.argv, persistence='--persistence' in sys.argv,
             string_labels='--string-labels' in sys.argv,
+            chain_string_labels='--chain-string-labels' in sys.argv,
         )
     else:
         # The oracle runtime is validation-only and can be supplied explicitly.
         python = os.environ.get('MOXIE_REFERENCE_PYTHON', sys.executable)
         env = dict(os.environ, PYTHONDONTWRITEBYTECODE='1', OMP_NUM_THREADS='1', OPENBLAS_NUM_THREADS='1')
         command = [python, __file__, '--oracle']
+        if '--chain-string-labels' in sys.argv:
+            reference = json.loads(subprocess.check_output(
+                command + ['--chain-string-labels'], env=env, text=True,
+            ))
+            output = subprocess.check_output(
+                [str(ROOT / 'builds/tests/multioutput/test_chain_string_labels')], env=env, text=True,
+            )
+            actual = {}
+            for line in output.splitlines():
+                key, value = line.split(' ', 1)
+                actual.setdefault(key, []).append(value if key.endswith('_LABEL') else float(value))
+            assert actual.keys() == reference.keys(), (actual.keys(), reference.keys())
+            for key, expected in reference.items():
+                observed = actual[key]
+                if key.endswith('_PROBA'):
+                    # GaussianNB moments and probability normalization use different reduction orders.
+                    matches = len(observed) == len(expected) and all(
+                        math.isclose(a, b, rel_tol=1e-12, abs_tol=1e-12)
+                        for a, b in zip(observed, expected)
+                    )
+                else:
+                    matches = observed == expected
+                assert matches, (key, observed, expected)
+            print(f'PASS: {len(reference)} sklearn comparisons for UTF-8 chain predictions, weighted score and CV responses')
+            sys.exit(0)
         if '--string-labels' in sys.argv:
             reference = json.loads(subprocess.check_output(
                 command + ['--string-labels'], env=env, text=True,

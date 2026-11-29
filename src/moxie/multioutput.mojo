@@ -133,6 +133,14 @@ def _features[dtype: DType](X: NDArray[dtype], expected: Optional[Int] = None) r
         raise Error("ValueError: feature count differs from fit")
 
 
+def _string_output_count(labels: StringTarget, rows: Int) raises -> Int:
+    if labels.rank() != 2:
+        raise Error("ValueError: multioutput targets must have rank 2")
+    if rows <= 0 or labels.rows() != rows or labels.columns() <= 0:
+        raise Error("ValueError: nonempty targets must match sample count")
+    return labels.columns()
+
+
 def _finite[dtype: DType](matrix: NDArray[dtype]) raises:
     for i in range(matrix.shape[0]):
         for j in range(matrix.shape[1]):
@@ -563,14 +571,7 @@ struct _SplitterResponses[
         return output.take()
 
 
-def _score[label: DType, classifier: Bool](y: NDArray[label], pred: NDArray[label], weights: Optional[NDArray[DType.float64]]) raises -> Float64:
-    validate_targets(y, pred.shape[0])
-    _finite(y)
-    _finite(pred)
-    if y.shape[1] != pred.shape[1]:
-        raise Error("ValueError: score output count differs from fit")
-    var n = y.shape[0]
-    var q = y.shape[1]
+def _score_weights(n: Int, weights: Optional[NDArray[DType.float64]]) raises -> Tuple[NDArray[DType.float64], Float64]:
     var w = nm.ones[DType.float64](Shape(n))
     if weights:
         if weights.value().ndim != 1 or weights.value().shape[0] != n:
@@ -582,6 +583,20 @@ def _score[label: DType, classifier: Bool](y: NDArray[label], pred: NDArray[labe
     var total = Float64(nm.sum(w))
     if total == 0:
         raise Error("ValueError: sample weights sum to zero")
+    return (w^, total)
+
+
+def _score[label: DType, classifier: Bool](y: NDArray[label], pred: NDArray[label], weights: Optional[NDArray[DType.float64]]) raises -> Float64:
+    validate_targets(y, pred.shape[0])
+    _finite(y)
+    _finite(pred)
+    if y.shape[1] != pred.shape[1]:
+        raise Error("ValueError: score output count differs from fit")
+    var n = y.shape[0]
+    var q = y.shape[1]
+    var weighted = _score_weights(n, weights)
+    ref w = weighted[0]
+    var total = weighted[1]
     comptime if classifier:
         var correct = nm.zeros[DType.float64](Shape(n))
         for i in range(n):
@@ -1099,12 +1114,7 @@ struct MultiOutputClassifier[
     @staticmethod
     def _output_count(y: Self.Target, rows: Int) raises -> Int:
         comptime if Self.string_labels:
-            ref labels = rebind[StringTarget](y)
-            if labels.rank() != 2:
-                raise Error("ValueError: multioutput targets must have rank 2")
-            if rows <= 0 or labels.rows() != rows or labels.columns() <= 0:
-                raise Error("ValueError: nonempty targets must match sample count")
-            return labels.columns()
+            return _string_output_count(rebind[StringTarget](y), rows)
         else:
             ref labels = rebind[NDArray[Self.label]](y)
             validate_targets(labels, rows)
@@ -1777,6 +1787,7 @@ struct ClassifierChain[
     label: DType = DType.int64,
     Splitter: Copyable & Deinitable = ChainCV,
     feature_dtype: DType = dtype,
+    string_labels: Bool = False,
 ](
     MultiOutputClassifierAPI,
     EstimatorTagsProvider,
@@ -1789,7 +1800,9 @@ struct ClassifierChain[
 ):
     comptime Input = NDArray[Self.dtype]
     comptime _AugmentedInput = NDArray[Self.feature_dtype]
-    comptime Target = NDArray[Self.label]
+    comptime _EncodedTarget = NDArray[Self.label]
+    comptime Target = StringTarget if Self.string_labels else Self._EncodedTarget
+    comptime ClassVector = List[String] if Self.string_labels else Self._EncodedTarget
     comptime Prediction = Self.Target
     comptime Probabilities = NDArray[DType.float64]
     comptime SampleWeight = NDArray[DType.float64]
@@ -1804,7 +1817,7 @@ struct ClassifierChain[
     var cv: Self.Splitter
     var chain_method_: String
     var estimators_: List[Self.E]
-    var classes_: List[NDArray[Self.label]]
+    var classes_: List[Self.ClassVector]
     var order_: List[Int]
     var n_features_in_: Optional[Int]
     var feature_names_in_: Optional[List[String]]
@@ -1844,8 +1857,11 @@ struct ClassifierChain[
             "chain feature dtype must preserve or widen the input dtype"
         )
         comptime assert Self.E.Input == Self._AugmentedInput, "component Input must match chain feature dtype"
+        comptime assert not Self.string_labels or Self.label == DType.int64, (
+            "string chains use Int64 component class codes"
+        )
         comptime assert (
-            Self.E.Target == Self.Target or Self.E.Target == List[Scalar[Self.label]]
+            Self.E.Target == Self._EncodedTarget or Self.E.Target == List[Scalar[Self.label]]
             or (Self.label == DType.int64 and Self.E.Target == List[Int])
             or (Self.E.Target == List[Label] and Self.label in (DType.int64, DType.float32, DType.float64))
         ), "component target must use the wrapper label dtype as an NDArray or a compatible List"
@@ -1860,7 +1876,7 @@ struct ClassifierChain[
         self.cv = _cv.copy()
         self.chain_method_ = "predict"
         self.estimators_ = List[Self.E]()
-        self.classes_ = List[NDArray[Self.label]]()
+        self.classes_ = List[Self.ClassVector]()
         self.order_ = List[Int]()
         self.n_features_in_ = None
         self.feature_names_in_ = None
@@ -1999,31 +2015,43 @@ struct ClassifierChain[
     ) raises:
         comptime assert CV.Estimator == Self.E, "CV provider estimator type mismatch"
         comptime assert CV.Input == Self._AugmentedInput, "CV provider input must match chain feature dtype"
-        comptime assert CV.Target == Self.Target, "CV provider target type mismatch"
+        comptime assert CV.Target == Self._EncodedTarget, "CV provider target type mismatch"
         comptime assert CV.Response == Self._AugmentedInput, "CV provider returns a chain feature-dtype vector"
         _features(X)
         _finite(X)
-        validate_targets(y, X.shape[0])
-        _finite(y)
+        var outputs: Int
+        comptime if Self.string_labels:
+            outputs = _string_output_count(rebind[StringTarget](y), X.shape[0])
+        else:
+            ref labels = rebind[Self._EncodedTarget](y)
+            validate_targets(labels, X.shape[0])
+            _finite(labels)
+            outputs = labels.shape[1]
         if self.n_jobs and self.n_jobs.value() == 0:
             raise Error("ValueError: n_jobs == 0 in Parallel has no meaning")
         var method = _select_chain_method[Self.E](self.chain_method)
         var order = _chain_order[rng_origin](
-            y.shape[1], self.order, self.random_order, self.random_state, stream,
+            outputs, self.order, self.random_order, self.random_state, stream,
         )
-        var checked = ChainOrder(order, y.shape[1])
-        var models = clone_outputs(self.estimator, y.shape[1])
-        var classes = List[NDArray[Self.label]]()
-        var responses = nm.zeros[Self.feature_dtype](Shape(X.shape[0], y.shape[1]))
-        for j in range(y.shape[1]):
-            var target = target_column(y, order[j])
-            classes.append(_classes(target))
+        _ = ChainOrder(order, outputs)
+        var models = clone_outputs(self.estimator, outputs)
+        var classes = List[Self.ClassVector]()
+        var responses = nm.zeros[Self.feature_dtype](Shape(X.shape[0], outputs))
+        for j in range(outputs):
+            var target: Self._EncodedTarget
+            comptime if Self.string_labels:
+                var domain = encode_column(rebind[StringTarget](y), order[j])
+                target = rebind_var[Self._EncodedTarget](domain.index.inverse.view())
+                classes.append(rebind_var[Self.ClassVector](domain.classes.copy()))
+            else:
+                target = target_column(rebind[Self._EncodedTarget](y), order[j])
+                classes.append(rebind_var[Self.ClassVector](_classes(target)))
             var input = augment_features(X, responses, j)
             var started = perf_counter_ns()
             _fit_component(models[j], input, target, sample_weight)
             if self.verbose:
-                print(_chain_message(j + 1, y.shape[1], order[j], perf_counter_ns() - started))
-            if j + 1 < y.shape[1]:
+                print(_chain_message(j + 1, outputs, order[j], perf_counter_ns() - started))
+            if j + 1 < outputs:
                 if use_cv:
                     var response = rebind_var[Self._AugmentedInput](cv.cross_val_response(
                         rebind[CV.Estimator](self.estimator), rebind[CV.Input](input),
@@ -2051,11 +2079,45 @@ struct ClassifierChain[
             var feature = _response[Self.E, Self.feature_dtype, Self.label](self.estimators_[j], input, self.chain_method_)
             _put_column(responses, j, feature)
             _put_column(output, self.order_[j], column)
-        return output^
+        comptime if Self.string_labels:
+            var rows = output.shape[0]
+            var columns = output.shape[1]
+            var order = ChainOrder(self.order_, columns)
+            var values = List[String](capacity=output.size)
+            for i in range(rows):
+                for j in range(columns):
+                    ref classes = rebind[List[String]](self.classes_[order.position(j)])
+                    var code = Int(output.item(i, j))
+                    if code < 0 or code >= len(classes):
+                        raise Error("ValueError: component predicted an unknown class code")
+                    values.append(classes[code].copy())
+            return rebind_var[Self.Prediction](StringTarget(values, rows, columns))
+        else:
+            return rebind_var[Self.Prediction](output^)
 
     def score(self, X: Self.Input, y: Self.Target, sample_weight: Optional[Self.SampleWeight] = None) raises -> Float64:
         var prediction = self.predict(X)
-        return _score[Self.label, True](y, prediction, sample_weight)
+        comptime if Self.string_labels:
+            ref labels = rebind[StringTarget](y)
+            ref predicted = rebind[StringTarget](prediction)
+            var rows = predicted.rows()
+            if _string_output_count(labels, rows) != predicted.columns():
+                raise Error("ValueError: score output count differs from fit")
+            var weighted = _score_weights(rows, sample_weight)
+            ref weights = weighted[0]
+            var total = weighted[1]
+            var correct = nm.zeros[DType.float64](Shape(rows))
+            for i in range(rows):
+                for j in range(labels.columns()):
+                    if labels.get(i, j) != predicted.get(i, j):
+                        break
+                else:
+                    correct.unsafe_set(i, weights.unsafe_get(i * Int(weights.strides[0])))
+            return Float64(nm.sum(correct)) / total
+        else:
+            return _score[Self.label, True](
+                rebind[Self._EncodedTarget](y), rebind[Self._EncodedTarget](prediction), sample_weight,
+            )
 
     def _outputs(self, X: Self.Input, method: String) raises -> NDArray[DType.float64]:
         """sklearn `_get_predictions`: Float64 outputs in original target order."""

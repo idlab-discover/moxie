@@ -53,7 +53,7 @@ features). `moxie.linear_model.LogisticRegression` works directly in all
 three wrappers. See [logistic regression components](family.md#logistic-regression-components).
 `moxie.tree.DecisionTreeClassifier` works directly with Float32
 features and an Int64 component target. See [tree composition](family.md#decision-tree-components).
-`moxie.svm.SVC` and `moxie.svm.LinearSVC` work through
+`moxie.svm.SVC`, `moxie.svm.NuSVC`, and `moxie.svm.LinearSVC` work through
 [`BinaryAdapter`](family.md#binary-adapter-for-list-labels), which converts
 Int64 binary codes to the component's native target type.
 `moxie.discriminant_analysis.LinearDiscriminantAnalysis` and
@@ -79,7 +79,7 @@ OutputCode requires a decision or probability method, as in sklearn.
 `tests/multiclass/production_parity.py` compares these production
 compositions against pinned sklearn. Pass `--group logistic`,
 `--group logistic-int32-labels`, `--group tree`,
-`--group svc`, `--group linear-svc`, `--group lda`, `--group qda`, `--group gaussian-nb`,
+`--group svc`, `--group typed-svc`, `--group linear-svc`, `--group lda`, `--group qda`, `--group gaussian-nb`,
 `--group gaussian-nb-string`, `--group gaussian-nb-bool-labels`, `--group gaussian-nb-int8-labels`,
 `--group gaussian-nb-int16-labels`, `--group gaussian-nb-int64-labels`,
 `--group gaussian-nb-uint8-labels`, `--group gaussian-nb-uint16-labels`,
@@ -91,6 +91,8 @@ compositions against pinned sklearn. Pass `--group logistic`,
 check one component after assembly. The SVC group checks RBF margins in all three
 wrappers, OvR with probability enabled, and OvO with a precomputed kernel,
 including the training indices retained for each class pair.
+The typed SVC group checks Int8 SVC and string NuSVC components in all
+three wrappers, including OvR probabilities for NuSVC.
 The LinearSVC group compares all three wrappers with Float64, Int8, Int16,
 Int32 and string component labels using the same sklearn fixtures.
 `--group linear-svc-zero-one-labels` compares OvR and OvO with Bool and

@@ -369,8 +369,12 @@ the full-data encodings.
   two classes, sklearn fails with `IndexError`. Moxie raises `ValueError`. A
   string target with `target_type="continuous"` raises `TypeError:` naming the
   label, where NumPy reports an unsupported `add.reduce`.
-* StratifiedKFold and StratifiedGroupKFold do not emit the UserWarning for a
-  class smaller than `cv`.
+* Successful `fit_transform` records the small-class `UserWarning` in
+  `fit_warnings` when a stratified K-fold splitter has fewer members in its
+  smallest class than folds. The record follows any deprecation warning.
+  `RepeatedStratifiedKFold` can record it twice because sklearn checks fold
+  coverage before encoding. Direct splitter calls follow the model-selection
+  API.
 
 ### Memory
 

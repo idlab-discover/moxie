@@ -108,7 +108,21 @@ def _below(x: Int, i: Int, s: Int) -> Int:
     return (x - i + s - 1) // s if x > i else 0
 
 
-def _stratified(labels: List[Int], n_splits: Int, shuffle: Bool, mut rng: RandomState) raises -> List[Int]:
+def _append_small_class_warning(
+    mut warnings: List[FitWarning], smallest_class: Int, n_splits: Int,
+):
+    if smallest_class < n_splits:
+        warnings.append(FitWarning(
+            "UserWarning",
+            String("The least populated class in y has only ", smallest_class,
+                   " members, which is less than n_splits=", n_splits, "."),
+        ))
+
+
+def _stratified(
+    labels: List[Int], n_splits: Int, shuffle: Bool, mut rng: RandomState,
+    mut warnings: List[FitWarning],
+) raises -> List[Int]:
     var n = len(labels)
     var rank = Dict[Int, Int]()
     var y = List[Int](capacity=n)
@@ -125,10 +139,13 @@ def _stratified(labels: List[Int], n_splits: Int, shuffle: Bool, mut rng: Random
     for code in y:
         counts[code] += 1
     var too_small = True
+    var smallest_class = n
     for count in counts:
         too_small = too_small and n_splits > count
+        smallest_class = min(smallest_class, count)
     if too_small:
         raise Error("ValueError: n_splits=" + String(n_splits) + " cannot be greater than the number of members in each class.")
+    _append_small_class_warning(warnings, smallest_class, n_splits)
     # Class k's fold sequence: arange(n_splits).repeat(allocation[:, k]), where
     # allocation[i][k] counts class k among sorted positions i, i+s, i+2s, ...
     var per_class = List[NDArray[DType.int64]]()
@@ -161,21 +178,50 @@ def stratified_kfold_test_folds(labels: List[Int], n_splits: Int, shuffle: Bool,
     `labels` are any integer class codes (equal codes = equal classes). As in
     sklearn, classes are ranked by first appearance, each fold receives a
     round-robin share of the class-sorted rows, and with shuffle each class's
-    fold sequence is shuffled, class by class, with one RandomState. sklearn's
-    UserWarning for a class smaller than n_splits is not emitted.
+    fold sequence is shuffled, class by class, with one RandomState.
     """
+    var warnings = List[FitWarning]()
+    return _stratified_folds(labels, n_splits, shuffle, random_state, warnings)
+
+
+def _stratified_folds(
+    labels: List[Int], n_splits: Int, shuffle: Bool, random_state: Optional[Int],
+    mut warnings: List[FitWarning],
+) raises -> List[Int]:
     _check_kfold(n_splits, shuffle, random_state, len(labels))
     if shuffle and not random_state:
         with check_random_state() as rng:
-            return _stratified(labels, n_splits, True, rng[])
+            return _stratified(labels, n_splits, True, rng[], warnings)
     var rng = RandomState(random_state.value() if random_state else 0)
-    return _stratified(labels, n_splits, shuffle, rng)
+    return _stratified(labels, n_splits, shuffle, rng, warnings)
 
 
 def stratified_kfold_test_folds(labels: List[Int], n_splits: Int, shuffle: Bool, mut random_state: RandomState) raises -> List[Int]:
     """StratifiedKFold with a caller-owned RandomState, advanced in place."""
+    var warnings = List[FitWarning]()
+    return _stratified_folds(labels, n_splits, shuffle, random_state, warnings)
+
+
+def _stratified_folds(
+    labels: List[Int], n_splits: Int, shuffle: Bool, mut random_state: RandomState,
+    mut warnings: List[FitWarning],
+) raises -> List[Int]:
     _check_kfold(n_splits, shuffle, Optional[Int](0), len(labels))
-    return _stratified(labels, n_splits, shuffle, random_state)
+    return _stratified(labels, n_splits, shuffle, random_state, warnings)
+
+
+def _smallest_encoded_class(codes: IndexArray) -> Int:
+    # LabelEncoder produces contiguous codes starting at zero.
+    var counts = List[Int]()
+    for i in range(codes.size):
+        var code = Int(codes.unsafe_get(i))
+        while len(counts) <= code:
+            counts.append(0)
+        counts[code] += 1
+    var smallest_class = codes.size
+    for count in counts:
+        smallest_class = min(smallest_class, count)
+    return smallest_class
 
 
 # ---------------------------------------------------------------------------
@@ -824,7 +870,10 @@ struct TargetEncoder[
             folds = splits._test_folds(n)
         return self._cross_fit(X, target, folds, splits^)
 
-    def _folds(self, y: Self.Y.Labels, n: Int, var groups: Optional[IndexArray]) raises -> List[Int]:
+    def _folds(
+        self, y: Self.Y.Labels, n: Int, var groups: Optional[IndexArray],
+        mut warnings: List[FitWarning],
+    ) raises -> List[Int]:
         if (
             self.cv.isa[GroupKFold]()
             or self.cv.isa[StratifiedGroupKFold]()
@@ -848,9 +897,12 @@ struct TargetEncoder[
                     return _test_fold_assignments(splitter.split(n, groups.value(), rng[]), n)
             ref splitter = self.cv[StratifiedGroupKFold]
             var codes = self._class_codes(y)
+            var smallest_class = _smallest_encoded_class(codes)
             var seed = splitter.random_state if splitter.shuffle else Optional[Int](0)
             with check_random_state(seed) as rng:
-                return _test_fold_assignments(splitter.split(n, rng[], codes^, groups^), n)
+                var folds = _test_fold_assignments(splitter.split(n, rng[], codes^, groups^), n)
+                _append_small_class_warning(warnings, smallest_class, splitter.n_splits)
+                return folds^
         if groups:
             raise Error("ValueError: groups require GroupKFold, StratifiedGroupKFold, LeaveOneGroupOut, LeavePGroupsOut, or GroupShuffleSplit for TargetEncoder")
         if self.cv.isa[TimeSeriesSplit]():
@@ -895,7 +947,12 @@ struct TargetEncoder[
             with check_random_state(repeated.random_state) as rng:
                 if not repeated.random_state:
                     _ = splitter.split(n, codes, rng[])
-                return _test_fold_assignments(splitter.split(n, codes, rng[]), n)
+                var folds = _test_fold_assignments(splitter.split(n, codes, rng[]), n)
+                # sklearn checks validation coverage, then splits again for encoding.
+                var smallest_class = _smallest_encoded_class(codes)
+                _append_small_class_warning(warnings, smallest_class, splitter.n_splits)
+                _append_small_class_warning(warnings, smallest_class, splitter.n_splits)
+                return folds^
         if self.cv.isa[KFold]():
             ref splitter = self.cv[KFold]
             var seed = splitter.random_state if splitter.shuffle else Optional[Int](0)
@@ -906,16 +963,21 @@ struct TargetEncoder[
             var codes = self._class_codes(y)
             var seed = splitter.random_state if splitter.shuffle else Optional[Int](0)
             with check_random_state(seed) as rng:
-                return _test_fold_assignments(splitter.split(n, codes, rng[]), n)
+                var folds = _test_fold_assignments(splitter.split(n, codes, rng[]), n)
+                _append_small_class_warning(warnings, _smallest_encoded_class(codes), splitter.n_splits)
+                return folds^
         var labels = self._stratify_labels(y, n)
         if labels:
-            return stratified_kfold_test_folds(labels.value(), self._n_splits(), self._shuffle(), self.random_state)
+            return _stratified_folds(labels.value(), self._n_splits(), self._shuffle(), self.random_state, warnings)
         return kfold_test_folds(n, self._n_splits(), self._shuffle(), self.random_state)
 
-    def _folds(self, y: Self.Y.Labels, n: Int, mut random_state: RandomState) raises -> List[Int]:
+    def _folds(
+        self, y: Self.Y.Labels, n: Int, mut random_state: RandomState,
+        mut warnings: List[FitWarning],
+    ) raises -> List[Int]:
         var labels = self._stratify_labels(y, n)
         if labels:
-            return stratified_kfold_test_folds(labels.value(), self._n_splits(), self._shuffle(), random_state)
+            return _stratified_folds(labels.value(), self._n_splits(), self._shuffle(), random_state, warnings)
         return kfold_test_folds(n, self._n_splits(), self._shuffle(), random_state)
 
     def fit[
@@ -961,16 +1023,17 @@ struct TargetEncoder[
             raise Error("ValueError: TargetEncoder requires y")
         return self.fit_transform(X, y.value())
 
-    def _record_cross_fit_warnings(mut self, caller_owned_rng: Bool = False):
-        self.fit_warnings.clear()
+    def _cross_fit_warnings(self, caller_owned_rng: Bool = False) -> List[FitWarning]:
+        var warnings = List[FitWarning]()
         if self.shuffle or self.random_state or caller_owned_rng:
-            self.fit_warnings.append(FitWarning(
+            warnings.append(FitWarning(
                 "FutureWarning",
                 "`TargetEncoder.shuffle` and `TargetEncoder.random_state` are "
                 "deprecated in version 1.9 and will be removed in version 1.11. Pass a "
                 "cross-validation generator as `cv` argument to specify the shuffling "
                 "behaviour instead.",
             ))
+        return warnings^
 
     def _fit_transform(
         mut self, X: Self.Input, y: Self.L, *,
@@ -982,6 +1045,7 @@ struct TargetEncoder[
         ref labels = rebind[Self.Y.Labels](y)
         var target = self._fit(X, labels)
         self.feature_names_in_ = names^
+        var warnings = self._cross_fit_warnings()
         var encoded: Self.Transformed
         if (
             self.cv.isa[ShuffleSplit]() or self.cv.isa[GroupShuffleSplit]()
@@ -989,9 +1053,9 @@ struct TargetEncoder[
         ):
             encoded = self._shuffle_cross_fit(X, labels, target, groups)
         else:
-            var folds = self._folds(labels, X[0].rows(), groups^)
+            var folds = self._folds(labels, X[0].rows(), groups^, warnings)
             encoded = self._cross_fit(X, target, folds)
-        self._record_cross_fit_warnings()
+        self.fit_warnings = warnings^
         return encoded^
 
     def fit_transform(mut self, X: Self.Input, y: Self.L) raises -> Self.Transformed:
@@ -1019,9 +1083,10 @@ struct TargetEncoder[
             raise Error("ValueError: caller-owned RandomState requires integer cv or None")
         ref labels = rebind[Self.Y.Labels](y)
         var target = self._fit(X, labels)
-        var folds = self._folds(labels, X[0].rows(), random_state)
+        var warnings = self._cross_fit_warnings(caller_owned_rng=True)
+        var folds = self._folds(labels, X[0].rows(), random_state, warnings)
         var encoded = self._cross_fit(X, target, folds)
-        self._record_cross_fit_warnings(caller_owned_rng=True)
+        self.fit_warnings = warnings^
         return encoded^
 
     def fit_transform_named(

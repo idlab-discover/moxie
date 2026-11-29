@@ -158,9 +158,11 @@ The native list replaces sklearn's NumPy object array.
 
 ## Pipeline scoring
 
-A pipeline with KMeans as its final step forwards unweighted `score(X)`
-through `UnsupervisedScorer`. For weighted scoring, use the fitted KMeans step
-on scaled input and pass `sample_weight` to its `score` overload.
+A pipeline with KMeans as its final step accepts `score(X, sample_weight=weights)`.
+Use `set_score_request` and the pipeline's [score metadata
+overload](../../../../../docs/pipeline/sequential.md#unsupervised-final-estimators)
+to route weights by request. Clones preserve the score request, and native
+archives restore the default score request.
 
 ## Pipeline training weights
 

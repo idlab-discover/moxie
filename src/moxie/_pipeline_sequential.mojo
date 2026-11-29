@@ -37,7 +37,7 @@ from moxie.metadata_routing import (
     MutableTransformOutputCopyRequestProvider,
     MutableTransformTableCopyRequestProvider,
     PredictCopyRequestProvider,
-    SampleWeightRequest, TransformCopyRequestProvider,
+    SampleWeightRequest, ScoreMetadataRequestProvider, TransformCopyRequestProvider,
     TransformOutputCopyRequestProvider, TransformTableCopyRequestProvider,
     UnsupervisedFitWeightRouter,
 )
@@ -277,6 +277,18 @@ trait _NamedWeightedPipeline(WeightedSupervisedEstimator):
 trait _ScoreRoutingPipeline(SupervisedScorer):
     def _score_weight_request(self) -> SampleWeightRequest:
         ...
+
+
+def _resolve_score_weight[W: Copyable & Deinitable](
+    request: SampleWeightRequest, metadata: Dict[String, W],
+) raises -> Optional[W]:
+    if len(metadata) == 0:
+        return None
+    if len(metadata) == 1:
+        var weights = request.route(metadata)
+        if weights:
+            return weights^
+    raise Error("TypeError: Pipeline.score got unexpected metadata keys")
 
 
 trait _PredictCopyRoutingPipeline(Predictor):
@@ -2042,13 +2054,7 @@ struct Pipeline[
     ) raises -> Optional[Self.SampleWeight] where conforms_to(
         Self, _ScoreRoutingPipeline
     ) and conforms_to(Self.SampleWeight, Copyable & Deinitable):
-        if len(metadata) == 0:
-            return None
-        if len(metadata) == 1:
-            var weights = self._score_weight_request().route(metadata)
-            if weights:
-                return weights^
-        raise Error("TypeError: Pipeline.score got unexpected metadata keys")
+        return _resolve_score_weight(self._score_weight_request(), metadata)
 
     def _resolve_inference_copy[mutable_input: Bool = False](
         self, metadata: Dict[String, Bool], mut accepted: Set[String],
@@ -2650,6 +2656,9 @@ struct TransformerPipeline[
     DensityMixin where conforms_to(E, DensityMixin),
     UnsupervisedScorer where conforms_to(E, UnsupervisedScorer),
     WeightedUnsupervisedScorer where conforms_to(E, WeightedUnsupervisedScorer),
+    ScoreMetadataRequestProvider where conforms_to(
+        E, WeightedUnsupervisedScorer & ScoreMetadataRequestProvider
+    ),
     DecisionFunction where conforms_to(E, DecisionFunction),
     OutlierMixin where conforms_to(E, OutlierMixin),
     InverseTransformer where conforms_to(P, InverseTransformer) and conforms_to(E, InverseTransformer),
@@ -3740,6 +3749,22 @@ struct TransformerPipeline[
             )
         else:
             comptime assert False, "pipeline needs destructible intermediate values"
+
+    def get_score_request(self) -> SampleWeightRequest where conforms_to(
+        Self.E, WeightedUnsupervisedScorer & ScoreMetadataRequestProvider
+    ):
+        return self.estimator.get_score_request()
+
+    def score(
+        self, X: Self.Input, y: Optional[Self.Target] = None,
+        *, metadata: Dict[String, Self.ScoreWeight],
+    ) raises -> Float64 where conforms_to(Self, ScoreMetadataRequestProvider)
+        and conforms_to(Self.E, WeightedUnsupervisedScorer)
+        and conforms_to(Self.ScoreWeight, Copyable & Deinitable):
+        """Route requested weights to the terminal scorer before transforming X."""
+        check_is_fitted(self)
+        var weights = _resolve_score_weight(self.get_score_request(), metadata)
+        return self.score(X, y, sample_weight=weights^)
 
     def transform(
         self, X: Self.Input, *, metadata: Dict[String, Bool],

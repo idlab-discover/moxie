@@ -77,6 +77,12 @@ Density scoring is estimator-specific: `KernelDensity.score` sums sample log
 likelihoods, while mixture models average them. Their common trait must not
 change that distinction.
 
+`ScoreMetadataRequestProvider` in `moxie.metadata_routing` exposes an owned
+snapshot of the score-weight request through `get_score_request()`. Weighted
+unsupervised estimators can implement this trait alongside their existing
+fit request provider. Optional-target pipelines forward the terminal
+request through nested stages.
+
 Normal fit replaces learned state. `partial_fit` and `warm_start` are separate,
 explicit capabilities. Inference must reject unfitted state unless the original
 estimator is stateless. A parameter copy contains no fitted buffers. Clone must

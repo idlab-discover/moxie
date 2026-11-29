@@ -6,6 +6,7 @@ from moxie._feature_metadata import FeatureNamesOut
 from moxie._random import RandomState, check_random_state
 from moxie.metadata_routing import (
     FitPredictWeightRequestProvider, SampleWeightRequest, SampleWeightUpdate,
+    ScoreMetadataRequestProvider,
 )
 from moxie.utils.validation import FittedState
 from moxie.cluster._base import PredictiveClusterer, ClusterDistanceTransformer
@@ -43,7 +44,7 @@ struct BisectingKMeansParams(Copyable, Movable):
 struct BisectingKMeans[dtype: DType = DType.float64](
     PredictiveClusterer, ClusterDistanceTransformer, FeatureNamesOut,
     WeightedUnsupervisedEstimator, FitPredictWeightRequestProvider,
-    WeightedUnsupervisedScorer, Copyable, Movable,
+    WeightedUnsupervisedScorer, ScoreMetadataRequestProvider, Copyable, Movable,
 ):
     comptime Params = BisectingKMeansParams
     comptime Input = nm.NDArray[Self.dtype]
@@ -63,6 +64,7 @@ struct BisectingKMeans[dtype: DType = DType.float64](
     var _mean: Self.Input
     var _state: FittedState
     var _fit_request: SampleWeightRequest
+    var _score_request: SampleWeightRequest
 
     def __init__(out self, n_clusters: Int = 8, *, init: String = "random", n_init: Int = 1, max_iter: Int = 300, tol: Float64 = 1e-4, verbose: Int = 0, random_state: Optional[Int] = None, copy_x: Bool = True, algorithm: String = "lloyd", bisecting_strategy: String = "biggest_inertia") raises:
         comptime assert Self.dtype == DType.float32 or Self.dtype == DType.float64
@@ -75,6 +77,7 @@ struct BisectingKMeans[dtype: DType = DType.float64](
         self._mean = nm.zeros[Self.dtype](nm.Shape(0))
         self._state = FittedState()
         self._fit_request = SampleWeightRequest()
+        self._score_request = SampleWeightRequest()
 
     def get_params(self, deep: Bool = True) raises -> Self.Params:
         return self.params.copy()
@@ -100,6 +103,7 @@ struct BisectingKMeans[dtype: DType = DType.float64](
         var result = Self()
         result.params = self.params.copy()
         result._fit_request = self._fit_request.copy()
+        result._score_request = self._score_request.copy()
         return result^
 
     def __sklearn_is_fitted__(self) -> Bool:
@@ -114,6 +118,16 @@ struct BisectingKMeans[dtype: DType = DType.float64](
 
     def get_metadata_routing(self) -> SampleWeightRequest:
         return self._fit_request.copy()
+
+    def set_score_request[origin: MutOrigin](
+        ref[origin] self, *, sample_weight: SampleWeightUpdate = SampleWeightUpdate(),
+    ) raises -> ref[self] Self:
+        """Configure how parents route sample weights during scoring."""
+        self._score_request.set(sample_weight)
+        return self
+
+    def get_score_request(self) -> SampleWeightRequest:
+        return self._score_request.copy()
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin, sample_weight_origin: ImmOrigin](
         ref[origin] self, ref[x_origin] X: Self.Input,

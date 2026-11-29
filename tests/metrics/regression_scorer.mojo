@@ -2,7 +2,9 @@
 from std.testing import assert_false
 
 from moxie.dummy import DummyRegressor
-from moxie.metrics import r2_score, root_mean_squared_error
+from moxie.metrics import MetricScorer, make_scorer
+from moxie.metrics import d2_pinball_score, mean_pinball_loss, r2_score, root_mean_squared_error
+from moxie.model_selection import DenseSupervisedAdapter
 from moxie.model_selection import CVAdapter, ErrorPolicy, IndexArray, IndexSplit
 from moxie.model_selection import KFold, TypedScorer, cross_val_score, select_rows
 from numojo import NDArray, Shape
@@ -10,6 +12,14 @@ from numojo import NDArray, Shape
 comptime Dense = NDArray[DType.float64]
 comptime Weights = Optional[Dense]
 comptime Regressor = DummyRegressor[DType.float64]
+
+
+def pinball90(y: Dense, pred: Dense, weights: Weights) raises -> Float64:
+    return mean_pinball_loss(y, pred, sample_weight=weights, alpha=0.9)
+
+
+def d2_pinball90(y: Dense, pred: Dense, weights: Weights) raises -> Float64:
+    return d2_pinball_score(y, pred, sample_weight=weights, alpha=0.9)
 
 
 @fieldwise_init
@@ -82,5 +92,22 @@ def main() raises:
         assert_false(model.__sklearn_is_fitted__())
         print(
             "neg_rmse" if use_rmse else "r2",
+            scores.unsafe_get(0), scores.unsafe_get(1), scores.unsafe_get(2),
+        )
+
+    comptime Scorer = MetricScorer[Regressor, Dense, Dense, Dense, Weights]
+    comptime PinballAdapter = DenseSupervisedAdapter[Regressor, Dense, S=Scorer]
+    for use_d2 in [False, True]:
+        var scorer = (
+            make_scorer[Regressor](d2_pinball90) if use_d2
+            else make_scorer[Regressor](pinball90, greater_is_better=False)
+        )
+        var scores = cross_val_score[PinballAdapter](
+            model, X, y, PinballAdapter(scoring=scorer.copy()), scorer^, splits,
+            sw.view(), sw.view(), error_score=ErrorPolicy(True, 0),
+        )
+        assert_false(model.__sklearn_is_fitted__())
+        print(
+            "d2_pinball90" if use_d2 else "neg_pinball90",
             scores.unsafe_get(0), scores.unsafe_get(1), scores.unsafe_get(2),
         )

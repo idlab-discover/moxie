@@ -3,10 +3,12 @@ from std.math import inf, nan
 from std.testing import assert_equal, assert_raises
 
 from moxie.metrics import d2_absolute_error_score, d2_absolute_error_score_raw
+from moxie.metrics import d2_pinball_score, d2_pinball_score_raw
 from moxie.metrics import explained_variance_score, explained_variance_score_raw
 from moxie.metrics import max_error, mean_absolute_error, mean_absolute_error_raw
 from moxie.metrics import mean_absolute_percentage_error, mean_absolute_percentage_error_raw
 from moxie.metrics import mean_gamma_deviance, mean_poisson_deviance
+from moxie.metrics import mean_pinball_loss, mean_pinball_loss_raw
 from moxie.metrics import mean_squared_error, mean_squared_error_raw
 from moxie.metrics import mean_squared_log_error, mean_squared_log_error_raw
 from moxie.metrics import median_absolute_error, median_absolute_error_raw
@@ -181,6 +183,66 @@ def additional_losses() raises:
         _ = d2_absolute_error_score(unit, zeros, sample_weight=array([1.0, -1.0], Shape(2)))
 
 
+def pinball_cases() raises:
+    var backing = array([2.0, 0.0, 2.0, 2.0, 5.0, 4.0, 8.0, 8.0], Shape(4, 2))
+    var truth = backing.view_with_layout(Shape(4, 2), NDArrayStrides(-2, -1), 7)
+    var pred = array[DType.float32]([3.0, 4.0, 9.0, 2.0, 1.0, 5.0, -1.0, 4.0], Shape(4, 2))
+    var weight_backing = array([0.0, 1.0, 0.0, 3.0], Shape(4))
+    var weights = weight_backing.view_with_layout(Shape(4), NDArrayStrides(-1), 3)
+    var outputs = array([0.25, 0.75], Shape(2))
+    var levels: List[Float64] = [0.0, 0.25, 0.5, 0.6, 0.75, 1.0]
+    for i in range(len(levels)):
+        var alpha = levels[i]
+        print(
+            String("mixed_pinball_", i),
+            mean_pinball_loss(truth, pred, sample_weight=weights.view(), alpha=alpha, output_weight=outputs.view()),
+            d2_pinball_score(truth, pred, sample_weight=weights.view(), alpha=alpha, output_weight=outputs.view()),
+            mean_pinball_loss(truth, pred, alpha=alpha),
+            d2_pinball_score(truth, pred, alpha=alpha),
+        )
+        raw_line(
+            String("mixed_pinball_loss_raw_", i),
+            mean_pinball_loss_raw(truth, pred, sample_weight=weights.view(), alpha=alpha),
+            2,
+        )
+        raw_line(
+            String("mixed_pinball_d2_raw_", i),
+            d2_pinball_score_raw(truth, pred, sample_weight=weights.view(), alpha=alpha),
+            2,
+        )
+    var constant = array([2.0, 2.0], Shape(2))
+    var shifted = array([1.0, 4.0], Shape(2))
+    var signed_truth = array([0.0, 2.0, 4.0, 8.0], Shape(4))
+    var signed_pred = array([3.0, 1.0, 2.0, 7.0], Shape(4))
+    var signed = array([-1.0, 2.0, 1.0, 3.0], Shape(4))
+    var singleton = array([1.0, 2.0], Shape(1, 2))
+    print(
+        "pinball_defaults",
+        mean_pinball_loss(signed_truth, signed_pred),
+        d2_pinball_score(signed_truth, signed_pred),
+        d2_absolute_error_score(signed_truth, signed_pred),
+        mean_pinball_loss(signed_truth, signed_pred, sample_weight=signed.view(), alpha=0.4),
+        d2_pinball_score(signed_truth, signed_pred, sample_weight=signed.view(), alpha=0.4),
+        d2_pinball_score(constant, constant, alpha=0.9),
+        d2_pinball_score(constant, shifted, alpha=0.9),
+    )
+    raw_line("pinball_singleton_raw", d2_pinball_score_raw(singleton, singleton, alpha=0.2), 2)
+
+    for alpha in [-0.1, 1.1, nan[DType.float64](), inf[DType.float64]()]:
+        with assert_raises(contains="ValueError"):
+            _ = mean_pinball_loss(constant, shifted, alpha=alpha)
+        with assert_raises(contains="ValueError"):
+            _ = d2_pinball_score(constant, shifted, alpha=alpha)
+    with assert_raises(contains="ValueError"):
+        _ = d2_pinball_score_raw(truth, pred, sample_weight=outputs.view())
+    with assert_raises(contains="ZeroDivisionError"):
+        _ = mean_pinball_loss_raw(constant, shifted, sample_weight=array([1.0, -1.0], Shape(2)))
+    with assert_raises(contains="ZeroDivisionError"):
+        _ = d2_pinball_score(truth, pred, output_weight=array([1.0, -1.0], Shape(2)))
+    with assert_raises(contains="ValueError"):
+        _ = mean_pinball_loss(truth, pred, output_weight=weights.view())
+
+
 def main() raises:
     var vector = array([3.0, -0.5, 2.0, 7.0], Shape(4))
     var pred = array([2.5, 0.0, 2.0, 8.0], Shape(4, 1))
@@ -226,3 +288,4 @@ def main() raises:
     print("median_leading", median_absolute_error(zeros, errors, sample_weight=leading^))
     invalid(vector, truth)
     additional_losses()
+    pinball_cases()

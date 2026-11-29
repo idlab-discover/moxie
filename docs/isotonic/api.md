@@ -345,6 +345,27 @@ var scores = cross_val_score[Adapter](
 )
 ```
 
+For multimetric `cross_validate`, pass the typed scorer list and its
+ordered metric labels as two arguments. This is the native counterpart of
+scikit-learn's dictionary of scorers. Each scorer can request a different
+weight alias or share an alias with fit or another scorer. The result's score
+arrays have candidate, fold and metric axes in that order.
+
+```mojo
+var r2 = Adapter.Scorer("r2")
+_ = r2.set_score_request(sample_weight="training_weights")
+var scorers: List[Adapter.Scorer] = [r2^, scorer.copy()]
+var result = cross_validate[Adapter](
+    model, X, y, adapter, scorers, ["r2", "mae"], metadata=metadata,
+    return_train_score=True,
+)
+```
+
+Use `scoring=List[String](["r2", "neg_mean_absolute_error"])` for registered
+metrics with unweighted scores and supply fit weights in `metadata`. Both
+forms accept default folds, materialized folds or a splitter. Splitter
+arguments remain explicit.
+
 For single-scorer `GridSearchCV` and `RandomizedSearchCV`, pass the same typed
 dictionary to `search.fit(X, y, metadata=metadata)`. The default score uses the
 estimator's score request. For an explicit scorer, pass
@@ -425,7 +446,7 @@ training domain.
 ## Scope and validation
 
 Python bindings, automatic heterogeneous dtype coercion, pandas output and
-named metadata forwarding for multiple scorers remain open.
+named metadata forwarding in multimetric search remain open.
 For estimator fit and score, pass a weight vector in the same dtype and
 container type as y.
 `get_feature_names_out(input_features)` accepts and ignores the optional names,

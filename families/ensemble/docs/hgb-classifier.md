@@ -56,6 +56,16 @@ denominator gives a score of 0. When a scored split has the same single
 label in its targets and predictions, the metric emits a `UserWarning`
 diagnostic to stderr.
 
+`"positive_likelihood_ratio"` and `"neg_negative_likelihood_ratio"` score
+predicted labels using the higher sorted class as positive, including for
+string labels. The targets and predictions together must contain exactly two
+distinct labels in each scored split. A zero false-positive or true-negative
+count uses the reference replacement of 1 for the corresponding ratio and
+emits an `UndefinedMetricWarning` diagnostic to stderr. The negative
+likelihood ratio scorer negates its result. As in scikit-learn, a scored
+split with sample weights raises a Mojo `Error` with a `TypeError` prefix.
+Training weights can also come from `class_weight`.
+
 The probability scorers use `predict_proba`. Log loss clips probabilities at
 Float64 epsilon, and Brier scoring uses the binary half-scale convention.
 Log-loss scoring and multiclass Brier scoring require every fitted class to
@@ -143,6 +153,10 @@ use absolute and relative tolerances of 1e-12 for reduction and math rounding.
 The classifier reuses the family grower, classification loss and row gather,
 the model-selection stratified splitter and its class quota calculation, and
 the native classification metrics. Label scorers use the encoded classes.
+The likelihood-ratio scorers delegate to the shared `class_likelihood_ratios`
+metric without supplying the fitted label set, so it infers labels from each
+scored split. Its zero-support behavior follows the
+[shared likelihood-ratio contract](../../../docs/metrics/classification.md#class-likelihood-ratios).
 Binary precision, recall, F1, and Jaccard resolve the numeric positive label before
 scoring, as does binary average precision. Ranking delegates tie handling,
 sample weights, and averaging to the shared ranking metrics. Ranking and

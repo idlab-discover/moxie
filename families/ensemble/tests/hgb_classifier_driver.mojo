@@ -70,6 +70,7 @@ def _run_case[origin: ImmOrigin](fields: List[StringSpan[origin]]) raises:
         String("jaccard"), String("jaccard_macro"), String("jaccard_micro"),
         String("jaccard_weighted"), String("matthews_corrcoef"),
         String("d2_log_loss_score"), String("d2_brier_score"),
+        String("positive_likelihood_ratio"), String("neg_negative_likelihood_ratio"),
     ]
     params.scoring = scorers[scoring].copy()
     if categories:

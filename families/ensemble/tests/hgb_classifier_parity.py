@@ -1,6 +1,6 @@
 """Compare the public dense histogram classifier with the pinned sklearn build."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 import subprocess
 import warnings
@@ -24,11 +24,15 @@ SCORERS = (
     "roc_auc_ovo_weighted", "average_precision", "top_k_accuracy",
     "jaccard", "jaccard_macro", "jaccard_micro", "jaccard_weighted",
     "matthews_corrcoef", "d2_log_loss_score", "d2_brier_score",
+    "positive_likelihood_ratio", "neg_negative_likelihood_ratio",
 )
 JACCARD, JACCARD_MACRO, JACCARD_MICRO, JACCARD_WEIGHTED = range(25, 29)
 MATTHEWS = SCORERS.index("matthews_corrcoef")
 D2_LOG_LOSS = SCORERS.index("d2_log_loss_score")
 D2_BRIER = SCORERS.index("d2_brier_score")
+LIKELIHOOD_RATIOS = tuple(SCORERS.index(name) for name in (
+    "positive_likelihood_ratio", "neg_negative_likelihood_ratio",
+))
 BINARY_LABEL_SCORERS = (6, 10, 14, JACCARD)
 AVERAGED_LABEL_SCORERS = (
     *range(7, 10), *range(11, 14), *range(15, 18),
@@ -185,6 +189,10 @@ def cases():
             yield Case(X, X[:1], y, classes, None, 0, 3, 0, False, 17, scoring=scoring)
 
     y = (X[:, 0] > 0) * 11 - 7
+    for scoring in LIKELIHOOD_RATIOS:
+        for mode, initial in ((1, 0), (2, 3), (4, 0)):
+            yield Case(X, X[:25], y, 2, None, 0, mode, 0, True, 17,
+                       initial=initial, scoring=scoring)
     for validation_class in (0, 1):
         for scoring in (5, D2_BRIER):
             yield Case(X, X[:25], y, 2, weights, 0, 3, 0, False, 17,
@@ -261,6 +269,44 @@ def cases():
         if classes == 3:
             yield Case(X, X[:17], y, classes, weights, 0, mode, 0, False,
                        21, initial=2, scoring=TOP_K)
+        else:
+            for scoring in LIKELIHOOD_RATIOS:
+                yield Case(X, X[:17], y, classes, None, 0, mode, 0, False,
+                           21, initial=2, scoring=scoring)
+
+
+def check_likelihood_ratio_rejections():
+    X = np.arange(36, dtype=np.float64).reshape(-1, 1)
+    base = Case(X, X[:12], np.arange(len(X)) % 2, 2, None, 0, 1, 0, False, 17)
+    fixture = BUILDS / "hgb_classifier_rejection.txt"
+    count = 0
+    for scoring in LIKELIHOOD_RATIOS:
+        case = replace(base, scoring=scoring)
+        for rejected, exception, needle in (
+            (replace(case, weights=np.ones(len(X))), TypeError, "sample_weight"),
+            (replace(case, class_weight=1), TypeError, "sample_weight"),
+            (replace(case, mode=3), TypeError, "sample_weight"),
+            (replace(case, y=np.zeros(len(X)), classes=1), ValueError, None),
+            (replace(case, y=np.arange(len(X)) % 3, classes=3), ValueError, "binary"),
+        ):
+            try:
+                rejected.reference()
+            except exception as error:
+                if needle is not None:
+                    assert needle in str(error), error
+            else:
+                raise AssertionError(f"scikit-learn accepted invalid inputs for {SCORERS[scoring]}")
+            fixture.write_text(rejected.fixture() + "\n")
+            completed = subprocess.run(
+                [BUILDS / "hgb_classifier_driver", fixture], capture_output=True, text=True,
+            )
+            diagnostic = completed.stdout + completed.stderr
+            assert completed.returncode != 0, rejected
+            assert f"{exception.__name__}:" in diagnostic, diagnostic
+            if needle is not None:
+                assert needle in diagnostic, diagnostic
+            count += 1
+    print(f"PASS: {count} likelihood-ratio scorer rejection cases")
 
 
 def main():
@@ -274,12 +320,18 @@ def main():
     assert "UserWarning: a single label was found in y_true and y_pred" in completed.stderr
     assert "UndefinedMetricWarning: D^2 score is not well-defined" in completed.stderr
     assert "RuntimeWarning: divide by zero encountered in divide" in completed.stderr
+    assert "UndefinedMetricWarning: No samples were predicted for the positive class." in completed.stderr
     records = iter(completed.stdout.splitlines())
     exact_count = float_count = 0
     with threadpool_limits(limits=1), warnings.catch_warnings():
         warnings.filterwarnings("ignore", message=r"'k' \(2\) greater", category=UndefinedMetricWarning)
         warnings.filterwarnings("ignore", message="Jaccard is ill-defined", category=UndefinedMetricWarning)
         warnings.filterwarnings("ignore", message="A single label was found", category=UserWarning)
+        warnings.filterwarnings(
+            "ignore",
+            message=r"No samples were predicted for the positive class|`(?:positive|negative)_likelihood_ratio`",
+            category=UndefinedMetricWarning,
+        )
         warnings.filterwarnings(
             "ignore", message=r"D\^2 score is not well-defined", category=UndefinedMetricWarning,
         )
@@ -305,6 +357,7 @@ def main():
                 else:
                     assert_allclose(actual, values, atol=1e-12, rtol=1e-12, err_msg=context)
                     float_count += len(values)
+        check_likelihood_ratio_rejections()
     assert next(records, None) is None
     print(f"PASS: {len(all_cases)} classifier cases, {exact_count} exact class values, "
           f"{float_count} decisions, probabilities and scores")

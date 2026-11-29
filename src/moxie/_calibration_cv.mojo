@@ -726,7 +726,7 @@ struct CalibratedClassifierCV[E: CalibrationEstimator = _DefaultCalibrationEstim
 
 struct CalibratedStringClassifierCV[E: ClassifierClasses & Deinitable](
     CalibratedClassifier, ClassifierClasses, WeightedSupervisedEstimator,
-    Copyable, Movable,
+    FitScoreMetadataRequestProvider, Copyable, Movable,
 ):
     """Calibrate a dense classifier with rank-one StringTarget labels."""
 
@@ -769,11 +769,24 @@ struct CalibratedStringClassifierCV[E: ClassifierClasses & Deinitable](
         self._model = _engine^
 
     def __sklearn_clone__(self) raises -> Self:
-        return Self(
+        var cloned = Self(
             clone(self._model.estimator.estimator()),
             method=self._model.method.copy(), cv=self._model.cv.copy(),
             n_jobs=self._model.n_jobs, ensemble=self._model.ensemble.copy(),
         )
+        cloned._model._score_request = self._model._score_request.copy()
+        return cloned^
+
+    def set_score_request[origin: MutOrigin](
+        ref[origin] self,
+        *,
+        sample_weight: SampleWeightUpdate = SampleWeightUpdate(),
+    ) raises -> ref[self] Self:
+        _ = self._model.set_score_request(sample_weight=sample_weight)
+        return self
+
+    def get_metadata_routing(self) -> FitScoreMetadataRequest:
+        return self._model.get_metadata_routing()
 
     def __sklearn_is_fitted__(self) -> Bool:
         return self._model.__sklearn_is_fitted__()
@@ -883,7 +896,7 @@ struct CalibratedNumericClassifierCV[
     E: ClassifierClasses & Deinitable, label_dtype: DType = DType.int64
 ](
     CalibratedClassifier, NumericClassifierClasses, WeightedSupervisedEstimator,
-    Copyable, Movable,
+    FitScoreMetadataRequestProvider, Copyable, Movable,
 ):
     """Calibrate a classifier with native rank-one numeric array labels."""
 
@@ -929,11 +942,24 @@ struct CalibratedNumericClassifierCV[
         self._model = _engine^
 
     def __sklearn_clone__(self) raises -> Self:
-        return Self(
+        var cloned = Self(
             clone(self._model.estimator.estimator()),
             method=self._model.method.copy(), cv=self._model.cv.copy(),
             n_jobs=self._model.n_jobs, ensemble=self._model.ensemble.copy(),
         )
+        cloned._model._score_request = self._model._score_request.copy()
+        return cloned^
+
+    def set_score_request[origin: MutOrigin](
+        ref[origin] self,
+        *,
+        sample_weight: SampleWeightUpdate = SampleWeightUpdate(),
+    ) raises -> ref[self] Self:
+        _ = self._model.set_score_request(sample_weight=sample_weight)
+        return self
+
+    def get_metadata_routing(self) -> FitScoreMetadataRequest:
+        return self._model.get_metadata_routing()
 
     def __sklearn_is_fitted__(self) -> Bool:
         return self._model.__sklearn_is_fitted__()

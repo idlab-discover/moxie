@@ -37,6 +37,9 @@
         "moxie.metrics._precision_recall": {
           "file": "src/moxie/metrics/_precision_recall.mojo"
         },
+        "moxie.metrics._brier": {
+          "file": "src/moxie/metrics/_brier.mojo"
+        },
         "moxie.metrics._log_loss": {
           "file": "src/moxie/metrics/_log_loss.mojo"
         },

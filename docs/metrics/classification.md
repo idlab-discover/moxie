@@ -277,9 +277,9 @@ reject supplied sample weights, matching the pinned scikit-learn scorer
 wrappers. For weighted scoring, pass weights to `class_likelihood_ratios`
 through a custom typed scorer.
 
-The registry also includes [negative log loss and D² log loss](log_loss.md#named-probability-scorers)
-and [ranking scorers](ranking.md#named-ranking-scorers). These names can
-appear in the same scoring list or alias mapping as label metrics.
+The registry also includes [negative log loss and D² log loss](log_loss.md#named-probability-scorers),
+[Brier scorers](brier.md#named-scorers), and [ranking scorers](ranking.md#named-ranking-scorers).
+These names can appear in the same scoring list or alias mapping as label metrics.
 
 Named scorers use the label representations of the classification metrics.
 Scorers that accept weights receive optional fold-local weights through

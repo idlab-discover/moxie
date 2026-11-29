@@ -4,6 +4,7 @@ from std.iter import downcast
 
 from moxie._labels import StringTarget
 from moxie.base import ClassifierClasses, DecisionFunction, Predictor, ProbabilityPredictor
+from moxie.metrics._brier import brier_score_loss, d2_brier_score
 from moxie.metrics._classification import accuracy_score
 from moxie.metrics._confusion import (
     _numeric_labels, balanced_accuracy_score, class_likelihood_ratios, matthews_corrcoef,
@@ -140,6 +141,10 @@ def _score_response_metric[label_dtype: DType, score_dtype: DType](
         var multi_class = "ovr" if metric.startswith("roc_auc_ovr") else "ovo"
         var average = "weighted" if metric.endswith("_weighted") else "macro"
         return roc_auc_score(y, scores, sample_weight=weights, multi_class=multi_class, average=average)
+    if metric == "neg_brier_score":
+        return -brier_score_loss(y, scores, sample_weight=weights)
+    if metric == "d2_brier_score":
+        return d2_brier_score(y, scores, sample_weight=weights)
     if metric == "d2_log_loss_score":
         return d2_log_loss_score(y, scores, sample_weight=weights)
     return -log_loss(y, scores, sample_weight=weights)
@@ -159,6 +164,10 @@ def _score_response_metric[
         var multi_class = "ovr" if metric.startswith("roc_auc_ovr") else "ovo"
         var average = "weighted" if metric.endswith("_weighted") else "macro"
         return roc_auc_score(y, scores, sample_weight=weights, multi_class=multi_class, average=average)
+    if metric == "neg_brier_score":
+        return -brier_score_loss(y, scores, sample_weight=weights)
+    if metric == "d2_brier_score":
+        return d2_brier_score(y, scores, sample_weight=weights)
     if metric == "d2_log_loss_score":
         return d2_log_loss_score(y, scores, sample_weight=weights)
     return -log_loss(y, scores, sample_weight=weights)
@@ -444,8 +453,8 @@ def _average_suffixes() -> List[String]:
 
 def _unaveraged_metrics() -> List[String]:
     return [
-        "accuracy", "average_precision", "balanced_accuracy", "d2_log_loss_score",
-        "matthews_corrcoef", "neg_log_loss", "neg_negative_likelihood_ratio",
+        "accuracy", "average_precision", "balanced_accuracy", "d2_brier_score", "d2_log_loss_score",
+        "matthews_corrcoef", "neg_brier_score", "neg_log_loss", "neg_negative_likelihood_ratio",
         "positive_likelihood_ratio",
         "roc_auc", "roc_auc_ovo", "roc_auc_ovo_weighted", "roc_auc_ovr", "roc_auc_ovr_weighted",
         "top_k_accuracy",
@@ -453,7 +462,9 @@ def _unaveraged_metrics() -> List[String]:
 
 
 def _is_probability_metric(metric: String) -> Bool:
-    return metric in ("neg_log_loss", "d2_log_loss_score") or metric.startswith("roc_auc_")
+    return metric in (
+        "neg_log_loss", "d2_log_loss_score", "neg_brier_score", "d2_brier_score",
+    ) or metric.startswith("roc_auc_")
 
 
 def _prefers_decision(metric: String) -> Bool:

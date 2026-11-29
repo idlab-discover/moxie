@@ -18,7 +18,6 @@ def report[dtype: DType](
     held: NDArray[dtype], components: NDArray[dtype], mean: NDArray[dtype],
     n_iter: Int, n_components: Int, n_features: Int, names: List[String],
 ) raises:
-    assert_equal(train.shape[1], n_components)
     assert_equal(code.shape, Shape(held.shape[0], n_components))
     assert_equal(inverse.shape, held.shape)
     assert_equal(components.shape, Shape(n_components, n_features))
@@ -60,10 +59,12 @@ def evaluate[dtype: DType]() raises:
             max_iter=max_iter, method=method, tol=tol, random_state=Optional(12),
             U_init=Optional(warm_u^), V_init=Optional(warm_v^),
         )
-        emit("fit_transform", model.fit_transform(x))
+        var fit_code: NDArray[dtype] = model.fit_transform(x)
+        assert_equal(fit_code.shape, Shape(x.shape[0], model.n_components_))
+        emit("fit_transform", fit_code)
         model = Schema.decode(loads(dumps(Schema.encode(model))))
         var code = model.transform(x)
-        assert_equal(code.shape[0], x.shape[0])
+        assert_equal(code.shape, Shape(x.shape[0], model.n_components_))
         var held_code: NDArray[dtype] = model.transform(held)
         report(code, held_code, model.inverse_transform(held_code), held, model.components_,
                model.mean_, model.n_iter_, model.n_components_, model.n_features_in_,
@@ -84,12 +85,14 @@ def evaluate[dtype: DType]() raises:
         max_no_improvement=Optional(patience), callback=Optional(fit_callback),
     )
     comptime Schema = MiniBatchSparsePCASchema[dtype]
-    emit("fit_transform", model.fit_transform(x))
+    var fit_code: NDArray[dtype] = model.fit_transform(x)
+    assert_equal(fit_code.shape, Shape(x.shape[0], model.n_components_))
+    emit("fit_transform", fit_code)
     fit_callback = None
     _ = model.set_params(callback=Optional(fit_callback))
     model = Schema.decode(loads(dumps(Schema.encode(model))))
     var code = model.transform(x)
-    assert_equal(code.shape[0], x.shape[0])
+    assert_equal(code.shape, Shape(x.shape[0], model.n_components_))
     var held_code: NDArray[dtype] = model.transform(held)
     report(code, held_code, model.inverse_transform(held_code), held, model.components_,
            model.mean_, model.n_iter_, model.n_components_, model.n_features_in_,

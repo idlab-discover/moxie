@@ -37,13 +37,12 @@ completed pass up. Both expose generated feature names, with
 
 `transform` solves for ridge coefficients against the learned loadings after
 subtracting the training mean. `inverse_transform` multiplies by the loadings
-and adds the training mean. Transform keeps a rank-2 result for a single
-sample, where the pinned ridge helper squeezes the target axis.
-`fit_transform` uses the same ridge projection as
-`transform`. For positive ridge, the runtime NuMojo matrix products build
-the smaller primal or dual system and mojo-linalg Cholesky solves all right
-hand sides together. A failed positive-definiteness check falls back to an
-SVD of the rectangular design. Zero ridge uses the minimum-norm
+and adds the training mean. Both `fit_transform` and `transform` return
+a matrix of shape (1, components) for a single sample, where the pinned
+ridge helper squeezes the target axis. For positive ridge, the runtime NuMojo
+matrix products build the smaller primal or dual system and mojo-linalg
+Cholesky solves all right hand sides together. A failed positive-definiteness
+check falls back to an SVD of the rectangular design. Zero ridge uses the minimum-norm
 mojo-linalg least-squares solution with a relative cutoff of dtype epsilon
 times the larger design dimension. This avoids squaring the condition number
 of a singular or nearly singular design. Scikit-learn starts with normal
@@ -74,6 +73,7 @@ clone/refit, feature names, strided input, dtype, validation and rank-deficient
 projection. [Pinned differential checks](../tests/sparse_pca/parity.py) cover
 each dtype and method, warm starts, default and overcomplete ranks, stopping,
 callbacks, normalization and ridge transforms on training and held-out data.
+Single-sample training checks include a single feature and multiple loadings.
 They compare against scikit-learn `4358542a1bd39af2e7e1cbace8b9fed067473c5b`
 with relative and absolute tolerances of `2e-7` (Float64) and `3e-4` (Float32)
 for combined dictionary, normalization and solve rounding. Counts and feature

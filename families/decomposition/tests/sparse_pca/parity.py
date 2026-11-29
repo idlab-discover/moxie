@@ -37,13 +37,16 @@ def compare(reference, dtype, name, x, held, *, online=False, count=3, alpha=0.4
             n_components=count, **options, **(dict(U_init=warm[0].astype(dtype),
                                     V_init=warm[1].astype(dtype)) if warm else {}),
         )
-    train_code = model.fit_transform(x)
-    code = model.transform(held)
-    if held.shape[0] == 1:
-        # The pinned ridge helper squeezes a single target. Native transforms
-        # return a matrix even for a single sample, so it round trips directly.
-        assert code.ndim == 1, name
-        code = code.reshape(1, -1)
+    def reference_matrix(code, rows):
+        if rows == 1:
+            # The pinned ridge solver squeezes a single target.
+            assert code.shape == (model.n_components_,), name
+            return code.reshape(1, -1)
+        assert code.shape == (rows, model.n_components_), name
+        return code
+
+    train_code = reference_matrix(model.fit_transform(x), x.shape[0])
+    code = reference_matrix(model.transform(held), held.shape[0])
     inverse = model.inverse_transform(code)
     expected = dict(train=train_code, fit_transform=train_code, held=code, inverse=inverse,
                     components=model.components_, mean=model.mean_)
@@ -104,6 +107,8 @@ def main():
         ("batch-unregularized", x, held, dict(warm=warm, max_iter=0, ridge_alpha=0)),
         ("batch-all-zero-loadings", zero_rows, held, dict(ridge_alpha=0)),
         ("batch-single-feature", x[:, :1], held[:1, :1], dict(count=1)),
+        ("batch-single-sample", x[:1], held, dict(count=2)),
+        ("batch-single-cell", x[:1, :1], held[:1, :1], dict(count=1)),
         ("online-lars", x, held, dict(online=True)),
         ("online-cd", x, held, dict(online=True, method="cd")),
         ("online-shuffled", x, held, dict(online=True, shuffle=True)),
@@ -113,6 +118,8 @@ def main():
         ("online-dictionary-tolerance", x, held, dict(online=True, tol=10, max_iter=30)),
         ("online-all-zero-loadings", zero_rows, held, dict(online=True, ridge_alpha=0)),
         ("online-zero-epochs", x, held, dict(online=True, max_iter=0)),
+        ("online-single-sample", x[:1], held, dict(online=True, count=2)),
+        ("online-single-cell", x[:1, :1], held[:1, :1], dict(online=True, count=1)),
     ]
     with warnings.catch_warnings():
         # Deliberately exercise coefficient and early-stopping edges.

@@ -1,4 +1,4 @@
-"""Differential coverage for the dense L-BFGS and Newton logistic CV paths."""
+"""Differential coverage for dense logistic CV paths."""
 from pathlib import Path
 import subprocess
 import sys
@@ -12,6 +12,7 @@ from sklearn.utils import _array_api, fixes
 FAMILY = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(FAMILY / "tools"))
 from parity_io import case_line, load_pinned, parse_results, pinned_code, verify_reference
+from pinned_coordinate import load as load_pinned_coordinate
 
 LOGISTIC = "sklearn/linear_model/_logistic.py"
 LOSS = "sklearn/linear_model/_linear_loss.py"
@@ -35,6 +36,11 @@ def oracle():
     loss = load_pinned(LOSS, register=True)
     newton = load_pinned(NEWTON, register=True)
     optimize = load_pinned(OPTIMIZE, register=True)
+    coordinate, hashes = load_pinned_coordinate(FAMILY / "algorithms/logistic_cv")
+    print(f"Pinned coordinate source hashes {hashes}")
+    newton.enet_coordinate_descent = coordinate.cd_fast.enet_coordinate_descent
+    newton.enet_coordinate_descent_gram = coordinate.cd_fast.enet_coordinate_descent_gram
+    newton._pre_fit = coordinate._pre_fit
     split = load_pinned(SPLIT)
     logistic = load_pinned(LOGISTIC)
     logistic.check_cv = split.check_cv
@@ -45,6 +51,9 @@ def oracle():
     pinned_code(loss.LinearModelLoss.gradient_hessian, LOSS)
     pinned_code(loss.LinearModelLoss.gradient_hessian_product, LOSS)
     pinned_code(newton.NewtonCholeskySolver.inner_solve, NEWTON)
+    for solver in ("NewtonCDSolver", "NewtonCDGramSolver"):
+        assert getattr(logistic, solver) is getattr(newton, solver)
+        pinned_code(getattr(newton, solver).inner_solve, NEWTON)
     pinned_code(optimize._newton_cg, OPTIMIZE)
     pinned_code(split.StratifiedKFold._make_test_folds, SPLIT)
     pinned_code(logistic._log_reg_scoring_path, LOGISTIC)
@@ -103,6 +112,25 @@ def fixtures():
                         yield (f"{bits}-{classes}-{solver}-{scenario}", bits,
                                params | {"solver": solver}, sample_matrix, target, probe, weights)
 
+                if scenario in ("nonrefit", "weighted", "unpenalized", "no-intercept", "tie"):
+                    solvers = ("newton-cd", "newton-cd-gram") if classes == 2 else ("newton-cd-gram",)
+                    for solver in solvers:
+                        ratios = np.array([0.] if scenario == "unpenalized" else [0.45, 1., 0.])
+                        options = params | {
+                            "solver": solver, "l1_ratios": ratios,
+                            "tol": 1e-5 if bits == 32 else 1e-6,
+                        }
+                        if scenario == "nonrefit":
+                            # Keep the default accuracy scorer away from numerical
+                            # ties between intercept-only models on balanced folds.
+                            options["Cs"] = [1., .25, .4]
+                        yield (f"{bits}-{classes}-{solver}-{scenario}", bits,
+                               options, sample_matrix, target, probe, weights)
+                        if scenario == "nonrefit":
+                            yield (f"{bits}-{classes}-{solver}-l1-nonrefit", bits,
+                                   options | {"l1_ratios": np.array([1.])},
+                                   sample_matrix, target, probe, weights)
+
 
 def rejections(estimator, lines):
     """Verify invalid input is rejected by both implementations."""
@@ -117,6 +145,9 @@ def rejections(estimator, lines):
         ("fold-count", {"cv": 13}, {}),
         ("weight-length", {}, {"sw": np.ones(11)}),
         ("nonfinite-X", {}, {"X": np.full_like(X, np.inf)}),
+        ("lbfgs-l1", {"l1_ratios": [.5]}, {}),
+        ("negative-ratio", {"solver": "newton-cd", "l1_ratios": [-.1]}, {}),
+        ("newton-cd-multiclass", {"solver": "newton-cd"}, {"y": np.arange(12) % 3}),
     ):
         params = base | updates
         data = dict(X=X, y=y, Z=X) | arrays
@@ -128,7 +159,10 @@ def rejections(estimator, lines):
             rejected.add(ident)
         else:
             raise AssertionError(f"Reference accepted invalid case {ident}")
+        if "l1_ratios" in params:
+            data["l1_ratios"] = params["l1_ratios"]
         lines.append(case_line(ident, 64, {
+            "solver": params.get("solver", "lbfgs"),
             "count": params["Cs"], "folds": params["cv"], "tol": params["tol"],
             "max_iter": params["max_iter"], "class_weight": "none", "refit": 1, "intercept": 1,
         }, data))
@@ -173,6 +207,8 @@ def main(binary):
             if "solver" in params:
                 native_params["solver"] = params["solver"]
             solvers[ident] = params.get("solver", "lbfgs")
+            if "l1_ratios" in params:
+                arrays["l1_ratios"] = params["l1_ratios"]
             if not isinstance(params["Cs"], int):
                 arrays["Cs"] = params["Cs"]
             if isinstance(params.get("cv"), int):
@@ -182,12 +218,26 @@ def main(binary):
                     arrays[f"train_{suffix}"] = train
                     arrays[f"test_{suffix}"] = test
             lines.append(case_line(ident, bits, native_params, arrays))
-            model = estimator(**params, use_legacy_attributes=False).fit(X, y, sample_weight=sw)
+            try:
+                model = estimator(**params, use_legacy_attributes=False).fit(X, y, sample_weight=sw)
+            except ValueError as error:
+                # The pinned Gram solver promotes the unpenalized multinomial
+                # step internally, then sends mixed dtypes to the Float64 loss.
+                if not (bits == 32 and solvers[ident] == "newton-cd-gram"
+                        and ident.endswith("-unpenalized") and np.unique(y).size > 2
+                        and "Buffer dtype mismatch" in str(error)):
+                    raise
+                X, Z = X.astype(np.float64), Z.astype(np.float64)
+                model = estimator(**params, use_legacy_attributes=False).fit(X, y, sample_weight=sw)
             if ident == "32-2-defaults":
                 _, test = list(stratified_folds(5).split(X, y))[2]
                 boundary = (X, y, test)
+            ratios = model.l1_ratios_
+            if ratios[0] is None:
+                ratios = np.array([0.])
             expected[ident] = dict(
-                Cs=model.Cs_, C=model.C_, classes=model.classes_, coef=model.coef_,
+                Cs=model.Cs_, C=model.C_, l1_ratio=model.l1_ratio_,
+                l1_ratios=ratios, classes=model.classes_, coef=model.coef_,
                 intercept=model.intercept_, path=model.coefs_paths_.ravel(),
                 scores=model.scores_.ravel(), iterations=model.n_iter_.ravel(),
                 decision=model.decision_function(Z), predictions=model.predict(Z),
@@ -209,6 +259,9 @@ def main(binary):
         solver = solvers[ident]
         errors = maximum.setdefault(solver, {})
         for field, value in oracle_result.items():
+            if field == "l1_ratio":
+                np.testing.assert_allclose(result[field], value, rtol=0, atol=1e-15, err_msg=ident)
+                continue
             if ident == "32-2-defaults" and field == "scores":
                 check_boundary_score(result, oracle_result, *boundary)
                 continue
@@ -219,14 +272,18 @@ def main(binary):
             atol = 0
             if field in ("Cs", "C", "scores", "score"):
                 atol = 3e-7 if bits == 32 else 3e-12
-            if field in ("coef", "intercept", "path", "decision", "probability"):
+            if (solver in ("newton-cd", "newton-cd-gram")
+                    and field in ("coef", "intercept", "path", "decision", "probability")):
+                atol = {"coef": 2e-6, "intercept": 2e-6, "path": 1e-5,
+                        "decision": 5e-6, "probability": 5e-7}[field]
+            elif field in ("coef", "intercept", "path", "decision", "probability"):
                 atol = {"coef": 1e-3, "intercept": 1e-3, "path": 3e-3, "decision": 2e-3,
                         "probability": 4e-4}[field] if bits == 32 else 2e-5
                 if ident.endswith("-short-budget"):
                     atol = 4e-5
                 if field == "path" and ident.endswith("-defaults"):
                     atol = 8e-3 if bits == 32 else 3e-3
-                if solver != "lbfgs":
+                if solver in ("newton-cg", "newton-cholesky"):
                     if field == "path" and ident.endswith("-defaults") and bits == 32:
                         atol = 5e-3
                     elif field != "path":

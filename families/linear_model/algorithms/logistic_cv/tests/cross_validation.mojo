@@ -9,31 +9,37 @@ from parity_io import Fixture, ResultLine, fixture_lines, report_error
 
 
 def contract[dtype: DType](solver: String) raises:
+    var classes = 2 if solver == "newton-cd" else 3
+    var outputs = 1 if classes == 2 else classes
+    var coordinate = solver in ("newton-cd", "newton-cd-gram")
+    var ratios: List[Float64] = [0.25, 0.0] if coordinate else [0.0]
     var data = zeros[dtype](Shape(15, 4))
     var y = zeros[DType.int32](Shape(15, 1))
     for i in range(15):
-        y.unsafe_set(i, Int32(i % 3 * 7 - 3))
-        data.unsafe_set(i * 4, Scalar[dtype](i % 3))
+        y.unsafe_set(i, Int32(i % classes * 7 - 3))
+        data.unsafe_set(i * 4, Scalar[dtype](i % classes))
         data.unsafe_set(i * 4 + 2, Scalar[dtype](i) / 15)
     var X = data.view_with_layout(Shape(15, 2), NDArrayStrides(4, 2), 0)
     var model = LogisticRegressionCV[dtype, DType.int32](
-        Cs=[0.02, 1.0, 2.0], cv=3, solver=solver.copy(),
+        Cs=[0.02, 1.0, 2.0], cv=3, solver=solver.copy(), l1_ratios=ratios.copy(),
     )
     with assert_raises():
         _ = model.predict(X)
     var prediction = model.fit(X, y, sample_weight=2.0).predict(X)
     assert_equal(prediction.ndim, 1)
     assert_equal(model.classes_.unsafe_get(0), Int32(-3))
-    assert_equal(model.classes_.unsafe_get(2), Int32(11))
+    assert_equal(model.classes_.unsafe_get(classes - 1), Int32((classes - 1) * 7 - 3))
     assert_equal(model.get_n_features_in(), 2)
-    assert_equal(model.coefs_paths_.shape, Shape(3, 1, 3, 3, 3))
-    assert_equal(model.n_iter_.shape, Shape(3, 1, 3))
-    assert_equal(model.scores_.shape, Shape(3, 1, 3))
-    assert_equal(model.predict_log_proba(X).shape, Shape(15, 3))
+    assert_equal(model.coefs_paths_.shape, Shape(3, len(ratios), 3, outputs, 3))
+    assert_equal(model.n_iter_.shape, Shape(3, len(ratios), 3))
+    assert_equal(model.scores_.shape, Shape(3, len(ratios), 3))
+    assert_equal(model.predict_log_proba(X).shape, Shape(15, classes))
     var unfitted = clone(model)
     assert_true(not unfitted.__sklearn_is_fitted__())
     var opts = unfitted.get_params()
     assert_equal(opts.solver, solver)
+    assert_equal(opts.l1_ratios.value()[0], ratios[0])
+    assert_equal(model.l1_ratios_.unsafe_get(0), ratios[0])
     opts.n_jobs = 2
     _ = unfitted.set_params(opts)
     var weights = full[dtype](Shape(30), 2)
@@ -54,11 +60,17 @@ def contract[dtype: DType](solver: String) raises:
     with assert_raises():
         _ = model.fit(X, y)
     assert_equal(model.predict(X).unsafe_get(2), prediction.unsafe_get(2))
+    unsupported.solver = solver.copy()
+    unsupported.l1_ratios = List[Float64]()
+    _ = model.set_params(unsupported)
+    with assert_raises():
+        _ = model.fit(X, y)
+    assert_equal(model.predict(X).unsafe_get(2), prediction.unsafe_get(2))
     opts.Cs = 1
     opts.fit_intercept = False
     _ = model.set_params(opts).fit(X, y)
     assert_equal(model.C_, Float64(Scalar[dtype](0.0001)))
-    assert_equal(model.coefs_paths_.shape, Shape(3, 1, 1, 3, 2))
+    assert_equal(model.coefs_paths_.shape, Shape(3, len(ratios), 1, outputs, 2))
     assert_equal(model.intercept_.unsafe_get(0), Scalar[dtype](0))
     assert_equal(data.unsafe_get(2 * 4 + 2), Scalar[dtype](2) / 15)
 
@@ -97,6 +109,12 @@ def run[dtype: DType](fx: Fixture) raises:
     params.max_iter = fx.integer("max_iter")
     if fx.has("solver"):
         params.solver = fx.text("solver")
+    if fx.has("l1_ratios"):
+        var grid = fx.array[DType.float64]("l1_ratios")
+        var ratios = List[Float64](capacity=grid.size)
+        for i in range(grid.size):
+            ratios.append(grid.unsafe_get(i))
+        params.l1_ratios = ratios^
     _ = model.set_params(params)
     var X = fx.array[dtype]("X")
     var y = fx.array[DType.int64]("y")
@@ -110,6 +128,8 @@ def run[dtype: DType](fx: Fixture) raises:
     var result = ResultLine(fx.id)
     result.add("Cs", model.Cs_)
     result.scalar("C", model.C_)
+    result.scalar("l1_ratio", model.l1_ratio_)
+    result.add("l1_ratios", model.l1_ratios_)
     result.add("classes", model.classes_)
     result.add("coef", model.coef_)
     result.add("intercept", model.intercept_)
@@ -125,7 +145,7 @@ def run[dtype: DType](fx: Fixture) raises:
 
 def main() raises:
     if len(argv()) == 1:
-        for solver in ["lbfgs", "newton-cg", "newton-cholesky"]:
+        for solver in ["lbfgs", "newton-cg", "newton-cholesky", "newton-cd", "newton-cd-gram"]:
             contract[DType.float32](solver)
             contract[DType.float64](solver)
         print("PASS: LogisticRegressionCV Float32 and Float64 contracts")

@@ -1,15 +1,20 @@
 # Dense LogisticRegressionCV
 
 `LogisticRegressionCV[dtype, label_dtype]` fits binary and multinomial
-L2 logistic regression with `solver="lbfgs"` (the default),
-`"newton-cg"`, or `"newton-cholesky"`. It accepts Float32
-or Float64 features, sorted integer-valued numeric labels, array or scalar
-sample weights, and the same `ClassWeight` configuration as LogisticRegression.
+logistic regression with Float32 or Float64 features, sorted integer-valued
+numeric labels, array or scalar sample weights, and the same `ClassWeight`
+configuration as LogisticRegression. L-BFGS is the default solver.
+L-BFGS, `newton-cg`, and `newton-cholesky` support L2 regularization.
+`newton-cd` supports binary fits with L2, L1, or elastic net, and
+`newton-cd-gram` supports the same penalties for binary and multinomial fits.
 
 ```mojo
 from moxie.linear_model import LogisticRegressionCV
 
-var model = LogisticRegressionCV(Cs=[0.01, 0.1, 1.0, 10.0], cv=5)
+var model = LogisticRegressionCV(
+    Cs=[0.01, 0.1, 1.0, 10.0], l1_ratios=[0.0, 0.5, 1.0],
+    solver="newton-cd-gram", cv=5,
+)
 var probabilities = model.fit(X, y).predict_proba(X)
 ```
 
@@ -19,16 +24,21 @@ Use positive infinity for an unpenalized candidate. An integer `cv`
 defaults to five unshuffled stratified folds. Pass a `LinearCV` with a
 `KFold` or explicit native splits to choose another partition. Use
 `LinearCV.from_cursor` to supply splits from a native splitter with metadata.
-`n_jobs` controls independent fold workers. A fit evaluates the candidates
-sequentially within each fold and can initialize from the previous candidate.
+`n_jobs` controls independent fold workers. Pass `l1_ratios` as a nonempty
+`List[Float64]` with ratios in [0, 1]. Omit it to search L2 only. The
+ratio determines L2 (0), L1 (1), or elastic net (a value between them).
+Each fold starts a separate path for each ratio and warm-starts successive
+C values in the supplied order.
 
 The scorer is weighted accuracy. Fit computes class weights once over the
 full training data and uses the resulting sample weights for both fold
 training and validation. The default `refit=True` selects the first
 maximum of summed fold scores, averages that candidate's parameters across
-folds, and uses the average to initialize a full-data refit. With
-`refit=False`, each fold selects its own first maximum and the final
-parameters and `C_` are averages of those selections.
+folds, and uses the average to initialize a full-data refit. Ties follow the
+input C order, then the input ratio order. With `refit=False`, each fold
+selects its own first maximum. The final parameters, `C_`, and elastic net
+`l1_ratio_` are averages of those selections. The pinned reference reports
+`l1_ratio_=0` for non-refitted all-L1 grids despite using L1 coefficients.
 
 `get_params` and `set_params` use `LogisticRegressionCVParams`. Cloning
 copies only configuration. Each successful fit installs new learned state.
@@ -40,15 +50,15 @@ Moxie always uses the reference layout selected by
 `use_legacy_attributes=False`. `C_` and `l1_ratio_` are Float64 scalars.
 `Cs_`, `scores_`, and `coefs_paths_` use the feature dtype. `n_iter_` uses
 Int32. `coefs_paths_` has shape
-`(folds, 1, Cs, outputs, features + fit_intercept)`. The last parameter is
-the intercept when fitted. Binary paths have one output for the second
-sorted class. `scores_` and `n_iter_` have shape `(folds, 1, Cs)`.
-The singleton axis represents the L2 ratio, so `l1_ratios_` is a numeric
-vector containing zero.
+`(folds, ratios, Cs, outputs, features + fit_intercept)`. The last parameter
+is the intercept when fitted. Binary paths have one output for the second
+sorted class. `scores_` and `n_iter_` have shape `(folds, ratios, Cs)`.
+The ratio axis uses the numeric Float64 grid in `l1_ratios_`, with `[0.0]`
+as the native representation of the omitted L2 grid.
 
-Additional LogisticRegressionCV work includes the coordinate-descent and
-stochastic solvers, binary LIBLINEAR, ratio search, scorer selection, and
-the reference's legacy fitted attributes.
+Additional LogisticRegressionCV work includes stochastic solvers, binary
+LIBLINEAR, the deprecated `penalty` keyword, scorer selection, and legacy
+fitted attributes.
 
 ## Validation
 
@@ -82,3 +92,12 @@ tolerance and Float32 arithmetic can change the iteration at which a candidate
 converges. The tighter test tolerance uses the same path bounds as for
 L-BFGS. Final Newton coefficients, intercepts, and decision values agree within
 3e-6, and probabilities within 5e-7.
+
+The coordinate-Newton check exercises mixed grids, pure L1, weighted fits,
+fold averaging, ties, and both intercept settings using the pinned Cython
+coordinate engine. Absolute bounds are 1e-5 for paths, 2e-6 for final
+coefficients and intercepts, 5e-6 for decisions, and 5e-7 for probabilities.
+Two unpenalized Float32 multinomial Gram cases use the pinned Float64 oracle
+because the reference promotes its Newton step and then fails on mixed
+dtypes. Accuracy can change at a decision boundary when the solvers round an
+almost-zero intercept or class margin differently.

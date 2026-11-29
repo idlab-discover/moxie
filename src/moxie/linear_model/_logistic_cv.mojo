@@ -26,7 +26,6 @@ from ._logistic import (
 from ._ridge_labels import ClassWeight, LabelEncoding, _label, accuracy, fit_labels
 
 
-@fieldwise_init
 struct LogisticRegressionCVParams(Copyable, Movable):
     comptime CGrid = Variant[Int, List[Float64]]
     var Cs: Self.CGrid
@@ -38,6 +37,24 @@ struct LogisticRegressionCVParams(Copyable, Movable):
     var n_jobs: Optional[Int]
     var refit: Bool
     var solver: String
+    var l1_ratios: Optional[List[Float64]]
+
+    def __init__(
+        out self, var Cs: Self.CGrid, var cv: LinearCV, fit_intercept: Bool,
+        tol: Float64, max_iter: Int, var class_weight: Optional[ClassWeight],
+        n_jobs: Optional[Int], refit: Bool, var solver: String,
+        var l1_ratios: Optional[List[Float64]] = None,
+    ):
+        self.Cs = Cs^
+        self.cv = cv^
+        self.fit_intercept = fit_intercept
+        self.tol = tol
+        self.max_iter = max_iter
+        self.class_weight = class_weight^
+        self.n_jobs = n_jobs
+        self.refit = refit
+        self.solver = solver^
+        self.l1_ratios = l1_ratios^
 
     def _grid(self) raises -> NDArray[DType.float64]:
         var count = self.Cs[Int] if self.Cs.isa[Int]() else len(self.Cs[List[Float64]])
@@ -53,6 +70,22 @@ struct LogisticRegressionCVParams(Copyable, Movable):
             if not (value > 0):
                 raise Error("ValueError: all Cs must be positive")
             grid.unsafe_set(i, value)
+        return grid^
+
+    def _ratios(self) raises -> NDArray[DType.float64]:
+        if not self.l1_ratios:
+            return zeros[DType.float64](Shape(1))
+        ref ratios = self.l1_ratios.value()
+        if len(ratios) == 0:
+            raise Error("ValueError: l1_ratios must provide at least one candidate")
+        var grid = zeros[DType.float64](Shape(len(ratios)))
+        for i in range(len(ratios)):
+            var ratio = ratios[i]
+            if not (ratio >= 0 and ratio <= 1):
+                raise Error("ValueError: all l1_ratios must lie in [0, 1]")
+            if ratio != 0 and self.solver not in ("newton-cd", "newton-cd-gram"):
+                raise Error("ValueError: selected LogisticRegressionCV solver requires L2")
+            grid.unsafe_set(i, ratio)
         return grid^
 
     def _model[dtype: DType, label_dtype: DType](self) raises -> LogisticRegression[dtype, label_dtype]:
@@ -84,16 +117,16 @@ def _targets(codes: IndexArray) raises -> List[Int]:
 
 def _fit_path_step[dtype: DType, label_dtype: DType](
     mut model: LogisticRegression[dtype, label_dtype], X: NDArray[dtype], codes: IndexArray,
-    weights: NDArray[DType.float64], encoding: LabelEncoding[label_dtype], C: Float64,
+    weights: NDArray[DType.float64], encoding: LabelEncoding[label_dtype], C: Float64, ratio: Float64,
 ) raises:
-    var fitted = model._fit_native(X, _targets(codes), weights.copy(), encoding.n_classes(), C, 0)
+    var fitted = model._fit_native(X, _targets(codes), weights.copy(), encoding.n_classes(), C, ratio)
     model._install(fitted^, encoding.copy(), X.shape[1])
 
 
 def _fold_path[dtype: DType, label_dtype: DType](
     X: NDArray[dtype], y: NDArray[label_dtype], codes: IndexArray, weights: NDArray[DType.float64],
     encoding: LabelEncoding[label_dtype], split: IndexSplit, grid: NDArray[DType.float64],
-    params: LogisticRegressionCVParams,
+    ratios: NDArray[DType.float64], params: LogisticRegressionCVParams,
 ) raises -> _Fold[dtype]:
     split.validate(X.shape[0])
     if split.train.size == 0 or split.test.size == 0:
@@ -104,26 +137,32 @@ def _fold_path[dtype: DType, label_dtype: DType](
     var codes_train = select_rows(codes, split.train)
     var train_weights = select_rows(weights, split.train)
     var test_weights = Optional(select_rows(weights, split.test))
-    var model = params._model[dtype, label_dtype]()
     var features = X.shape[1]
     var width = features + Int(params.fit_intercept)
     var outputs = 1 if encoding.n_classes() == 2 else encoding.n_classes()
-    var path = zeros[dtype](Shape(grid.size, outputs, width))
-    var scores = zeros[dtype](Shape(grid.size))
-    var iterations = zeros[DType.int32](Shape(grid.size))
-    for i in range(grid.size):
-        _fit_path_step(model, X_train, codes_train, train_weights, encoding, grid.unsafe_get(i))
-        var score = accuracy(y_test, model.predict(X_test), test_weights)
-        if not isfinite(score):
-            raise Error("ValueError: LogisticRegressionCV requires finite validation scores")
-        scores.unsafe_set(i, score.cast[dtype]())
-        iterations.unsafe_set(i, model.n_iter_.unsafe_get(0))
-        for k in range(outputs):
-            var offset = (i * outputs + k) * width
-            for j in range(features):
-                path.unsafe_set(offset + j, model.coef_.unsafe_get(k * features + j))
-            if params.fit_intercept:
-                path.unsafe_set(offset + features, model.intercept_.unsafe_get(k))
+    var candidates = grid.size * ratios.size
+    var path = zeros[dtype](Shape(candidates, outputs, width))
+    var scores = zeros[dtype](Shape(candidates))
+    var iterations = zeros[DType.int32](Shape(candidates))
+    for r in range(ratios.size):
+        var model = params._model[dtype, label_dtype]()
+        for c in range(grid.size):
+            var candidate = r * grid.size + c
+            _fit_path_step(
+                model, X_train, codes_train, train_weights, encoding,
+                grid.unsafe_get(c), ratios.unsafe_get(r),
+            )
+            var score = accuracy(y_test, model.predict(X_test), test_weights)
+            if not isfinite(score):
+                raise Error("ValueError: LogisticRegressionCV requires finite validation scores")
+            scores.unsafe_set(candidate, score.cast[dtype]())
+            iterations.unsafe_set(candidate, model.n_iter_.unsafe_get(0))
+            for k in range(outputs):
+                var offset = (candidate * outputs + k) * width
+                for j in range(features):
+                    path.unsafe_set(offset + j, model.coef_.unsafe_get(k * features + j))
+                if params.fit_intercept:
+                    path.unsafe_set(offset + features, model.intercept_.unsafe_get(k))
     return _Fold(path^, scores^, iterations^)
 
 
@@ -159,9 +198,10 @@ struct LogisticRegressionCV[dtype: DType = DType.float64, label_dtype: DType = D
         fit_intercept: Bool = True, tol: Float64 = 1e-4, max_iter: Int = 100,
         var class_weight: Optional[ClassWeight] = None, n_jobs: Optional[Int] = None,
         refit: Bool = True, var solver: String = "lbfgs",
+        var l1_ratios: Optional[List[Float64]] = None,
     ) raises:
         self = Self(Self.Params(
-            Cs, cv^, fit_intercept, tol, max_iter, class_weight^, n_jobs, refit, solver^,
+            Cs, cv^, fit_intercept, tol, max_iter, class_weight^, n_jobs, refit, solver^, l1_ratios^,
         ))
 
     def __init__(
@@ -169,9 +209,10 @@ struct LogisticRegressionCV[dtype: DType = DType.float64, label_dtype: DType = D
         fit_intercept: Bool = True, tol: Float64 = 1e-4, max_iter: Int = 100,
         var class_weight: Optional[ClassWeight] = None, n_jobs: Optional[Int] = None,
         refit: Bool = True, var solver: String = "lbfgs",
+        var l1_ratios: Optional[List[Float64]] = None,
     ) raises:
         self = Self(Self.Params(
-            Cs^, cv^, fit_intercept, tol, max_iter, class_weight^, n_jobs, refit, solver^,
+            Cs^, cv^, fit_intercept, tol, max_iter, class_weight^, n_jobs, refit, solver^, l1_ratios^,
         ))
 
     def __init__(out self, var params: Self.Params) raises:
@@ -238,10 +279,8 @@ struct LogisticRegressionCV[dtype: DType = DType.float64, label_dtype: DType = D
 
     def _fit(mut self, X: Self.Input, y: Self.Target, sample_weight: Optional[Self.Input]) raises:
         ref params = self._params
-        if params.solver not in ("lbfgs", "newton-cg", "newton-cholesky"):
-            raise Error(
-                "NotImplementedError: LogisticRegressionCV supports lbfgs, newton-cg, and newton-cholesky"
-            )
+        if params.solver not in ("lbfgs", "newton-cg", "newton-cholesky", "newton-cd", "newton-cd-gram"):
+            raise Error(String("NotImplementedError: LogisticRegressionCV solver ", params.solver))
         if not (params.tol >= 0 and isfinite(params.tol)) or params.max_iter < 0:
             raise Error("ValueError: LogisticRegressionCV requires finite tol >= 0 and max_iter >= 0")
         var jobs = params.n_jobs.or_else(1)
@@ -250,6 +289,7 @@ struct LogisticRegressionCV[dtype: DType = DType.float64, label_dtype: DType = D
         if jobs < 0:
             jobs = max(1, num_logical_cores() + 1 + jobs)
         var grid = params._grid()
+        var ratios = params._ratios()
         if X.ndim != 2 or X.shape[0] == 0 or X.shape[1] == 0:
             raise Error("ValueError: LogisticRegressionCV requires a nonempty feature matrix")
         if (y.ndim != 1 and (y.ndim != 2 or y.shape[1] != 1)) or y.shape[0] != X.shape[0]:
@@ -260,6 +300,8 @@ struct LogisticRegressionCV[dtype: DType = DType.float64, label_dtype: DType = D
         var classes = encoding.n_classes()
         if classes < 2:
             raise Error("ValueError: LogisticRegressionCV requires at least two classes")
+        if params.solver == "newton-cd" and classes != 2:
+            raise Error("ValueError: newton-cd supports binary classification only")
         var codes = zeros[DType.int64](Shape(X.shape[0]))
         for i in range(codes.size):
             codes.unsafe_set(i, Int64(encoding.index(_label(y, i, 0))))
@@ -269,38 +311,44 @@ struct LogisticRegressionCV[dtype: DType = DType.float64, label_dtype: DType = D
         if len(splits) == 0:
             raise Error("ValueError: LogisticRegressionCV requires at least one split")
 
-        var folds = self._paths(X, y, codes, weights, encoding, splits, grid, min(jobs, len(splits)))
-        var n_folds = len(folds)
+        var n_folds = len(splits)
         var features = X.shape[1]
-        var width = features + Int(params.fit_intercept)
         var outputs = 1 if classes == 2 else classes
-        var paths = zeros[Self.dtype](Shape(n_folds, 1, grid.size, outputs, width))
-        var scores = zeros[Self.dtype](Shape(n_folds, 1, grid.size))
-        var iterations = zeros[DType.int32](Shape(n_folds, 1, grid.size))
-        var totals = zeros[Self.dtype](Shape(grid.size))
+        var width_limit = Int.MAX // 8 // n_folds // ratios.size // grid.size // outputs
+        if features > width_limit - Int(params.fit_intercept):
+            raise Error("ValueError: LogisticRegressionCV coefficient path size overflows")
+        var width = features + Int(params.fit_intercept)
+        var folds = self._paths(X, y, codes, weights, encoding, splits, grid, ratios, min(jobs, n_folds))
+        var paths = zeros[Self.dtype](Shape(n_folds, ratios.size, grid.size, outputs, width))
+        var scores = zeros[Self.dtype](Shape(n_folds, ratios.size, grid.size))
+        var iterations = zeros[DType.int32](Shape(n_folds, ratios.size, grid.size))
+        var totals = zeros[Self.dtype](Shape(grid.size * ratios.size))
         for f in range(n_folds):
             ref fold = folds[f]
             for i in range(fold.path.size):
                 paths.unsafe_set(f * fold.path.size + i, fold.path.unsafe_get(i))
-            for i in range(grid.size):
-                var index = f * grid.size + i
+            for i in range(totals.size):
+                var index = f * totals.size + i
                 var score = fold.scores.unsafe_get(i)
                 scores.unsafe_set(index, score)
                 totals.unsafe_set(i, totals.unsafe_get(i) + score)
                 iterations.unsafe_set(index, fold.iterations.unsafe_get(i))
 
-        var best = _first_max(totals)
+        var best = _first_max(totals, grid.size, ratios.size)
         var public_grid = grid.astype[Self.dtype]()
-        var selected = Float64(public_grid.unsafe_get(best))
+        var selected = Float64(public_grid.unsafe_get(best % grid.size))
+        var selected_ratio = ratios.unsafe_get(best // grid.size)
         var average = zeros[DType.float64](Shape(outputs, width))
         if not params.refit:
             selected = 0
+            selected_ratio = 0
         for f in range(n_folds):
             ref fold = folds[f]
             var candidate = best
             if not params.refit:
-                candidate = _first_max(fold.scores)
-                selected += Float64(public_grid.unsafe_get(candidate)) / Float64(n_folds)
+                candidate = _first_max(fold.scores, grid.size, ratios.size)
+                selected += Float64(public_grid.unsafe_get(candidate % grid.size)) / Float64(n_folds)
+                selected_ratio += ratios.unsafe_get(candidate // grid.size) / Float64(n_folds)
             for i in range(average.size):
                 var slot = candidate * average.size + i
                 average.unsafe_set(i, average.unsafe_get(i) + Float64(fold.path.unsafe_get(slot)))
@@ -317,12 +365,14 @@ struct LogisticRegressionCV[dtype: DType = DType.float64, label_dtype: DType = D
         if params.refit:
             var model = params._model[Self.dtype, Self.label_dtype]()
             model._install(_FittedCoefficients(coef^, intercept^, 0), encoding.copy(), features)
-            _fit_path_step(model, X, codes, weights, encoding, selected)
+            _fit_path_step(model, X, codes, weights, encoding, selected, selected_ratio)
             coef = model.coef_.copy()
             intercept = model.intercept_.copy()
 
+        # The pinned reference reports zero for non-refitted all-L1 grids.
+        if not params.refit and _all_l1(ratios):
+            selected_ratio = 0
         var labels = encoding.classes_array()
-        var ratios = zeros[DType.float64](Shape(1))
         self._encoding = encoding^
         self.classes_ = labels^
         self.coef_ = coef^
@@ -330,7 +380,7 @@ struct LogisticRegressionCV[dtype: DType = DType.float64, label_dtype: DType = D
         self.n_features_in_ = features
         self.Cs_ = public_grid^
         self.C_ = Float64(selected.cast[Self.dtype]())
-        self.l1_ratio_ = 0
+        self.l1_ratio_ = selected_ratio
         self.l1_ratios_ = ratios^
         self.coefs_paths_ = paths^
         self.scores_ = scores^
@@ -339,13 +389,13 @@ struct LogisticRegressionCV[dtype: DType = DType.float64, label_dtype: DType = D
     def _paths(
         self, X: Self.Input, y: Self.Target, codes: IndexArray, weights: NDArray[DType.float64],
         encoding: LabelEncoding[Self.label_dtype], splits: List[IndexSplit],
-        grid: NDArray[DType.float64], workers: Int,
+        grid: NDArray[DType.float64], ratios: NDArray[DType.float64], workers: Int,
     ) raises -> List[_Fold[Self.dtype]]:
         var results = List[_Fold[Self.dtype]](capacity=len(splits))
         ref params = self._params
         if workers == 1:
             for i in range(len(splits)):
-                results.append(_fold_path(X, y, codes, weights, encoding, splits[i], grid, params))
+                results.append(_fold_path(X, y, codes, weights, encoding, splits[i], grid, ratios, params))
             return results^
 
         var slots = List[_FoldSlot[Self.dtype]](capacity=len(splits))
@@ -353,10 +403,10 @@ struct LogisticRegressionCV[dtype: DType = DType.float64, label_dtype: DType = D
             slots.append(_FoldSlot[Self.dtype](None, None))
         var output = slots.unsafe_ptr()
 
-        def work(fold: Int) {X, y, codes, weights, encoding, splits, grid, params, output}:
+        def work(fold: Int) {X, y, codes, weights, encoding, splits, grid, ratios, params, output}:
             try:
                 output[unsafe_offset=fold].result = _fold_path(
-                    X, y, codes, weights, encoding, splits[fold], grid, params,
+                    X, y, codes, weights, encoding, splits[fold], grid, ratios, params,
                 )
             except error:
                 output[unsafe_offset=fold].error = String(error)
@@ -399,9 +449,19 @@ struct LogisticRegressionCV[dtype: DType = DType.float64, label_dtype: DType = D
         return accuracy(y, prediction, sample_weight)
 
 
-def _first_max[dtype: DType](values: NDArray[dtype]) -> Int:
+def _first_max[dtype: DType](values: NDArray[dtype], n_cs: Int, n_ratios: Int) -> Int:
+    # Public storage is ratio-major. The reference breaks ties by C, then ratio.
     var best = 0
-    for i in range(1, values.size):
-        if values.unsafe_get(i) > values.unsafe_get(best):
-            best = i
+    for c in range(n_cs):
+        for r in range(n_ratios):
+            var candidate = r * n_cs + c
+            if values.unsafe_get(candidate) > values.unsafe_get(best):
+                best = candidate
     return best
+
+
+def _all_l1(ratios: NDArray[DType.float64]) -> Bool:
+    for i in range(ratios.size):
+        if ratios.unsafe_get(i) != 1:
+            return False
+    return True

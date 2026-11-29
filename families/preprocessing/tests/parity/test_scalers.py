@@ -638,6 +638,31 @@ emit("transformed", model.fit_transform(X))
             model.set_callbacks()
             expect(tag, 'transformed', model.fit_transform(X), dtype=dt)
 
+    if pd is not None:
+        tag = f'std_weighted_table_{dt.__name__}'
+        callback_orders[tag] = []
+        d.case(tag, f"""
+var table = ColumnTable({d.input(X)}, ["width", "height"])
+var model = StandardScaler[{MOJO[dt]}]()
+_ = model.set_output(transform="table")
+_ = model.set_lifecycle_callbacks(observe_lifecycle[{MOJO[dt]}, "table"])
+var output = model.fit_transform_output(table, Optional({d.input(y)}), sample_weight={d.input(w)})
+if not output.isa[ColumnTable[{MOJO[dt]}]]():
+    raise Error("expected a labeled result")
+ref labeled = output[ColumnTable[{MOJO[dt]}]]
+emit_names("names_in", model.feature_names_in_.value())
+emit_names("names_out", labeled.schema().names)
+emit("transformed", labeled.values())
+""")
+        frame = pd.DataFrame(X, columns=['width', 'height'])
+        model = P.StandardScaler().set_output(transform='pandas')
+        model.set_callbacks(Observer('table', tag, lifecycle=True))
+        fitted = model.fit_transform(frame, y, sample_weight=w)
+        expect(tag, 'names_in', list(model.feature_names_in_), 'names')
+        expect(tag, 'names_out', list(fitted.columns), 'names')
+        expect(tag, 'transformed', fitted.to_numpy(), dtype=dt)
+        callback_orders[tag].extend(['names_in', 'names_out'])
+
 # Errors and lifecycle edge cases.
 err = {
     'inf': ('var s = StandardScaler()\ns.fit({inf})', ValueError),

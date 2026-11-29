@@ -59,8 +59,9 @@ wins. Full-data RFE then selects the chosen count. A further fresh estimator
 fitted on those columns becomes `estimator_`, matching sklearn's final-refit
 lifecycle.
 
-`scoring` is an optional typed scorer instance. `None` asks the adapter for its
-default scorer. The pinned sklearn implementation chooses accuracy for
+`scoring` accepts a typed scorer instance, or a registered scorer name when the
+CV adapter uses `NamedScorer`. `None` asks the adapter for its default scorer.
+The pinned sklearn implementation chooses accuracy for
 classifiers and R2 otherwise. The supplied DenseSupervisedCV delegates to the
 estimator's score, which is R2 for the supplied Lasso/ElasticNet adapters. Custom
 adapters must supply the matching default metric; arbitrary estimator-specific
@@ -70,6 +71,36 @@ selected columns and final fitted estimator. Native scorers receive that adapter
 not the Python RFECV wrapper; custom wrapper-introspection semantics are not
 supported. Prediction, probability, log-probability, decision and class-label
 capabilities are forwarded only when the estimator adapter implements them.
+
+Use the shared scorer registry when choosing a name for a dense classifier.
+
+```mojo
+from moxie.feature_selection import DenseSupervisedCV, RFECV, RidgeClassifierImportance, SequentialCV
+from moxie.linear_model import RidgeClassifier
+from moxie.metrics import NamedScorer
+
+comptime Model = RidgeClassifierImportance[DType.float64]
+comptime CV = DenseSupervisedCV[Model, DType.float64, NamedScorer[Model]]
+var selector = RFECV[CV](Model(RidgeClassifier()), scoring="roc_auc", cv=SequentialCV(3))
+```
+
+The adapter binds the scorer's estimator, target, and weight types at compile
+time. Choose a scorer explicitly when specializing the adapter with a different
+scorer type. The name is resolved at construction, using the same response and
+validation rules as `moxie.metrics.get_scorer`. Native parameter records
+store the typed scorer, so to change the metric through `set_params`, assign
+`get_scorer[Model]("balanced_accuracy")` to the record's `scoring` field.
+
+`tests/feature_selection/parity_named_scorers.py` compares RFECV and sequential
+selection with pinned scikit-learn on Float64 ROC AUC and Float32 negative MSE.
+It compares fold and final scores, weighted final scoring, support masks,
+rankings, feature counts, clone and refit behavior, and scorer validation.
+After assembling `builds/deps`, use the locked Mojo and the
+[source-built oracle](../../families/ensemble/docs/forest_engine.md).
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 families/ensemble/builds/oracle-env/bin/python tests/feature_selection/parity_named_scorers.py
+```
 
 `fit(X, y, sample_weight=weights)` routes training weights only.
 `fit_named(X, y, names, sample_weight=weights, score_metadata=score_weights)`

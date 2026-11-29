@@ -56,9 +56,13 @@ struct EstimatorCVScore[E: SupervisedScorer & Copyable & Deinitable, dt: DType =
         return estimator.score(rebind[Self.E.Input](X), rebind[Self.E.Target](y), rebind[Optional[Self.E.SampleWeight]](metadata))
 
 
-struct DenseSupervisedCV[E: SupervisedScorer & Copyable & Deinitable, dt: DType = DType.float64](SequentialAdapter) where conforms_to(E.Target, Copyable & Deinitable):
+struct DenseSupervisedCV[
+    E: SupervisedScorer & Copyable & Deinitable,
+    dt: DType = DType.float64,
+    S: TypedScorer & Copyable = EstimatorCVScore[E, dt],
+](SequentialAdapter) where conforms_to(E.Target, Copyable & Deinitable):
     comptime dtype = Self.dt
-    comptime Scorer = EstimatorCVScore[Self.E, Self.dt]
+    comptime Scorer = Self.S
     comptime _ListLabel = (
         String if Self.E.Target == List[String] else
         Int if Self.E.Target == List[Int] else
@@ -68,7 +72,11 @@ struct DenseSupervisedCV[E: SupervisedScorer & Copyable & Deinitable, dt: DType 
     )
 
     def __init__(out self):
+        comptime assert Self.E == Self.Scorer.Estimator, "scorer must match the estimator"
         comptime assert Self.E.Input == Self.Scorer.Input
+        comptime assert Self.E.Input == nm.NDArray[Self.dtype]
+        comptime assert Self.E.Target == Self.Scorer.Target
+        comptime assert Self.Scorer.Metadata == Optional[nm.NDArray[Self.dtype]]
         comptime assert (
             Self._ListLabel != NoneType
             or Self.E.Target == StringTarget
@@ -78,11 +86,15 @@ struct DenseSupervisedCV[E: SupervisedScorer & Copyable & Deinitable, dt: DType 
         ), "CV targets require StringTarget, Int64/Float32/Float64 arrays, or String/Int/Int64/Float32/Float64 lists"
         comptime assert Self.E.SampleWeight == Self.Scorer.Input
 
-    def default_scorer(self) -> Self.Scorer:
-        return Self.Scorer()
+    def default_scorer(self) raises -> Self.Scorer:
+        comptime if Self.Scorer == EstimatorCVScore[Self.E, Self.dtype]:
+            return rebind_var[Self.Scorer](EstimatorCVScore[Self.E, Self.dtype]())
+        else:
+            raise Error("ValueError: this CV adapter requires an explicit scorer")
 
     def empty_metadata(self) -> Self.Scorer.Metadata:
-        return None
+        var empty: Optional[nm.NDArray[Self.dtype]] = None
+        return rebind_var[Self.Scorer.Metadata](empty^)
 
     def is_classifier(self) -> Bool:
         return conforms_to(Self.E, ClassifierMixin)
@@ -102,29 +114,30 @@ struct DenseSupervisedCV[E: SupervisedScorer & Copyable & Deinitable, dt: DType 
         return None
 
     def n_samples(self, X: Self.Scorer.Input, y: Self.Scorer.Target) raises -> Int:
+        ref features = rebind[nm.NDArray[Self.dtype]](X)
         comptime if Self._ListLabel != NoneType:
-            if len(rebind[List[Self._ListLabel]](y)) != X.shape[0]:
+            if len(rebind[List[Self._ListLabel]](y)) != features.shape[0]:
                 raise Error("ValueError: inconsistent sample counts")
         elif Self.Scorer.Target == StringTarget:
             ref labels = rebind[StringTarget](y)
-            if labels.rows() != X.shape[0] or labels.columns() == 0:
+            if labels.rows() != features.shape[0] or labels.columns() == 0:
                 raise Error("ValueError: inconsistent sample counts or empty target")
         else:
             comptime if Self.Scorer.Target == nm.NDArray[DType.int64]:
-                _validate_y(rebind[nm.NDArray[DType.int64]](y), X.shape[0], multilabel=True)
+                _validate_y(rebind[nm.NDArray[DType.int64]](y), features.shape[0], multilabel=True)
             elif Self.Scorer.Target == nm.NDArray[DType.float32]:
-                _validate_y(rebind[nm.NDArray[DType.float32]](y), X.shape[0], multilabel=True)
+                _validate_y(rebind[nm.NDArray[DType.float32]](y), features.shape[0], multilabel=True)
             else:
-                _validate_y(rebind[nm.NDArray[DType.float64]](y), X.shape[0], multilabel=True)
-        return X.shape[0]
+                _validate_y(rebind[nm.NDArray[DType.float64]](y), features.shape[0], multilabel=True)
+        return features.shape[0]
 
     def input_rows(self, X: Self.Scorer.Input, rows: IndexArray, train: IndexArray) raises -> Self.Scorer.Input:
-        return _rows(X, rows)
+        return rebind_var[Self.Scorer.Input](_rows(rebind[nm.NDArray[Self.dtype]](X), rows))
 
     def target_rows(self, y: Self.Scorer.Target, rows: IndexArray) raises -> Self.Scorer.Target:
         comptime if Self._ListLabel != NoneType:
             var result = _list_rows(rebind[List[Self._ListLabel]](y), rows)
-            return rebind[Self.Scorer.Target](result).copy()
+            return rebind_var[Self.Scorer.Target](result^)
         elif Self.Scorer.Target == StringTarget:
             ref labels = rebind[StringTarget](y)
             var values = List[String]()
@@ -133,30 +146,34 @@ struct DenseSupervisedCV[E: SupervisedScorer & Copyable & Deinitable, dt: DType 
                     values.append(labels.get(Int(rows[nm.Item(i)]), j))
             if labels.rank() == 1:
                 var result = StringTarget(values)
-                return rebind[Self.Scorer.Target](result).copy()
+                return rebind_var[Self.Scorer.Target](result^)
             var result = StringTarget(values, rows.size, labels.columns())
-            return rebind[Self.Scorer.Target](result).copy()
+            return rebind_var[Self.Scorer.Target](result^)
         else:
             comptime if Self.Scorer.Target == nm.NDArray[DType.int64]:
                 var result = _rows(rebind[nm.NDArray[DType.int64]](y), rows)
-                return rebind[Self.Scorer.Target](result).copy()
+                return rebind_var[Self.Scorer.Target](result^)
             elif Self.Scorer.Target == nm.NDArray[DType.float32]:
                 var result = _rows(rebind[nm.NDArray[DType.float32]](y), rows)
-                return rebind[Self.Scorer.Target](result).copy()
+                return rebind_var[Self.Scorer.Target](result^)
             else:
                 var result = _rows(rebind[nm.NDArray[DType.float64]](y), rows)
-                return rebind[Self.Scorer.Target](result).copy()
+                return rebind_var[Self.Scorer.Target](result^)
 
     def metadata_rows(self, metadata: Self.Scorer.Metadata, rows: IndexArray) raises -> Self.Scorer.Metadata:
-        if metadata:
-            return _rows(metadata.value(), rows)
-        return None
+        ref weights = rebind[Optional[nm.NDArray[Self.dtype]]](metadata)
+        if weights:
+            var subset: Optional[nm.NDArray[Self.dtype]] = _rows(weights.value(), rows)
+            return rebind_var[Self.Scorer.Metadata](subset^)
+        return self.empty_metadata()
 
-    def fit(self, mut estimator: Self.E, X: Self.Scorer.Input, y: Self.Scorer.Target, metadata: Self.Scorer.Metadata) raises:
-        if metadata:
+    def fit(self, mut estimator: Self.Scorer.Estimator, X: Self.Scorer.Input, y: Self.Scorer.Target, metadata: Self.Scorer.Metadata) raises:
+        ref model = rebind[Self.E](estimator)
+        ref weights = rebind[Optional[nm.NDArray[Self.dtype]]](metadata)
+        if weights:
             comptime if conforms_to(Self.E, WeightedSupervisedEstimator):
-                _ = estimator.fit(rebind[Self.E.Input](X), rebind[Self.E.Target](y), sample_weight=rebind[Self.E.SampleWeight](metadata.value()))
+                _ = model.fit(rebind[Self.E.Input](X), rebind[Self.E.Target](y), sample_weight=rebind[Self.E.SampleWeight](weights.value()))
             else:
                 raise Error("ValueError: estimator does not support sample weights")
         else:
-            _ = estimator.fit(rebind[Self.E.Input](X), rebind[Self.E.Target](y))
+            _ = model.fit(rebind[Self.E.Input](X), rebind[Self.E.Target](y))

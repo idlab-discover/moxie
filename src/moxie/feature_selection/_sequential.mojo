@@ -1,12 +1,13 @@
 # Adapted from scikit-learn; SPDX-License-Identifier: BSD-3-Clause
 """Greedy dense feature selection using the shared cross-validation engine."""
 import numojo as nm
+from std.iter import downcast
 from std.utils import Variant
 from std.math import inf, isfinite, nan, min, max
 from std.sys import num_logical_cores
 from max.algorithm import parallelize
 from moxie.base import BaseEstimator, FitTransformer, clone
-from moxie.model_selection._evaluation import TypedScorer
+from moxie.model_selection._evaluation import TypedScorer, _NamedScorer
 from moxie._dense import sum_axis2d
 from moxie.model_selection._validation import CVAdapter, cross_val_score, _checked_splits, _evaluate_fold
 from moxie.model_selection._results import ErrorPolicy, ScoreTable
@@ -188,6 +189,21 @@ struct SequentialFeatureSelector[A: SequentialAdapter, E: BaseEstimator & Copyab
         self.n_jobs = n_jobs
         self._selection = SelectionState()
         self._names = List[String]()
+
+    def __init__(
+        out self, var estimator: Self.E, var adapter: Self.A = Self.A(), *,
+        scoring: String,
+        n_features_to_select: SequentialCount = SequentialCount(String("auto")),
+        tol: Optional[Float64] = None, direction: String = "forward",
+        var cv: SequentialCV = SequentialCV(), n_jobs: Optional[Int] = None,
+    ) raises where conforms_to(Self.S, _NamedScorer):
+        comptime Scorer = downcast[Self.S, _NamedScorer]
+        var scorer = rebind_var[Self.S](Scorer(scoring))
+        self = Self(
+            estimator^, adapter^, n_features_to_select=n_features_to_select,
+            tol=tol, direction=direction, scoring=Optional[Self.S](scorer^),
+            cv=cv^, n_jobs=n_jobs,
+        )
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target) raises -> ref[self] Self:
         self.fit_named(X, y, List[String]())

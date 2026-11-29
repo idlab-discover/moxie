@@ -569,6 +569,9 @@
         "moxie.linear_model._contracts": {
           "file": "src/moxie/linear_model/_contracts.mojo"
         },
+        "moxie.linear_model._lasso_lars_ic": {
+          "file": "src/moxie/linear_model/_lasso_lars_ic.mojo"
+        },
         "moxie.linear_model._lars_estimator": {
           "file": "src/moxie/linear_model/_lars_estimator.mojo"
         },
@@ -1056,6 +1059,8 @@
             "orthogonal_mp_gram": "moxie.linear_model._omp",
             "Lars": "moxie.linear_model._lars_estimator",
             "LassoLars": "moxie.linear_model._lars_estimator",
+            "LassoLarsIC": "moxie.linear_model._lasso_lars_ic",
+            "LassoLarsICParams": "moxie.linear_model._lasso_lars_ic",
             "LeastAngleParams": "moxie.linear_model._lars_estimator",
             "LeastAnglePathResult": "moxie.linear_model._least_angle",
             "lars_path": "moxie.linear_model._least_angle",

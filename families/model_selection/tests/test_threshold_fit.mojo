@@ -69,6 +69,12 @@ def probability_cases(folds: List[IndexSplit]) raises:
         print("automatic_refit", full_response[Item(row, 1)])
         print("automatic_predict", Int(predicted.get(row) == "zebra"))
 
+    var column = StringTarget(y.values(), X.shape[0], 1)
+    _ = automatic.fit(
+        X, column, fit_weights=fit_weights.copy(), score_weights=score_weights.copy(),
+    )
+    emit_predictions("column", automatic, X)
+
     var single = List[IndexSplit]()
     single.append(folds[0].copy())
     var grid = array[DType.float32]([0.0, 0.27, 0.5, 0.5, 0.72, 1.0], [6])
@@ -114,23 +120,23 @@ def probability_cases(folds: List[IndexSplit]) raises:
         _ = defaults.cv_results_()
 
     with assert_raises(contains="several folds require refit=True"):
-        _ = model._fit_tuned_threshold[DType.float64, True](X, y, folds, string_accuracy, refit=False)
+        _ = model._fit_tuned_threshold[DType.float64](X, y, folds, string_accuracy, refit=False)
     with assert_raises(contains="one score weight per sample"):
-        _ = model._fit_tuned_threshold[DType.float64, True](
+        _ = model._fit_tuned_threshold[DType.float64](
             X, y, folds, string_accuracy, score_weights=NDArray[DType.float64](Shape(1)),
         )
     with assert_raises(contains="one fit weight per sample"):
-        _ = model._fit_tuned_threshold[DType.float64, True](
+        _ = model._fit_tuned_threshold[DType.float64](
             X, y, single, string_accuracy, refit=False, fit_weights=List[Float64](length=1, fill=1.0),
         )
-    with assert_raises(contains="y should be a 1d array"):
-        var column = StringTarget(y.values(), X.shape[0], 1)
-        _ = model._fit_tuned_threshold[DType.float64, True](
-            X, column, single, string_accuracy, refit=False,
+    with assert_raises(contains="only binary classification is supported"):
+        var multioutput = StringTarget(y.values() + y.values(), X.shape[0], 2)
+        _ = model._fit_tuned_threshold[DType.float64](
+            X, multioutput, single, string_accuracy, refit=False,
         )
     with assert_raises(contains="sample index out of bounds"):
         single[0].test[Item(0)] = 12
-        _ = model._fit_tuned_threshold[DType.float64, True](X, y, single, string_accuracy)
+        _ = model._fit_tuned_threshold[DType.float64](X, y, single, string_accuracy)
 
 
 def named_scoring_cases(

@@ -79,17 +79,20 @@ selects the positive class and defaults to the second fitted class. Use
 
 `thresholds=100` is the default. Pass a positive count or a finite,
 nondecreasing Float32 or Float64 vector. Automatic grids use the selected
-response dtype during tuning. Explicit grids retain their dtype during
-tuning and comparisons use the wider dtype. The learned cutoff and recorded
-threshold vector expose Float64, which represents either input dtype exactly.
+response dtype of each fold. When response dtypes differ, the shared grid uses
+the wider dtype of the two folds that supply its endpoints. Explicit grids
+retain their dtype during tuning and comparisons use the wider dtype.
+The learned cutoff and recorded threshold vector expose Float64, which
+represents either input dtype exactly.
 The fitted curve is available after a successful fit with
 `store_cv_results=True`. `cv_results_()` returns an owned snapshot.
 
-`response_method="auto"` selects an available probability method first and
-otherwise uses the decision function. For SVC and NuSVC this follows their
-`probability` setting, including through `FrozenEstimator` or a pipeline with
-a fixed final classifier configuration. An explicit response method is used as
-requested. `predict` applies the learned cutoff.
+`response_method="auto"` prefers probabilities and falls back to decision
+scores. Each fitted fold chooses its response independently. A search inside
+the tuner can therefore use probabilities in some folds and decision scores
+in others. `predict` chooses the response from the retained classifier and
+applies the learned cutoff. An explicit response method must be available on
+the classifier being evaluated.
 The available probability, log-probability and decision methods forward to
 `estimator_()`.
 `classes_()` returns owned ordered labels, and `get_n_features_in()` forwards
@@ -119,11 +122,13 @@ predictions. It uses absolute tolerance `2e-12` for Float64 calculations to
 allow rounding in fitting and interpolation. Explicit Float32 cutoffs are
 compared exactly after widening. Predictions are checked exactly.
 
-The composition check compares the tuned cutoff, score and predictions over
-a nested SVC pipeline with probability disabled. It also compares fixed
-thresholds over pipelines and both searches with probability enabled and
-disabled. Cutoffs and scores allow absolute errors of `1e-12` and `1e-15`
-respectively for floating-point arithmetic. Labels must match exactly.
+The composition check compares tuned cutoffs, scores and predictions over
+an SVC pipeline and a grid search whose winners change probability availability
+across folds. It compares every point of the latter's automatic and explicit
+curves. It also checks fixed thresholds over pipelines and both searches with
+probability enabled and disabled. Thresholds and mixed-response scores allow
+absolute errors of `1e-12` for floating-point arithmetic. The pipeline score
+allows `1e-15`. Labels must match exactly.
 
 With live sources assembled, run the following in the locked environment
 with the pinned scikit-learn source on the Python import path.

@@ -11,6 +11,7 @@ from sklearn.model_selection import (
     FixedThresholdClassifier,
     GridSearchCV,
     RandomizedSearchCV,
+    StratifiedKFold,
     TunedThresholdClassifierCV,
 )
 from sklearn.pipeline import make_pipeline
@@ -38,11 +39,19 @@ def main(executable):
     query = np.array([-3, -1, 0, 0.15, 0.45, 1, 3]).reshape(-1, 1)
     output = subprocess.check_output([executable], text=True)
     actual = {}
+    mixed_points = {False: [], True: []}
     for line in output.splitlines():
         key, first, remaining = line.split(maxsplit=2)
         if key == "tuned-pipeline":
             score, prediction = remaining.split(maxsplit=1)
             actual[key] = (float(first), float(score), ast.literal_eval(prediction))
+        elif key == "mixed":
+            cutoff, score, prediction = remaining.split(maxsplit=2)
+            actual[key, ast.literal_eval(first)] = (
+                float(cutoff), float(score), ast.literal_eval(prediction)
+            )
+        elif key == "mixed-point":
+            mixed_points[ast.literal_eval(first)].append(tuple(map(float, remaining.split())))
         else:
             actual[key, ast.literal_eval(first)] = ast.literal_eval(remaining)
 
@@ -80,7 +89,43 @@ def main(executable):
             np.testing.assert_allclose(threshold, tuned.best_threshold_, rtol=0, atol=1e-12)
             np.testing.assert_allclose(score, tuned.best_score_, rtol=0, atol=1e-15)
             np.testing.assert_array_equal(predictions, tuned.predict(query))
-    print("PASS six fixed-threshold predictions and tuned pipeline cutoff, score and predictions")
+    mixed_search(actual, mixed_points, y)
+    print("PASS six fixed-threshold cases and tuned pipeline and mixed-response search parity")
+
+
+def mixed_search(actual, mixed_points, y):
+    X = np.array([
+        [-2.5, -2.125], [-2.125, 2.375], [-1.375, -0.125], [0.125, 2],
+        [0.375, -1.75], [0.5, 0.5], [-1, -2.375], [2.25, 2.375],
+        [0.375, 0.5], [-0.375, 2.125], [0.625, -0.875], [-1.5, -1.375],
+    ])
+    params = [{"C": [0.0625], "probability": [True]}, {"C": [8.0], "probability": [False]}]
+
+    def search():
+        return GridSearchCV(SVC(kernel="linear", probability=False, random_state=23), params, cv=3)
+
+    winners = [
+        hasattr(search().fit(X[train], y[train]), "predict_proba")
+        for train, _ in StratifiedKFold(3).split(X, y)
+    ]
+    assert winners == [True, True, False]
+    for explicit, thresholds in (
+        (False, 11),
+        (True, np.array([-1, -0.25, 0, 0.5, 0.75, 1.5], dtype=np.float32)),
+    ):
+        model = TunedThresholdClassifierCV(
+            search(), cv=3, scoring="accuracy", thresholds=thresholds, store_cv_results=True
+        ).fit(X, y)
+        assert not hasattr(model.estimator_, "predict_proba")
+        threshold, score, predictions = actual["mixed", explicit]
+        np.testing.assert_allclose(threshold, model.best_threshold_, rtol=0, atol=1e-12)
+        np.testing.assert_allclose(score, model.best_score_, rtol=0, atol=1e-12)
+        np.testing.assert_array_equal(predictions, model.predict(X))
+        np.testing.assert_allclose(
+            mixed_points[explicit], np.column_stack(
+                [model.cv_results_["thresholds"], model.cv_results_["scores"]]
+            ), rtol=0, atol=1e-12,
+        )
 
 
 if __name__ == "__main__":

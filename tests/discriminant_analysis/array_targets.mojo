@@ -12,7 +12,8 @@ def check[dtype: DType]() raises:
     comptime Dense = NDArray[dtype]
     comptime Table = ColumnTable[dtype]
     var X = matrix[dtype](6, 1, [2.0, 3.0, 5.0, -5.0, -3.0, -2.0])
-    var table = Table(X, ["length"])
+    var table = Table(zeros[dtype](Shape(6, 0)), [])
+    table.add_numeric("length", X.reshape(Shape(6)))
     var wrong_names = Table(X, ["width"])
     var weights = matrix[dtype](1, 6, [4.0, 1.0, 1.0, 1.0, 1.0, 1.0]).reshape(Shape(6))
     var low = 9007199254740992

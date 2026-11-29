@@ -9,6 +9,12 @@ tables. Affine application uses `_dense_transforms`. See docs/api/scalers.md.
 from moxie._feature_metadata import FeatureNamesOut as NativeFeatureNamesOut, InputFeatureCount
 from std.math import sqrt, log, isnan, abs, inf, nan
 from numojo import NDArray, Shape, NDArrayStrides
+from moxie.metadata_routing import (
+    FitMetadataRequestProvider,
+    PartialFitMetadataRequestProvider,
+    SampleWeightRequest,
+    SampleWeightUpdate,
+)
 from moxie.preprocessing._base import InvertiblePreprocessor, OnlinePreprocessor
 from moxie.preprocessing._common import (
     at, at1, matrix, vector, check_matrix, check_fitted, check_n_features,
@@ -179,7 +185,15 @@ struct StandardScalerParams(Copyable, Movable):
     var with_std: Bool
 
 
-struct StandardScaler[dtype: DType = DType.float64](InvertiblePreprocessor, OnlinePreprocessor, NativeFeatureNamesOut, Copyable, InputFeatureCount):
+struct StandardScaler[dtype: DType = DType.float64](
+    InvertiblePreprocessor,
+    OnlinePreprocessor,
+    NativeFeatureNamesOut,
+    Copyable,
+    InputFeatureCount,
+    FitMetadataRequestProvider,
+    PartialFitMetadataRequestProvider,
+):
     """Standardize features by removing the mean and scaling to unit variance.
 
     `fit`, `partial_fit` and weighted variants keep O(features) Float64 moments
@@ -198,6 +212,8 @@ struct StandardScaler[dtype: DType = DType.float64](InvertiblePreprocessor, Onli
     var n_samples_seen_: SampleCount
     var n_features_in_: Int
     var feature_names_in_: Optional[List[String]]
+    var _fit_request: SampleWeightRequest
+    var _partial_fit_request: SampleWeightRequest
     var _state: Optional[MomentsStateV1]
     var _count_only: Bool
     var _weighted: Bool
@@ -215,6 +231,8 @@ struct StandardScaler[dtype: DType = DType.float64](InvertiblePreprocessor, Onli
         self.n_samples_seen_ = SampleCount.empty()
         self.n_features_in_ = 0
         self.feature_names_in_ = None
+        self._fit_request = SampleWeightRequest()
+        self._partial_fit_request = SampleWeightRequest()
         self._state = None
         self._count_only = False
         self._weighted = False
@@ -254,13 +272,42 @@ struct StandardScaler[dtype: DType = DType.float64](InvertiblePreprocessor, Onli
         return self
 
     def __sklearn_clone__(self) raises -> Self:
-        return Self(copy=self.copy_input, with_mean=self.with_mean, with_std=self.with_std)
+        var cloned = Self(
+            copy=self.copy_input, with_mean=self.with_mean, with_std=self.with_std
+        )
+        cloned._fit_request = self._fit_request.copy()
+        cloned._partial_fit_request = self._partial_fit_request.copy()
+        return cloned^
 
     def __sklearn_is_fitted__(self) -> Bool:
         return Bool(self._state)
 
     def set_output(mut self, *, transform: Optional[String] = None) raises:
         check_set_output(transform)
+
+    def set_fit_request[origin: MutOrigin](
+        ref[origin] self,
+        *,
+        sample_weight: SampleWeightUpdate = SampleWeightUpdate(),
+    ) raises -> ref[self] Self:
+        """Configure how a parent supplies weights to fit."""
+        self._fit_request.set(sample_weight)
+        return self
+
+    def set_partial_fit_request[origin: MutOrigin](
+        ref[origin] self,
+        *,
+        sample_weight: SampleWeightUpdate = SampleWeightUpdate(),
+    ) raises -> ref[self] Self:
+        """Configure how a parent supplies weights to partial_fit."""
+        self._partial_fit_request.set(sample_weight)
+        return self
+
+    def get_metadata_routing(self) -> SampleWeightRequest:
+        return self._fit_request.copy()
+
+    def get_partial_fit_request(self) -> SampleWeightRequest:
+        return self._partial_fit_request.copy()
 
     # -- fitting ------------------------------------------------------------
 

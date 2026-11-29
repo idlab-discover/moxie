@@ -56,6 +56,23 @@ weights are accepted; all-zero weights raise.
 * The functions accept 1-D vectors (axis 0 only for `scale`) and return the
   input's rank.
 
+## Sample-weight requests
+
+`StandardScaler.set_fit_request(sample_weight=...)` and
+`set_partial_fit_request(sample_weight=...)` configure independent requests
+for a parent to resolve. They accept `True`, `False`, `None` or a string alias.
+Omitting the keyword retains the previous request. The fluent setters return a
+mutable borrow. Requests start unset, survive cloning and refits, and leave
+direct weighted calls independent of routing.
+
+Use `get_metadata_routing()` for the fit request and
+`get_partial_fit_request()` for the incremental request. Both return owned
+snapshots through the [shared request traits](../../../../docs/interfaces.md#sample-weight-requests).
+A parent validates its incoming metadata keys, calls `route(metadata)` with
+a typed dictionary and forwards a resolved value to the weighted overload.
+Native requests are always available. Transform and inverse-transform `copy`
+metadata and automatic routing through intermediate Pipeline steps remain open.
+
 ## Memory
 
 Measured by `pixi run memory` (`algorithms/scalers/tests/memory/acceptance.py`),
@@ -77,10 +94,11 @@ resident. It also rejects a deliberate full-table temporary.
 
 ## Parity
 
-`tests/parity/test_scalers.py`, 1407 checks: Float32/Float64 Gaussian,
+`tests/parity/test_scalers.py` runs 1,421 checks on Float32/Float64 Gaussian,
 ill-conditioned, NaN, all-NaN column, constant, single-row, overflow and tall
 inputs; every with_mean/with_std pair; batched, weighted, signed-weight and
-scalar-weight partial fits; Fortran-order and negative-stride views; three
+scalar-weight partial fits; routed fit and partial-fit array weights on clones;
+Fortran-order and negative-stride views; three
 feature ranges with clipping; five robust configurations; all functions on both
 axes and on vectors; and invalid-input, unfitted and feature-count errors.
 Tolerances: learned statistics rtol 1e-11. Transforms use Float64 rtol 1e-11

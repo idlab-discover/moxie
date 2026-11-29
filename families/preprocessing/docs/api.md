@@ -118,8 +118,9 @@ same steps give by hand.
 ## Not supported
 
 Python containers, pandas/polars output (`set_output` accepts only `None` or
-`"default"`), metadata routing (`get_metadata_routing`, `set_*_request`),
-sklearn tags, pickling and Python bindings are not provided. Python callables
+`"default"`), general metadata forwarding, sklearn tags, pickling and Python
+bindings are not provided. [StandardScaler](api/scalers.md#sample-weight-requests)
+exposes typed fit and incremental sample-weight requests. Python callables
 become typed Mojo callables where an estimator needs them. The reference's
 experimental callback API (`sklearn.callback`, `StandardScaler.set_callbacks`)
 has no Moxie counterpart.

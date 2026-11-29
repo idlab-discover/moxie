@@ -2,6 +2,10 @@
 from numojo import NDArray, Shape, zeros
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
 from moxie.base import clone
+from moxie.metadata_routing import (
+    FitMetadataRequestProvider,
+    PartialFitMetadataRequestProvider,
+)
 from moxie.preprocessing import (
     InvertiblePreprocessor, OnlinePreprocessor,
     StandardScaler, MinMaxScaler, MaxAbsScaler, RobustScaler,
@@ -93,6 +97,59 @@ def test_standard_scaler() raises:
     assert_equal(weighted.get_feature_names_out()[0], "x0")
 
 
+def test_standard_scaler_requests[dtype: DType]() raises:
+    def resolve_fit[P: FitMetadataRequestProvider](
+        model: P, metadata: Dict[String, Float64]
+    ) raises -> Optional[Float64]:
+        return model.get_metadata_routing().route(metadata)
+
+    def resolve_partial_fit[P: PartialFitMetadataRequestProvider](
+        model: P, metadata: Dict[String, Float64]
+    ) raises -> Optional[Float64]:
+        return model.get_partial_fit_request().route(metadata)
+
+    var model = StandardScaler[dtype]()
+    var metadata: Dict[String, Float64] = {"sample_weight": 2.0, "batch_weight": 3.0}
+    assert_false(model.get_metadata_routing().requested_name())
+    assert_false(model.get_partial_fit_request().requested_name())
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = resolve_fit(model, metadata)
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = resolve_partial_fit(model, metadata)
+
+    _ = model.set_fit_request(sample_weight=True).set_partial_fit_request(
+        sample_weight="batch_weight"
+    )
+    _ = model.set_fit_request()
+    _ = model.set_partial_fit_request()
+    with assert_raises(contains="metadata alias"):
+        _ = model.set_partial_fit_request(sample_weight="bad alias")
+    var snapshot = model.get_partial_fit_request()
+    snapshot.set(False)
+    assert_equal(resolve_fit(model, metadata).value(), 2.0)
+    assert_equal(resolve_partial_fit(model, metadata).value(), 3.0)
+
+    var X = zeros[dtype](Shape(3, 2))
+    _ = model.fit(X, sample_weight=resolve_fit(model, metadata).value())
+    assert_equal(model.n_samples_seen_.value(), 6.0)
+    _ = model.partial_fit(X, sample_weight=resolve_partial_fit(model, metadata).value())
+    assert_equal(model.n_samples_seen_.value(), 15.0)
+    var cloned = clone(model)
+    assert_false(cloned.__sklearn_is_fitted__())
+    assert_equal(resolve_fit(cloned, metadata).value(), 2.0)
+    assert_equal(resolve_partial_fit(cloned, metadata).value(), 3.0)
+
+    _ = cloned.set_fit_request(sample_weight=False)
+    _ = cloned.set_partial_fit_request(sample_weight=None)
+    assert_false(resolve_fit(cloned, metadata))
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = resolve_partial_fit(cloned, metadata)
+    _ = cloned.fit(X, sample_weight=2.0)
+    assert_equal(cloned.n_samples_seen_.value(), 6.0)
+    assert_equal(resolve_fit(model, metadata).value(), 2.0)
+    assert_equal(resolve_partial_fit(model, metadata).value(), 3.0)
+
+
 def test_minmax_and_maxabs() raises:
     var X = matrix(4, 3)
     var mm = MinMaxScaler((-1.0, 1.0), clip=True)
@@ -166,6 +223,8 @@ def main() raises:
     online[MinMaxScaler[DType.float32]]()
     online[MaxAbsScaler[DType.float64]]()
     test_standard_scaler()
+    test_standard_scaler_requests[DType.float32]()
+    test_standard_scaler_requests[DType.float64]()
     test_minmax_and_maxabs()
     test_robust_scaler()
     test_functions()

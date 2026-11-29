@@ -38,6 +38,8 @@ parity or performance claim follows from these tests.
 Language adaptations: typed parameters and in-place fit retain foundation
 semantics; typed target-only label trait, List[String] feature metadata and lazy
 numeric mask replace Python-specific containers. Tests exercise their ownership,
-shape and error contracts. Reflection, pandas, metadata routing, serialization
-and Python bindings remain separate work. New integer/category storage operations
+shape and error contracts. StandardScaler exposes
+[typed sample-weight requests](api/scalers.md#sample-weight-requests).
+Reflection, pandas, general metadata forwarding, serialization and Python
+bindings remain separate work. New integer/category storage operations
 require the numerical owner's compatibility evidence rather than a local buffer.

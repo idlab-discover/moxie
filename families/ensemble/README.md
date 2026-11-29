@@ -15,7 +15,8 @@ and dense CART gradient boosting for
 [VotingRegressor](docs/voting-regressor.md),
 [StackingClassifier](docs/stacking-classifier.md),
 [StackingRegressor](docs/stacking-regressor.md), and
-[AdaBoostClassifier](docs/adaboost-classifier.md).
+[AdaBoostClassifier](docs/adaboost-classifier.md) and
+[AdaBoostRegressor](docs/adaboost-regressor.md).
 Other estimator declarations raise explicitly.
 See [forests](docs/forests.md), [scope](docs/scope.md), and
 [API status](docs/api-surface.md) for supported inputs and limitations. The private

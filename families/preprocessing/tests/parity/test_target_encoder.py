@@ -41,6 +41,7 @@ def expect(case, name, value, kind='array'):
 d.prelude('''
 from moxie._categorical import categorical_column, CategoricalColumn, StringCategories, NumericCategories
 from moxie.compose._table import ColumnTable
+from moxie.metadata_routing import FitTransformGroupsRequestProvider
 from moxie._random import seed_global_random_state, RandomState
 from moxie.model_selection import GroupKFold, IndexSplit, KFold, LeaveOneGroupOut, LeaveOneOut, PredefinedSplit, SplitLabels, StratifiedGroupKFold, StratifiedKFold
 from moxie.model_selection import LeavePGroupsOut, LeavePOut, RepeatedKFold, RepeatedStratifiedKFold
@@ -50,6 +51,16 @@ from moxie.preprocessing._label import LabelKind, StringLabels, NumericLabels
 from moxie.preprocessing._target_encoder import kfold_test_folds, stratified_kfold_test_folds
 
 comptime MISSING = "<missing>"
+
+def fit_with_group_metadata[E: FitTransformGroupsRequestProvider](
+    mut model: E, X: E.Input, y: E.Target, groups: E.FitTransformGroups,
+) raises -> E.Transformed where conforms_to(E.Target, Copyable & Deinitable):
+    var metadata = Dict[String, E.FitTransformGroups]()
+    metadata["groups"] = groups.copy()
+    var routed_groups = model.get_fit_transform_groups_request().route(metadata)
+    if routed_groups:
+        return model.fit_transform(X, Optional(y.copy()), groups=routed_groups.value())
+    raise Error("Expected a groups request for the configured splitter")
 
 def emit_list(name: String, values: List[Int]) raises:
     var array = nm.zeros[DType.int64](Shape(len(values)))
@@ -257,14 +268,14 @@ def run_case(tag, kind, y, kw, *, column_y=False, global_seed=None, test=True, g
         np.random.seed(global_seed)
     ref = TargetEncoder(**sklearn_kw(kind, kw))
     y_ref = y.reshape(-1, 1) if column_y else y
-    native_groups = ''
     if groups is None:
         expected = ref.fit_transform(Xtr, y_ref)
+        fit = 'enc.fit_transform(Xtr, y)'
     else:
         group_expr = d.strings(groups.tolist()) if groups.dtype.kind == 'U' else d.input(groups)
-        native_groups = f', groups=SplitLabels({group_expr})'
+        fit = f'fit_with_group_metadata(enc, Xtr, y, SplitLabels({group_expr}))'
         expected = grouped_fit_transform(ref, Xtr, y_ref, groups)
-    body += [f'emit("fit", enc.fit_transform(Xtr, y{native_groups}))',
+    body += [f'emit("fit", {fit})',
              'for k in range(len(enc.encodings_)):\n    emit("enc_" + String(k), enc.encodings_[k])',
              'emit("mean", enc.target_mean_)',
              'var fitted_mean = enc.get_target_mean()',

@@ -4,6 +4,7 @@ from std.math import isnan, abs
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
 from moxie.base import ConfigurableTransformOutput, LabeledTransformer, clone
 from moxie.compose._table import ColumnTable
+from moxie.metadata_routing import FitTransformGroupsRequestProvider
 from moxie.model_selection import (
     GroupKFold, GroupShuffleSplit, IndexSplit, KFold, LeaveOneGroupOut, LeaveOneOut,
     LeavePGroupsOut, LeavePOut,
@@ -23,6 +24,16 @@ def generic_fit[P: TargetPreprocessor](mut model: P, X: P.Input, y: P.Target) ra
     # Compile-time trait conformance plus generic dispatch.
     _ = model.fit(X, y)
     return model.transform(X)
+
+
+def fit_with_group_metadata[E: FitTransformGroupsRequestProvider](
+    mut model: E, X: E.Input, y: Optional[E.Target],
+    metadata: Dict[String, E.FitTransformGroups],
+) raises -> E.Transformed:
+    var groups = model.get_fit_transform_groups_request().route(metadata)
+    if groups:
+        return model.fit_transform(X, y, groups=groups.value())
+    return model.fit_transform(X, y)
 
 
 def table() raises -> List[CategoricalColumn[StringCategories]]:
@@ -484,6 +495,13 @@ def test_grouped_cv() raises:
     var explicit = TargetEncoder(cv=TargetEncoderSplits(splitter.split(y.size, groups=groups)))
     var expected = explicit.fit_transform(X, y)
     var model = TargetEncoder(cv=splitter^)
+    var metadata = Dict[String, SplitLabels]()
+    metadata["groups"] = groups.copy()
+    assert_equal(model.get_fit_transform_groups_request().requested_name().value(), "groups")
+    assert_false(explicit.get_fit_transform_groups_request().requested_name())
+    with assert_raises(contains="TargetEncoder requires y"):
+        _ = fit_with_group_metadata(model, X, None, metadata)
+    assert_false(model.__sklearn_is_fitted__())
     _ = model.fit(X, y)
     assert_same(model.transform(X), explicit.transform(X))
     with assert_raises(contains="groups are required"):
@@ -493,9 +511,11 @@ def test_grouped_cv() raises:
     with assert_raises(contains="exceeds group count"):
         _ = model.fit_transform(X, y, groups=SplitLabels(ints([0, 0, 0, 0, 0, 1, 1, 1, 1, 1])))
     assert_same(model.fit_transform(X, y, groups=groups), expected)
+    assert_same(fit_with_group_metadata(model, X, Optional(y.copy()), metadata), expected)
 
     var fresh = clone(model)
     assert_false(fresh.__sklearn_is_fitted__())
+    assert_equal(fresh.get_fit_transform_groups_request().requested_name().value(), "groups")
     assert_equal(fresh.get_params().cv[GroupKFold].random_state.value(), 42)
     var names: List[String] = ["color", "size"]
     assert_same(fresh.fit_transform_named(X, names, y, groups=groups), expected)
@@ -505,9 +525,12 @@ def test_grouped_cv() raises:
         _ = fresh.fit_transform(X, y, groups=groups)
     assert_equal(fresh.get_params().cv[StratifiedGroupKFold].n_splits, 2)
     _ = fresh.set_params(cv=2)
+    assert_false(fresh.get_fit_transform_groups_request().requested_name())
+    assert_false(fresh.get_fit_transform_groups_request().route(metadata))
     with assert_raises(contains="groups require"):
         _ = fresh.fit_transform(X, y, groups=groups)
     _ = fresh.set_params(model.get_params())
+    assert_equal(fresh.get_fit_transform_groups_request().requested_name().value(), "groups")
     assert_same(fresh.fit_transform(X, y, groups=groups), expected)
 
 

@@ -28,8 +28,9 @@ from std.utils import Variant
 from numojo import NDArray, Shape, Item
 from moxie._categorical import CategoricalColumn
 from moxie._random import RandomState, check_random_state
-from moxie.base import ConfigurableTransformOutput, FitTransformer, LabeledTransformer
+from moxie.base import ConfigurableTransformOutput, LabeledTransformer
 from moxie.compose._table import ColumnTable
+from moxie.metadata_routing import FitTransformGroupsRequestProvider, GroupsRequest
 from moxie.model_selection._indices import IndexArray, IndexSplit, SplitCursor
 from moxie.model_selection._split import (
     GroupKFold, GroupShuffleSplit, KFold, LeaveOneGroupOut, LeaveOneOut,
@@ -450,7 +451,7 @@ struct TargetEncoder[
     K: CategoryKind = StringKind, Y: LabelKind = NumericLabels[DType.float64],
     L: Copyable & Deinitable = Y.Labels,
 ](
-    TargetPreprocessor, FitTransformer, LabeledTransformer,
+    TargetPreprocessor, FitTransformGroupsRequestProvider, LabeledTransformer,
     ConfigurableTransformOutput, NativeFeatureNamesOut, Copyable,
 ):
     """Encode categories by shrunk target means; Float64 output.
@@ -465,6 +466,7 @@ struct TargetEncoder[
     comptime Input = List[CategoricalColumn[Self.K.Domain]]
     comptime Target = Self.L
     comptime Transformed = NDArray[DType.float64]
+    comptime FitTransformGroups = SplitLabels
     comptime LabeledOutput = ColumnTable[DType.float64]
     comptime TransformOutput = Variant[Self.Transformed, Self.LabeledOutput]
     comptime TargetMean = Variant[Float64, NDArray[DType.float64]]
@@ -870,16 +872,19 @@ struct TargetEncoder[
             folds = splits._test_folds(n)
         return self._cross_fit(X, target, folds, splits^)
 
-    def _folds(
-        self, y: Self.Y.Labels, n: Int, var groups: Optional[IndexArray],
-        mut warnings: List[FitWarning],
-    ) raises -> List[Int]:
-        if (
+    def _uses_grouped_folds(self) -> Bool:
+        return (
             self.cv.isa[GroupKFold]()
             or self.cv.isa[StratifiedGroupKFold]()
             or self.cv.isa[LeaveOneGroupOut]()
             or self.cv.isa[LeavePGroupsOut]()
-        ):
+        )
+
+    def _folds(
+        self, y: Self.Y.Labels, n: Int, var groups: Optional[IndexArray],
+        mut warnings: List[FitWarning],
+    ) raises -> List[Int]:
+        if self._uses_grouped_folds():
             if not groups:
                 raise Error("ValueError: groups are required for grouped TargetEncoder cross-fitting")
             if self.cv.isa[LeaveOneGroupOut]():
@@ -1022,6 +1027,18 @@ struct TargetEncoder[
         if not y:
             raise Error("ValueError: TargetEncoder requires y")
         return self.fit_transform(X, y.value())
+
+    def get_fit_transform_groups_request(self) -> GroupsRequest:
+        """Request row groups when the configured CV splitter consumes them."""
+        return GroupsRequest(self._uses_grouped_folds() or self.cv.isa[GroupShuffleSplit]())
+
+    def fit_transform(
+        mut self, X: Self.Input, y: Optional[Self.Target], *, groups: SplitLabels,
+    ) raises -> Self.Transformed:
+        """Cross-fit with a target and groups supplied by a typed parent."""
+        if not y:
+            raise Error("ValueError: TargetEncoder requires y")
+        return self.fit_transform(X, y.value(), groups=groups)
 
     def _cross_fit_warnings(self, caller_owned_rng: Bool = False) -> List[FitWarning]:
         var warnings = List[FitWarning]()

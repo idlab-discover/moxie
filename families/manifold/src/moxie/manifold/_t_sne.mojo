@@ -1244,11 +1244,11 @@ def _neighbor_probabilities[dtype: DType](
         validate_pairwise(X, nonnegative=True, symmetric=False)
     var kernel = _metric("euclidean" if precomputed else name, options)
     var k = min(X.shape[0] - 1, Int(3 * perplexity + 1))
-    var tree_euclidean = (
-        name in ["euclidean", "l2"] and X.shape[1] <= 15 and k < X.shape[0] // 2
-    )
+    # NearestNeighbors resolves unweighted Minkowski with p=2 before dispatch.
+    var euclidean = name == "euclidean" or (name == "minkowski" and kernel.name == "euclidean")
+    var tree_euclidean = (euclidean or name == "l2") and X.shape[1] <= 15 and k < X.shape[0] // 2
     var squared_euclidean = name == "sqeuclidean"
-    var use_norms = squared_euclidean or (name == "euclidean" and not tree_euclidean)
+    var use_norms = squared_euclidean or (euclidean and not tree_euclidean)
     if name == "l2" and not tree_euclidean:
         return _metric_neighbor_probabilities(
             _L2NeighborSquared[dtype](), X, False, perplexity, verbose, workers,
@@ -1268,7 +1268,7 @@ def _neighbor_probabilities[dtype: DType](
                     euclidean_from_squared=not squared_euclidean, round_squared_to_float32=True,
                 )
             return _metric_neighbor_probabilities(
-                Metric[DType.float64](name), wide, False, perplexity, verbose, workers,
+                Metric[DType.float64]("euclidean"), wide, False, perplexity, verbose, workers,
             )
     else:
         if use_norms:

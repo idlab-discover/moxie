@@ -579,12 +579,16 @@ def barnes_hut_euclidean_precision_checks(reference):
         (16, "sqeuclidean", "brute"),
         (16, "euclidean", "brute"),
         (16, "l2", "brute"),
+        (3, "minkowski", "kd_tree"),
+        (16, "minkowski", "brute"),
     ):
         data = rng.normal(size=(40, width)).astype(np.float32)
         initial = rng.normal(scale=0.1, size=(len(data), 2)).astype(np.float32)
         for jobs in (1, 2):
             nearest = reference.NearestNeighbors(n_neighbors=7, metric=metric, n_jobs=jobs).fit(data)
             assert nearest._fit_method == backend
+            if metric == "minkowski":
+                assert nearest.effective_metric_ == "euclidean"
             distances = nearest.kneighbors_graph(mode="distance")
             assert distances.dtype == np.dtype(np.float64)
             if metric == "l2" and backend == "brute":
@@ -631,12 +635,14 @@ def barnes_hut_brute_euclidean_checks(reference):
         data[:, 0] = 2**30
         data[:, 1] = positions
         initial = rng.normal(scale=0.1, size=(len(data), 2)).astype(dtype)
-        for metric in ("euclidean", "l2", "sqeuclidean"):
+        for metric in ("euclidean", "l2", "sqeuclidean", "minkowski"):
             for jobs in (1, 2):
                 nearest = reference.NearestNeighbors(
                     n_neighbors=len(data) - 1, metric=metric, n_jobs=jobs,
                 ).fit(data)
                 assert nearest._fit_method == "brute"
+                if metric == "minkowski":
+                    assert nearest.effective_metric_ == "euclidean"
                 distances = nearest.kneighbors_graph(mode="distance")
                 rows = np.repeat(np.arange(len(data)), len(data) - 1)
                 direct = np.abs(data[rows, 1] - data[distances.indices, 1])

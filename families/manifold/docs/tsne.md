@@ -98,6 +98,9 @@ in Float64, and ranks candidates by the sum rounded to Float32. It takes
 the square root in Float32 and squares the selected distances in Float64
 before passing Float32 squared distances to the perplexity search.
 The public input and embedding dtypes are preserved.
+Barnes–Hut applies the same Euclidean dispatch to `metric="minkowski"`
+when `p=2` and no weights are supplied. This includes the default `p`.
+Supplying feature weights keeps the Minkowski distance calculation.
 
 With `method="exact"` and `metric="l2"`, use
 `TSNEMetricParams[dtype](squared=True)` to compute squared Euclidean distances
@@ -371,8 +374,8 @@ Barnes–Hut Euclidean-family checks use Float32 inputs with three or sixteen
 features and one or two workers. The probability tolerances are
 `5e-12` absolute and `5e-10` relative. Brute-force checks also cover
 data with a large shared coordinate in both input dtypes. On these inputs,
-`euclidean` and `sqeuclidean` show cancellation and `l2` retains the
-coordinate differences.
+`euclidean`, `sqeuclidean` and default `minkowski` show cancellation.
+The `l2` calculation retains the coordinate differences.
 Fits use the same tolerances as the cosine fits. The native contract checks
 negative sample strides against packed rows.
 Exact cosine checks compare off-diagonal distances bit for bit on axis-aligned

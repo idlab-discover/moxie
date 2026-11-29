@@ -12,12 +12,14 @@ sys.path.insert(0, str(ROOT / "tools"))
 import compose_parity_io as io
 
 PIPELINE = "sklearn/pipeline.py"
+FROZEN = "sklearn/frozen/_frozen.py"
 COMPOSE = "sklearn/compose/_column_transformer.py"
 PREPROCESSING = "sklearn/preprocessing/_data.py"
 POLYNOMIAL = "sklearn/preprocessing/_polynomial.py"
 DISCRETIZATION = "sklearn/preprocessing/_discretization.py"
-hashes = io.verify_reference([PIPELINE, COMPOSE, PREPROCESSING, POLYNOMIAL, DISCRETIZATION])
+hashes = io.verify_reference([PIPELINE, FROZEN, COMPOSE, PREPROCESSING, POLYNOMIAL, DISCRETIZATION])
 pipeline = io.load_pinned(PIPELINE)
+FrozenEstimator = io.load_pinned(FROZEN).FrozenEstimator
 compose = io.load_pinned(COMPOSE)
 scalers = io.load_pinned(PREPROCESSING)
 polynomial = io.load_pinned(POLYNOMIAL)
@@ -65,6 +67,32 @@ def selected_projection_cases(X):
         "ordinary_transform": projected,
         "selected_default_query": projected,
         "selected_refit_training": pipe.fit_transform(query),
+    }
+
+
+def training_projection_copy_cases(X):
+    with config_context(enable_metadata_routing=True):
+        first = scalers.StandardScaler().fit(X).set_transform_request(copy="first_copy")
+        inner = scalers.StandardScaler(with_mean=False).fit(X).set_transform_request(copy="inner_copy")
+        features = polynomial.PolynomialFeatures()
+        pipe = pipeline.make_pipeline(
+            FrozenEstimator(first),
+            pipeline.make_pipeline(FrozenEstimator(inner), features),
+        )
+        flags = {"first_copy": False, "inner_copy": True}
+        labeled = pipe.fit_transform(X.copy(), **flags)
+        dense = pipe.fit_transform(X.copy(), X.copy(), **flags)
+        fresh = pipeline.clone(pipe)
+        selected = fresh.fit_transform(X.copy(), first_copy=True, inner_copy=False)
+        empty = fresh.fit_transform(X.copy())
+    assert all(value.dtype == X.dtype for value in (labeled, dense, selected, empty))
+    assert list(features.get_feature_names_out()) == ["1", "x0", "x1", "x0^2", "x0 x1", "x1^2"]
+    return {
+        "training_copy_labeled": labeled,
+        "training_copy_dense": dense,
+        "training_copy_selected": selected,
+        "training_copy_empty": empty,
+        "training_copy_input_after": X,
     }
 
 
@@ -227,6 +255,7 @@ for dtype, tolerance in [(np.float32, 2e-6), (np.float64, 1e-12)]:
         "original": pipe.inverse_transform(transformed),
     }
     expected.update(selected_projection_cases(X))
+    expected.update(training_projection_copy_cases(X))
     expected.update(weighted_projection_cases(X))
     expected.update(spline_weight_cases(X))
     expected.update(discretizer_weight_cases(X))

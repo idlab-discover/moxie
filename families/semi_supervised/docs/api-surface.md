@@ -505,17 +505,22 @@ Self-training needs feature rows for its labeled subsets. The generic adapter
 raises at fit when the base declares precomputed pairwise input, including
 KNN with `metric="precomputed"`.
 
-`ClassifierAdapter(GaussianNB[NumericDomain[DType.bool]]())` infers `Bool`
-from the base's target array and uses the base's ordered classes. Fit the
-wrapper or its pipeline with `List[Optional[Bool]]`, using `None` for
-unlabeled rows. `False` and `True` are both ordinary class labels.
+`ClassifierAdapter` infers `Bool` from a native Boolean target array such
+as the one used by `GaussianNB[NumericDomain[DType.bool]]`.
+Use `adapt_boolean_classifier(base^)` for a base with `List[Bool]` or
+`List[Optional[Bool]]` targets and a fitted class getter. Examples include
+`LinearDiscriminantAnalysis[DType.float64, Bool]` and a Boolean
+`SelfTrainingClassifier` used as the base of a second wrapper.
+Fit the wrapper or its pipeline with `List[Optional[Bool]]`, using `None`
+for unlabeled rows. `False` and `True` are both ordinary class labels.
 Prediction returns `List[Bool]` and
 `get_classes()` returns present entries in a `List[Optional[Bool]]`.
 The scoped parity runner (`python tools/parity.py --boolean-labels` from
-the family directory) compares this pipeline with pinned scikit-learn using
-`0` and `1` for the oracle's classes and `-1` for its unlabeled rows. Boolean
+the family directory) compares these pipelines with pinned scikit-learn. The
+oracle uses `0` and `1` for classes and `-1` for unlabeled rows. Boolean
 classes, predictions and iteration state match exactly after decoding.
-Probability assertions allow 2e-9 absolute error for GaussianNB rounding.
+Probability assertions allow 2e-9 absolute error for GaussianNB and 1e-10
+for LDA to account for rounding in the fitted calculations.
 
 A native `DecisionTreeClassifier` also returns a list of probability matrices
 and a list of fitted class vectors. Use the same single-output class reader

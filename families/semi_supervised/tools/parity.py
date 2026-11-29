@@ -1787,20 +1787,30 @@ BOOLEAN_LABEL_IMPORTS = '''
 from moxie.naive_bayes import NumericDomain
 from moxie.pipeline import make_pipeline
 from moxie.preprocessing import StandardScaler
+from moxie.semi_supervised import adapt_boolean_classifier
 '''
 
 
-def boolean_classifier_case(training, nb):
+def boolean_classifier_cases(training, nb, lda):
+    gaussian = 'ClassifierAdapter(GaussianNB[NumericDomain[DType.bool]]())'
+    yield boolean_classifier_case(training, nb.GaussianNB(), gaussian, 'gaussian_nb', 2e-9)
+    yield boolean_classifier_case(training, nb.GaussianNB(), gaussian, 'gaussian_nb', 2e-9, nested=True)
+    yield boolean_classifier_case(
+        training, lda(), 'adapt_boolean_classifier(LinearDiscriminantAnalysis[DType.float64, Bool]())',
+        'lda', LDA_PROBABILITY_TOLERANCE,
+    )
+
+
+def boolean_classifier_case(training, base, native_base, name, tolerance, *, nested=False):
     X = np.array([[-4.], [-3.], [-2.], [2.], [3.], [4.]])
     query = np.array([[-3.5], [.2], [-.3]])
     # The pinned wrapper needs -1 for missing labels, so encode False/True as 0/1.
     y = [0, -1, 0, 1, -1, 1]
     refit_y = [1, -1, 1, 0, -1, 0]
     truth = [0, 0, 0]
-    model = make_pipeline(
-        StandardScaler(),
-        training.SelfTrainingClassifier(nb.GaussianNB()),
-    ).fit(X, y)
+    if nested:
+        base = training.SelfTrainingClassifier(base)
+    model = make_pipeline(StandardScaler(), training.SelfTrainingClassifier(base)).fit(X, y)
     fitted = model[-1]
     assert fitted.termination_condition_ == 'all_labeled'
     probabilities = model.predict_proba(query)
@@ -1817,11 +1827,21 @@ def boolean_classifier_case(training, nb):
         entries = ('Optional[Bool]()' if value == -1 else f'Optional[Bool]({boolean(value)})' for value in values)
         return 'List[Optional[Bool]]([' + ', '.join(entries) + '])'
 
-    name = 'gaussian_nb_self_training_boolean_pipeline'
+    name += '_self_training_boolean_pipeline'
+    if nested:
+        name += '_nested'
     lines = [f'@no_inline\ndef {name}() raises:'] + array('X', X) + array('query', query)
+    lines.append(f'    var base = {native_base}')
+    if nested:
+        lines += [
+            '    var inner = SelfTrainingClassifier(base^)',
+            '    var outer_base = adapt_boolean_classifier(inner^)',
+            '    var model = SelfTrainingClassifier(outer_base^)',
+        ]
+    else:
+        lines.append('    var model = SelfTrainingClassifier(base^)')
     lines += [
-        '    var base = ClassifierAdapter(GaussianNB[NumericDomain[DType.bool]]())',
-        '    var model = SelfTrainingClassifier(base^)',
+        '    comptime assert type_of(model).Target == List[Optional[Bool]]',
         '    var pipe = make_pipeline(StandardScaler(), model^)',
         '    with assert_raises(contains="NotFittedError"):',
         '        _ = pipe.get_classes()',
@@ -1836,7 +1856,7 @@ def boolean_classifier_case(training, nb):
         '    with assert_raises(contains="requires a label for every row"):',
         f'        _ = pipe.score(query, {targets([-1, 0, 0])})',
     ]
-    lines += check_array('pipe.predict_proba(query)', probabilities, 2e-9)
+    lines += check_array('pipe.predict_proba(query)', probabilities, tolerance)
     lines += [
         '    var cloned = pipe.__sklearn_clone__()',
         '    with assert_raises(contains="NotFittedError"):',
@@ -2081,9 +2101,10 @@ struct CallableRBF[dtype: DType](DenseAffinity, Copyable, Movable):
         return
     if boolean_labels:
         nb = reference('reference_nb', 'sklearn/naive_bayes.py')
-        name, fixture = boolean_classifier_case(training, nb)
+        lda_oracle = runpy.run_path(str(ROOT.parents[1] / 'tests/discriminant_analysis/oracle.py'))['load']()
+        names, fixtures = zip(*boolean_classifier_cases(training, nb, lda_oracle['da'].LinearDiscriminantAnalysis))
         assemble(ROOT)
-        result = run_batch('boolean_labels', preamble + BOOLEAN_LABEL_IMPORTS, [name], [fixture])
+        result = run_batch('boolean_labels', preamble + BOOLEAN_LABEL_IMPORTS, names, fixtures)
         (OUT / 'boolean_labels.log').write_text(result.stdout + result.stderr)
         print(result.stdout + result.stderr, end='')
         result.check_returncode()
@@ -2233,9 +2254,9 @@ struct CallableRBF[dtype: DType](DenseAffinity, Copyable, Movable):
         source.append(code)
         cases.append(name)
     batches['self_training'] = len(cases)
-    name, code = boolean_classifier_case(training, nb)
-    source.append(code)
-    cases.append(name)
+    for name, code in boolean_classifier_cases(training, nb, lda):
+        source.append(code)
+        cases.append(name)
     batches['boolean_labels'] = len(cases)
     for dtype, tolerance in (('float64', 2e-9), ('float32', 5e-5)):
         name, code = string_classifier_adapter_case(
@@ -2454,7 +2475,7 @@ if __name__ == '__main__':
     scope.add_argument('--tree-classifier', action='store_true',
                        help='compare decision tree self-training with sentinel and tagged labels')
     scope.add_argument('--boolean-labels', action='store_true',
-                       help='compare the Boolean-label GaussianNB self-training pipeline')
+                       help='compare Boolean-label GaussianNB and LDA self-training pipelines')
     args = parser.parse_args()
     with warnings.catch_warnings():
         warnings.simplefilter('ignore')

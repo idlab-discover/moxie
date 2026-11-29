@@ -1,0 +1,74 @@
+# SPDX-License-Identifier: BSD-3-Clause
+"""Compare routed calibration in model selection with pinned scikit-learn."""
+
+from io import StringIO
+from pathlib import Path
+import subprocess
+import sys
+
+import numpy as np
+from sklearn import config_context
+from sklearn.utils import _metadata_requests
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
+import compose_parity_io as io
+
+calibration_path = "sklearn/calibration.py"
+bayes_path = "sklearn/naive_bayes.py"
+split_path = "sklearn/model_selection/_split.py"
+selection_path = "sklearn/model_selection/_validation.py"
+validation_path = "sklearn/utils/validation.py"
+routing_path = "sklearn/utils/_metadata_requests.py"
+io.verify_reference([
+    calibration_path, bayes_path, split_path, selection_path, validation_path, routing_path,
+])
+assert Path(_metadata_requests.__file__).read_bytes() == (io.REFERENCE / routing_path).read_bytes()
+
+split = io.load_pinned(split_path, register=True)
+selection = io.load_pinned(selection_path)
+validation = io.load_pinned(validation_path)
+selection._check_method_params = validation._check_method_params
+calibration = io.load_pinned(calibration_path)
+calibration._check_method_params = validation._check_method_params
+gaussian_nb = io.load_pinned(bayes_path).GaussianNB
+io.pinned_code(selection.cross_val_predict, selection_path)
+io.pinned_code(selection.cross_val_score, selection_path)
+io.pinned_code(calibration.CalibratedClassifierCV.fit, calibration_path)
+io.pinned_code(gaussian_nb.fit, bayes_path)
+assert selection.check_cv is split.check_cv
+
+rows = np.arange(30)
+labels = rows % 3
+X = np.column_stack((2 * labels + rows % 7, rows % 5 - labels)).astype(np.float64)
+y = 5 * labels - 7
+calibration_weights = 1.0 + (rows * 5) % 11
+training_weights = 1.0 + (rows * 2) % 7
+lines = subprocess.check_output([sys.argv[1]], text=True).splitlines()
+native = np.loadtxt(StringIO("\n".join(lines[: len(rows)])))
+native_scores = np.asarray(lines[len(rows):], dtype=np.float64)
+
+with config_context(enable_metadata_routing=True):
+    base = gaussian_nb().set_fit_request(sample_weight="training_weight")
+    model = calibration.CalibratedClassifierCV(base, cv=2)
+    model.set_fit_request(sample_weight=True).set_score_request(sample_weight="scoring_weight")
+    params = {"sample_weight": calibration_weights, "training_weight": training_weights}
+    for column, name, kwargs in (
+        (0, "routed default folds", {"params": params}),
+        (1, "unweighted default folds", {}),
+        (2, "routed shuffled folds", {
+            "params": params, "cv": split.KFold(3, shuffle=True, random_state=17),
+        }),
+    ):
+        expected = selection.cross_val_predict(model, X, y, **kwargs)
+        np.testing.assert_array_equal(native[:, column], expected)
+        print(f"PASS {name}: {len(expected)} out-of-fold predictions")
+
+    expected_scores = selection.cross_val_score(
+        model, X, y, params={**params, "scoring_weight": calibration_weights},
+        error_score="raise",
+    )
+    np.testing.assert_allclose(native_scores, expected_scores, atol=2e-15, rtol=0)
+    error = np.max(np.abs(native_scores - expected_scores))
+    print(f"PASS routed fit and score: {len(expected_scores)} outer fold scores, max error {error:.3g}")
+
+assert np.any(native[:, 0] != native[:, 1]), "routing must change at least one prediction"

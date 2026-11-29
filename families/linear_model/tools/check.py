@@ -64,6 +64,8 @@ def algorithm_check(algorithm, action):
             child_run(ROOT, output/name)
     if action.removesuffix('-only') == 'parity':
         args = (output/'gram',) if algorithm == 'lars' else ()
+        if algorithm == 'ridge_cv':
+            args = (output/'parity_driver',)
         child_run(ROOT, sys.executable, child/'tests/parity.py', *args)
         if algorithm == 'lars':
             child_run(ROOT, sys.executable, child/'tests/estimator_parity.py', output/'estimators')
@@ -72,7 +74,7 @@ def algorithm_check(algorithm, action):
 def main():
     action=sys.argv[1]
     algorithm, _, mode_text = action.partition('-')
-    focused = algorithm in ('logistic', 'logistic_cv', 'omp', 'lars', 'lars_ic', 'lars_cv', 'multitask')
+    focused = algorithm in ('logistic', 'logistic_cv', 'ridge_cv', 'omp', 'lars', 'lars_ic', 'lars_cv', 'multitask')
     if focused:
         action = mode_text
     assert action in ('build','test','start','parity','test-only','parity-only')
@@ -110,6 +112,7 @@ def main():
     if mode in ('build', 'test', 'parity'):
         algorithm_check("logistic", action)
         algorithm_check("logistic_cv", action)
+        algorithm_check("ridge_cv", action)
         algorithm_check("omp", action)
         algorithm_check("lars", action)
         algorithm_check("lars_ic", action)

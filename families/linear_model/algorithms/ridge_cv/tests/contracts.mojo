@@ -1,0 +1,80 @@
+from std.testing import assert_almost_equal, assert_equal, assert_false, assert_raises, assert_true
+from numojo import NDArrayStrides, Shape, full, zeros
+
+from moxie.base import clone
+from moxie.linear_model import RidgeCV
+from moxie.linear_model._ridge import ScalarOrVector
+
+
+def check[dtype: DType]() raises:
+    var storage = full[dtype](Shape(8, 4), -999)
+    var x = storage.view_with_layout(Shape(8, 2), NDArrayStrides(-4, 2), 28)
+    var label_storage = full[dtype](Shape(16), -999)
+    var y = label_storage.view_with_layout(Shape(8), NDArrayStrides(2), 1)
+    var weight_storage = full[dtype](Shape(16), -999)
+    var w = weight_storage.view_with_layout(Shape(8), NDArrayStrides(-2), 14)
+    for i in range(8):
+        x.unsafe_set(-4 * i, Scalar[dtype](i))
+        x.unsafe_set(-4 * i + 2, Scalar[dtype](i % 3))
+        y.unsafe_set(2 * i, Scalar[dtype](2 * i + 3))
+        w.unsafe_set(-2 * i, 2)
+
+    var model = RidgeCV[dtype](store_cv_results=True)
+    with assert_raises():
+        _ = model.predict(x)
+    var defaults = model.get_params()
+    assert_equal(len(defaults.alphas[List[Float64]]), 3)
+    assert_equal(defaults.alphas[List[Float64]][0], 0.1)
+    assert_equal(defaults.alphas[List[Float64]][1], 1.0)
+    assert_equal(defaults.alphas[List[Float64]][2], 10.0)
+    assert_true(defaults.fit_intercept)
+    assert_false(Bool(defaults.gcv_mode))
+    assert_false(Bool(defaults.cv))
+    assert_false(Bool(defaults.scoring))
+    var pred = model.fit(x, y, sample_weight=w).predict(x)
+    assert_equal(pred.shape, Shape(8))
+    assert_equal(model.coef_.shape, Shape(2))
+    assert_equal(model.intercept_.shape, Shape(1))
+    assert_equal(model.cv_results_.value().shape, Shape(8, 3))
+    assert_equal(model.alpha_[Float64], 0.1)
+    assert_equal(model.n_features_in_, 2)
+    assert_true(model.score(x, y) > 0.999)
+    assert_equal(x.unsafe_get(-4), 1)
+    assert_equal(y.unsafe_get(2), 5)
+    assert_equal(w.unsafe_get(-2), 2)
+
+    var fresh = clone(model)
+    assert_false(fresh.__sklearn_is_fitted__())
+    assert_false(Bool(fresh.cv_results_))
+    _ = fresh.fit(x, y, sample_weight=2.0)
+    assert_equal(fresh.alpha_[Float64], model.alpha_[Float64])
+    assert_almost_equal(fresh.best_score_[Float64], model.best_score_[Float64], atol=1e-14)
+    _ = fresh.set_params(alphas=ScalarOrVector(3.0), store_cv_results=False).fit(x, y)
+    assert_equal(fresh.alpha_[Float64], 3.0)
+    assert_true(fresh.best_score_[Float64] < model.best_score_[Float64])
+    assert_false(Bool(fresh.cv_results_))
+    assert_equal(model.cv_results_.value().shape, Shape(8, 3))
+
+    var before = fresh.predict(x)
+    _ = fresh.set_params(alphas=ScalarOrVector(0.0))
+    with assert_raises():
+        _ = fresh.fit(x, y)
+    assert_equal(fresh.alpha_[Float64], 3.0)
+    assert_equal(fresh.predict(x).unsafe_get(0), before.unsafe_get(0))
+    _ = fresh.set_params(defaults)
+    with assert_raises():
+        _ = fresh.fit(x, zeros[dtype](Shape(7)))
+    with assert_raises():
+        _ = fresh.fit(x, y, sample_weight=zeros[dtype](Shape(8)))
+    with assert_raises():
+        _ = fresh.fit(x, y, sample_weight=-1.0)
+    with assert_raises():
+        _ = fresh.fit(x, y, sample_weight=zeros[dtype](Shape(8, 1)))
+    with assert_raises():
+        _ = fresh.predict(zeros[dtype](Shape(8, 3)))
+
+
+def main() raises:
+    check[DType.float32]()
+    check[DType.float64]()
+    print("PASS: RidgeCV contracts in Float32 and Float64")

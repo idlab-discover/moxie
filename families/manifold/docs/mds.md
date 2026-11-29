@@ -47,8 +47,8 @@ print(result.stress, result.n_iter.value())
   or clear optional values. Clone copies the configuration into an unfitted model.
 - Named metrics use the live neighbors distance engine and typed
   `MDSMetricParams[dtype]` (`p`, `w`, `V`, `VI`, `missing_values`).
-  The `centered` field on the shared record belongs to t-SNE. MDS raises
-  if it is set.
+  The `centered` and `squared` fields on the shared record belong to t-SNE.
+  MDS raises if either is supplied.
   Generic Python metric callables and Python RNG objects are outside this native
   interface. The input matrix must be finite, and every evaluated dissimilarity
   must be finite. Comparisons assume the engine's Float32 input-dtype rounding

@@ -90,6 +90,11 @@ def check[dtype: DType]() raises:
     )
     with assert_raises(contains="MDS does not support the centered metric parameter"):
         _ = unsupported.fit(contiguous)
+    _ = unsupported.set_params(
+        metric="l2", metric_params=MDSMetricParams[dtype](squared=False),
+    )
+    with assert_raises(contains="MDS does not support the squared metric parameter"):
+        _ = unsupported.fit(contiguous)
 
 
 def check_inferred_metrics[dtype: DType]() raises:

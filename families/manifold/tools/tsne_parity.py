@@ -105,17 +105,20 @@ def native(*args):
 
 def native_fit(X, init, *, operation="fit", components=2, metric="euclidean", max_iter=300,
                exaggeration=1, lr=2, min_grad=0, patience=300, seed=0, perplexity=4,
-               method="exact", angle=0.5, feature_weights=None, n_jobs=None, centered=None):
+               method="exact", angle=0.5, feature_weights=None, n_jobs=None, centered=None,
+               squared=None):
     path = matrix("X", X)
     dtype = init.dtype if isinstance(init, np.ndarray) else np.dtype("float32")
     init = matrix("init", init) if isinstance(init, np.ndarray) else init
     options = [] if feature_weights is None else [matrix("weights", feature_weights[None, :])]
-    if n_jobs is not None or centered is not None:
+    if n_jobs is not None or centered is not None or squared is not None:
         if not options:
             options.append("-")
         options.append(1 if n_jobs is None else n_jobs)
     if centered is not None:
         options.append("centered" if centered else "uncentered")
+    if squared is not None:
+        options.append("squared" if squared else "unsquared")
     lines = native(operation, X.dtype, dtype, path, init, components, metric, max_iter,
                    exaggeration, lr, min_grad, patience, seed, perplexity, method, angle, *options).splitlines()
     if operation == "init":
@@ -262,6 +265,37 @@ def pairwise_worker_checks(reference):
             assert (iteration, rate, features) == (model.n_iter_, model.learning_rate_, model.n_features_in_)
             np.testing.assert_allclose(kl, model.kl_divergence_, atol=1e-6, rtol=0)
             np.testing.assert_allclose(got, expected, atol=2e-5, rtol=0)
+
+
+def squared_l2_checks(reference):
+    rng = np.random.RandomState(73)
+    # Exactly representable squared Euclidean distances isolate the alias's
+    # second square from differences in the Euclidean reduction order.
+    X = rng.randint(-12, 13, size=(17, 5)) / 8
+    init = rng.normal(scale=0.1, size=(len(X), 2)).astype(np.float32)
+    for dtype in (np.float32, np.float64):
+        data = X.astype(dtype)
+        for jobs in (1, 2):
+            for squared in (False, True):
+                distances = reference.pairwise_distances(data, metric="l2", n_jobs=jobs, squared=squared)
+                expected = (distances ** 2).astype(np.float32)
+                got = np.fromstring(native(
+                    "l2_distances", data.dtype, matrix("X", data), "l2", jobs,
+                    "squared" if squared else "unsquared",
+                ), sep="\n").reshape(expected.shape)
+                np.testing.assert_array_equal(got.astype(np.float32), expected)
+                model = reference.TSNE(
+                    method="exact", metric="l2", metric_params={"squared": squared},
+                    n_jobs=jobs, init=init.copy(), perplexity=4, max_iter=275,
+                    early_exaggeration=1.0, learning_rate=2.0, min_grad_norm=0, random_state=0,
+                )
+                coordinates = model.fit_transform(data)
+                iteration, kl, rate, features, got = native_fit(
+                    data, init, metric="l2", max_iter=275, n_jobs=jobs, squared=squared,
+                )
+                assert (iteration, rate, features) == (model.n_iter_, model.learning_rate_, model.n_features_in_)
+                np.testing.assert_allclose(kl, model.kl_divergence_, atol=1e-6, rtol=0)
+                np.testing.assert_allclose(got, coordinates, atol=2e-5, rtol=0)
 
 
 def fit_checks(reference):
@@ -665,7 +699,9 @@ def main():
     pinned_pairwise = imported("sklearn.metrics._moxie_tsne_pairwise", source("sklearn/metrics/pairwise.py"))
     with patch.object(reference, "pairwise_distances", pinned_pairwise.pairwise_distances):
         pairwise_worker_checks(reference)
+        squared_l2_checks(reference)
     print("PASS: 10 exact n_jobs distance comparisons and 10 fits")
+    print("PASS: 8 exact l2 squared-option distance matrices and 8 fits")
     print(f"PASS: {fit_checks(reference)} explicit-initialization fits, including stopping edges")
     callable_count = metric_fit_checks(reference, "callable", weighted_distance, 5)
     print(f"PASS: {callable_count} exact and Barnes–Hut callable metric fits")

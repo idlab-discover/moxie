@@ -5,7 +5,6 @@ import numojo as nm
 from std.builtin.sort import sort
 from std.math import abs, isfinite, isnan, max, min, sqrt
 from std.sys import num_logical_cores
-from moxie._dense import sum_axis2d
 from moxie._linalg import covariance_inverse
 from moxie.cluster._agglomerative import _root
 from moxie.cluster._centroid_selection import count_order
@@ -417,6 +416,32 @@ def _masked_euclidean_distance(
     return sqrt((squared / Float64(present)) * Float64(features))
 
 
+def _correlation_row_sum(
+    X: nm.NDArray[DType.float64], start: Int, count: Int,
+) -> Float64:
+    # NumPy's contiguous Float64 reduction order (see LICENSES/numpy.txt).
+    comptime lanes = 8
+    comptime block_size = 128
+    if count > block_size:
+        var half = (count // 2) // lanes * lanes
+        return _correlation_row_sum(X, start, half) + _correlation_row_sum(
+            X, start + half, count - half,
+        )
+
+    var total = Float64(-0.0)
+    var tail = count - count % lanes
+    if tail > 0:
+        var partial = X.unsafe_load[lanes](start)
+        for feature in range(lanes, tail, lanes):
+            partial += X.unsafe_load[lanes](start + feature)
+        total = ((partial[0] + partial[1]) + (partial[2] + partial[3])) + (
+            (partial[4] + partial[5]) + (partial[6] + partial[7])
+        )
+    for feature in range(tail, count):
+        total += X.unsafe_get(start + feature)
+    return total
+
+
 struct _CenteredCorrelation(Movable):
     """Cache SciPy's row centering and cosine norms without copying the features."""
 
@@ -424,14 +449,15 @@ struct _CenteredCorrelation(Movable):
     var norms: nm.NDArray[DType.float64]
 
     def __init__(out self, X: nm.NDArray[DType.float64]) raises:
-        self.means = sum_axis2d(X, 1)
+        self.means = nm.empty[DType.float64](nm.Shape(X.shape[0]))
         self.norms = nm.empty[DType.float64](nm.Shape(X.shape[0]))
+        var features = X.shape[1]
         for i in range(X.shape[0]):
-            # SciPy sums first and divides once, then subtracts the rounded mean.
-            var mean = self.means.unsafe_get(i) / Float64(X.shape[1])
+            # Linkage and medoid callers both prepare contiguous Float64 rows.
+            var mean = (0.0 + _correlation_row_sum(X, i * features, features)) / Float64(features)
             self.means.unsafe_set(i, mean)
             var squared_norm: Float64 = 0
-            for feature in range(X.shape[1]):
+            for feature in range(features):
                 var centered = at(X, i, feature) - mean
                 squared_norm += centered * centered
             self.norms.unsafe_set(i, sqrt(squared_norm))

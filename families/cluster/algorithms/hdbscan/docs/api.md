@@ -76,9 +76,9 @@ var cut_labels = model.dbscan_clustering(0.5, min_cluster_size=5)
   it. Brute linkage and medoid selection both use the supplied weights.
 - Unweighted `metric="correlation"` uses brute linkage with either
   `algorithm="auto"` or `"brute"`. Linkage and medoid selection subtract
-  the rounded Float64 row mean before computing cosine distance. The
-  native row reduction can differ from NumPy's pairwise summation on wider
-  inputs, especially when the features differ by only a few ulps.
+  the rounded Float64 row mean before computing cosine distance. The row
+  reduction follows the pinned NumPy pairwise order used by SciPy, including
+  for wide rows whose feature values differ by only a few ulps.
   A row whose centered values all vanish has an undefined distance to
   other rows. One effective job supplies a zero diagonal, so such a row
   can have a defined core when `min_samples=1`. Sliced pairwise calls also
@@ -220,9 +220,9 @@ Large-offset cases cover brute Euclidean, `"l2"`, nan-Euclidean, and
 unweighted Minkowski with `p=2` across both input dtypes and layouts.
 Numeric missing marker cases cover masking, undefined pairs and cores,
 and centers with the original feature values.
-Unweighted correlation cases cover high offsets, both input layouts,
-serial and sliced pairwise calls, and defined and undefined cores for
-constant rows.
+Unweighted correlation cases cover high offsets, widths around the pairwise
+reduction's lane and block boundaries, both input layouts, serial and sliced
+pairwise calls, and defined and undefined cores for constant rows.
 Weighted correlation cases cover excluded coordinates, signed-stride weight
 views, centered and uncentered distances, both selection methods, serial and
 sliced pairwise calls, nonfinite row filtering, and zero weighted variance or

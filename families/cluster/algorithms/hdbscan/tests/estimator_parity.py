@@ -470,6 +470,14 @@ def main():
         "metric": "correlation", "algorithm": "brute", "n_jobs": 1,
         "min_cluster_size": 2, "min_samples": 1, "copy": True,
     }))
+    # Exercise the reduction at its lane and recursive block boundaries.
+    wide_profiles = []
+    for width in (7, 8, 9, 127, 128, 129, 257):
+        pattern = offset_rng.integers(-20, 21, size=(3, width))
+        rows = offset_rng.permutation(np.vstack([
+            row + offset_rng.integers(-5, 6, size=(8, width)) for row in pattern
+        ]))
+        wide_profiles.append((width, rows))
     checked = []
     for dtype in float32_and_float64:
         offset = 2. ** (19 if dtype == np.float32 else 49)
@@ -480,6 +488,13 @@ def main():
             })
             for algorithm, jobs in itertools.product(("auto", "brute"), (1, 2))
         ]
+        correlation_cases.extend(
+            (f"unweighted_correlation_width_{width}", offset + rows * .25, {
+                "metric": "correlation", "algorithm": "brute", "n_jobs": jobs,
+                "min_cluster_size": 3, "min_samples": 3, "store_centers": "both", "copy": True,
+            })
+            for (width, rows), jobs in itertools.product(wide_profiles, (1, 2))
+        )
         for (name, data, options), layout in itertools.product(cases + correlation_cases, layouts):
             try:
                 check_case(oracle, data.astype(dtype), layout, options, cuts)

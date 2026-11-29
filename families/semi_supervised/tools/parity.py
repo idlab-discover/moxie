@@ -363,6 +363,7 @@ def probability_only_classifier_case(training, base, X, query, targets):
         '    var model = SelfTrainingClassifier[type_of(base)](base^)',
         '    comptime assert not conforms_to(type_of(model), Predictor)',
         '    comptime assert not conforms_to(type_of(model), SupervisedScorer)',
+        '    assert_true(model.has_predict_proba())',
         '    with assert_raises(contains="NotFittedError"):',
         '        _ = model.predict_proba(query)',
         f'    _ = model.fit(X, {ints(targets)})',
@@ -1293,6 +1294,65 @@ def affine_kernel(x, train):
     return x @ train.T + 0.5
 
 
+def svc_probability_availability_cases(training, svc):
+    X = np.array([[-3., -1.], [-2., -1.], [-1., -2.], [1., 2.], [2., 1.], [3., 1.]])
+    labels = np.array([3, 3, 3, 7, 7, 7])
+    for adapter, kernel in (
+        ('SVCAdapter', 'rbf'),
+        ('NumericClassifierAdapter', 'rbf'),
+        ('CallableSVCAdapter', affine_kernel),
+    ):
+        def reference_svc(probability):
+            return svc(kernel=kernel, gamma=.5, probability=probability, random_state=42)
+
+        def native_svc(probability):
+            kernel_arg = 'kernel="callable", ' if callable(kernel) else ''
+            base = f'SVC[Int]({kernel_arg}gamma=.5, probability={probability}, random_state=42)'
+            provider = ', AffineKernel(0.5)' if callable(kernel) else ''
+            return f'{adapter}({base}{provider})'
+
+        self_training = training.SelfTrainingClassifier(reference_svc(True), max_iter=0)
+        pipe = make_pipeline(StandardScaler(), self_training)
+        assert hasattr(pipe, 'predict_proba')
+        fitted_probabilities = pipe.fit(X, labels).predict_proba(X)
+        self_training.set_params(estimator=reference_svc(False))
+        assert hasattr(pipe, 'predict_proba')
+        assert not hasattr(sklearn.base.clone(pipe), 'predict_proba')
+        pipe.fit(X, labels)
+        assert not hasattr(pipe, 'predict_proba')
+
+        name = f'svc_probability_availability_{adapter.lower()}'
+        lines = [f'@no_inline\ndef {name}() raises:'] + array('X', X)
+        lines += [
+            f'    var enabled = {native_svc("True")}',
+            '    comptime Model = SelfTrainingClassifier[type_of(enabled), integer_sentinel=True]',
+            '    var missing = Model()',
+            '    assert_equal(missing.has_predict_proba(), False)',
+            '    var model = Model(enabled^, max_iter=0)',
+            '    var pipe = make_pipeline(StandardScaler(), model^)',
+            '    assert_true(pipe.has_predict_proba())',
+            '    with assert_raises(contains="NotFittedError"):',
+            '        _ = pipe.predict_proba(X)',
+            f'    var labels = {ints(labels)}',
+            '    _ = pipe.fit(X, labels)',
+            f'    var disabled = {native_svc("False")}',
+            '    var params = pipe.estimator.get_params()',
+            '    params.estimator = disabled^',
+            '    _ = pipe.estimator.set_params(params)',
+            '    assert_true(pipe.has_predict_proba())',
+            '    var cloned = pipe.__sklearn_clone__()',
+            '    assert_equal(cloned.has_predict_proba(), False)',
+        ]
+        lines += check_array('pipe.predict_proba(X)', fitted_probabilities, DIRECT_SVC_TOLERANCE)
+        lines += [
+            '    _ = pipe.fit(X, labels)',
+            '    assert_equal(pipe.has_predict_proba(), False)',
+            '    with assert_raises(contains="predict_proba requires probability=True"):',
+            '        _ = pipe.predict_proba(X)',
+        ]
+        yield name, '\n'.join(lines)
+
+
 def direct_svc_cases(training, svc, *, callable_kernel=False):
     rng = np.random.default_rng(DIRECT_SVC_SEED)
     for n_classes in (2, 3):
@@ -2016,7 +2076,8 @@ def run_batch(name, preamble, cases, fixtures):
 
 
 def main(named_inputs=False, integral_labels=False, unscored_classifier=False,
-         neighbors_classifier=False, tree_classifier=False, boolean_labels=False):
+         neighbors_classifier=False, tree_classifier=False, boolean_labels=False,
+         svc_probability_availability=False):
     assert subprocess.check_output(['git', '-C', str(REFERENCE), 'rev-parse', 'HEAD'], text=True).strip() == REVISION
     OUT.mkdir(parents=True, exist_ok=True)
     routing_hashes = {}
@@ -2083,6 +2144,21 @@ struct CallableRBF[dtype: DType](DenseAffinity, Copyable, Movable):
     def affinity(self, train: Self.Input, query: Self.Input) raises -> NDArray[DType.float64]:
         return RBFAffinity[Self.dtype](self.gamma).affinity(train, query)
 '''
+    if svc_probability_availability:
+        svc, _ = svc_reference()
+        for relative in ('sklearn/utils/validation.py', 'sklearn/utils/metaestimators.py'):
+            installed = Path(sklearn.__file__).parent.parent / relative
+            if installed.read_bytes() != pinned_source(relative).read_bytes():
+                raise RuntimeError(f'support wheel source drift: {relative}')
+        names, fixtures = zip(*svc_probability_availability_cases(training, svc))
+        imports = '\nfrom moxie.pipeline import make_pipeline\nfrom moxie.preprocessing import StandardScaler\n'
+        assemble(ROOT)
+        result = run_batch('svc_probability_availability', preamble + imports + CALLABLE_SVC_PREAMBLE,
+                           names, fixtures)
+        (OUT / 'svc_probability_availability.log').write_text(result.stdout + result.stderr)
+        print(result.stdout + result.stderr, end='')
+        result.check_returncode()
+        return
     if unscored_classifier:
         names, fixtures = zip(*unscored_classifier_cases(training, graph))
         assemble(ROOT)
@@ -2476,6 +2552,8 @@ if __name__ == '__main__':
                        help='compare decision tree self-training with sentinel and tagged labels')
     scope.add_argument('--boolean-labels', action='store_true',
                        help='compare Boolean-label GaussianNB and LDA self-training pipelines')
+    scope.add_argument('--svc-probability-availability', action='store_true',
+                       help='compare probability availability for self-training SVC pipelines')
     args = parser.parse_args()
     with warnings.catch_warnings():
         warnings.simplefilter('ignore')
@@ -2483,7 +2561,8 @@ if __name__ == '__main__':
             main(named_inputs=args.named_inputs, integral_labels=args.integral_labels,
                  unscored_classifier=args.unscored_classifier,
                  neighbors_classifier=args.neighbors_classifier,
-                 tree_classifier=args.tree_classifier, boolean_labels=args.boolean_labels)
+                 tree_classifier=args.tree_classifier, boolean_labels=args.boolean_labels,
+                 svc_probability_availability=args.svc_probability_availability)
         except subprocess.CalledProcessError as error:
             (OUT / "compiler.log").write_text((error.stdout or "") + (error.stderr or ""))
             print((error.stderr or "")[:5000])

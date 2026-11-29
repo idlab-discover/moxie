@@ -10,6 +10,7 @@ from moxie.base import (
     LogProbabilityPredictor,
     NumericClassifierClasses,
     Predictor,
+    ProbabilityAvailability,
     ProbabilityPredictor,
     SupervisedEstimator,
     SupervisedScorer,
@@ -131,6 +132,7 @@ struct ClassifierAdapter[
     var estimator: Self.E
     var _read_classes: _ClassReader[Self.E]
     var _read_probabilities: _ProbabilityReader[Self.E, Self.probability_dtype]
+    var _uses_native_probabilities: Bool
 
     def __init__(
         out self, var estimator: Self.E
@@ -145,6 +147,7 @@ struct ClassifierAdapter[
         Self.E, ProbabilityPredictor
     ):
         self = Self(estimator^, read_classes, Self._native_probabilities)
+        self._uses_native_probabilities = True
 
     def __init__(
         out self,
@@ -171,6 +174,7 @@ struct ClassifierAdapter[
         self.estimator = estimator^
         self._read_classes = read_classes
         self._read_probabilities = read_probabilities
+        self._uses_native_probabilities = False
 
     @staticmethod
     def _ordered_classes(
@@ -179,11 +183,13 @@ struct ClassifierAdapter[
         return model.get_classes()
 
     def clone_unfitted(self) raises -> Self:
-        return Self(
+        var adapter = Self(
             self.estimator.__sklearn_clone__(),
             self._read_classes,
             self._read_probabilities,
         )
+        adapter._uses_native_probabilities = self._uses_native_probabilities
+        return adapter^
 
     @staticmethod
     def _converted_target(y: List[Self.Label]) raises -> Self._ConvertedTarget:
@@ -283,6 +289,12 @@ struct ClassifierAdapter[
         else:
             var response = rebind_var[NDArray[DType.float32]](values^)
             return Self._widen_float32(response)
+
+    def has_predict_proba(self) raises -> Bool:
+        comptime if conforms_to(Self.E, ProbabilityAvailability):
+            if self._uses_native_probabilities:
+                return self.estimator.has_predict_proba()
+        return True
 
     def predict_proba(self, X: Self.Input) raises -> NDArray[DType.float64]:
         return Self._response(self._read_probabilities(self.estimator, X))

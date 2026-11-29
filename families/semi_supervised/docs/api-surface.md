@@ -226,6 +226,11 @@ Use `SVCAdapter` for built-in feature kernels. Precomputed Gram matrices
 require slicing both axes during pseudo-labeling and are unsupported.
 SVC requires `probability=True` when self-training runs
 a pseudo-labeling iteration or when a caller requests probabilities.
+`has_predict_proba()` reports whether the current base supports probabilities.
+It checks the configured adapter before fit and the fitted adapter after
+a successful fit. A configuration change takes effect for this query after
+refitting, or immediately on an unfitted clone. A pipeline ending in
+self-training exposes the same query.
 
 For a callable kernel, pass a native SVC and a provider to
 `CallableSVCAdapter`.
@@ -372,6 +377,9 @@ Float32 probabilities to Float64, materializing
 strided views before conversion. Log probabilities and decision values are
 available when the classifier implements the corresponding trait with dense
 Float32 or Float64 outputs.
+The adapter uses the base's `ProbabilityAvailability` trait when it calls the
+native probability method. An explicit probability reader supplies its own
+capability.
 `NumericClassifierAdapter` selects the integer-label specialization.
 Use it for pipelines ending in an integer-label `SelfTrainingClassifier`
 with the locked Mojo compiler, which can leave the generic label default
@@ -762,3 +770,10 @@ score, pseudo-labels, iteration counts, and termination exactly.
 The direct and calibrated SVC fixtures also compare exact weighted scores
 using strided vectors and aliased metadata, verify clone request preservation,
 and check that matrix-shaped weights raise.
+
+Run `python families/semi_supervised/tools/parity.py --svc-probability-availability`
+to check the availability query against scikit-learn's conditional
+`predict_proba` attribute on pipelines. The cases cover built-in and callable
+SVC kernels and the generic classifier adapter, including configuration
+replacement, cloning, and refitting. Fitted probabilities use the same
+3e-5 absolute SVC tolerance.

@@ -61,6 +61,9 @@ struct SVCAdapter[
         else:
             _ = self.estimator.fit(rebind[NDArray[DType.float64]](X), y)
 
+    def has_predict_proba(self) raises -> Bool:
+        return self.estimator.has_predict_proba()
+
     def classes(self) raises -> List[Self.Label]:
         return self.estimator.get_classes()
 
@@ -148,6 +151,9 @@ struct CallableSVCAdapter[
             _ = self.estimator.fit_with_kernel(
                 rebind[NDArray[DType.float64]](X), y, self.provider
             )
+
+    def has_predict_proba(self) raises -> Bool:
+        return self.estimator.has_predict_proba()
 
     def classes(self) raises -> List[Self.Label]:
         return self.estimator.get_classes()

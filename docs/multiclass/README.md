@@ -90,6 +90,10 @@ shrinkage, including the signed decision margins used by OutputCode.
 The GaussianNB group checks the reference's string OvO incremental error, then
 compares Moxie's string predictions and decisions against sklearn with labels
 encoded as sorted integers. See [OvO string labels](one_vs_one.md#string-labels).
+It also checks aliased sample weights in two incremental batches for OvR and
+OvO in both feature dtypes. Inner binary classes and weighted counts match
+exactly. The response tolerance allows for Float32 running-moment rounding and
+the different reduction order of the Float64 implementation.
 
 Composition: the wrappers work as `Pipeline` final steps and under `clone`,
 `cross_val_score` and `GridSearchCV` (nested `estimator__alpha` through the

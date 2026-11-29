@@ -13,7 +13,8 @@ wraps real Moxie estimators and their sklearn counterparts:
   `moxie.discriminant_analysis.LinearDiscriminantAnalysis` and
   `QuadraticDiscriminantAnalysis`, and
   `moxie.naive_bayes.GaussianNB` through `BinaryAdapter` for the native List
-  targets. GaussianNB also exercises incremental OvR and OvO updates.
+  targets. GaussianNB also exercises unweighted and weighted incremental OvR
+  and OvO updates.
 - Dense MultinomialNB, ComplementNB, BernoulliNB and CategoricalNB with
   their native Int64 array target domain, including incremental OvR and OvO.
 - `moxie.kernel_ridge.KernelRidge` with native floating targets in OvR and OvO.
@@ -303,8 +304,15 @@ def reference(c):
                 assert all(e.class_count_[1] == 0 for e in model.estimators_)
             decoded_classes, target = np.unique(target, return_inverse=True)
             model = OneVsOneClassifier(base)
-        model.partial_fit(c["X"][:mid], target[:mid], classes=np.unique(target))
-        model.partial_fit(c["X"][mid:], target[mid:])
+        if "weights" in c:
+            with sklearn.config_context(enable_metadata_routing=True):
+                base.set_partial_fit_request(sample_weight="batch_weight")
+                model.partial_fit(c["X"][:mid], target[:mid], classes=np.unique(target),
+                                  batch_weight=c["weights"][:mid])
+                model.partial_fit(c["X"][mid:], target[mid:], batch_weight=c["weights"][mid:])
+        else:
+            model.partial_fit(c["X"][:mid], target[:mid], classes=np.unique(target))
+            model.partial_fit(c["X"][mid:], target[mid:])
     else:
         with catch_warnings():
             if c["component"] == "svc-probability":
@@ -318,6 +326,9 @@ def reference(c):
                n_estimators=len(model.estimators_),
                predict=[convert(v) for v in predict],
                score=float(model.score(c["X"], target)))
+    if "weights" in c:
+        assert all(np.array_equal(estimator.classes_, [0, 1]) for estimator in model.estimators_)
+        out["class_counts"] = [estimator.class_count_.tolist() for estimator in model.estimators_]
     if c["wrapper"] in ("ovr", "ovo") and hasattr(model, "decision_function"):
         out["decision"] = np.asarray(model.decision_function(c["Xt"]), dtype=float).tolist()
     if c["wrapper"] == "ovr" and c["component"] == "svc":
@@ -364,7 +375,7 @@ from moxie.naive_bayes import BernoulliNB, CategoricalNB, ComplementNB, Gaussian
 from moxie.neighbors import KNeighborsClassifier
 from moxie.svm import LinearSVC, SVC
 from moxie.tree import DecisionTreeClassifier
-from std.testing import assert_raises
+from std.testing import assert_equal, assert_raises
 
 
 def emit(name: String, values: List[String]):
@@ -414,11 +425,24 @@ def emit(name: String, y: StringTarget) raises:
             known = "StringTarget" if label is None else f"NDArray[{label}]"
             first = matrix(c["X"][:mid])
             second = matrix(c["X"][mid:])
-            body += [
-                f"    var classes = Optional[{known}]({target_source(np.unique(c['y']), label)})",
-                f"    _ = m.partial_fit(mat({first}).astype[{dtype}](), {target_source(c['y'][:mid], label)}, classes^)",
-                f"    _ = m.partial_fit(mat({second}).astype[{dtype}](), {target_source(c['y'][mid:], label)})",
-            ]
+            body.append(f"    var classes = Optional[{known}]({target_source(np.unique(c['y']), label)})")
+            if "weights" in c:
+                body += [
+                    '    _ = m.estimator.estimator.set_partial_fit_request(sample_weight=String("batch_weight"))',
+                    "    var metadata = Dict[String, List[Float64]]()",
+                    f'    metadata["batch_weight"] = {c["weights"][:mid].tolist()}',
+                ]
+            weight_arg = ", metadata=metadata" if "weights" in c else ""
+            body.append(
+                f"    _ = m.partial_fit(mat({first}).astype[{dtype}](), "
+                f"{target_source(c['y'][:mid], label)}, classes^{weight_arg})"
+            )
+            if "weights" in c:
+                body.append(f'    metadata["batch_weight"] = {c["weights"][mid:].tolist()}')
+            body.append(
+                f"    _ = m.partial_fit(mat({second}).astype[{dtype}](), "
+                f"{target_source(c['y'][mid:], label)}{weight_arg})"
+            )
         else:
             body.append("    _ = m.fit(X, y)")
         if not c.get("borrow_stream"):
@@ -437,6 +461,17 @@ def emit(name: String, y: StringTarget) raises:
             body += [
                 '    with assert_raises(contains="AttributeError: predict_proba requires probability=True"):',
                 "        _ = m.predict_proba(Xt)",
+            ]
+        if "class_counts" in ref:
+            adapter = "m.estimators_[k].estimator()" if c["wrapper"] == "ovr" else "m.estimators_[k]"
+            body += [
+                "    var counts = NDArray[DType.float64](Shape(len(m.estimators_), 2))",
+                "    for k in range(len(m.estimators_)):",
+                f"        ref estimator = {adapter}.estimator",
+                "        assert_equal(estimator.classes_, [0, 1])",
+                "        for j in range(2):",
+                "            counts[Item(k, j)] = Float64(estimator.class_count_.item(j))",
+                "    emit('class_counts', counts)",
             ]
         if "pairwise_indices" in ref:
             body.append("""    print('"n_pairs":', len(m.pairwise_indices_.value()), ',')""")
@@ -583,6 +618,13 @@ def main():
                 dict(c, name=c["name"] + "-incremental", incremental=True)
                 for c in batch if c["wrapper"] in ("ovr", "ovo")
             ]
+        if group == "gaussian-nb":
+            batch += [
+                dict(c, name=c["name"] + "-weighted", incremental=True,
+                     weights=0.5 + (np.arange(len(c["y"])) % 11) * 0.25)
+                for c in batch if c["wrapper"] in ("ovr", "ovo")
+                and not c.get("incremental") and c["labels"] in ("int64", "float32-features")
+            ]
         if group == "dummy":
             assert Path(inspect.getfile(DummyClassifier)).read_bytes() == (
                 REFERENCE / "sklearn/dummy.py"
@@ -610,6 +652,8 @@ def main():
                 indices == out[f"pairwise_{pair}"]
                 for pair, indices in enumerate(ref["pairwise_indices"])
             )
+        if "class_counts" in ref:
+            checks["class_counts"] = np.array_equal(ref["class_counts"], out["class_counts"])
         for key in ("decision", "proba", "scores"):
             if key in ref and (key != "scores" or c["component"] in (*OUTPUT_CODE_RESPONSE, *KERNEL_RIDGE_COMPONENTS)):
                 a, b = np.asarray(ref[key], float), np.asarray(out.get(key, []), float)

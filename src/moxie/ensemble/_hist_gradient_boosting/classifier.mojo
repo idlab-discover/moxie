@@ -16,17 +16,26 @@ from moxie.base import NumericClassifierClasses, WeightedSupervisedEstimator
 from moxie.compose._table import ColumnTable
 from moxie.metrics import (
     accuracy_score,
+    adjusted_mutual_info_score,
+    adjusted_rand_score,
     average_precision_score,
     balanced_accuracy_score,
     class_likelihood_ratios,
+    completeness_score,
     d2_log_loss_score,
     f1_score,
+    fowlkes_mallows_score,
+    homogeneity_score,
     jaccard_score,
     matthews_corrcoef,
+    mutual_info_score,
+    normalized_mutual_info_score,
     precision_score,
+    rand_score,
     recall_score,
     roc_auc_score,
     top_k_accuracy_score,
+    v_measure_score,
 )
 from moxie.model_selection import SplitSize, StratifiedShuffleSplit
 from moxie.model_selection._split import _allocate_classes
@@ -61,6 +70,11 @@ from .splitting import _SplitOptions
 comptime _Codes = NDArray[DType.int64]
 comptime _ClassWeight = Variant[NoneType, String, Dict[Int64, Float64]]
 comptime _ScoringSampleSize = 10_000
+comptime _CLUSTERING_SCORERS = (
+    "adjusted_rand_score", "rand_score", "fowlkes_mallows_score",
+    "homogeneity_score", "completeness_score", "v_measure_score",
+    "mutual_info_score", "adjusted_mutual_info_score", "normalized_mutual_info_score",
+)
 
 
 def _stopping_metric(scoring: String) raises -> Tuple[String, String]:
@@ -71,6 +85,8 @@ def _stopping_metric(scoring: String) raises -> Tuple[String, String]:
     ):
         return (scoring.copy(), "")
     if scoring in ("roc_auc", "average_precision", "top_k_accuracy"):
+        return (scoring.copy(), "")
+    if scoring in _CLUSTERING_SCORERS:
         return (scoring.copy(), "")
     if scoring in ("roc_auc_ovr", "roc_auc_ovo"):
         return (scoring.copy(), "macro")
@@ -86,6 +102,31 @@ def _stopping_metric(scoring: String) raises -> Tuple[String, String]:
             if average in ("macro", "micro", "samples", "weighted"):
                 return (metric^, average^)
     raise Error("NotImplementedError: unsupported histogram classification scorer")
+
+
+def _clustering_score(
+    scoring: String, targets: _Codes, prediction: _Codes,
+    weights: Optional[_Values],
+) raises -> Float64:
+    if weights:
+        raise Error(t"TypeError: scorer '{scoring}' does not accept sample_weight")
+    if scoring == "adjusted_rand_score":
+        return adjusted_rand_score(targets, prediction)
+    if scoring == "rand_score":
+        return rand_score(targets, prediction)
+    if scoring == "fowlkes_mallows_score":
+        return fowlkes_mallows_score(targets, prediction)
+    if scoring == "homogeneity_score":
+        return homogeneity_score(targets, prediction)
+    if scoring == "completeness_score":
+        return completeness_score(targets, prediction)
+    if scoring == "v_measure_score":
+        return v_measure_score(targets, prediction)
+    if scoring == "mutual_info_score":
+        return mutual_info_score(targets, prediction)
+    if scoring == "adjusted_mutual_info_score":
+        return adjusted_mutual_info_score(targets, prediction)
+    return normalized_mutual_info_score(targets, prediction)
 
 
 def _stratified_score_rows(
@@ -1115,6 +1156,8 @@ struct HistGradientBoostingClassifier[
             return matthews_corrcoef(
                 sample.targets, prediction, sample_weight=sample.weights
             )
+        if scoring in _CLUSTERING_SCORERS:
+            return _clustering_score(scoring, sample.targets, prediction, sample.weights)
         if scoring in ("positive_likelihood_ratio", "neg_negative_likelihood_ratio"):
             if sample.weights:
                 raise Error(t"TypeError: scorer '{scoring}' does not accept sample_weight")

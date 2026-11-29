@@ -2,7 +2,7 @@ import numojo as nm
 from std.math import isnan, abs
 from std.testing import assert_equal, assert_false, assert_true, assert_raises
 from moxie import clone
-from moxie.base import LabeledTransformer
+from moxie.base import ConfigurableTransformOutput, LabeledTransformer
 from moxie.compose import ColumnTable
 from moxie.impute import KNNImputer
 from moxie.impute._plumbing import MissingValue
@@ -154,6 +154,49 @@ def fit_labeled[E: LabeledTransformer](
     return model.fit_transform_table(X)
 
 
+def fit_selected[E: ConfigurableTransformOutput](
+    mut model: E, X: E.Input, y: Optional[E.Target] = None,
+) raises -> E.TransformOutput:
+    return model.fit_transform_output(X, y)
+
+
+def check_selected_output[dtype: DType]() raises:
+    comptime Array = nm.NDArray[dtype]
+    comptime Table = ColumnTable[dtype]
+    var nan = Float64("nan").cast[dtype]()
+    var X = nm.array[dtype]([1, nan, 3, 4], [2, 2])
+    var named = Table(X, ["height", "width"])
+    var reordered = Table(X, ["width", "height"])
+    var model = KNNImputer[dtype](n_neighbors=1, add_indicator=True)
+    with assert_raises(contains="NotFittedError"):
+        _ = model.transform_output(named)
+    var initial = fit_selected(model, X)
+    assert_true(initial.isa[Array]())
+    assert_equal(initial[Array].unsafe_get(1), 4)
+
+    var labeled = model.set_output(transform="table").set_output().transform_output(X)
+    assert_equal(labeled[Table].schema().names, ["x0", "x1", "missingindicator_x1"])
+    with assert_raises(contains="KNNImputer output"):
+        _ = model.set_output(transform="pandas")
+    var fitted = model.fit_transform_output(named)
+    assert_equal(fitted[Table].schema().names, ["height", "width", "missingindicator_width"])
+    assert_equal(fitted[Table].values().unsafe_get(1), 4)
+    assert_true(isnan(X.unsafe_get(1)))
+    assert_equal(model.transform(X).unsafe_get(1), 4)
+    var copied = model.copy()
+    var fresh = clone(model)
+    assert_false(fresh.__sklearn_is_fitted__())
+    assert_true(fresh.set_params(n_neighbors=2).fit_transform_output(named).isa[Table]())
+
+    _ = model.set_output(transform="default")
+    assert_true(copied.transform_output(named).isa[Table]())
+    assert_true(model.transform_output(named).isa[Array]())
+    with assert_raises(contains="differ from fitted names"):
+        _ = model.transform_output(reordered)
+    assert_equal(model.transform_table(named).schema().names, fitted[Table].schema().names)
+    print("PASS: KNN runtime output selection, clone, copy, and named replay", dtype)
+
+
 def check_labeled[dtype: DType]() raises:
     var nan = Float64("nan").cast[dtype]()
     var X = nm.array[dtype]([1, nan, 3, nan], [2, 2])
@@ -211,11 +254,17 @@ def main() raises:
     check[DType.float64]()
     check_labeled[DType.float32]()
     check_labeled[DType.float64]()
+    check_selected_output[DType.float32]()
+    check_selected_output[DType.float64]()
     var integer = nm.array[DType.int32]([1, -1, 3, 4], [2, 2])
     var labeled_integer = KNNImputer(missing_values=MissingValue[DType.float64](-1))
     var promoted: ColumnTable[DType.float64] = labeled_integer.fit_transform_table(integer)
     assert_equal(promoted.values().unsafe_get(1), Float64(4))
     assert_equal(labeled_integer.transform_table(integer).schema().names, ["x0", "x1"])
+    var selected_integer = labeled_integer.set_output(transform="table").fit_transform_output(integer)
+    assert_equal(selected_integer[ColumnTable[DType.float64]].values().unsafe_get(1), 4)
+    var default_integer = labeled_integer.set_output(transform="default").transform_output(integer)
+    assert_equal(default_integer[nm.NDArray[DType.float64]].unsafe_get(1), 4)
     # Reciprocal overflow must use sklearn's exact-match weighting convention.
     var tiny = nm.zeros[DType.float32](nm.Shape(2, 2))
     tiny.unsafe_set(0, 2)

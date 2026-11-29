@@ -1,8 +1,9 @@
 """Dense nearest-neighbor imputation using the shared neighbors query engine."""
 import numojo as nm
 from std.math import isnan, isfinite
+from std.utils import Variant
 from moxie._feature_metadata import FeatureNamesOut
-from moxie.base import LabeledTransformer
+from moxie.base import ConfigurableTransformOutput, LabeledTransformer
 from moxie.compose._table import ColumnTable
 from moxie.impute._base import Imputer
 from moxie.impute._indicator import MissingIndicator
@@ -43,13 +44,18 @@ struct KNNImputer[
     dtype: DType = DType.float64,
     M: DenseMetric & Deinitable = Metric[dtype],
     W: NeighborWeights & Deinitable = BuiltinWeights,
-](Imputer, FeatureNamesOut, LabeledTransformer, Copyable, Movable):
+](
+    Imputer, FeatureNamesOut, LabeledTransformer, ConfigurableTransformOutput,
+    Copyable, Movable,
+):
     comptime Params = KNNParams[Self.dtype, Self.M, Self.W]
     comptime Input = nm.NDArray[Self.dtype]
     comptime Target = nm.NDArray[Self.dtype]
     comptime Transformed = nm.NDArray[Self.dtype]
     comptime LabeledOutput = ColumnTable[Self.dtype]
+    comptime TransformOutput = Variant[Self.Transformed, Self.LabeledOutput]
     var _params: Self.Params
+    var _table_output: Bool
     var _layout: FeatureLayout
     var _fit_X: Optional[Self.Input]
     var _mask_fit_X: Optional[nm.NDArray[DType.bool]]
@@ -62,6 +68,7 @@ struct KNNImputer[
         comptime assert Self.dtype == DType.float32 or Self.dtype == DType.float64
         comptime assert Self.M.dtype == Self.dtype
         self._params = Self.Params(missing_values.copy(), n_neighbors, weights, metric, copy, add_indicator, keep_empty_features, metric_callback.copy(), weights_callback.copy())
+        self._table_output = False
         self._layout = FeatureLayout()
         self._fit_X = None
         self._mask_fit_X = None
@@ -80,7 +87,9 @@ struct KNNImputer[
         ref[origin] self,
         ref[params_origin] params: Self.Params,
     ) raises -> ref[self] Self:
+        var table_output = self._table_output
         self = Self(missing_values=params.missing_values, n_neighbors=params.n_neighbors, weights=params.weights, metric=params.metric, copy=params.copy_input, add_indicator=params.add_indicator, keep_empty_features=params.keep_empty_features, metric_callback=params.metric_callback, weights_callback=params.weights_callback)
+        self._table_output = table_output
         return self
 
     def set_params[origin: MutOrigin](ref[origin] self, *, missing_values: Optional[MissingValue[Self.dtype]] = None, n_neighbors: Optional[Int] = None, weights: Optional[String] = None, metric: Optional[String] = None, copy: Optional[Bool] = None, add_indicator: Optional[Bool] = None, keep_empty_features: Optional[Bool] = None, metric_callback: Optional[Self.M] = None, weights_callback: Optional[Self.W] = None) raises -> ref[self] Self:
@@ -99,6 +108,7 @@ struct KNNImputer[
     def __sklearn_clone__(self) raises -> Self:
         var result = Self()
         _ = result.set_params(self._params)
+        result._table_output = self._table_output
         return result^
 
     def __sklearn_is_fitted__(self) -> Bool:
@@ -317,13 +327,11 @@ struct KNNImputer[
 
     def transform_table(self, X: Self.Input) raises -> Self.LabeledOutput:
         """Impute an array and label the retained features and indicators."""
-        var names = self._output_feature_names(None, include_kept_empty=True)
-        return ColumnTable(self.transform(X), names)
+        return self._label_output(self.transform(X))
 
     def transform_table(self, X: Self.LabeledOutput) raises -> Self.LabeledOutput:
         """Impute a numeric table and check its names against any fitted names."""
-        var values = self.transform(X)
-        return ColumnTable(values, self._output_feature_names(None, include_kept_empty=True))
+        return self._label_output(self.transform(X))
 
     def transform_table[int_dtype: DType](
         self,
@@ -342,8 +350,7 @@ struct KNNImputer[
         mut self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
     ) raises -> Self.LabeledOutput:
         """Fit a numeric table and retain its feature names."""
-        var values = self.fit_transform(X, y)
-        return ColumnTable(values, self._output_feature_names(None, include_kept_empty=True))
+        return self._label_output(self.fit_transform(X, y))
 
     def fit_transform_table[int_dtype: DType](
         mut self,
@@ -351,6 +358,51 @@ struct KNNImputer[
         y: Optional[Self.Target] = None,
     ) raises -> Self.LabeledOutput where Self.dtype == DType.float64 and int_dtype.is_integral():
         return self.fit_transform_table(Self._promote_integer_input(X), y)
+
+    def set_output[origin: MutOrigin](
+        ref[origin] self, *, transform: Optional[String] = None,
+    ) raises -> ref[self] Self:
+        """Select the container returned by the runtime transform methods."""
+        if transform:
+            var mode = transform.value()
+            if mode != "default" and mode != "table":
+                raise Error(t"ValueError: KNNImputer output must be 'default' or 'table', got '{mode}'")
+            self._table_output = mode == "table"
+        return self
+
+    def transform_output(self, X: Self.Input) raises -> Self.TransformOutput:
+        return self._selected_output(self.transform(X))
+
+    def transform_output(self, X: Self.LabeledOutput) raises -> Self.TransformOutput:
+        return self._selected_output(self.transform(X))
+
+    def transform_output[int_dtype: DType](
+        self, X: nm.NDArray[int_dtype],
+    ) raises -> Self.TransformOutput where Self.dtype == DType.float64 and int_dtype.is_integral():
+        return self._selected_output(self.transform(X))
+
+    def fit_transform_output(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> Self.TransformOutput:
+        return self._selected_output(self.fit_transform(X, y))
+
+    def fit_transform_output(
+        mut self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+    ) raises -> Self.TransformOutput:
+        return self._selected_output(self.fit_transform(X, y))
+
+    def fit_transform_output[int_dtype: DType](
+        mut self, X: nm.NDArray[int_dtype], y: Optional[Self.Target] = None,
+    ) raises -> Self.TransformOutput where Self.dtype == DType.float64 and int_dtype.is_integral():
+        return self._selected_output(self.fit_transform(X, y))
+
+    def _selected_output(self, var values: Self.Transformed) raises -> Self.TransformOutput:
+        if self._table_output:
+            return Self.TransformOutput(self._label_output(values))
+        return Self.TransformOutput(values^)
+
+    def _label_output(self, values: Self.Transformed) raises -> Self.LabeledOutput:
+        return ColumnTable(values, self._output_feature_names(None, include_kept_empty=True))
 
     def get_feature_names_out(self, input_features: Optional[List[String]] = None) raises -> List[String]:
         # The pinned reference selects _valid_mask even with keep_empty_features.

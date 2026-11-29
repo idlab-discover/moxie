@@ -73,7 +73,17 @@ numeric tables described above. Integer arrays passed to
 records its column names and replay with another table checks those names in
 order. Fitting from an array uses generated names `x0`, `x1`, and so on.
 Output names must be unique, including any appended `missingindicator_` names.
-Select the labeled result at the call site.
+
+KNNImputer also implements `ConfigurableTransformOutput`. Use
+`set_output(transform="table")` to select an owned native table and
+`set_output(transform="default")` to select an owned NDArray.
+`set_output()` leaves the current mode selected. The runtime methods
+`fit_transform_output(X)` and `transform_output(X)` return a typed
+`Variant[NDArray[dtype], ColumnTable[dtype]]` for the same inputs as the
+fixed-return methods. Fits, parameter updates, and clones retain the selected
+mode. Ordinary `fit_transform` and `transform` still return arrays, including
+when called by a typed Pipeline. Native tables use positional rows and the
+supported mode names are `"default"` and `"table"`.
 
 With `keep_empty_features=True`, the table labels every retained zero-filled
 column in input order, then appends indicator columns. The pinned sklearn

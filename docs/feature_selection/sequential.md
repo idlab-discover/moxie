@@ -101,8 +101,13 @@ names and explicit metadata routing through the shared CVAdapter. The supplied
 dense adapter treats metadata as optional sample-weight arrays and slices them
 by training/test indices. Pass `Optional[NDArray[dtype]]` values for these two
 arguments. The engine permits distinct fit and scoring metadata. Python
-`**params`, routing configuration, scorer-name lookup and container output
-settings are not exposed.
+`**params` and routing configuration are outside this contract.
+
+SequentialFeatureSelector supports native configurable and labeled output
+through the [selector output API](rfe.md#configurable-output).
+Its optional-target fit accepts a supplied target and delegates an omitted
+target to the adapter. This lets `make_pipeline` use the selector as the last
+step of a transformer-only Pipeline.
 
 Custom adapters extend `SequentialAdapter`, which extends the shared CVAdapter.
 They supply dtype, default_scorer, empty_metadata and the inherited fit/row

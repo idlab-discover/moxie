@@ -6,7 +6,11 @@ from std.utils import Variant
 from std.math import inf, isfinite, nan, min, max
 from std.sys import num_logical_cores
 from max.algorithm import parallelize
-from moxie.base import BaseEstimator, FitTransformer, clone
+from moxie.compose._table import ColumnTable
+from moxie.base import (
+    BaseEstimator, ConfigurableTransformOutput, FitTransformer, LabeledTransformer,
+    UnsupervisedEstimator, clone,
+)
 from moxie.model_selection._evaluation import TypedScorer, _NamedScorer
 from moxie._dense import sum_axis2d
 from moxie.model_selection._validation import CVAdapter, cross_val_score, _checked_splits, _evaluate_fold
@@ -15,7 +19,10 @@ from moxie.model_selection._indices import IndexArray, IndexSplit
 from moxie.model_selection._split import SplitLabels, check_cv
 from ._base import SupervisedSelector
 from ._selection import SelectionState, SupportResult
-from ._selector_mixin import SelectorMixin, validate_selector_input
+from ._selector_mixin import (
+    SelectorMixin, validate_selector_input, _selector_table_mode,
+    _check_selector_table_names,
+)
 
 comptime SequentialCount = Variant[String, Int, Float64]
 
@@ -157,11 +164,16 @@ struct SequentialParams[A: SequentialAdapter, E: BaseEstimator & Copyable & Dein
     var n_jobs: Optional[Int]
 
 
-struct SequentialFeatureSelector[A: SequentialAdapter, E: BaseEstimator & Copyable & Deinitable = A.Scorer.Estimator, S: TypedScorer & Copyable & Deinitable = A.Scorer](SupervisedSelector, FitTransformer, SelectorMixin, Copyable) where conforms_to(A.Scorer, TypedScorer & Copyable & Deinitable) and conforms_to(A.Scorer.Input, Deinitable) and conforms_to(A.Scorer.Target, Deinitable) and conforms_to(A.Scorer.Metadata, Copyable) and conforms_to(A.Scorer.Metadata, Deinitable) and conforms_to(A.Scorer.Estimator, BaseEstimator & Copyable & Deinitable):
+struct SequentialFeatureSelector[A: SequentialAdapter, E: BaseEstimator & Copyable & Deinitable = A.Scorer.Estimator, S: TypedScorer & Copyable & Deinitable = A.Scorer](
+    SupervisedSelector, UnsupervisedEstimator, FitTransformer, SelectorMixin,
+    LabeledTransformer, ConfigurableTransformOutput, Copyable,
+) where conforms_to(A.Scorer, TypedScorer & Copyable & Deinitable) and conforms_to(A.Scorer.Input, Deinitable) and conforms_to(A.Scorer.Target, Deinitable) and conforms_to(A.Scorer.Metadata, Copyable) and conforms_to(A.Scorer.Metadata, Deinitable) and conforms_to(A.Scorer.Estimator, BaseEstimator & Copyable & Deinitable):
     comptime dtype = Self.A.dtype
     comptime Input = nm.NDArray[Self.dtype]
     comptime Target = Self.A.Scorer.Target
     comptime Transformed = Self.Input
+    comptime LabeledOutput = ColumnTable[Self.dtype]
+    comptime TransformOutput = Variant[Self.Input, Self.LabeledOutput]
     comptime Support = SupportResult
     comptime Params = SequentialParams[Self.A, Self.E, Self.S]
     var estimator: Self.E
@@ -172,6 +184,7 @@ struct SequentialFeatureSelector[A: SequentialAdapter, E: BaseEstimator & Copyab
     var scoring: Optional[Self.S]
     var cv: SequentialCV
     var n_jobs: Optional[Int]
+    var _table_output: Bool
     var _selection: SelectionState
     var _names: List[String]
 
@@ -187,6 +200,7 @@ struct SequentialFeatureSelector[A: SequentialAdapter, E: BaseEstimator & Copyab
         self.scoring = scoring.copy()
         self.cv = cv^
         self.n_jobs = n_jobs
+        self._table_output = False
         self._selection = SelectionState()
         self._names = List[String]()
 
@@ -209,8 +223,10 @@ struct SequentialFeatureSelector[A: SequentialAdapter, E: BaseEstimator & Copyab
         self.fit_named(X, y, List[String]())
         return self
 
-    def fit[origin: MutOrigin, x_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Self.Input) raises -> ref[self] Self:
-        _ = self.fit(X, self.adapter.missing_target())
+    def fit[origin: MutOrigin, x_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> ref[self] Self:
+        self._fit_for_transform(X, y, List[String]())
         return self
 
     def fit_named(mut self, X: Self.Input, y: Self.Target, names: List[String], *, fit_metadata: Optional[Self.A.Scorer.Metadata] = None, score_metadata: Optional[Self.A.Scorer.Metadata] = None) raises:
@@ -316,12 +332,65 @@ struct SequentialFeatureSelector[A: SequentialAdapter, E: BaseEstimator & Copyab
         self._selection = selected^
         self._names = names.copy()
 
-    def fit_transform(mut self, X: Self.Input, y: Optional[Self.Target] = None) raises -> Self.Transformed:
+    def _fit_for_transform(
+        mut self, X: Self.Input, y: Optional[Self.Target], names: List[String],
+    ) raises:
         if y:
-            _ = self.fit(X, y.value())
+            self.fit_named(X, y.value(), names)
         else:
-            _ = self.fit(X)
+            self.fit_named(X, self.adapter.missing_target(), names)
+
+    def fit_transform(mut self, X: Self.Input, y: Optional[Self.Target] = None) raises -> Self.Transformed:
+        self._fit_for_transform(X, y, List[String]())
         return self.transform(X)
+
+    def set_output[origin: MutOrigin](
+        ref[origin] self, *, transform: Optional[String] = None,
+    ) raises -> ref[self] Self:
+        self._table_output = _selector_table_mode(transform, self._table_output)
+        return self
+
+    def transform_table(self, X: Self.Input) raises -> Self.LabeledOutput:
+        return self._transform_selector_table(X)
+
+    def transform_table(self, X: Self.LabeledOutput) raises -> Self.LabeledOutput:
+        _check_selector_table_names(X, self.feature_names_in_())
+        return self.transform_table(X.values())
+
+    def fit_transform_table(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> Self.LabeledOutput:
+        self._fit_for_transform(X, y, List[String]())
+        return self.transform_table(X)
+
+    def fit_transform_table(
+        mut self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+    ) raises -> Self.LabeledOutput:
+        ref values = X.values()
+        self._fit_for_transform(values, y, X.schema().names)
+        return self.transform_table(values)
+
+    def transform_output(self, X: Self.Input) raises -> Self.TransformOutput:
+        if self._table_output:
+            return Self.TransformOutput(self.transform_table(X))
+        return Self.TransformOutput(self.transform(X))
+
+    def transform_output(self, X: Self.LabeledOutput) raises -> Self.TransformOutput:
+        _check_selector_table_names(X, self.feature_names_in_())
+        return self.transform_output(X.values())
+
+    def fit_transform_output(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> Self.TransformOutput:
+        self._fit_for_transform(X, y, List[String]())
+        return self.transform_output(X)
+
+    def fit_transform_output(
+        mut self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+    ) raises -> Self.TransformOutput:
+        ref values = X.values()
+        self._fit_for_transform(values, y, X.schema().names)
+        return self.transform_output(values)
 
     def _selection_state(self) raises -> SelectionState:
         self._selection.check()
@@ -358,7 +427,9 @@ struct SequentialFeatureSelector[A: SequentialAdapter, E: BaseEstimator & Copyab
         return self
 
     def __sklearn_clone__(self) raises -> Self:
-        return Self(clone(self.estimator), self.adapter.copy(), n_features_to_select=self.n_features_to_select.copy(), tol=self.tol, direction=self.direction, scoring=self.scoring.copy(), cv=self.cv.copy(), n_jobs=self.n_jobs)
+        var cloned = Self(clone(self.estimator), self.adapter.copy(), n_features_to_select=self.n_features_to_select.copy(), tol=self.tol, direction=self.direction, scoring=self.scoring.copy(), cv=self.cv.copy(), n_jobs=self.n_jobs)
+        cloned._table_output = self._table_output
+        return cloned^
 
     def __sklearn_is_fitted__(self) -> Bool:
         return self._selection.is_fitted()

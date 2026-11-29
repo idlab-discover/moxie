@@ -9,6 +9,7 @@ from ._from_model import SelectFromModel, SelectFromModelParams, ModelThreshold,
 from ._model_importance import DenseFeatureImportance, SelectionEstimator, IncrementalSelectionEstimator, SelectionClassLabels
 from ._linear_model_importance import BayesianRidgeImportance, LassoImportance, ElasticNetImportance, LinearRegressionImportance
 from ._ridge_importance import RidgeImportance
+from ._ridge_cv_importance import RidgeCVImportance
 from ._selector_mixin import SelectorMixin
 from ._rfe import RFE, RFEParams, FeatureCount
 

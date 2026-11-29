@@ -8,7 +8,7 @@ from numojo import NDArray, Shape, arange, full, zeros
 from moxie.base import NumericClassifierClasses, Predictor, WeightedSupervisedEstimator
 from moxie.model_selection._classification_scoring import (
     NamedScorer,
-    _regression_metrics,
+    _is_regression_metric,
     _score_regression,
     get_scorer,
 )
@@ -471,7 +471,7 @@ struct RidgeCV[dtype: DType = DType.float64, Scorer: RidgeCVScorer = _NoRidgeCVS
             if self.scorer:
                 raise Error("ValueError: provide either scoring or scorer to RidgeCV")
             ref metric = self.scoring.value()
-            if metric not in _regression_metrics():
+            if not _is_regression_metric(metric):
                 raise Error(t"ValueError: unsupported RidgeCV regression scorer '{metric}'")
         if self.cv:
             self._fit_folds(X, y, weights, candidates^, self.cv.value().copy())

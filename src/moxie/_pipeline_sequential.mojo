@@ -13,7 +13,7 @@ from moxie.base import (
     ClassifierClasses, NumericClassifierClasses, WeightedFitTransformer,
     WeightedSupervisedEstimator, WeightedUnsupervisedEstimator,
     ClusterIdentity, ClusterMixin, DensityMixin, FitPredictor, OutlierMixin,
-    UnsupervisedScorer,
+    UnsupervisedScorer, WeightedUnsupervisedScorer,
 )
 from moxie._pipeline import (
     validate_names, _ProjectionCopyRoutingPipeline, _TrainingCopyRouter,
@@ -2685,6 +2685,7 @@ struct TransformerPipeline[
     SampleScorer where conforms_to(E, SampleScorer),
     DensityMixin where conforms_to(E, DensityMixin),
     UnsupervisedScorer where conforms_to(E, UnsupervisedScorer),
+    WeightedUnsupervisedScorer where conforms_to(E, WeightedUnsupervisedScorer),
     DecisionFunction where conforms_to(E, DecisionFunction),
     OutlierMixin where conforms_to(E, OutlierMixin),
     InverseTransformer where conforms_to(P, InverseTransformer) and conforms_to(E, InverseTransformer),
@@ -2739,6 +2740,7 @@ struct TransformerPipeline[
     comptime Probabilities where conforms_to(Self.E, ProbabilityPredictor) = Self.E.Probabilities
     comptime SampleScores where conforms_to(Self.E, SampleScorer) = Self.E.SampleScores
     comptime Decision where conforms_to(Self.E, DecisionFunction) = Self.E.Decision
+    comptime ScoreWeight = Self.E.ScoreWeight if conforms_to(Self.E, WeightedUnsupervisedScorer) else NoneType
     comptime Params = PipelineParams[Self.P.Params, Self.E.Params]
     var transformer_name: String
     var estimator_name: String
@@ -3692,6 +3694,20 @@ struct TransformerPipeline[
         comptime if conforms_to(Self.P.Transformed, Deinitable):
             var transformed = self.transformer.transform(X)
             return self.estimator.score(rebind[Self.E.Input](transformed), y)
+        else:
+            comptime assert False, "pipeline needs destructible intermediate values"
+
+    def score(
+        self, X: Self.Input, y: Optional[Self.Target] = None,
+        *, sample_weight: Optional[Self.ScoreWeight],
+    ) raises -> Float64 where conforms_to(Self.E, WeightedUnsupervisedScorer):
+        check_is_fitted(self)
+        comptime if conforms_to(Self.P.Transformed, Deinitable):
+            var transformed = self.transformer.transform(X)
+            return self.estimator.score(
+                rebind[Self.E.Input](transformed), y,
+                sample_weight=rebind[Optional[Self.E.ScoreWeight]](sample_weight),
+            )
         else:
             comptime assert False, "pipeline needs destructible intermediate values"
 

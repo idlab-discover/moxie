@@ -1,7 +1,7 @@
 """Dense incremental clustering, adapted from sklearn (BSD-3-Clause)."""
 import numojo as nm
 from std.math import min, max, isfinite, ceildiv
-from moxie.base import WeightedUnsupervisedEstimator
+from moxie.base import WeightedUnsupervisedEstimator, WeightedUnsupervisedScorer
 from moxie._feature_metadata import FeatureNamesOut
 from moxie._random import RandomState, check_random_state
 from moxie.metadata_routing import (
@@ -34,7 +34,7 @@ struct MiniBatchKMeansParams[dtype: DType](Copyable, Movable):
 struct MiniBatchKMeans[dtype: DType = DType.float64](
     PredictiveClusterer, ClusterDistanceTransformer, IncrementalClusterer,
     FeatureNamesOut, WeightedUnsupervisedEstimator, FitPredictWeightRequestProvider,
-    Copyable, Movable,
+    WeightedUnsupervisedScorer, Copyable, Movable,
 ):
     comptime Params = MiniBatchKMeansParams[Self.dtype]
     comptime Input = nm.NDArray[Self.dtype]
@@ -44,6 +44,7 @@ struct MiniBatchKMeans[dtype: DType = DType.float64](
     comptime Transformed = nm.NDArray[Self.dtype]
     comptime FitWeight = Self.Input
     comptime FitPredictWeight = Self.Input
+    comptime ScoreWeight = Self.Input
     var params: Self.Params
     var cluster_centers_: Self.Input
     var labels_: Self.Labels
@@ -395,7 +396,10 @@ struct MiniBatchKMeans[dtype: DType = DType.float64](
         self._check(X)
         return distances(X, self.cluster_centers_, False)
 
-    def score(self, X: Self.Input, y: Optional[Self.Target] = None, *, sample_weight: Optional[Self.Input] = None) raises -> Float64:
+    def score(self, X: Self.Input, y: Optional[Self.Target] = None) raises -> Float64:
+        return self.score(X, y, sample_weight=None)
+
+    def score(self, X: Self.Input, y: Optional[Self.Target] = None, *, sample_weight: Optional[Self.Input]) raises -> Float64:
         self._check(X)
         var weights = _sample_weights(X, sample_weight)
         var result = assign(X, self.cluster_centers_, weights)

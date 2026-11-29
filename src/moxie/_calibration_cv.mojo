@@ -18,8 +18,10 @@ from ._calibration_estimator import (
     CalibrationEstimator,
     ClassifierCalibrationAdapter,
     MAX_INTEGRAL_LABEL,
+    _IsNumericArray,
     _adapt_linear_svc,
     _cast_calibration_array,
+    _numeric_array_dtype,
     validate_integral_labels,
 )
 from ._labels import StringTarget, encode_column
@@ -1266,7 +1268,7 @@ struct CalibratedNumericClassifierCV[
     """Calibrate a classifier with native numeric lists, vectors or column arrays.
 
     The compiler infers the label storage from the base estimator's target.
-    Use make_numeric_calibrator to infer dtype from numeric class metadata.
+    Use make_numeric_calibrator to infer dtype from class metadata or array storage.
     """
 
     comptime _Adapter = ClassifierCalibrationAdapter[Self.E]
@@ -1657,5 +1659,22 @@ def make_numeric_calibrator[E: NumericClassifierClasses & Deinitable](
 ) raises -> CalibratedNumericClassifierCV[E, E.ClassLabelDType]:
     """Construct a calibrator using the classifier's declared label dtype."""
     return CalibratedNumericClassifierCV[E, E.ClassLabelDType](
+        estimator^, method=method^, cv=cv^, n_jobs=n_jobs, ensemble=ensemble^,
+    )
+
+
+def make_numeric_calibrator[E: ClassifierClasses & Deinitable](
+    var estimator: E,
+    *,
+    var method: String = "sigmoid",
+    var cv: CalibrationCV = None,
+    n_jobs: Optional[Int] = None,
+    var ensemble: Variant[Bool, String] = "auto",
+) raises -> CalibratedNumericClassifierCV[E, _numeric_array_dtype[E.Target]()] where (
+    _IsNumericArray[E.Target] and not conforms_to(E, NumericClassifierClasses)
+):
+    """Construct a calibrator using the dtype of the classifier's numeric array target."""
+    comptime LabelDType = _numeric_array_dtype[E.Target]()
+    return CalibratedNumericClassifierCV[E, LabelDType](
         estimator^, method=method^, cv=cv^, n_jobs=n_jobs, ensemble=ensemble^,
     )

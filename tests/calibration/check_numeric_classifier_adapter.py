@@ -44,11 +44,19 @@ def main(binary):
     weights = 1 + np.arange(len(y)) % 5
     X32, y32, query32 = X.astype(np.float32), y.astype(np.int32), query.astype(np.float32)
     prefit_X, prefit_y = fixture(50, 28)
+    wide_offset = 2**53
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", ConvergenceWarning)
         ordinary_mlp = calibrate(mlp(), cv=3, ensemble=False).fit(X32, y32, sample_weight=weights)
         prefit_mlp = mlp().fit(prefit_X.astype(np.float32), prefit_y.astype(np.int32))
         frozen_mlp = calibrate(FrozenEstimator(prefit_mlp), cv=3).fit(X32, y32)
+        bool_mlp = calibrate(mlp(), cv=3, ensemble=False).fit(
+            X32, y > 0, sample_weight=weights,
+        )
+        wide_base = mlp().fit(prefit_X.astype(np.float32), wide_offset + (prefit_y > 0))
+        wide_frozen_mlp = calibrate(FrozenEstimator(wide_base), cv=3).fit(
+            X32, wide_offset + (y > 0),
+        )
 
     cases = {
         "ridge": (
@@ -56,25 +64,30 @@ def main(binary):
                 X32, y32, sample_weight=weights,
             ),
             query32,
+            truth,
             5e-6,
         ),
-        "gpc": (calibrate(gpc(optimizer=None), cv=3).fit(X, y), query, 5e-6),
+        "gpc": (calibrate(gpc(optimizer=None), cv=3).fit(X, y), query, truth, 5e-6),
         # The reference's sigmoid objective uses the MLP response's Float32 dtype.
-        "mlp": (ordinary_mlp, query32, 2e-4),
-        "frozen_mlp": (frozen_mlp, query32, 2e-4),
+        "mlp": (ordinary_mlp, query32, truth, 2e-4),
+        "frozen_mlp": (frozen_mlp, query32, truth, 2e-4),
+        "bool_mlp": (bool_mlp, query32, truth > 0, 2e-4),
+        "wide_frozen_mlp": (wide_frozen_mlp, query32, wide_offset + (truth > 0), 2e-4),
     }
     output = iter(subprocess.check_output([binary], text=True).splitlines())
-    for name, (model, query_X, probability_atol) in cases.items():
+    for name, (model, query_X, query_y, probability_atol) in cases.items():
         observed_name, first, second, accuracy = next(output).split()
         assert observed_name == name
-        np.testing.assert_array_equal([float(first), float(second)], model.classes_)
-        observed = np.array([next(output).split() for _ in query_X], dtype=float)
+        parse_label = int if name in {"bool_mlp", "wide_frozen_mlp"} else float
+        np.testing.assert_array_equal([parse_label(first), parse_label(second)], model.classes_)
+        observed = [next(output).split() for _ in query_X]
         predictions = model.predict(query_X)
         probabilities = model.predict_proba(query_X)
-        np.testing.assert_array_equal(observed[:, 0], predictions)
-        np.testing.assert_equal(float(accuracy), np.mean(predictions == truth))
-        np.testing.assert_allclose(observed[:, 1:], probabilities, atol=probability_atol, rtol=0)
-        difference = np.max(np.abs(observed[:, 1:] - probabilities))
+        np.testing.assert_array_equal([parse_label(row[0]) for row in observed], predictions)
+        np.testing.assert_equal(float(accuracy), np.mean(predictions == query_y))
+        observed_probabilities = np.array([row[1:] for row in observed], dtype=float)
+        np.testing.assert_allclose(observed_probabilities, probabilities, atol=probability_atol, rtol=0)
+        difference = np.max(np.abs(observed_probabilities - probabilities))
         print(f"PASS {name}: exact classes, predictions and accuracy, "
               f"max probability difference {difference:.3g}")
     assert next(output, None) is None

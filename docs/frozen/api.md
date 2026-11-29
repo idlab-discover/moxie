@@ -76,6 +76,7 @@ also rejected. This is deliberately stricter than Python's mutable
 | `InputFeatureCount` | `get_n_features_in()`, the native counterpart of delegated `n_features_in_` |
 | `EstimatorTagsProvider` | `get_tags(frozen)` from `moxie.base` returns the child's native tags with `_skip_test=True` |
 | `FitScoreMetadataRequestProvider` | `get_metadata_routing()` returns the child's fit and score sample-weight requests |
+| `TransformCopyRequestProvider` | `get_transform_request()` and `transform(X, copy=...)` forward the child's copy request and transform overload |
 
 Wrapped `Pipeline` and `FeatureUnion` instances expose the first child's input
 width through `get_n_features_in()`. The query uses the child's learned state.
@@ -167,7 +168,7 @@ wrappers. The snapshot preserves the child's input-rank flags and sets
 subsequent queries unchanged. Wrapping an estimator without the optional tag
 trait leaves the tag query unavailable at compile time.
 
-### Sample-weight requests
+### Metadata requests
 
 Configure the estimator's fit and score requests before transferring it to
 `FrozenEstimator(model^)`. If the child implements
@@ -182,8 +183,15 @@ The native snapshot has fixed fit and score fields. Each unconfigured request
 is unset. The Python wrapper initially reports an empty routing record until
 its child stores explicit requests. Native request setters are called on the
 child before wrapping, since the wrapper exposes the child by immutable borrow.
-Automatic routing through compositions and arbitrary per-method metadata
-remain open in the shared routing and composition contracts.
+For a frozen `StandardScaler` prefix, configure
+`scaler.set_transform_request(copy="scaler_copy")` before wrapping it.
+A supervised pipeline can then route the Boolean alias through
+`pipe.predict(X, metadata={"scaler_copy": False})` and its other
+[supported inference methods](../pipeline/sequential.md). The request
+is also available through clones and nested frozen wrappers. The scaler
+retains its borrowed-input contract and leaves the input unchanged.
+Broader automatic routing and arbitrary per-method metadata remain open
+in the shared routing and composition contracts.
 
 ### Access to pipeline steps
 
@@ -330,8 +338,9 @@ pixi run python tests/frozen/compare_frozen_updates.py --sklearn-root ../scikit-
 pixi run python tests/frozen/compare_metadata_routing.py --sklearn-root ../scikit-learn
 ```
 
-The sample-weight comparison checks both aliases, a frozen prediction after
-weighted fit, and the score using the resolved score weight. The fixtures use
+The metadata comparison checks both weight aliases, a frozen prediction after
+weighted fit, the score using the resolved score weight, and the transform
+alias and predictions of a pipeline with a frozen scaler prefix. The fixtures use
 exactly representable values. Moxie's parity task includes these comparisons.
 
 ## Upstream test coverage

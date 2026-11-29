@@ -1,8 +1,12 @@
 """Dense incremental clustering, adapted from sklearn (BSD-3-Clause)."""
 import numojo as nm
 from std.math import min, max, isfinite, ceildiv
+from moxie.base import WeightedUnsupervisedEstimator
 from moxie._feature_metadata import FeatureNamesOut
 from moxie._random import RandomState, check_random_state
+from moxie.metadata_routing import (
+    FitPredictWeightRequestProvider, SampleWeightRequest, SampleWeightUpdate,
+)
 from moxie.utils.validation import FittedState
 from moxie.cluster._base import PredictiveClusterer, ClusterDistanceTransformer, IncrementalClusterer
 from moxie.cluster._contracts import Labels, validate_matrix
@@ -29,7 +33,8 @@ struct MiniBatchKMeansParams[dtype: DType](Copyable, Movable):
 
 struct MiniBatchKMeans[dtype: DType = DType.float64](
     PredictiveClusterer, ClusterDistanceTransformer, IncrementalClusterer,
-    FeatureNamesOut, Copyable, Movable,
+    FeatureNamesOut, WeightedUnsupervisedEstimator, FitPredictWeightRequestProvider,
+    Copyable, Movable,
 ):
     comptime Params = MiniBatchKMeansParams[Self.dtype]
     comptime Input = nm.NDArray[Self.dtype]
@@ -37,6 +42,8 @@ struct MiniBatchKMeans[dtype: DType = DType.float64](
     comptime Prediction = Labels
     comptime Labels = nm.NDArray[DType.int64]
     comptime Transformed = nm.NDArray[Self.dtype]
+    comptime FitWeight = Self.Input
+    comptime FitPredictWeight = Self.Input
     var params: Self.Params
     var cluster_centers_: Self.Input
     var labels_: Self.Labels
@@ -47,6 +54,7 @@ struct MiniBatchKMeans[dtype: DType = DType.float64](
     var _counts: Self.Input
     var _label_cluster_count: Int
     var _state: FittedState
+    var _fit_request: SampleWeightRequest
     var _random_state: Optional[RandomState]
     var _uses_global_rng: Bool
     var _batch_size: Int
@@ -70,6 +78,7 @@ struct MiniBatchKMeans[dtype: DType = DType.float64](
         self.n_steps_ = 0
         self.n_features_in_ = 0
         self._state = FittedState()
+        self._fit_request = SampleWeightRequest()
         self._random_state = None
         self._uses_global_rng = False
         self._batch_size = 0
@@ -106,10 +115,21 @@ struct MiniBatchKMeans[dtype: DType = DType.float64](
     def __sklearn_clone__(self) raises -> Self:
         var result = Self()
         result.params = self.params.copy()
+        result._fit_request = self._fit_request.copy()
         return result^
 
     def __sklearn_is_fitted__(self) -> Bool:
         return self._state.is_fitted()
+
+    def set_fit_request[origin: MutOrigin](
+        ref[origin] self, *, sample_weight: SampleWeightUpdate = SampleWeightUpdate(),
+    ) raises -> ref[self] Self:
+        """Configure how parents route sample weights during training."""
+        self._fit_request.set(sample_weight)
+        return self
+
+    def get_metadata_routing(self) -> SampleWeightRequest:
+        return self._fit_request.copy()
 
     def _validate_params(mut self, X: Self.Input) raises:
         ref p = self.params
@@ -238,6 +258,15 @@ struct MiniBatchKMeans[dtype: DType = DType.float64](
             if self.params.verbose: print("Converged (lack of improvement in inertia)")
             return True
         return False
+
+    def fit[origin: MutOrigin, x_origin: ImmOrigin, sample_weight_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input,
+        *, ref[sample_weight_origin] sample_weight: Self.FitWeight,
+    ) raises -> ref[self] Self:
+        var weights = sample_weight.view_with_layout(
+            sample_weight.shape, sample_weight.strides, sample_weight.offset,
+        )
+        return self.fit(X, sample_weight=Optional[Self.Input](weights^))
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Self.Input, y: Optional[Self.Target] = None) raises -> ref[self] Self:
         _ = self.fit(X, y, sample_weight=None)
@@ -374,6 +403,15 @@ struct MiniBatchKMeans[dtype: DType = DType.float64](
 
     def fit_predict(mut self, X: Self.Input, y: Optional[Self.Target] = None) raises -> Self.Labels:
         return self.fit_predict(X, y, sample_weight=None)
+
+    def fit_predict(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+        *, sample_weight: Self.FitPredictWeight,
+    ) raises -> Self.Labels:
+        var weights = sample_weight.view_with_layout(
+            sample_weight.shape, sample_weight.strides, sample_weight.offset,
+        )
+        return self.fit_predict(X, y, sample_weight=Optional[Self.Input](weights^))
 
     def fit_predict(mut self, X: Self.Input, y: Optional[Self.Target] = None, *, sample_weight: Optional[Self.Input]) raises -> Self.Labels:
         _ = self.fit(X, y, sample_weight=sample_weight)

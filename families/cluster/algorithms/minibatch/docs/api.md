@@ -55,6 +55,14 @@ supported. Nested optionals distinguish an omitted parameter update from setting
 `init_size`, `max_no_improvement`, or `random_state` to None. `clone` copies
 configuration into an unfitted model with independent initial-center storage.
 
+Set `set_fit_request(sample_weight=True)` or supply a string alias to route
+weights through a parent pipeline. Pass a dictionary of same-dtype weight
+vectors as `metadata` to the pipeline's `fit`, `fit_predict`, or
+`fit_transform`. For example, `set_fit_request(sample_weight="batch_weight")`
+on the final step accepts `pipe.fit_predict(X, metadata={"batch_weight": weights})`.
+Cloning retains the fit request. This request applies to batch training.
+Direct `partial_fit` and `score` accept their existing `sample_weight` arguments.
+
 An integer seed resets each `fit`; repeated `partial_fit` calls retain their
 own stream. Explicit `random_state=mutable_rng` overloads borrow and advance the
 provided stream; use the same stream for subsequent calls. Default-stream calls
@@ -76,7 +84,8 @@ _ = restored.partial_fit(next_batch)
 Use `MiniBatchKMeansSchema[DType.float32]` for Float32 models. The experimental
 archive restores fitted and unfitted models without training. It keeps current
 constructor settings independent of the learned state and restores arrays in
-owned contiguous storage. Learned labels retain the cluster range of the update
+owned contiguous storage. Loaded models start with the default unset fit
+request. Learned labels retain the cluster range of the update
 that produced them, including after a labels-disabled refit. Configuration
 validation still runs at fit time.
 
@@ -90,7 +99,7 @@ and the state needed to resume updates.
 ## Scope and validation
 
 Dense finite inputs only; no sparse conversion, callable initialization,
-scalar/broadcast weights, Python bindings, metadata routing, or dataframe output.
+scalar/broadcast weights, Python bindings, or dataframe output.
 Unsupported initialization strings raise. Python warning categories are not
 implemented: small `init_size` and explicit-array `n_init` use the reference
 fallbacks without emitting Python warnings. `verbose` prints progress and stop

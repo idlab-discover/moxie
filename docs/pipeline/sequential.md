@@ -800,6 +800,15 @@ the requested output. Both dictionaries are validated before training, and
 the final step receives the cross-fitted training features. See the
 [grouped mixed-table LDA example](../discriminant_analysis/api.md#grouped-mixed-table-training).
 
+Supervised `fit` and dense `fit_transform` also accept a
+`copy_metadata: Dict[String, Bool]` alongside both dictionaries. For example,
+a mixed-table transformer can send row groups to a TargetEncoder while a
+numeric branch routes copy flags to a frozen scaler and sample weights to its
+trainable scaler. A nested pipeline can consume further copy aliases and
+weights from the same call. The pipeline checks the three sets of keys before
+training. A dense transform that receives `copy=False` works on owned storage
+when the pipeline borrows its input.
+
 When a prefix implements `TransformCopyRequestProvider`, the pipeline can route
 its `copy` request through `metadata: Dict[String, Bool]`. With LDA as the final
 estimator, `transform`, `transform_table`, and `transform_output` accept this

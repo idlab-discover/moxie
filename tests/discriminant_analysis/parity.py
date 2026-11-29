@@ -598,6 +598,36 @@ def check_grouped_column_training(output):
             train, y, groups=groups, training_weight=weights, signal_weight=signal_weights,
         )
         assert weighted_labeled.columns.tolist() == labeled.columns.tolist()
+        frozen = _module('sklearn.frozen._da_pinned_frozen', 'sklearn/frozen/_frozen.py').FrozenEstimator
+        scaler_type = ORACLE['data'].StandardScaler
+        pipeline = ORACLE['pipeline'].make_pipeline
+        prefit = np.array([[2.], [8.], [5.]])
+        center = scaler_type(with_std=False).fit(
+            pd.DataFrame(prefit, columns=['signal']),
+        ).set_transform_request(copy='column_copy')
+        scale = scaler_type(with_mean=False).fit(
+            np.column_stack((prefit, np.arange(len(prefit)))),
+        ).set_transform_request(copy='prefix_copy')
+        copy_columns = columns_type([
+            ('scaled', pipeline(
+                frozen(center), scaler_type(with_mean=False).set_fit_request(sample_weight='signal_weight'),
+            ), ['signal']),
+            ('encoded', encoder(cv=cv, smooth=1.0), ['category']),
+        ])
+        with_copy = pipeline(
+            copy_columns,
+            pipeline(
+                scaler_type().set_fit_request(sample_weight='training_weight'),
+                pipeline(frozen(scale), DA.LinearDiscriminantAnalysis(n_components=1)),
+            ),
+        )
+        metadata = dict(groups=groups, signal_weight=signal_weights, training_weight=weights)
+        with_copy.fit(train.copy(), y, **metadata, column_copy=False, prefix_copy=True)
+        copy_fit_query = with_copy.transform(query).ravel()
+        copy_training = with_copy.fit_transform(
+            train.copy(), y, **metadata, column_copy=True, prefix_copy=False,
+        ).ravel()
+
 
     expected = {
         'training': training, 'train_inference': train_inference,
@@ -608,12 +638,19 @@ def check_grouped_column_training(output):
         'weighted_labeled': weighted_labeled.to_numpy().ravel(),
         'weighted_selected_dense': weighted_training,
         'weighted_selected_table': weighted_labeled.to_numpy().ravel(),
+        'copy_fit_query': copy_fit_query, 'copy_training': copy_training,
     }
     assert results.keys() == expected.keys()
     sign = -1 if np.dot(results['training'], training) < 0 else 1
     weighted_sign = -1 if np.dot(results['weighted_training'], weighted_training) < 0 else 1
+    copy_sign = -1 if np.dot(results['copy_training'], copy_training) < 0 else 1
     for method, values in expected.items():
-        factor = 1 if method == 'weighted_mean' else weighted_sign if method.startswith('weighted_') else sign
+        if method.startswith('copy_'):
+            factor = copy_sign
+        elif method.startswith('weighted_') and method != 'weighted_mean':
+            factor = weighted_sign
+        else:
+            factor = 1 if method == 'weighted_mean' else sign
         # Allow different double-precision reduction/factorization roundoff.
         np.testing.assert_allclose(
             factor * np.asarray(results[method]), values, rtol=0, atol=1e-10, err_msg=method,
@@ -1270,7 +1307,11 @@ def main():
     grouped_training = ROOT / 'builds/tests/discriminant_analysis/grouped_training'
     check_grouped_training(subprocess.check_output([str(grouped_training)], text=True))
     grouped_columns = ROOT / 'builds/tests/discriminant_analysis/grouped_column_training'
-    check_grouped_column_training(subprocess.check_output([str(grouped_columns)], text=True))
+    grouped_column_copy = grouped_columns.with_name('grouped_column_copy_training')
+    check_grouped_column_training(
+        subprocess.check_output([str(grouped_columns)], text=True)
+        + subprocess.check_output([str(grouped_column_copy)], text=True),
+    )
     training_metadata = ROOT / 'builds/tests/discriminant_analysis/training_metadata'
     check_training_metadata(subprocess.check_output([str(training_metadata)], text=True))
     column_output = ROOT / 'builds/tests/discriminant_analysis/column_output'

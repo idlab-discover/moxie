@@ -413,6 +413,13 @@ LDA receives the scaled training features and the original class labels.
 If a numeric column branch also requests fit weights, include its alias and
 weights in the same `metadata` dictionary.
 
+When a separate training transform, such as a frozen StandardScaler, requests
+`copy`, pass its alias in a third dictionary, for example
+`copy_metadata={"scaler_copy": False}`. This works with supervised `fit` and
+dense `fit_transform`, including a frozen step inside the numeric column
+branch or a nested pipeline prefix. The borrowed training table retains its
+values.
+
 ## Native model persistence
 
 Use the experimental [Moxie archive format](../serialization.md) to save fitted

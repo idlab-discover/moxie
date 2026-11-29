@@ -104,7 +104,6 @@ remaining imports from tracking PR #10 part 5:
 | Owner | Remaining users |
 | --- | --- |
 | Cluster | K-means++ local-trial count. |
-| Linear model | Bayesian regression scores. |
 | Preprocessing | Unused scaler `log` import. |
 | SVM | libsvm probability calibration, liblinear logistic optimization, and C/nu-SVC log probabilities. One-class SVM also has an unused `log` import. |
 

@@ -343,6 +343,12 @@ def check_named_scorer[
             context + " named grid refit", tolerance)
     compare(random.predict(X).tolist(), named_prediction,
             context + " named random refit", tolerance)
+    var grid_projection: NDArray[dtype] = routed_grid.transform(X)
+    var random_projection: NDArray[dtype] = random.transform(X)
+    assert_equal(grid_projection.ndim, 1, context)
+    assert_equal(random_projection.ndim, 1, context)
+    compare(grid_projection.tolist(), named_prediction, context + " grid transform", tolerance)
+    compare(random_projection.tolist(), named_prediction, context + " random transform", tolerance)
     var search = GridSearchCV[Adapter](
         model, grid, adapter, scoring=List[Adapter.Scorer]([scorer.copy()]),
     )
@@ -362,6 +368,9 @@ def check_named_scorer[
             [refit_score, refit_score], context + " weighted refit scores", tolerance)
     compare(search.predict(X).tolist(), prediction, context + " refit", tolerance)
     compare(weighted_random.predict(X).tolist(), prediction, context + " random refit", tolerance)
+    compare(search.transform(X).tolist(), prediction, context + " weighted grid transform", tolerance)
+    compare(weighted_random.transform(X).tolist(), prediction,
+            context + " weighted random transform", tolerance)
 
 
 def check_cv_predictions[dtype: DType](

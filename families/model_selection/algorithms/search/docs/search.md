@@ -165,6 +165,11 @@ For a different input type, the adapter can implement `PredictionAdapter`
 from the validation module. Its NDArray result type must match the
 estimator's `Prediction` type, including dtype.
 
+After refit, `transform(X)` also accepts adapter-specific inputs when the
+adapter supplies transformation and returns the estimator's declared
+`Transformed` type. For example, the isotonic List adapters return the
+estimator's rank-one NDArray type.
+
 Adapters that also implement `RoutedScoringAdapter` support single-scorer
 `fit(X, y, metadata=...)` on both searches. This typed dictionary serves the
 same role as fit keywords in scikit-learn's metadata routing. The adapter
@@ -365,10 +370,12 @@ against the pinned scikit-learn search and LDA sources.
 
 Prediction, probability, log-probability, decision, transform, inverse-transform
 and sample-score methods delegate only when the wrapped estimator implements
-the corresponding capability. Delegated inputs must match the estimator's input
-type. The inverse-transform method is available conditionally, but these search
-structs do not advertise the `InverseTransformer` trait on Mojo 1.0 because that
-trait couples the inverse output to the independent scorer input type.
+the corresponding capability. Prediction and transformation can use the adapter
+as described above. The other methods require the corresponding input type
+declared by the estimator. The inverse-transform method is available
+conditionally. These search structs omit the `InverseTransformer` trait on
+Mojo 1.0 because that trait couples the inverse output to the independent
+scorer input type.
 
 `get_params(deep=True)` returns a typed `SearchParams` record with constructor
 `estimator` parameters, `space`, and `options`. `set_params(params)` replaces

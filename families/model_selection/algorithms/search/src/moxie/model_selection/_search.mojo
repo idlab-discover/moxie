@@ -41,6 +41,17 @@ trait SearchAdapter(DefaultCVAdapter, ParameterAdapter, Copyable, Deinitable):
     pass
 
 
+trait _SearchTransformAdapter(SearchAdapter):
+    """Transform adapter-native inputs using the refitted estimator."""
+
+    comptime TransformResult: Movable
+
+    def transform(
+        self, estimator: Self.Scorer.Estimator, X: Self.Scorer.Input,
+    ) raises -> Self.TransformResult:
+        ...
+
+
 trait RoutedSearchScoringAdapter(SearchAdapter, RoutedScoringAdapter):
     """Resolve named metadata for post-fit scoring independently of fitting."""
 
@@ -561,6 +572,7 @@ struct SearchParams[A: SearchAdapter, S: Copyable & Deinitable, R: SearchRefitPo
 struct _Search[A: SearchAdapter, R: SearchRefitPolicy, CV: Movable & Deinitable](Movable, Copyable where conforms_to(A.Scorer.Estimator, Copyable)):
     comptime E = Self.A.Scorer.Estimator
     comptime Prediction where conforms_to(Self.E, Predictor) = Self.E.Prediction
+    comptime Transformed where conforms_to(Self.E, TransformerMixin) = Self.E.Transformed
     comptime SplitTarget = Self.CV.Target if conforms_to(Self.CV, CrossValidator) else NoneType
     comptime Groups = Self.CV.Groups if conforms_to(Self.CV, CrossValidator) else NoneType
 
@@ -627,6 +639,18 @@ struct _Search[A: SearchAdapter, R: SearchRefitPolicy, CV: Movable & Deinitable]
                 "search prediction requires matching input types or a PredictionAdapter"
             )
             return estimator.predict(rebind[Self.E.Input](X))
+
+    def transform(
+        self, X: Self.A.Scorer.Input,
+    ) raises -> Self.Transformed where conforms_to(Self.E, TransformerMixin):
+        self.check_refit()
+        ref estimator = self.best_estimator.value()
+        comptime if Self.A.Scorer.Input == Self.E.Input:
+            return estimator.transform(rebind[Self.E.Input](X))
+        elif conforms_to(Self.A, _SearchTransformAdapter):
+            return rebind_var[Self.Transformed](self.options.adapter.transform(estimator, X))
+        else:
+            comptime assert False, "search transformation requires matching input types or a transform adapter"
 
     def check_refit_attribute(self, name: String) raises:
         if not self.best_estimator:
@@ -1266,9 +1290,7 @@ struct GridSearchCV[A: SearchAdapter, R: SearchRefitPolicy = SearchRefit[A.Value
         return self._core.best_estimator.value().decision_function(rebind[Self.E.Input](X))
 
     def transform(self, X: Self.Input) raises -> Self.Transformed where conforms_to(Self.E, TransformerMixin):
-        self._core.check_refit()
-        comptime assert Self.Input == Self.E.Input
-        return self._core.best_estimator.value().transform(rebind[Self.E.Input](X))
+        return self._core.transform(X)
 
     def score_samples(self, X: Self.Input) raises -> Self.SampleScores where conforms_to(Self.E, SampleScorer):
         self._core.check_refit()
@@ -1716,9 +1738,7 @@ struct RandomizedSearchCV[A: SearchAdapter, D: ParameterDistribution & Copyable 
         return self._core.best_estimator.value().decision_function(rebind[Self.E.Input](X))
 
     def transform(self, X: Self.Input) raises -> Self.Transformed where conforms_to(Self.E, TransformerMixin):
-        self._core.check_refit()
-        comptime assert Self.Input == Self.E.Input
-        return self._core.best_estimator.value().transform(rebind[Self.E.Input](X))
+        return self._core.transform(X)
 
     def score_samples(self, X: Self.Input) raises -> Self.SampleScores where conforms_to(Self.E, SampleScorer):
         self._core.check_refit()

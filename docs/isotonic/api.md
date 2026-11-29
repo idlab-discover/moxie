@@ -224,10 +224,9 @@ direct-call diagnostics in place of Python warning filters.
   `column_inputs=True` for one-column nested Lists. In both List modes, y
   and sample weights are flat Lists of the estimator dtype. Use the matching
   `Adapter.Scorer` type to construct an explicit scorer. After refit,
-  `search.predict(X)` accepts the adapter's input type and returns a rank-one
-  NDArray of the estimator dtype. For List output, call
-  `search.best_estimator_().predict(X)`. For List transforms, call
-  `search.best_estimator_().transform(X)`.
+  `search.predict(X)` and `search.transform(X)` accept the adapter's input
+  type and return a rank-one NDArray of the estimator dtype. For List
+  results, call `predict(X)` or `transform(X)` on `search.best_estimator_()`.
 - `cross_val_predict[IsotonicCVAdapter[]](model, X, y, IsotonicCVAdapter())`
   returns one held-out prediction per sample in the original row order.
   It returns a rank-one NDArray of the estimator dtype for both dense

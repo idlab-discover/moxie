@@ -6,6 +6,7 @@ from std.collections import Set
 from std.io import FileHandle
 
 from moxie.feature_extraction._iso8859 import iso8859_extensions
+from moxie.feature_extraction._gbk import chinese_byte_tables
 from moxie.feature_extraction._shift_jis import japanese_byte_tables
 from moxie.feature_extraction._stop_words import ENGLISH_STOP_WORDS
 from moxie.feature_extraction._unicode_data import (
@@ -1591,38 +1592,59 @@ def decode_bytes(bytes: Span[UInt8, _], encoding: String, errors: String) raises
         var japanese = japanese_byte_tables(codec)
         if japanese:
             var tables = japanese.value()
-            return _decode_japanese(bytes, encoding, errors, tables[0], tables[1])
+            return _decode_double_byte[True](
+                bytes, encoding, errors, tables[1], single_bytes=tables[0],
+            )
+        var chinese = chinese_byte_tables(codec)
+        if chinese:
+            var tables = chinese.value()
+            return _decode_double_byte[False](
+                bytes, encoding, errors, tables[0], first_lead=tables[1], first_trail=tables[2],
+            )
         raise Error(
             "NotImplementedError: text decoding supports UTF-8, UTF-8-SIG,"
             " UTF-16, UTF-32, ASCII, ISO-8859 parts 1–11 and 13–16,"
-            " Windows-1250 through Windows-1258, Shift_JIS and CP932"
+            " Windows-1250 through Windows-1258, Shift_JIS, CP932, GBK and GB2312"
         )
     return _decode_utf8(bytes, encoding, errors, ascii_only)
 
 
-def _decode_japanese(
+def _decode_double_byte[japanese: Bool](
     bytes: Span[UInt8, _],
     encoding: String,
     errors: String,
-    single_bytes: StaticString,
     byte_pairs: StaticString,
+    *,
+    single_bytes: StaticString = "",
+    first_lead: Int = 0x81,
+    first_trail: Int = 0x40,
 ) raises -> String:
     var singles = single_bytes.as_bytes()
     var pairs = byte_pairs.as_bytes()
+    comptime last_trail = 0xFC if japanese else 0xFE
+    var row_width = last_trail - first_trail + 1
+    var row_count = len(pairs) // (4 * row_width)
     var output = List[UInt8](capacity=len(bytes))
     var offset = 0
     while offset < len(bytes):
         var first = Int(bytes[offset])
-        var codepoint = _read_codepoint[4](singles, first)
+        var codepoint: Int
+        comptime if japanese:
+            codepoint = _read_codepoint[4](singles, first)
+        else:
+            codepoint = first if first < 0x80 else 0xFFFE
         var width = 1
         if codepoint == 0xFFFE:
             codepoint = 0xFFFF
             if offset + 1 < len(bytes):
                 var trail = Int(bytes[offset + 1])
-                if 0x40 <= trail <= 0xFC:
-                    var row = first - 0x81 if first < 0xE0 else first - 0xE0 + 31
-                    var column = trail - 0x40
-                    codepoint = _read_codepoint[4](pairs, row * 189 + column)
+                var row = first - first_lead
+                comptime if japanese:
+                    # Shift_JIS and CP932 skip the lead bytes 0xA0–0xDF.
+                    if first >= 0xE0:
+                        row -= 0xE0 - 0xA0
+                if 0 <= row < row_count and first_trail <= trail <= last_trail:
+                    codepoint = _read_codepoint[4](pairs, row * row_width + trail - first_trail)
                     if codepoint != 0xFFFF:
                         width = 2
         if codepoint == 0xFFFF:

@@ -73,18 +73,16 @@ def decoding_corpus(reference, codec):
     return corpus, checks
 
 
-def check_decoding(reference):
+def check_double_byte_decoding(reference, codecs, sample, stem):
     cases = ["def check_dialects() raises:"]
     checks = 0
-    for codec in ("shift_jis", "cp932"):
+    for codec in codecs:
         corpus, comparisons = decoding_corpus(reference, codec)
         path = BUILD / f"{codec}-oracle.bin"
         path.write_bytes(corpus)
         cases.append(f"    check_corpus({count.literal(codec)}, {count.literal(str(path))}, {len(corpus)})")
         checks += comparisons
 
-        # Differences between standard and Windows punctuation, kana, and extensions.
-        sample = b"\x81\x60\x81\x61\xb6\x87\x40\xf0\x40\xa0\xff"
         names = [key.upper() for key, value in aliases.items() if value == codec]
         names.append(codec.upper().replace("_", "-"))
         expected = reference(encoding=codec, decode_error="replace").decode(sample).encode()
@@ -94,12 +92,17 @@ def check_decoding(reference):
             )
         checks += len(names)
     validate(
-        "shift_jis_decoding",
+        f"{stem}_decoding",
         [count.HEADER, count.DECODING_CHECKS, CORPUS_CHECK, "\n".join(cases)],
         ["check_dialects"],
     )
-    print(f"PASS: {checks} Shift_JIS and CP932 decode comparisons against sklearn {REVISION}, "
+    print(f"PASS: {checks} decode comparisons for {', '.join(codecs)} against sklearn {REVISION}, "
           "including every single byte, every byte pair, seeded sequences and codec aliases", flush=True)
+
+
+def check_decoding(reference):
+    sample = b"\x81\x60\x81\x61\xb6\x87\x40\xf0\x40\xa0\xff"
+    check_double_byte_decoding(reference, ("shift_jis", "cp932"), sample, "shift_jis")
 
 
 def vectorizer_inputs():

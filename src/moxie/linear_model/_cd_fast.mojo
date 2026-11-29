@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """Dense elastic-net residual updates and Gap Safe screening."""
 from numojo import NDArray, Shape, zeros
-from std.math import sqrt, max, isfinite, copysign
+from numojo.routines.manipulation import transpose
+from std.math import sqrt, max, isfinite, copysign, hypot
 from moxie._random import our_rand_r
 from moxie.linear_model._contracts import validate_xy
 from moxie.linear_model._linear_base import check_finite, compact_vector
@@ -384,3 +385,216 @@ def coordinate_descent_gram[dtype: DType](
     if not isfinite(gap):
         raise Error("ValueError: Gram coordinate descent produced a nonfinite dual gap")
     return CoordinateResult[dtype](coef^, Float64(gap), max_iter, False)
+
+
+@fieldwise_init
+struct _MultiTaskResult(TrivialRegisterPassable):
+    var dual_gap: Float64
+    var iterations: Int
+    var converged: Bool
+    var threshold: Float64
+
+
+struct _MultiTaskDesign[dtype: DType](Movable):
+    var columns: NDArray[Self.dtype]
+    var target: NDArray[Self.dtype]
+    var norms: NDArray[Self.dtype]
+    var samples: Int
+    var features: Int
+    var tasks: Int
+
+    def __init__(out self, X: NDArray[Self.dtype], y: NDArray[Self.dtype]) raises:
+        self.columns = transpose(X)
+        self.target = transpose(y)
+        self.samples = X.shape[0]
+        self.features = X.shape[1]
+        self.tasks = y.shape[1]
+        self.norms = zeros[Self.dtype](Shape(self.features))
+        for feature in range(self.features):
+            var norm = Scalar[Self.dtype](0)
+            for row in range(self.samples):
+                var value = self.columns.unsafe_get(feature * self.samples + row)
+                norm += value * value
+            if not isfinite(norm):
+                raise Error("ValueError: multi-task feature norm exceeds the selected dtype range")
+            self.norms.unsafe_set(feature, norm)
+
+    def _correlation(
+        self, residual: NDArray[Self.dtype], feature: Int, task: Int
+    ) -> Scalar[Self.dtype]:
+        var product = Scalar[Self.dtype](0)
+        for row in range(self.samples):
+            product += self.columns.unsafe_get(feature * self.samples + row) * residual.unsafe_get(
+                task * self.samples + row
+            )
+        return product
+
+    def max_correlation(self, cross: Optional[NDArray[Self.dtype]]) raises -> Float64:
+        var largest = Float64(0)
+        for feature in range(self.features):
+            var norm = Float64(0)
+            for task in range(self.tasks):
+                var value: Scalar[Self.dtype]
+                if cross:
+                    ref product = cross.value()
+                    value = product.unsafe_get(
+                        feature * Int(product.strides[0]) + task * Int(product.strides[1])
+                    )
+                else:
+                    value = self._correlation(self.target, feature, task)
+                norm = hypot(norm, Float64(value))
+            if not isfinite(norm):
+                return norm
+            largest = max(largest, norm)
+        return largest
+
+    def _add_to_residual(
+        self, mut residual: NDArray[Self.dtype], feature: Int, task: Int,
+        delta: Scalar[Self.dtype],
+    ):
+        if delta != 0:
+            for row in range(self.samples):
+                var index = task * self.samples + row
+                residual.unsafe_set(
+                    index,
+                    residual.unsafe_get(index)
+                    + delta * self.columns.unsafe_get(feature * self.samples + row),
+                )
+
+    def _gap(
+        self, coef: NDArray[Self.dtype], residual: NDArray[Self.dtype],
+        alpha: Scalar[Self.dtype], beta: Scalar[Self.dtype], roundoff: Bool,
+        mut group_norms: NDArray[Self.dtype],
+    ) -> Tuple[Scalar[Self.dtype], Scalar[Self.dtype]]:
+        var residual_squared = Scalar[Self.dtype](0)
+        var residual_target = Scalar[Self.dtype](0)
+        for index in range(self.target.size):
+            var value = residual.unsafe_get(index)
+            residual_squared += value * value
+            residual_target += value * self.target.unsafe_get(index)
+
+        var coef_squared = Scalar[Self.dtype](0)
+        var coef_group_sum = Scalar[Self.dtype](0)
+        var dual_norm = Scalar[Self.dtype](0)
+        for feature in range(self.features):
+            var coef_norm = Float64(0)
+            var correlation_norm = Float64(0)
+            for task in range(self.tasks):
+                var value = coef.unsafe_get(task * self.features + feature)
+                var correlation = self._correlation(residual, feature, task)
+                if beta > 0:
+                    coef_squared += value * value
+                if alpha == 0:
+                    dual_norm += correlation * correlation
+                else:
+                    coef_norm = hypot(coef_norm, Float64(value))
+                    correlation_norm = hypot(correlation_norm, Float64(correlation - beta * value))
+            if alpha > 0:
+                coef_group_sum += Scalar[Self.dtype](coef_norm)
+                dual_norm = max(dual_norm, Scalar[Self.dtype](correlation_norm))
+                group_norms.unsafe_set(feature, Scalar[Self.dtype](correlation_norm))
+        return (
+            _dual_gap(
+                residual_squared, residual_target, coef_squared, coef_group_sum,
+                dual_norm, alpha, beta, roundoff,
+            ),
+            dual_norm,
+        )
+
+    def _screen(
+        self, active: List[Int], correlations: NDArray[Self.dtype],
+        alpha: Scalar[Self.dtype], beta: Scalar[Self.dtype],
+        gap: Scalar[Self.dtype], dual_norm: Scalar[Self.dtype],
+        mut coef: NDArray[Self.dtype], mut residual: NDArray[Self.dtype],
+    ) -> List[Int]:
+        var retained = List[Int](capacity=len(active))
+        var radius = sqrt(max(Scalar[Self.dtype](0), 2 * gap)) / alpha
+        var normalization = max(alpha, dual_norm)
+        for feature in active:
+            var norm = self.norms.unsafe_get(feature)
+            if norm > 0:
+                var theta = correlations.unsafe_get(feature) / normalization
+                var distance = (1 - theta) / sqrt(norm + beta)
+                if distance <= radius:
+                    retained.append(feature)
+                    continue
+            for task in range(self.tasks):
+                var index = task * self.features + feature
+                self._add_to_residual(residual, feature, task, coef.unsafe_get(index))
+                coef.unsafe_set(index, 0)
+        return retained^
+
+    def solve(
+        self, mut coef: NDArray[Self.dtype], alpha: Scalar[Self.dtype],
+        beta: Scalar[Self.dtype], max_iter: Int, tol: Scalar[Self.dtype],
+        random_seed: Optional[UInt32], *, early_stopping: Bool = True,
+    ) raises -> _MultiTaskResult:
+        var residual = self.target.copy()
+        var group_norms = zeros[Self.dtype](Shape(self.features))
+        var correlations = zeros[Self.dtype](Shape(self.tasks))
+        var active = List[Int](capacity=self.features)
+        var target_squared = Scalar[Self.dtype](0)
+        for row in range(self.target.size):
+            var value = self.target.unsafe_get(row)
+            target_squared += value * value
+        var threshold = tol * target_squared
+        if not isfinite(threshold) or not isfinite(alpha) or not isfinite(beta):
+            raise Error("ValueError: multi-task objective exceeds the selected dtype range")
+
+        for feature in range(self.features):
+            active.append(feature)
+            for task in range(self.tasks):
+                var coefficient = coef.unsafe_get(task * self.features + feature)
+                self._add_to_residual(residual, feature, task, -coefficient)
+        var gap, dual_norm = self._gap(coef, residual, alpha, beta, False, group_norms)
+        var iterations = 0
+        var random = Bool(random_seed)
+        var state = random_seed.or_else(UInt32(0))
+        if early_stopping and gap <= threshold:
+            if not isfinite(gap):
+                raise Error("ValueError: multi-task coordinate descent produced a nonfinite dual gap")
+            return _MultiTaskResult(Float64(gap), 0, True, Float64(threshold))
+        if alpha > 0:
+            active = self._screen(active, group_norms, alpha, beta, gap, dual_norm, coef, residual)
+        for iteration in range(max_iter):
+            var largest = Scalar[Self.dtype](0)
+            var change = Scalar[Self.dtype](0)
+            for position in range(len(active)):
+                var feature = active[Int(our_rand_r(state)) % len(active) if random else position]
+                var norm = self.norms.unsafe_get(feature)
+                if norm == 0:
+                    continue
+                var group_norm = Float64(0)
+                for task in range(self.tasks):
+                    var old = coef.unsafe_get(task * self.features + feature)
+                    var correlation = self._correlation(residual, feature, task) + norm * old
+                    correlations.unsafe_set(task, correlation)
+                    group_norm = hypot(group_norm, Float64(correlation))
+                var scale = Scalar[Self.dtype](0)
+                if group_norm > Float64(alpha):
+                    scale = Scalar[Self.dtype](1 - Float64(alpha) / group_norm) / (norm + beta)
+                for task in range(self.tasks):
+                    var index = task * self.features + feature
+                    var value = correlations.unsafe_get(task) * scale
+                    var delta = coef.unsafe_get(index) - value
+                    coef.unsafe_set(index, value)
+                    self._add_to_residual(residual, feature, task, delta)
+                    change = max(change, abs(delta))
+                    largest = max(largest, abs(value))
+
+            iterations = iteration + 1
+            if (
+                largest == 0 or change / largest <= tol
+                or iterations == max_iter or len(active) <= 1
+            ):
+                gap, dual_norm = self._gap(coef, residual, alpha, beta, True, group_norms)
+                if gap <= threshold:
+                    break
+                if alpha > 0:
+                    active = self._screen(
+                        active, group_norms, alpha, beta, gap, dual_norm, coef, residual,
+                    )
+        check_finite(coef, "coef", "multi-task coordinate descent")
+        if not isfinite(gap):
+            raise Error("ValueError: multi-task coordinate descent produced a nonfinite dual gap")
+        return _MultiTaskResult(Float64(gap), iterations, gap <= threshold, Float64(threshold))

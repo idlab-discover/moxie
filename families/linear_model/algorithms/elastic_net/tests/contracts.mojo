@@ -272,8 +272,8 @@ def path_contracts[dtype: DType]() raises:
         _ = lasso_path(X, y, alphas=invalid.view())
     with assert_raises(contains="eps and n_alphas"):
         _ = lasso_path(X, y, n_alphas=0)
-    with assert_raises(contains="vector y"):
-        _ = enet_path(X, y.reshape(Shape(5, 1)))
+    with assert_raises(contains="positive=True requires a vector target"):
+        _ = enet_path(X, y.reshape(Shape(5, 1)), positive=True)
     with assert_raises(contains="sample counts"):
         _ = enet_path(X, zeros[dtype](Shape(3)))
     with assert_raises(contains="n_features"):

@@ -14,9 +14,9 @@ from the assembled package.
 | --- | --- |
 | LinearRegression | Dense least squares and nonnegative least squares; see least_squares scope and parity suite |
 | Ridge, RidgeClassifier, ridge_regression | Dense direct, iterative and positive solvers, including SAG/SAGA |
-| ElasticNet, Lasso | Cyclic and random residual and Gram fitting, including supplied Gram matrices, and single-target `path` static methods. `sparse_coef_` is a sparse deferral |
-| enet_path, lasso_path | [Single-target coordinate paths](../algorithms/elastic_net/docs/api.md#single-target-regularization-paths). Residual and Gram solvers are supported. Multi-task paths remain open. |
-| MultiTaskElasticNet, MultiTaskLasso | [Dense multi-task coordinate regression](../algorithms/multitask/docs/api.md) with cyclic or seeded random block updates |
+| ElasticNet, Lasso | Cyclic and random residual and Gram fitting, including supplied Gram matrices. Static `path` methods accept vector and matrix targets. `sparse_coef_` is a sparse deferral |
+| enet_path, lasso_path | [Dense coordinate paths](../algorithms/elastic_net/docs/api.md#regularization-paths) use residual and Gram solvers for vectors and block residual updates for matrices. |
+| MultiTaskElasticNet, MultiTaskLasso | [Dense multi-task coordinate regression and paths](../algorithms/multitask/docs/api.md) with cyclic or seeded random block updates |
 | RidgeCV | [Dense leave-one-out and explicit fold selection](../algorithms/ridge_cv/docs/api.md), with eigen and SVD leave-one-out modes, weights, per-target leave-one-out alphas and named or callable regression scorers in both modes. |
 | RidgeClassifierCV | [Dense leave-one-out and explicit fold selection](../algorithms/ridge_cv/docs/api.md#ridgeclassifiercv), with class and sample weighting, negative squared-error leave-one-out selection by default and compatible named or callable scorers in both modes. |
 | ElasticNetCV, LassoCV, MultiTaskElasticNetCV, MultiTaskLassoCV | Missing |

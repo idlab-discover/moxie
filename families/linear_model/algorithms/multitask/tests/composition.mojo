@@ -1,7 +1,7 @@
 from std.testing import assert_almost_equal, assert_equal, assert_false
 
 from moxie.base import clone
-from moxie.linear_model import MultiTaskElasticNet, MultiTaskLasso
+from moxie.linear_model import MultiTaskElasticNet, MultiTaskLasso, lasso_path
 from moxie.pipeline import make_pipeline
 from moxie.preprocessing import StandardScaler
 from numojo import Shape, zeros
@@ -24,8 +24,18 @@ def check[dtype: DType]() raises:
     assert_almost_equal(lasso.score(X, y), 1.0, atol=1e-8)
     assert_false(clone(lasso).__sklearn_is_fitted__())
 
+    var scaler = StandardScaler[dtype]()
+    var scaled = scaler.fit(X).transform(X)
+    var grid = zeros[DType.float64](Shape(1))
+    grid.unsafe_set(0, 0.25)
+    var path = lasso_path(scaled, y, alphas=grid^)
+    var direct = MultiTaskLasso[dtype](alpha=0.25, fit_intercept=False)
+    _ = direct.fit(scaled, y)
+    for i in range(direct.coef_.size):
+        assert_equal(path.coefs.unsafe_get(i), direct.coef_.unsafe_get(i))
+
 
 def main() raises:
     check[DType.float32]()
     check[DType.float64]()
-    print("PASS: StandardScaler pipelines with both multi-task estimators and dtypes")
+    print("PASS: StandardScaler with multi-task estimators and paths in both dtypes")

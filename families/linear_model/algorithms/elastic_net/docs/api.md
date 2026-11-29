@@ -72,22 +72,22 @@ uses the residual solver otherwise. This fallback is silent in Mojo. When a
 supplied matrix is used, the estimator checks shape, finiteness and one
 design entry using the pinned reference tolerances.
 
-## Single-target regularization paths
+## Regularization paths
 
 Import `enet_path` and `lasso_path` from `moxie.linear_model`, or call
 `ElasticNet[dtype].path` and `Lasso[dtype].path`. The path takes a dense
-Float32 or Float64 feature matrix and a same-dtype target vector. It uses the
-data as supplied. Center the inputs first when a fit with an intercept is
+Float32 or Float64 feature matrix and a same-dtype vector or matrix target.
+It uses the data as supplied. Center the inputs first when a fit with an intercept is
 required. Each solver starts an alpha from the preceding solution.
 The default selection is cyclic. For random selection, the path uses one
 MT19937 stream and takes a fresh solver seed at each alpha, including points
-that converge without a sweep. Optional `coef_init` is a same-dtype vector
-with one entry per feature. Pass a view (for example, `coef_init=initial.view()`)
+that converge without a sweep. Vector targets take a same-dtype `coef_init`
+vector with one entry per feature. Pass a view (for example, `coef_init=initial.view()`)
 to supply an optional array while retaining the original handle. The path
 preserves caller inputs. The residual solver packs the feature matrix by
 column once and reuses that buffer for the full path.
 
-The default `precompute=False` retains Moxie's residual path behavior.
+For vector targets, the default `precompute=False` selects the residual solver.
 Set `precompute=True` to compute `X.T @ X` once for the whole path.
 Set `precompute=None` for scikit-learn's `"auto"` selection, which uses
 the Gram solver when there are more samples than features.
@@ -108,12 +108,15 @@ the generated grid. For a reusable grid, pass `alphas=grid.view()`. Explicit alp
 retained. Set `l1_ratio=0` with an explicit grid to compute a pure L2 path. The
 default ratio is 0.5 for `enet_path` and 1 for `lasso_path`.
 
-The native `CoordinatePathResult[dtype]` always contains `alphas` (Float64,
-`(n_alphas,)`), `coefs` (input dtype, `(n_features, n_alphas)`) and
-`dual_gaps` (Float64, `(n_alphas,)`). `n_iters` is an
+The native `CoordinatePathResult[dtype]` always contains `alphas` and
+`dual_gaps` (Float64, `(n_alphas,)`), and `coefs` (input dtype).
+The coefficient shape is `(n_features, n_alphas)` for vector targets and
+`(n_tasks, n_features, n_alphas)` for matrix targets. `n_iters` is an
 `Optional[List[Int]]` populated by `return_n_iter=True`. Set
 `early_stopping=False` to perform a sweep even when the initial coefficients
 meet the gap criterion. Each gap uses the average-loss scale of the public
 objective.
 
-The native path always validates inputs. Dense multi-task paths remain open.
+The native path always validates inputs. See the
+[matrix path contract](../../multitask/docs/api.md#matrix-target-paths) for
+group shrinkage and multi-task options.

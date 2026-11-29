@@ -1,7 +1,7 @@
-from std.testing import assert_almost_equal, assert_equal, assert_false, assert_true
+from std.testing import assert_almost_equal, assert_equal, assert_false, assert_raises, assert_true
 
 from moxie.base import clone
-from moxie.linear_model import MultiTaskElasticNet, MultiTaskLasso
+from moxie.linear_model import MultiTaskElasticNet, MultiTaskLasso, enet_path, lasso_path
 from numojo import NDArrayStrides, Shape, zeros
 
 
@@ -121,8 +121,58 @@ def main() raises:
     check[DType.float64]()
     check_group_update[DType.float32](1e10)
     check_group_update[DType.float64](1e100)
+    check_paths[DType.float32]()
+    check_paths[DType.float64]()
     var default_elastic_net = MultiTaskElasticNet()
     var default_lasso = MultiTaskLasso()
     assert_equal(default_elastic_net.get_params().l1_ratio, 0.5)
     assert_equal(default_lasso.get_params().alpha, 1.0)
-    print("PASS: multi-task elastic net and Lasso dense contracts in Float32 and Float64")
+    print("PASS: multi-task estimators and paths in Float32 and Float64")
+
+
+def check_paths[dtype: DType]() raises:
+    var X = zeros[dtype](Shape(2, 1))
+    X.unsafe_set(0, -1)
+    X.unsafe_set(1, 1)
+    var y = zeros[dtype](Shape(2, 2))
+    y.unsafe_set(0, -3)
+    y.unsafe_set(1, -4)
+    y.unsafe_set(2, 3)
+    y.unsafe_set(3, 4)
+    var path = MultiTaskLasso[dtype].path(
+        X, y, l1_ratio=1, n_alphas=2, eps=0.4, return_n_iter=True,
+    )
+    assert_equal(path.coefs.ndim, 3)
+    assert_equal(path.coefs.shape[0], 2)
+    assert_equal(path.coefs.shape[1], 1)
+    assert_equal(path.coefs.shape[2], 2)
+    assert_equal(path.alphas.unsafe_get(0), 5.0)
+    assert_equal(path.alphas.unsafe_get(1), 2.0)
+    assert_equal(path.coefs.unsafe_get(0), Scalar[dtype](0))
+    assert_equal(path.coefs.unsafe_get(2), Scalar[dtype](0))
+    assert_almost_equal(Float64(path.coefs.unsafe_get(1)), 1.8, atol=1e-6)
+    assert_almost_equal(Float64(path.coefs.unsafe_get(3)), 2.4, atol=1e-6)
+    assert_equal(path.n_iters.value()[0], 0)
+    assert_equal(path.n_iters.value()[1], 1)
+
+    var reverse_X = X.view_with_layout(Shape(2, 1), strides=NDArrayStrides(-1, 1), offset=1)
+    var reverse_y = y.view_with_layout(Shape(2, 2), strides=NDArrayStrides(-2, 1), offset=2)
+    var reversed = lasso_path(reverse_X, reverse_y, alphas=path.alphas.view())
+    assert_false(Bool(reversed.n_iters))
+    for i in range(path.coefs.size):
+        assert_equal(reversed.coefs.unsafe_get(i), path.coefs.unsafe_get(i))
+
+    var forced = MultiTaskElasticNet[dtype].path(
+        X, y, n_alphas=1, early_stopping=False, return_n_iter=True,
+    )
+    assert_equal(forced.n_iters.value()[0], 1)
+    var initial = zeros[dtype](Shape(2, 1))
+    initial.unsafe_set(0, 3)
+    _ = enet_path(X, y, coef_init=initial.view(), alphas=path.alphas.view())
+    assert_equal(initial.unsafe_get(0), Scalar[dtype](3))
+    with assert_raises():
+        _ = enet_path(X, y, positive=True)
+    with assert_raises():
+        _ = enet_path(X, y, coef_init=zeros[dtype](Shape(1)))
+    with assert_raises():
+        _ = enet_path(X, y, Xy=zeros[dtype](Shape(2, 1)))

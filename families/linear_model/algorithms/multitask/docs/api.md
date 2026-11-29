@@ -49,8 +49,34 @@ require compile-time vector lengths. Tensor `axpy` returns a new vector.
 Fused residual updates and correlations use runtime sample counts and operate
 over existing compact storage without allocating in the update loop.
 
-Multi-task regularization paths and CV remain open in the tracking issue.
+Multi-task CV remains open in the tracking issue.
 Sparse input follows the existing family-wide sparse deferral.
+
+## Matrix target paths
+
+Call `enet_path(X, y, l1_ratio=0.6)` or `lasso_path(X, y)` with a target
+matrix of shape `(n_samples, n_tasks)`. Both estimator `path` methods use
+the `enet_path` signature and default ratio of 0.5, matching their inherited
+scikit-learn method. Pass `l1_ratio=1` to either method for a Lasso path.
+Each alpha uses the preceding coefficient matrix as its initial value.
+An optional same-dtype `coef_init` matrix has shape `(n_tasks, n_features)`.
+Paths borrow inputs and preserve the supplied initial coefficients. A target
+matrix with one column retains the task axis in the result.
+
+The automatic grid starts at the largest Euclidean norm of a feature's
+correlations across tasks, divided by `n_samples * l1_ratio`. The path
+streams those correlations over the same packed columns used by the solver.
+Use an explicit grid for `l1_ratio=0`. Positive constraints require a vector
+target. Matrix targets always use block residual updates. With Gram
+precomputation enabled, an optional `Xy` matrix of shape
+`(n_features, n_tasks)` supplies correlations for the automatic grid.
+Moxie checks a supplied Gram matrix and skips computing a Gram matrix from
+scratch for the block solver. It rebuilds residuals from the carried
+coefficients at each alpha. The pinned reference carries residuals in place,
+which can affect rounding and the exact stopping sweep.
+
+The [path result and common options](../../elastic_net/docs/api.md#regularization-paths)
+describe coefficient axes, sorting, RNG and iteration reporting.
 
 ## Focused checks
 
@@ -62,6 +88,10 @@ check. Dense calculations never read its contents. The suite uses absolute and r
 `3e-5` for Float32 and `2e-10` for Float64 to account for
 backend reduction order. Short capped runs and zero-sweep fits also compare
 iteration counts.
+Path fixtures also compare Float64 alpha arrays, dtype-preserving
+coefficients, and normalized gaps using those tolerances. They cover
+automatic and explicit grids, duplicate candidates, supplied correlations,
+seeded sweeps, early stopping, and one-column target matrices.
 
 ```sh
 python families/linear_model/tools/check.py multitask-test

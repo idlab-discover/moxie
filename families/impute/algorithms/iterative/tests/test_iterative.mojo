@@ -2,7 +2,7 @@ import numojo as nm
 from std.math import abs, isnan
 from std.testing import assert_equal, assert_false, assert_raises, assert_true
 from moxie import clone
-from moxie._random import check_random_state, seed_global_random_state
+from moxie._random import RandomState, check_random_state, seed_global_random_state
 from moxie.impute import IterativeBound, IterativeImputer
 from moxie.impute._plumbing import MissingValue
 from moxie.linear_model import BayesianRidge
@@ -98,9 +98,45 @@ def check_posterior() raises:
     assert_equal(shared_snapshot.next_uint32(), expected_word)
 
 
+def check_initial_random_snapshot() raises:
+    var X = nm.ones[DType.float64](nm.Shape(2, 2))
+    var source = RandomState(19)
+    _ = source.standard_normal()
+    var position = source.state_position()
+    var expected = source.copy()
+    var model = IterativeImputer(max_iter=0, random_state_snapshot=source.copy())
+    assert_equal(source.state_position(), position)
+    _ = source.next_uint32()
+    _ = model.fit(X)
+    var fitted = model.get_random_state()
+    assert_equal(fitted.state_position(), position)
+    assert_equal(fitted.standard_normal(), expected.standard_normal())
+    assert_equal(fitted.next_uint32(), expected.next_uint32())
+
+    var fresh = clone(model)
+    assert_false(fresh.__sklearn_is_fitted__())
+    _ = fresh.fit(X)
+    assert_equal(fresh.get_random_state().state_position(), position)
+    var params = model.get_params()
+    _ = params.random_state_snapshot.value().next_uint32()
+    assert_equal(model.get_params().random_state_snapshot.value().state_position(), position)
+    _ = model.set_params(random_state_snapshot=Optional(source.copy())).fit(X)
+    assert_equal(model.get_random_state().state_position(), source.state_position())
+    with assert_raises(contains="specify only one"):
+        _ = model.set_params(random_state=Optional[Int](0))
+    assert_equal(model.get_random_state().state_position(), source.state_position())
+    with assert_raises(contains="specify only one"):
+        _ = IterativeImputer(random_state=0, random_state_snapshot=source.copy())
+    params.random_state_snapshot = None
+    params.random_state = 0
+    _ = model.set_params(params).fit(X)
+    assert_equal(model.get_random_state().state_position(), 624)
+
+
 def main() raises:
     check_integer_input()
     check_posterior()
+    check_initial_random_snapshot()
     var missing = Float64("nan")
     var X = nm.zeros[DType.float64](nm.Shape(4, 2))
     for i in range(4):

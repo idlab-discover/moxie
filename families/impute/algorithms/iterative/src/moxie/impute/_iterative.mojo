@@ -119,7 +119,6 @@ def _truncated_draw(
     return min(max(mean + deviation * z, lower), upper)
 
 
-@fieldwise_init
 struct IterativeParams[dtype: DType, R: IterativeRegressor](Copyable, Movable):
     var estimator: Optional[Self.R]
     var missing_values: MissingValue[Self.dtype]
@@ -137,6 +136,34 @@ struct IterativeParams[dtype: DType, R: IterativeRegressor](Copyable, Movable):
     var random_state: Optional[Int]
     var add_indicator: Bool
     var keep_empty_features: Bool
+    var random_state_snapshot: Optional[RandomState]
+
+    def __init__(
+        out self, var estimator: Optional[Self.R], var missing_values: MissingValue[Self.dtype],
+        sample_posterior: Bool, max_iter: Int, tol: Float64, n_nearest_features: Optional[Int],
+        var initial_strategy: String, fill_value: Optional[SIMD[Self.dtype, 1]],
+        var imputation_order: String, skip_complete: Bool, var min_value: IterativeBound,
+        var max_value: IterativeBound, verbose: Int, random_state: Optional[Int],
+        add_indicator: Bool, keep_empty_features: Bool,
+        var random_state_snapshot: Optional[RandomState] = None,
+    ):
+        self.estimator = estimator^
+        self.missing_values = missing_values^
+        self.sample_posterior = sample_posterior
+        self.max_iter = max_iter
+        self.tol = tol
+        self.n_nearest_features = n_nearest_features
+        self.initial_strategy = initial_strategy^
+        self.fill_value = fill_value
+        self.imputation_order = imputation_order^
+        self.skip_complete = skip_complete
+        self.min_value = min_value^
+        self.max_value = max_value^
+        self.verbose = verbose
+        self.random_state = random_state
+        self.add_indicator = add_indicator
+        self.keep_empty_features = keep_empty_features
+        self.random_state_snapshot = random_state_snapshot^
 
 
 @fieldwise_init
@@ -335,12 +362,13 @@ struct IterativeImputer[
         random_state: Optional[Int] = None,
         add_indicator: Bool = False,
         keep_empty_features: Bool = False,
+        var random_state_snapshot: Optional[RandomState] = None,
     ) raises:
         self = Self(Self.Params(
             estimator.copy(), missing_values.copy(), sample_posterior, max_iter, tol,
             n_nearest_features, initial_strategy, fill_value, imputation_order,
             skip_complete, min_value.copy(), max_value.copy(), verbose, random_state,
-            add_indicator, keep_empty_features,
+            add_indicator, keep_empty_features, random_state_snapshot^,
         ))
 
     def __init__(out self, var params: Self.Params) raises:
@@ -350,6 +378,8 @@ struct IterativeImputer[
             and Self.R.Target == Self.Target
             and Self.R.Prediction == Self.Input
         ), "regressor must use matching dense arrays"
+        if params.random_state and params.random_state_snapshot:
+            raise Error("ValueError: specify only one of random_state and random_state_snapshot")
         self.initial_imputer_ = SimpleImputer[Self.dtype](
             missing_values=params.missing_values, strategy=params.initial_strategy,
             fill_value=params.fill_value,
@@ -400,6 +430,7 @@ struct IterativeImputer[
         random_state: Optional[Optional[Int]] = None,
         add_indicator: Optional[Bool] = None,
         keep_empty_features: Optional[Bool] = None,
+        random_state_snapshot: Optional[Optional[RandomState]] = None,
     ) raises -> ref[self] Self:
         var params = self.get_params()
         if estimator:
@@ -430,6 +461,8 @@ struct IterativeImputer[
             params.verbose = verbose.value()
         if random_state:
             params.random_state = random_state.value()
+        if random_state_snapshot:
+            params.random_state_snapshot = random_state_snapshot.value().copy()
         if add_indicator:
             params.add_indicator = add_indicator.value()
         if keep_empty_features:
@@ -448,12 +481,12 @@ struct IterativeImputer[
         """Return an independent snapshot of the fitted generator's current state."""
         if not self.__sklearn_is_fitted__():
             raise Error("NotFittedError: IterativeImputer")
-        if not self._params.random_state:
-            var stream = check_random_state()
-            return stream[].copy()
-        if self._posterior_stream:
-            return self._posterior_stream.value().snapshot()
-        return self.random_state_.value().copy()
+        if self._params.random_state or self._params.random_state_snapshot:
+            if self._posterior_stream:
+                return self._posterior_stream.value().snapshot()
+            return self.random_state_.value().copy()
+        var stream = check_random_state()
+        return stream[].copy()
 
     def _validate_params(self) raises:
         comptime if Self.R != BayesianRidge[Self.dtype] and not conforms_to(
@@ -847,11 +880,13 @@ struct IterativeImputer[
         var filled = next.initial_imputer_.transform(X)
         var mask = next._initial_mask(original_mask)
         var rng: Optional[RandomState] = None
-        if self._params.random_state:
+        if self._params.random_state or self._params.random_state_snapshot:
             if self._posterior_stream:
                 rng = self._posterior_stream.value().snapshot()
             elif self.random_state_:
                 rng = self.random_state_.value().copy()
+            elif self._params.random_state_snapshot:
+                rng = self._params.random_state_snapshot.copy()
             else:
                 rng = RandomState(self._params.random_state.value())
         # Lease the default stream only around draws, so an inner estimator

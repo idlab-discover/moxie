@@ -151,6 +151,29 @@ def compare(driver):
     zero_weight[0] = 0
     add('loo-zero-weight-r2', X, y, scoring='r2', weights=zero_weight, reject=True)
 
+    def custom_score(estimator, X, y, sample_weight=None):
+        predictions = estimator.predict(X)
+        return 0.25 + 0.01 * float(X.flat[0]) + 0.05 * y.ndim - regression.mean_absolute_error(
+            y, predictions, sample_weight=sample_weight,
+        )
+
+    add('callable-loo-vector', X, y, scoring=custom_score, brute=True)
+    add('callable-loo-weighted-column', X, y[:, None], scoring=custom_score,
+        weights=2.0, brute=True)
+    add('callable-loo-per-target-column', X, y[:, None], scoring=custom_score,
+        weights=weights, per_target=True, brute=True)
+    add('callable-loo-per-target', X, Y, scoring=custom_score, mode='svd',
+        weights=weights, per_target=True, brute=True)
+    add('callable-loo-joint', X, Y, scoring=custom_score, mode='eigen',
+        weights=weights, brute=True)
+    add('callable-loo-zero-weight', X, y, scoring=custom_score,
+        weights=zero_weight, reject=True)
+    add('callable-folds-unweighted', X, y, scoring=custom_score, folds=4, store=False)
+    add('callable-folds-weighted', X, Y, scoring=custom_score, folds='shuffled',
+        weights=weights, store=False)
+    add('callable-folds-scalar-weight', X, Y, scoring=custom_score, folds='time_series',
+        weights=2.0, store=False)
+
     lines = []
     for name, bits, X, y, weights, params, *_ in cases:
         options = dict(mode=params['mode'] or 'none', intercept=int(params['fit_intercept']),
@@ -159,7 +182,9 @@ def compare(driver):
         arrays = dict(x=X, y=y, alphas=params['alphas'])
         if params['folds'] is not None:
             options['folds'] = params['folds']
-        if params['scoring'] is not None:
+        if callable(params['scoring']):
+            options['callable'] = 1
+        elif params['scoring'] is not None:
             options['scoring'] = params['scoring']
         if isinstance(weights, np.ndarray):
             arrays['weights'] = weights
@@ -189,7 +214,7 @@ def compare(driver):
                 else:
                     raise AssertionError(f'{name} accepted by the reference')
             continue
-        # Native scalar fit weights are expanded once so named scorers get a vector.
+        # Native scalar fit weights are expanded once so scorers get a vector.
         oracle_weights = np.full(len(y), weights, dtype=X.dtype) if (
             (folds is not None or params['scoring'] is not None)
             and weights is not None and np.ndim(weights) == 0

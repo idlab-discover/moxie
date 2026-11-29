@@ -7,6 +7,7 @@ from moxie.linear_model import LinearCV, RidgeCV
 from moxie.linear_model._ridge import ScalarOrVector
 from moxie.pipeline import make_pipeline
 from moxie.preprocessing import StandardScaler
+from callable_scorer import ValidationScorer
 
 
 def check[dtype: DType]() raises:
@@ -23,6 +24,22 @@ def check[dtype: DType]() raises:
     var predicted = pipe.fit(x, y).predict(x)
     assert_equal(predicted.shape, Shape(12))
     assert_equal(pipe.estimator.alpha_[Float64], 0.1)
+
+    var custom = make_pipeline(
+        StandardScaler[dtype](),
+        RidgeCV[dtype, ValidationScorer](cv=3, scorer=ValidationScorer(1, False)),
+    )
+    _ = custom.fit(x, y)
+    var custom_clone = clone(custom)
+    assert_false(custom_clone.__sklearn_is_fitted__())
+    var custom_params = custom_clone.get_params()
+    custom_params.estimator.scorer = ValidationScorer(2, False)
+    _ = custom_clone.set_params(custom_params).fit(x, y)
+    assert_equal(custom_clone.estimator.alpha_[Float64], custom.estimator.alpha_[Float64])
+    assert_almost_equal(
+        custom_clone.estimator.best_score_[Float64],
+        custom.estimator.best_score_[Float64] + 1, atol=2e-7,
+    )
     assert_equal(pipe.estimator.cv_results_.value().shape, Shape(12, 3))
     assert_almost_equal(pipe.score(x, y), 0.9999375086599169, atol=2e-7)
 

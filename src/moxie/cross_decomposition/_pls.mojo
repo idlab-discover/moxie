@@ -1470,6 +1470,13 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
         _ = self.fit(X, y)
         return self.transform(X, y)
 
+    def fit_transform_inplace(
+        mut self, mut X: Self.Input, mut y: Self.Target
+    ) raises -> Self.PairedTransform:
+        """Honor copy during fit, then project the resulting X and y."""
+        _ = self.fit_inplace(X, y)
+        return self.transform(X, y)
+
     def inverse_transform[
         d: DType
     ](self, X: NDArray[d]) raises -> Matrix:

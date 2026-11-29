@@ -8,7 +8,8 @@ feature names. Pandas output remains binding work.
 
 The migrated suite contains five estimator contracts and 93 parity cases
 against the recorded `_pls.py`, all datasets of the PLS child, k in
-{1, 2, rank}, scale on/off, Float32, copy=False end state, 5 error cases.
+{1, 2, rank}, scale on/off, Float32, combined fit and projection scores and
+copy=False input values, and five error cases.
 Tolerance 1e-10 scaled (observed <= 4.7e-14), 1e-5 for tiny/ill-conditioned
 cases. Components beyond the rank of X.T @ y are checked for
 orthonormality only; exact sign-tie or perturbation-sensitive references are

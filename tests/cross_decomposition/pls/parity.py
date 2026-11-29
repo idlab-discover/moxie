@@ -148,8 +148,11 @@ def cases():
                     if not scale and name not in ("linnerud", "tall-1", "ill-conditioned", "wide"):
                         continue
                     params = dict(n_components=k, scale=scale, max_iter=500, tol=1e-6, copy=True, **extra)
-                    out.append(dict(estimator=estimator, dtype=dtype, params=params, X=X, y=y, Xt=Xt,
-                                    yt=yt, w=weights if name == "tall-0" else None, loose=loose, data=name))
+                    case = dict(estimator=estimator, dtype=dtype, params=params, X=X, y=y, Xt=Xt,
+                                yt=yt, w=weights if name == "tall-0" else None, loose=loose, data=name)
+                    out.append(case)
+                    if name == "tall-0":
+                        out.append(dict(case, params=dict(params, copy=False), data="tall-0-copy-false"))
         # Full-rank decomposition and copy=False fit on each dataset for PLSRegression.
         out.append(dict(estimator="PLSRegression", dtype="float64",
                         params=dict(n_components=min(n, p), scale=True, max_iter=500, tol=1e-6, copy=False),
@@ -278,7 +281,7 @@ def reference(module, case, perturb=0.0):
         result["predict_inplace"] = est.predict(Xp, copy=False)
         result["predict_inplace_X"] = Xp
         Xw, yw = X.copy(), y.copy()
-        cls(**params).fit(Xw, yw)
+        result["fit_transform_x"], result["fit_transform_y"] = cls(**params).fit_transform(Xw, yw)
         result["fit_inplace_X"], result["fit_inplace_y"] = Xw, yw
     return result
 

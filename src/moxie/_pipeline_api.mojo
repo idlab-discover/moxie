@@ -48,7 +48,7 @@ def make_pipeline[P: TransformerMixin & Deinitable, E: SupervisedEstimator & Pre
     """Scikit-learn: make_pipeline(*steps, memory=None, transform_input=('X_val',), verbose=False).
 
     Names are the lowercased type names, numbered on collision, as in sklearn.
-    Two steps map to the typed two-stage Pipeline; nest a Pipeline for more.
+    Two steps map to the typed two-stage Pipeline.
     `memory`, `transform_input` and `verbose` are not implemented by Pipeline.
     """
     var names = _name_estimators([_type_name[P](), _type_name[E]()])
@@ -62,6 +62,20 @@ def make_pipeline[
     """Make an unsupervised pipeline with inferred sklearn step names."""
     var names = _name_estimators([_type_name[P](), _type_name[E]()])
     return UnsupervisedPipeline(transformer^, estimator^, transformer_name=names[0], estimator_name=names[1])
+
+
+def make_pipeline[
+    A: TransformerMixin & Deinitable,
+    B: TransformerMixin & Deinitable,
+    E: SupervisedEstimator & Predictor & Deinitable,
+](var first: A, var second: B, var estimator: E) raises -> Pipeline[A, Pipeline[B, E]]:
+    """Compose two transformers and a supervised predictor using typed nesting."""
+    var names = _name_estimators([_type_name[A](), _type_name[B](), _type_name[E]()])
+    var tail = Pipeline(
+        second^, estimator^, transformer_name=names[1], estimator_name=names[2],
+    )
+    var tail_name = String("tail-1") if names[0] == "tail" else String("tail")
+    return Pipeline(first^, tail^, transformer_name=names[0], estimator_name=tail_name)
 
 
 def make_union[

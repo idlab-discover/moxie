@@ -14,7 +14,7 @@ MODULES = ('pipeline', '_pipeline', '_pipeline_api', '_pipeline_api_types',
 
 
 def sources():
-    return sorted(TESTS.glob('test_*.mojo')) + [TESTS / 'union_parity_driver.mojo']
+    return sorted(TESTS.glob('test_*.mojo')) + sorted(TESTS.glob('*_parity_driver.mojo'))
 
 
 def isolated(run):
@@ -68,7 +68,7 @@ def test(run, executable):
     for module in MODULES:
         assert receipt['modules'][f'moxie.{module}'] == ['moxie']
     for source in sources():
-        if source.stem != 'union_parity_driver':
+        if source.stem.startswith('test_'):
             run(executable(source))
     run(executable(ROOT / 'examples/feature_union.mojo'))
     for name, diagnostic in [
@@ -104,7 +104,7 @@ def parity(run):
                  'supervised_training_transform_parity.py', 'steps_parity.py', 'passthrough_parity.py',
                  'transforming_parity.py', 'embedding_parity.py', 'mixture_probability_parity.py',
                  'weighted_fit_parity.py',
-                 'select_k_best_cv_parity.py', 'kmeans_gaussian_nb_parity.py'):
+                 'select_k_best_cv_parity.py', 'kmeans_gaussian_nb_parity.py', 'three_step_parity.py'):
         run(sys.executable, TESTS / name)
     run(sys.executable, ROOT / 'tests/compose/pipeline/parity.py')
 

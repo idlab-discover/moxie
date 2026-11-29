@@ -175,14 +175,19 @@ def chained_pca[dtype: DType]() raises:
     assert_equal(fitted_copy.estimator.components_.value().unsafe_get(0), original_component)
     assert_false(clone(reduction).__sklearn_is_fitted__())
 
-    # Typed nesting represents sklearn's three sequential PCR steps.
-    var pcr = make_pipeline(StandardScaler[dtype](),
-        make_pipeline(PCA[dtype](2, svd_solver="full"), LinearRegression[dtype]()))
+    var pcr = make_pipeline(
+        StandardScaler[dtype](), PCA[dtype](2, svd_solver="full"), LinearRegression[dtype](),
+    )
+    with assert_raises(contains="NotFittedError"):
+        _ = pcr.predict(held_out)
     _ = pcr.fit(x, y)
     var regression = LinearRegression[dtype]()
     _ = regression.fit(scores, y)
     same(pcr.predict(held_out), regression.predict(held_scores))
     assert_equal(pcr.n_features_in_(), 5)
+    assert_equal(pcr.transformer_name, "standardscaler")
+    assert_equal(pcr.estimator.transformer_name, "pca")
+    assert_equal(pcr.estimator.estimator_name, "linearregression")
 
     # A reducing pipeline can also be the prefix of a supervised pipeline.
     var prefix = make_pipeline(StandardScaler[dtype](), PCA[dtype](2, svd_solver="full"))

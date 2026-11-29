@@ -47,8 +47,9 @@ pipelines, a PCA + TruncatedSVD union, clone with nested `set_params`, and the
 PCA/FactorAnalysis log-likelihood `cross_val_score` from
 `plot_pca_vs_fa_model_selection.py`. It also covers a transformer-only
 `make_pipeline(StandardScaler(), PCA())` and three-step principal-component
-regression. In Mojo the three steps use a nested pipeline, written as
-`make_pipeline(StandardScaler(), make_pipeline(PCA(), LinearRegression()))`.
+regression with `make_pipeline(StandardScaler(), PCA(n_components=2), LinearRegression())`.
+The [three-argument factory](../../../docs/pipeline/sequential.md#factories)
+stores PCA and LinearRegression in a typed tail pipeline.
 
 From the repository root, run
 `pixi run python families/decomposition/tools/family.py unsupervised-cv-check`

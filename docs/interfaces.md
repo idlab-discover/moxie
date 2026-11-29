@@ -35,6 +35,7 @@ recorded revision when adding algorithms; upstream main may have changed.
 | Decision values | `DecisionFunction` | Shape/sign follow the individual estimator |
 | Feature importances | `FeatureImportancesProvider` | `get_feature_importances()` returns an owned copy of the fitted importances in input feature order and raises before fit. The estimator declares the result type. |
 | Transformation | `TransformerMixin`, `FitTransformer`, `InverseTransformer` | Independently opt into each capability |
+| Weighted fit and transform | `WeightedFitTransformer` | Fit with a typed `sample_weight` argument and return transformed training rows |
 | Labeled transformation | `LabeledTransformer` | Return the estimator's statically typed labeled result from `transform_table` and `fit_transform_table` |
 | Training labels | `FitPredictor` | `fit_predict(X, y=None)` labels the training rows |
 | Clustering | `ClusterMixin` | `fit_predict`; unseen-data prediction is separate |
@@ -136,9 +137,10 @@ capability to forward a resolved value.
 
 Estimators with a fit-only request can opt into `FitMetadataRequestProvider`
 from the same module. Its `get_metadata_routing()` returns an independently
-owned `SampleWeightRequest` before or after fit. OneClassSVM implements this
-trait, and a parent can resolve weights with `route(metadata)` for its
-weighted fit overload.
+owned `SampleWeightRequest` before or after fit. OneClassSVM and StandardScaler
+implement this trait. StandardScaler also implements `WeightedFitTransformer`
+from `moxie.base`, which lets a parent fit and transform a prefix with the
+weights resolved by `route(metadata)`.
 
 `PartialFitMetadataRequestProvider.get_partial_fit_request()` returns an owned
 `SampleWeightRequest` for incremental updates. Parents can resolve it with

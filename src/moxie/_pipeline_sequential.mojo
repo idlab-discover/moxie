@@ -6,13 +6,15 @@ from moxie.base import (
     BaseEstimator, SupervisedEstimator, UnsupervisedEstimator, Predictor,
     TransformerMixin, FitTransformer, LabeledTransformer, InverseTransformer, SupervisedScorer, ClassifierMixin, clone,
     ProbabilityPredictor, LogProbabilityPredictor, DecisionFunction, SampleScorer,
-    ClassifierClasses, NumericClassifierClasses, WeightedSupervisedEstimator,
+    ClassifierClasses, NumericClassifierClasses, WeightedFitTransformer, WeightedSupervisedEstimator,
     ClusterMixin, DensityMixin, FitPredictor, OutlierMixin, UnsupervisedScorer,
 )
 from moxie._pipeline import validate_names
 from moxie._pipeline_contracts import PipelineEstimator, PredictivePipeline, SliceablePipeline, TransformingPipeline
 from moxie._pipeline_union import UnionFeatureNames, UnionInputFeatures
-from moxie.metadata_routing import FitScoreMetadataRequestProvider, SampleWeightRequest
+from moxie.metadata_routing import (
+    FitMetadataRequestProvider, FitScoreMetadataRequestProvider, SampleWeightRequest,
+)
 from moxie.utils.validation import check_is_fitted
 
 
@@ -129,6 +131,9 @@ struct Pipeline[
         Self.E.Transformed if conforms_to(Self.E, FitTransformer) else NoneType
     )
     comptime LabeledOutput where conforms_to(Self.E, LabeledTransformer) = Self.E.LabeledOutput
+    comptime PrefixWeight = Self.P.FitTransformWeight if conforms_to(
+        Self.P, WeightedFitTransformer
+    ) else Int
     comptime SampleWeight = Self.E.SampleWeight if conforms_to(Self.E, WeightedSupervisedEstimator) else (
         Self.E.SampleWeight if conforms_to(Self.E, SupervisedScorer) else Int
     )
@@ -274,6 +279,42 @@ struct Pipeline[
             return self.estimator_name + "__" + self.estimator._fit_weight_key()
         else:
             return self.estimator_name + "__sample_weight"
+
+    def fit[
+        origin: MutOrigin,
+        x_origin: ImmOrigin,
+        y_origin: ImmOrigin,
+    ](
+        ref[origin] self,
+        ref[x_origin] X: Self.Input,
+        ref[y_origin] y: Self.Target,
+        *,
+        metadata: Dict[String, Self.PrefixWeight],
+    ) raises -> ref[self] Self where conforms_to(
+        Self.P, WeightedFitTransformer & FitMetadataRequestProvider
+    ) and conforms_to(
+        Self.PrefixWeight, Copyable & Deinitable
+    ):
+        """Route fit weights to the prefix of a pipeline with an unweighted final fit."""
+        comptime assert not conforms_to(Self.E, WeightedSupervisedEstimator), (
+            "Pipeline.fit metadata routing requires an unweighted final fit"
+        )
+        if len(metadata) == 0:
+            return self.fit(X, y)
+        self._validate_names()
+        if len(metadata) == 1:
+            var request = self.transformer.get_metadata_routing()
+            var weights = request.route(metadata)
+            if weights:
+                comptime if conforms_to(Self.P.Transformed, Deinitable):
+                    var transformed = self.transformer.fit_transform(
+                        X, sample_weight=rebind[Self.P.FitTransformWeight](weights.value()),
+                    )
+                    _ = self.estimator.fit(rebind[Self.E.Input](transformed), y)
+                    return self
+                else:
+                    comptime assert False, "pipeline needs destructible intermediate values"
+        raise Error("TypeError: Pipeline.fit got unexpected metadata keys")
 
     def fit[
         origin: MutOrigin,

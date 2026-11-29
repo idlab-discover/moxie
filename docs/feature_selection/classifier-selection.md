@@ -23,9 +23,12 @@ classes. It accepts Float64 features by default. Select Float32 input with
 `LinearSVCImportance[Label, DType.float32]` and use the same feature dtype for
 `DenseSupervisedCV`. Float32 features and weights are promoted to Float64 for
 LIBLINEAR. Decision values retain Float64 and match the model's binary-vector
-or multiclass-matrix shape. Coefficient importances are owned arrays in the
-selector dtype. Both `"auto"` and `"coef_"` select those coefficients. L1 models
-use the default `1e-5` threshold and other models use the mean. RFE and RFECV
+or multiclass-matrix shape. SelectFromModel uses Float64 coefficients to
+compute thresholds, and RFE and RFECV use them to rank features. Both
+`"auto"` and `"coef_"` select those coefficients. `selection_importances()`
+returns an owned Float64 array. `importances()`, `feature_importances()`,
+and transformed features use the selector dtype. L1 models use the default
+`1e-5` threshold and other models use the mean. RFE and RFECV
 forward prediction, accuracy and decision values. LinearSVC offers no
 probability capability. Set model options through the wrapped model or the
 adapter's typed parameter record.
@@ -47,9 +50,11 @@ After live assembly, `python tests/feature_selection/parity_linear_svc.py`
 runs the three model-based selectors against the pinned scikit-learn
 LinearSVC and selector sources. The binary Int64/Float64 and multiclass
 String/Float32 fixtures check masks, coefficients, decision shapes and
-values, class order, weighted fits, and RFECV folds and results. Numerical
-tolerances of 3e-6 for Float32 and 2e-7 for Float64 allow coefficient
-rounding and solver termination differences. Discrete comparisons are exact.
+values, class order, weighted fits, and RFECV folds and results. Run with
+`--near-tie-only` to exercise the three cases where two distinct Float64
+coefficients round to the same Float32 value. Absolute and relative tolerances
+of `3e-6` for Float32 and `2e-7` for Float64 allow coefficient rounding and
+solver termination differences. Discrete comparisons are exact.
 
 The [Pipeline ANOVA SVM gallery notebook](../../notebooks/feature_selection/plot_feature_selection_pipeline.ipynb)
 fits a univariate selector with `BuiltinScorer[target_type=List[Int]]` before

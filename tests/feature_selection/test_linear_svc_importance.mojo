@@ -80,11 +80,18 @@ def main() raises:
     classes[0] = "changed"
     assert_equal(model.classes_(), ["z", "é"])
     var coefficients = model.importances("coef_")
+    comptime assert type_of(coefficients) == nm.NDArray[DType.float32]
+    comptime assert type_of(model.feature_importances()) == nm.NDArray[DType.float32]
     assert_equal(coefficients.ndim, 2)
     assert_equal(coefficients.shape[0], 1)
     assert_equal(coefficients.shape[1], 2)
     coefficients[nm.Item(0, 0)] = 99
     assert_true(model.importances("auto")[nm.Item(0, 0)] != 99)
+    var native_coefficients = model.selection_importances()
+    comptime assert type_of(native_coefficients) == nm.NDArray[DType.float64]
+    assert_equal(native_coefficients[nm.Item(0, 0)], model.model.coef_[nm.Item(0, 0)])
+    native_coefficients[nm.Item(0, 0)] = 99
+    assert_true(model.model.coef_[nm.Item(0, 0)] != 99)
     var snapshot = model.copy()
     snapshot.model.coef_[nm.Item(0, 0)] = 99
     assert_true(model.model.coef_[nm.Item(0, 0)] != 99)

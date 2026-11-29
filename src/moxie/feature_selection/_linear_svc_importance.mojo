@@ -21,6 +21,7 @@ struct LinearSVCImportance[
     """Expose LinearSVC coefficients and classifier capabilities to selectors."""
 
     comptime dtype = Self.dt
+    comptime selection_importance_dtype = DType.float64
     comptime Model = LinearSVC[Self.Label]
     comptime Params = Self.Model.Params
     comptime Input = nm.NDArray[Self.dtype]
@@ -139,16 +140,20 @@ struct LinearSVCImportance[
         return self.model.n_features_in_
 
     def feature_importances(self) raises -> Self.Input:
-        _ = self.n_features()
-        comptime if Self.dtype == DType.float64:
-            return rebind[Self.Input](self.model.coef_).copy()
-        else:
-            return self.model.coef_.astype[Self.dtype]()
+        return self.importances("auto")
 
     def importances(self, getter: String) raises -> Self.Input:
+        var coefficients = self.selection_importances(getter)
+        comptime if Self.dtype == DType.float64:
+            return rebind_var[Self.Input](coefficients^)
+        else:
+            return coefficients.astype[Self.dtype]()
+
+    def selection_importances(self, getter: String = "auto") raises -> Self.Model.Input:
         if getter != "auto" and getter != "coef_":
             raise Error("ValueError: LinearSVC exposes coef_; use a typed adapter for other getters")
-        return self.feature_importances()
+        _ = self.n_features()
+        return self.model.coef_.copy()
 
     def uses_l1_threshold(self) -> Bool:
         return self.model.penalty == "l1"

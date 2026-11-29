@@ -26,6 +26,16 @@ def check[dtype: DType]() raises:
     assert_equal(pipe.estimator.cv_results_.value().shape, Shape(12, 3))
     assert_almost_equal(pipe.score(x, y), 0.9999375086599169, atol=2e-7)
 
+    var loo = clone(pipe)
+    var loo_params = loo.get_params()
+    loo_params.estimator.scoring = String("neg_mean_absolute_error")
+    _ = loo.set_params(loo_params).fit(x, y)
+    assert_equal(loo.estimator.alpha_[Float64], 0.1)
+    assert_almost_equal(loo.estimator.best_score_[Float64], -0.10681829529359972, atol=2e-7)
+    assert_almost_equal(
+        Float64(loo.estimator.cv_results_.value().unsafe_get(0)), 0.20268790457340558, atol=2e-7,
+    )
+
     var fresh = clone(pipe)
     assert_false(fresh.__sklearn_is_fitted__())
     var params = fresh.get_params()

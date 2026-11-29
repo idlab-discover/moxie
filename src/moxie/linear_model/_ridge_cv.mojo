@@ -6,7 +6,11 @@ at 4358542a1b (BSD-3-Clause, see the linear_model family license).
 from std.math import isfinite
 from numojo import NDArray, Shape, full, zeros
 from moxie.base import WeightedSupervisedEstimator
-from moxie.model_selection._classification_scoring import _regression_metrics, get_scorer
+from moxie.model_selection._classification_scoring import (
+    _regression_metrics,
+    _score_regression,
+    get_scorer,
+)
 from moxie.model_selection._search import DenseSupervisedAdapter, GridSearchCV
 from moxie.utils.validation import check_is_fitted
 from moxie._linear_linalg import svd
@@ -31,7 +35,7 @@ from ._linear_base import (
     set_intercept,
     transpose_product,
 )
-from ._ridge import Ridge, ScalarOrVector, alpha_values, solve_ridge
+from ._ridge import Ridge, ScalarOrVector, _column, alpha_values, solve_ridge
 
 
 @fieldwise_init
@@ -62,12 +66,15 @@ def _loo_spectrum(X: NDArray[DType.float64], mode: String) raises -> _RidgeLOOSp
         raise Error(String("LinAlgError: RidgeCV ", mode, " factorization failed: ", error))
 
 
-def _loo_errors(
+def _select_loo_alpha(
     data: PreparedData[DType.float64],
+    y: NDArray[DType.float64],
+    weights: Optional[NDArray[DType.float64]],
     alphas: List[Float64],
     mode: String,
     fit_intercept: Bool,
     per_target: Bool,
+    scoring: Optional[String],
     mut results: Optional[NDArray[DType.float64]],
 ) raises -> Tuple[List[Float64], List[Float64]]:
     var spectrum = _loo_spectrum(data.X, mode)
@@ -88,6 +95,13 @@ def _loo_errors(
     var gains = List[Float64](length=columns, fill=0)
     var residuals = List[Float64](length=outputs, fill=0)
     var scores = List[Float64](length=groups, fill=0)
+    var predictions = Optional[NDArray[DType.float64]](None)
+    var target_columns = List[NDArray[DType.float64]]()
+    if scoring:
+        predictions = zeros[DType.float64](y.shape)
+        if per_target:
+            for target in range(outputs):
+                target_columns.append(_column(y, target))
     for candidate in range(len(alphas)):
         var alpha = alphas[candidate]
         for j in range(columns):
@@ -121,13 +135,31 @@ def _loo_errors(
                 diagonal -= intercept_projection * root / mass
             for target in range(outputs):
                 var residual = residuals[target] / diagonal
-                var squared_error = residual * residual
-                scores[target if per_target else 0] -= squared_error
+                var index = i * outputs + target
+                var value: Float64
+                if predictions:
+                    # Undo the weighted centering to score on the original scale.
+                    value = (data.y.unsafe_get(index) - residual) / root + data.y_offset.unsafe_get(target)
+                    predictions.value().unsafe_set(index, value)
+                else:
+                    value = residual * residual
+                    scores[target if per_target else 0] -= value
                 if results:
-                    ref stored = results.value()
-                    stored.unsafe_set((i * outputs + target) * len(alphas) + candidate, squared_error)
+                    results.value().unsafe_set(index * len(alphas) + candidate, value)
+        if scoring:
+            ref metric = scoring.value()
+            ref held_out = predictions.value()
+            if per_target:
+                for target in range(outputs):
+                    scores[target] = _score_regression(
+                        metric, target_columns[target], _column(held_out, target), weights,
+                    )
+            else:
+                scores[0] = _score_regression(metric, y, held_out, weights)
         for group in range(groups):
-            var score = scores[group] / Float64(n * (1 if per_target else outputs))
+            var score = scores[group]
+            if not scoring:
+                score /= Float64(n * (1 if per_target else outputs))
             if candidate == 0 or score > best_scores[group]:
                 best_scores[group] = score
                 best_alphas[group] = alpha
@@ -328,11 +360,13 @@ struct RidgeCV[dtype: DType = DType.float64](Copyable, LinearRegressor, Weighted
                 if self.cv:
                     raise Error("ValueError: RidgeCV explicit-fold alphas must be finite and nonnegative")
                 raise Error("ValueError: RidgeCV leave-one-out alphas must be finite and positive")
+        if self.scoring:
+            ref metric = self.scoring.value()
+            if metric not in _regression_metrics():
+                raise Error(t"ValueError: unsupported RidgeCV regression scorer '{metric}'")
         if self.cv:
             self._fit_folds(X, y, weights, candidates^, self.cv.value().copy())
             return
-        if self.scoring:
-            raise Error("NotImplementedError: RidgeCV leave-one-out currently supports scoring=None")
         var features = compact_matrix(X).astype[DType.float64]()
         var target = compact_vector(y) if y.ndim == 1 else compact_matrix(y)
         self._fit_loo(features, target.astype[DType.float64](), weights, candidates, mode)
@@ -345,8 +379,6 @@ struct RidgeCV[dtype: DType = DType.float64](Copyable, LinearRegressor, Weighted
         if self.store_cv_results or self.alpha_per_target:
             raise Error("ValueError: RidgeCV explicit folds require store_cv_results=False and alpha_per_target=False")
         var scoring = self.scoring.or_else(String("r2"))
-        if scoring not in _regression_metrics():
-            raise Error(t"ValueError: unsupported RidgeCV regression scorer '{scoring}'")
         check_finite(X, "X", "RidgeCV")
         check_finite(y, "y", "RidgeCV")
         var fit_weights = Optional[Self.SampleWeight](None)
@@ -391,7 +423,9 @@ struct RidgeCV[dtype: DType = DType.float64](Copyable, LinearRegressor, Weighted
             var samples = data.y.shape[0]
             var shape = Shape(samples, len(candidates)) if data.vector_target else Shape(samples, outputs, len(candidates))
             results = zeros[DType.float64](shape)
-        var selection = _loo_errors(data, candidates, mode, self.fit_intercept, per_target, results)
+        var selection = _select_loo_alpha(
+            data, y, weights, candidates, mode, self.fit_intercept, per_target, self.scoring, results,
+        )
         ref selected = selection[0]
         ref scores = selection[1]
         var solution = solve_ridge(

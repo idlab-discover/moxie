@@ -28,6 +28,17 @@ unpenalized and enabled by default. X and y are centered and rescaled in
 Float64 in either input dtype. After selection, the shared Ridge SVD solver
 fits the selected penalty on the full prepared data in Float64.
 
+For named leave-one-out scoring, the estimator reconstructs one held-out
+prediction per row and scores the full set of predictions once per alpha.
+Use any registered regression scorer. With `alpha_per_target=True`, each
+target is scored independently. Scorer input restrictions still apply.
+For example, maximum error requires a single output per score and raises
+if sample weights are supplied. When weights are provided, prediction
+reconstruction divides by their square roots. A zero weight produces a
+nonfinite prediction and named scoring fails, matching the pinned reference.
+Scalar weights expand to a vector for named scoring, including leave-one-out.
+The pinned Python regression scorers that accept weights expect array-like weights.
+
 Pass `cv=5` for unshuffled `KFold`, `cv=LinearCV(KFold(...))` for a configured
 splitter, or `cv=LinearCV(splits)` for a `List[IndexSplit]`. Use
 `LinearCV.from_cursor(splitter.split(...))` to capture another native splitter's
@@ -39,8 +50,7 @@ mean held-out score, then refit dense `Ridge` on all rows in the feature dtype.
 They accept finite nonnegative alphas and default to R². `scoring=` accepts the
 named regression scorers in `moxie.metrics.get_scorer_names()`, including
 `"r2"` and `"neg_mean_squared_error"`. Array weights are sliced for fold fitting
-and for scorers that accept weights. Scalar weights expand to a full vector so
-they work with fold scorers that require array weights in scikit-learn.
+and for scorers that accept weights.
 `store_cv_results=True` and `alpha_per_target=True` each raise with explicit folds.
 
 `alpha_` and `best_score_` are Float64 values held in the same typed union
@@ -52,29 +62,30 @@ is a vector, including a length-one vector for a single target and zeros
 with `fit_intercept=False`. `n_features_in_` records the fitted column count.
 Public `score()` computes uniform-average R², with optional sample weights.
 
-`cv_results_` is an `Optional[NDArray[dtype]]` containing squared
-leave-one-out residuals when `store_cv_results=True`. Its shape is
+`cv_results_` is an `Optional[NDArray[dtype]]`. With `store_cv_results=True`,
+it holds squared leave-one-out residuals for `scoring=None` and held-out
+predictions in the original target scale for named scoring. Its shape is
 `(samples, alphas)` for a vector target and `(samples, targets, alphas)`
 for a matrix target. Fit replaces the fitted model on success. An error
 during fit leaves the previous fitted state available. The typed parameter
 record supports keyword updates and can reset optional configuration to
 `None`. Clone copies configuration into an unfitted estimator.
 
-Named scorers for leave-one-out, callable scorers and `RidgeClassifierCV`
-remain open under tracking PR #8.
+Callable scorers and `RidgeClassifierCV` remain open under tracking PR #8.
 
 ## Validation
 
 With the locked toolchain on PATH, run
 `python families/linear_model/tools/check.py ridge_cv-test` followed by
 `python families/linear_model/tools/check.py ridge_cv-parity-only`. Parity
-loads the pinned scikit-learn Ridge, splitter and search sources directly and
+loads the pinned scikit-learn Ridge, splitter, search and scorer sources and
 compares both dtypes, all GCV modes, wide and tall designs, rank deficiency,
 weighted fits, per-target selection, coefficient and diagnostic shapes,
-ordered and shuffled folds, materialized indices and named fold scoring.
-The oracle also checks the analytic errors against independently refitted
-leave-one-out Ridge models. Alpha selection is checked exactly. Numerical
-tolerances are `2e-10` (Float64) and `4e-6` (Float32) for spectral factorization,
+ordered and shuffled folds, materialized indices and all named regression
+scorers for both selection modes. The oracle also checks analytic errors
+and predictions against independently refitted leave-one-out Ridge models.
+Alpha selection is checked exactly. Numerical tolerances are
+`2e-10` (Float64) and `4e-6` (Float32) for spectral factorization,
 reduction order and Float32 fitting and scoring. The Float32 mean score of the
 sensitive unregularized time-series case uses `2e-5` to account for rounding
 amplified by the first fold's normal equations.

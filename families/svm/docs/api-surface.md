@@ -131,6 +131,13 @@ name such as `roc_auc_ovr`. The notebook checks weighted binary fold scores,
 candidate ranks, refit predictions, and the weighted refit score against
 scikit-learn.
 
+Use `scaled_svc_search_adapter("average_precision")` with the same binary
+pipeline and fit and score weights. The scorer treats numeric label `1` as
+positive. For fitted classes `[1, 2]`, it negates the pipeline's decision
+margins before computing average precision. The notebook checks the default
+cross-validation folds, grid-search results, and weighted refit score against
+scikit-learn with SVC probability estimation disabled.
+
 For multiclass macro one-vs-rest ROC AUC, use
 `scaled_svc_search_adapter("roc_auc_ovr")` with `NamedScaledSVCSearch` and
 configure `SVC(probability=True, random_state=42)`. The registered scorer

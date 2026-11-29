@@ -36,22 +36,28 @@ Every implemented estimator declares the shared `FeatureNamesOut` and
 branch, with sklearn's `<step>__<name>` output names and `n_features_in_()`
 delegation; `get_n_features_in()` raises before fit. Call
 `moxie.model_selection.cross_val_score(estimator, X)` to use the default score
-on PCA, FactorAnalysis or LatentDirichletAllocation. Search uses a typed adapter.
+on PCA, FactorAnalysis or LatentDirichletAllocation. For PCA grid search,
+pass a `DenseUnsupervisedSearchAdapter[PCA[dtype], dtype, Int]` to
+`GridSearchCV`. Its typed parameter function applies each candidate's
+`n_components` and rejects unknown keys. Call `search.fit(X, None)` to
+fit without targets. The adapter defaults to the estimator's own `score(X)`
+and five unshuffled folds.
 `tests/test_composition.mojo` covers PCA regression/classification
 pipelines, a PCA + TruncatedSVD union, clone with nested `set_params`, and the
-PCA/FactorAnalysis log-likelihood `cross_val_score` and
-`GridSearchCV(PCA(), {"n_components": ...})` of
-`plot_pca_vs_fa_model_selection.py`. The test also covers a transformer-only
+PCA/FactorAnalysis log-likelihood `cross_val_score` from
+`plot_pca_vs_fa_model_selection.py`. It also covers a transformer-only
 `make_pipeline(StandardScaler(), PCA())` and three-step principal-component
 regression. In Mojo the three steps use a nested pipeline, written as
 `make_pipeline(StandardScaler(), make_pipeline(PCA(), LinearRegression()))`.
 
-To check targetless CV against the pinned reference, build
-`tests/unsupervised_cv/driver.mojo` with `-O3 --fp-mode=contract=off`, the
-assembled dependency directory, and `-I tests/support`. Set
-`MOXIE_UNSUPERVISED_CV_DRIVER` to the binary path and run
-`python tests/unsupervised_cv/parity.py`. The checks cover default, integer
-and explicit folds, the estimator's own score, and fitted-state isolation.
+From the repository root, run
+`pixi run python families/decomposition/tools/family.py unsupervised-cv-check`
+to compile the composition contracts and compare targetless CV and PCA grid
+search against pinned scikit-learn. The checks cover default, integer and
+explicit folds, candidate order and ranking, fitted-state isolation and
+refitting the best PCA rank on all rows. Score and transform comparisons
+allow relative and absolute differences of `3e-4` for Float32 and `2e-8`
+for Float64 because the SVD and reductions use different kernels.
 
 The historical scaffold locks and the original LDA diagnostic child are under
 `provenance/`. The current LDA implementation lives in the family module `_lda.mojo`.

@@ -1,30 +1,24 @@
-"""Decomposition estimators inside clone, Pipeline, FeatureUnion, cross_val_score and GridSearchCV.
+"""Decomposition estimators inside clone, Pipeline, FeatureUnion and targetless cross_val_score.
 
 Every composed result is checked exactly against the same steps run by hand, so
-the composition adds no behavior of its own (sklearn's Pipeline/union/CV/search
+the composition adds no behavior of its own (sklearn's Pipeline/union/CV
 contract). The model-selection part mirrors plot_pca_vs_fa_model_selection.py:
 `cross_val_score(PCA(n_components=n), X)` and the FactorAnalysis equivalent use
-the estimators' own log-likelihood `score`, five unshuffled folds, and
-`GridSearchCV(PCA(), {"n_components": ...})` refits the best rank on all rows.
+the estimators' own log-likelihood `score` over five unshuffled folds.
 All factorizations here are deterministic (full SVD / lapack-free Jacobi), so
 comparisons are exact.
 """
 from numojo import NDArray, Shape, zeros
 from std.math import sin, cos
-from std.testing import assert_equal, assert_true, assert_false, assert_raises
+from std.testing import assert_equal, assert_false, assert_raises
 from moxie.base import clone
 from moxie.decomposition import PCA, TruncatedSVD, FactorAnalysis
 from moxie.decomposition._pca import ComponentCount
 from moxie.linear_model import LinearRegression, Ridge, RidgeClassifier
 from moxie.pipeline import Pipeline, make_pipeline, make_union
 from moxie.preprocessing import StandardScaler
-from moxie.model_selection import (
-    GridSearchCV, IndexArray, IndexSplit, KFold, SearchAdapter, SearchScorer,
-    cross_val_score,
-)
+from moxie.model_selection import IndexSplit, KFold, cross_val_score
 from moxie.model_selection._split import _rows
-
-comptime Dense = NDArray[DType.float64]
 
 
 def low_rank[dtype: DType](n: Int, p: Int) raises -> NDArray[dtype]:
@@ -199,102 +193,24 @@ def chained_pca[dtype: DType]() raises:
     same(nested.predict(held_out), regression.predict(held_scores))
 
 
-struct PCALogLikelihood(SearchScorer):
-    """Scikit-learn's default scorer for an unsupervised estimator: estimator.score(X)."""
-    comptime Estimator = PCA[]
-    comptime Input = Dense
-    comptime Target = Dense
-    comptime Metadata = NoneType
-
-    def __init__(out self):
-        pass
-
-    def __init__(out self, *, copy: Self):
-        pass
-
-    def score(self, estimator: PCA[], X: Dense, y: Dense, metadata: NoneType) raises -> Float64:
-        return estimator.score(X)
-
-
-struct PCASearch(SearchAdapter):
-    """Tunes n_components, as GridSearchCV(PCA(), {"n_components": n_components})."""
-    comptime Scorer = PCALogLikelihood
-    comptime Value = Int
-
-    def __init__(out self):
-        pass
-
-    def __init__(out self, *, copy: Self):
-        pass
-
-    def n_samples(self, X: Dense, y: Dense) raises -> Int:
-        return X.shape[0]
-
-    def input_rows(self, X: Dense, rows: IndexArray, train: IndexArray) raises -> Dense:
-        return _rows(X, rows)
-
-    def target_rows(self, y: Dense, rows: IndexArray) raises -> Dense:
-        return _rows(y, rows)
-
-    def metadata_rows(self, metadata: NoneType, rows: IndexArray) raises -> NoneType:
-        return None
-
-    def fit(self, mut estimator: PCA[], X: Dense, y: Dense, metadata: NoneType) raises:
-        _ = estimator.fit(X)
-
-    def configure(self, mut estimator: PCA[], params: Dict[String, Int]) raises:
-        for key in params.keys():
-            if key != "n_components":
-                raise Error("ValueError: Invalid parameter " + key + " for estimator PCA")
-            _ = estimator.set_params(n_components=ComponentCount(params[key]))
-
-    def default_scorer(self) raises -> PCALogLikelihood:
-        return PCALogLikelihood()
-
-    def default_cv(self, X: Dense, y: Dense) raises -> List[IndexSplit]:
-        return kfold(X.shape[0])
-
-
 def model_selection() raises:
     var x = low_rank[DType.float64](60, 8)
-    var y = zeros[DType.float64](Shape(60))  # ignored, as sklearn's y=None
     var splits = kfold(60)
     var ranks: List[Int] = [1, 2, 3, 4, 5]
-    var pca_means = List[Float64]()
     for r in ranks:
         var template = PCA(r, svd_solver="full")
         var scores = cross_val_score(template, x)
         assert_equal(scores.size, 5)
-        var total: Float64 = 0
         for k in range(5):
             var fold = clone(template)
             _ = fold.fit(_rows(x, splits[k].train))
             assert_equal(scores.item(k), fold.score(_rows(x, splits[k].test)))
-            total += scores.item(k)
-        pca_means.append(total / 5)
         var fa_template = FactorAnalysis(r)
         var fa_scores = cross_val_score(fa_template, x)
         for k in range(5):
             var fold = clone(fa_template)
             _ = fold.fit(_rows(x, splits[k].train))
             assert_equal(fa_scores.item(k), fold.score(_rows(x, splits[k].test)))
-
-    var grid = Dict[String, List[Int]]()
-    grid["n_components"] = ranks.copy()
-    var search = GridSearchCV[PCASearch](PCA(svd_solver="full"), grid, PCASearch())
-    _ = search.fit(x, y, None, None)
-    var results = search.cv_results_().copy()
-    assert_equal(len(results.params), 5)
-    var best = 0
-    for i in range(5):
-        assert_equal(results.params[i]["n_components"], ranks[i])
-        assert_equal(results.mean_test_score.item(i), pca_means[i])
-        if pca_means[i] > pca_means[best]:
-            best = i
-    assert_equal(search.best_params_()["n_components"], ranks[best])
-    var refit = PCA(ranks[best], svd_solver="full")
-    _ = refit.fit(x)
-    same(search.best_estimator_().components_.value(), refit.components_.value())
 
 
 def main() raises:
@@ -306,4 +222,4 @@ def main() raises:
     union[DType.float32]()
     union[DType.float64]()
     model_selection()
-    print("PASS: decomposition clone, Pipeline, FeatureUnion, cross_val_score and GridSearchCV composition")
+    print("PASS: decomposition clone, Pipeline, FeatureUnion and targetless cross_val_score composition")

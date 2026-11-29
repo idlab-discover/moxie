@@ -189,6 +189,19 @@ def dump_hidden_activation_edges[dtype: DType]() raises:
         print(Float64(delta.unsafe_get(i)))
 
 
+def dump_float64_tanh() raises:
+    var logits = zeros[DType.float64](Shape(2006, 1))
+    logits.unsafe_set(0, -0.0)
+    logits.unsafe_set(2, -inf[DType.float64]())
+    logits.unsafe_set(3, inf[DType.float64]())
+    logits.unsafe_set(4, nan[DType.float64]())
+    for i in range(-1000, 1001):
+        logits.unsafe_set(i + 1005, Float64(i) / 127)
+    _activate(logits, "tanh")
+    for i in range(logits.size):
+        print(logits.unsafe_get(i))
+
+
 def dump_poisson_loss_edges[dtype: DType]() raises:
     comptime above = 1.000000071494503e25 if dtype == DType.float32 else 1.0000000000000003e25
     comptime below = 9.999998409102022e24 if dtype == DType.float32 else 9.999999999999999e24
@@ -451,6 +464,7 @@ def main() raises:
         print(Float64(logits.unsafe_get(i)))
     dump_hidden_activation_edges[DType.float32]()
     dump_hidden_activation_edges[DType.float64]()
+    dump_float64_tanh()
     dump_poisson_loss_edges[DType.float32]()
     dump_poisson_loss_edges[DType.float64]()
     dump_cross_entropy_edges[DType.float32]()

@@ -163,7 +163,13 @@ def _activate[dtype: DType](
             else:
                 values.unsafe_set(i, 1 / (1 + _exp(-x)))
         elif activation == "tanh":
-            values.unsafe_set(i, tanh(x))
+            comptime if dtype == DType.float64:
+                # Use the CPU libm operation for Float64 activation precision.
+                values.unsafe_set(
+                    i, llvm_intrinsic["llvm.tanh", Scalar[dtype], has_side_effect=False](x),
+                )
+            else:
+                values.unsafe_set(i, tanh(x))
         elif activation == "relu":
             values.unsafe_set(i, 0 if x <= 0 else x)
         else:

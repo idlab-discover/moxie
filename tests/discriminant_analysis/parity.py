@@ -482,6 +482,56 @@ def check_training_copy_output(output, frozen):
     print('PASS: pinned sklearn nested frozen prefixes → LDA, 12 training output comparisons')
 
 
+def check_training_metadata(output):
+    """Compare LDA training output with weights and copy flags in one call."""
+    path = 'sklearn/frozen/_frozen.py'
+    assert not subprocess.check_output(
+        ['git', '-C', str(ROOT / '../scikit-learn'), 'status', '--porcelain', '--', path],
+        text=True,
+    )
+    frozen = _module('sklearn.frozen._da_pinned_frozen', path).FrozenEstimator
+    results = defaultdict(list)
+    for line in output.splitlines():
+        kind, _, record = line.partition(' ')
+        if kind in ('mean', 'projection'):
+            dtype, copy, *values = record.split()
+            results[kind, dtype, int(copy)].append([float(value) for value in values])
+    assert set(results) == {
+        (kind, dtype, copy) for kind in ('mean', 'projection')
+        for dtype in ('float32', 'float64') for copy in (0, 1)
+    }
+    with config_context(enable_metadata_routing=True):
+        for dtype, tolerance in ((np.float32, 2e-6), (np.float64, 1e-10)):
+            train, prefit = np.split(composition_features(90).astype(dtype), 2)
+            y = np.arange(len(train)) % 3
+            weights = (1 + np.arange(len(train)) % 7).astype(dtype)
+            scaler = ORACLE['data'].StandardScaler
+            center = scaler(with_std=False).fit(prefit).set_transform_request(copy='center_copy')
+            scale = scaler(with_mean=False).fit(prefit).set_transform_request(copy='scale_copy')
+            weighted = scaler().set_fit_request(sample_weight='training_weight')
+            lda = DA.LinearDiscriminantAnalysis(n_components=1).set_output(transform='pandas')
+            pipeline = ORACLE['pipeline'].make_pipeline
+            pipe = pipeline(frozen(center), pipeline(weighted, pipeline(frozen(scale), lda)))
+            for copy in (False, True):
+                expected = pipe.fit_transform(
+                    train.copy(), y, center_copy=copy, scale_copy=not copy, training_weight=weights,
+                )
+                assert expected.columns.tolist() == ['lineardiscriminantanalysis0']
+                reference = expected.to_numpy().ravel()
+                actual = np.asarray(results['projection', dtype.__name__, int(copy)])
+                assert actual.shape == (len(train), 3)
+                # The SVD projection may flip sign. Scaling rounds in Float32.
+                for values in actual.T:
+                    if np.dot(values, reference) < 0:
+                        values = -values
+                    np.testing.assert_allclose(
+                        values, reference, rtol=0, atol=tolerance * np.max(np.abs(reference)),
+                    )
+                mean = np.asarray(results['mean', dtype.__name__, int(copy)]).ravel()
+                np.testing.assert_allclose(mean, weighted.mean_, atol=1e-12, rtol=1e-12)
+    print('PASS: pinned sklearn joint fit weights and copy flags, 12 projections and 4 scaler means')
+
+
 def check_union_lda_training(output, pls, frozen):
     """Compare training after a frozen union branch with a different target type."""
     projections = defaultdict(list)
@@ -983,6 +1033,8 @@ def main():
     check_pipeline_routed_fit(output)
     mutable_output = ROOT / 'builds/tests/discriminant_analysis/mutable_output'
     check_mutable_prefix_output(subprocess.check_output([str(mutable_output)], text=True))
+    training_metadata = ROOT / 'builds/tests/discriminant_analysis/training_metadata'
+    check_training_metadata(subprocess.check_output([str(training_metadata)], text=True))
     column_output = ROOT / 'builds/tests/discriminant_analysis/column_output'
     check_column_lda_projection(subprocess.check_output([str(column_output)], text=True))
     check_pipeline_routed_inference(output)

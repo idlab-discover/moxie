@@ -5,6 +5,7 @@ from moxie.base import NumericClassifierClasses, WeightedSupervisedEstimator, cl
 from moxie.calibration import CalibratedNumericClassifierCV
 from moxie.frozen import FrozenEstimator
 from moxie.naive_bayes import GaussianNB, NumericDomain
+from moxie.svm import LinearSVC
 
 comptime Labels = nm.NDArray[DType.int64]
 comptime Array = nm.NDArray[DType.float64]
@@ -18,6 +19,65 @@ def fit_generic[E: WeightedSupervisedEstimator & NumericClassifierClasses](
     return model.fit(X, y, sample_weight=weights).get_classes()
 
 
+def check_list_labels(x: Array, w: Array) raises:
+    var y = List[Int64]()
+    for i in range(x.shape[0]):
+        y.append(Wide + Int64(i % 2))
+    var model = CalibratedNumericClassifierCV(
+        LinearSVC[Int64](dual=False, random_state=0), cv=3, ensemble=False,
+    )
+    var classes = fit_generic(model, x, y, w)
+    assert_equal(classes[0], Wide)
+    assert_equal(classes[1], Wide + 1)
+    assert_equal(model.predict(x), y)
+    assert_equal(model.score(x, y, w.copy()), 1.0)
+    classes[0] = 0
+    assert_equal(model.classes_[0], Wide)
+    assert_false(clone(model).__sklearn_is_fitted__())
+    assert_equal(len(clone(model).classes_), 0)
+
+    var empty = List[Int64]()
+    with assert_raises(contains="one-dimensional numeric labels"):
+        _ = model.fit(x, empty)
+    with assert_raises(contains="one numeric label per sample"):
+        _ = model.score(x, classes)
+    assert_equal(model.predict(x), y)
+
+    var base = LinearSVC[Int64](dual=False, random_state=0)
+    _ = base.fit(x, y)
+    var calibrated = CalibratedNumericClassifierCV(FrozenEstimator(base^), cv=3)
+    _ = calibrated.fit(x, y)
+    assert_equal(calibrated.predict(x), y)
+    var subset = List[Int64](length=len(y), fill=Wide)
+    with assert_raises(contains="previously unseen label"):
+        _ = calibrated.fit(x, subset)
+    assert_equal(calibrated.predict(x), y)
+
+    var int_labels = List[Int]()
+    var float32_labels = List[Float32]()
+    var float64_labels = List[Float64]()
+    for i in range(len(y)):
+        int_labels.append(Int(y[i]))
+        float32_labels.append(Float32(16777216 + 2 * (i % 2)))
+        float64_labels.append(Float64(Wide + Int64(2 * (i % 2))))
+    var int_model = CalibratedNumericClassifierCV(GaussianNB(), cv=3)
+    _ = int_model.fit(x, int_labels)
+    assert_equal(int_model.predict(x), int_labels)
+    var float32_model = CalibratedNumericClassifierCV[label_dtype=DType.float32](
+        LinearSVC[Float32](dual=False, random_state=0), cv=3,
+    )
+    _ = float32_model.fit(x.astype[DType.float32](), float32_labels, w.copy())
+    assert_equal(float32_model.predict(x), float32_labels)
+    float32_labels[0] = 0.5
+    with assert_raises(contains="continuous"):
+        _ = float32_model.fit(x, float32_labels)
+    var float64_model = CalibratedNumericClassifierCV[label_dtype=DType.float64](
+        LinearSVC[Float64](dual=False, random_state=0), cv=3,
+    )
+    _ = float64_model.fit(x, float64_labels)
+    assert_equal(float64_model.predict(x), float64_labels)
+
+
 def main() raises:
     var x = Array(nm.Shape(12, 1))
     var storage = Labels(nm.Shape(24))
@@ -28,6 +88,8 @@ def main() raises:
         y[nm.Item(i)] = Wide + Int64(i % 2)
         x[nm.Item(i, 0)] = Float64(i % 2) * 10 + Float64(i) / 10
         w[nm.Item(i)] = Float64(1 + i % 3)
+
+    check_list_labels(x, w.contiguous())
 
     var model = CalibratedNumericClassifierCV(Base(), cv=3, n_jobs=2)
     with assert_raises(contains="NotFittedError"):

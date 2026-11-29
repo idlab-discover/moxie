@@ -2,6 +2,7 @@
 """Typed native classifier calibration with deterministic stratified folds."""
 import numojo as nm
 from max.algorithm import parallelize
+from std.iter import downcast
 from std.memory import ArcPointer
 from std.sys import num_logical_cores
 from std.utils import Variant
@@ -919,17 +920,24 @@ struct CalibratedStringClassifierCV[E: ClassifierClasses & Deinitable](
 
 
 struct CalibratedNumericClassifierCV[
-    E: ClassifierClasses & Deinitable, label_dtype: DType = DType.int64
+    E: ClassifierClasses & Deinitable,
+    label_dtype: DType = DType.int64,
+    TargetStorage: Copyable & Deinitable = downcast[E.Target, Copyable & Deinitable],
 ](
     CalibratedClassifier, NumericClassifierClasses, WeightedSupervisedEstimator,
     FitScoreMetadataRequestProvider, Copyable, Movable,
 ):
-    """Calibrate a classifier with native rank-one numeric array labels."""
+    """Calibrate a classifier with native numeric list or rank-one array labels.
+
+    The compiler infers the label storage from the base estimator's target.
+    Callers specify label_dtype for Float32 or Float64 labels.
+    """
 
     comptime _Adapter = ClassifierCalibrationAdapter[Self.E]
+    comptime _LabelArray = nm.NDArray[Self.label_dtype]
     comptime ClassLabelDType = Self.label_dtype
     comptime Input = Array
-    comptime Target = nm.NDArray[Self.ClassLabelDType]
+    comptime Target = Self.TargetStorage
     comptime Prediction = Self.Target
     comptime Probabilities = Array
     comptime SampleWeight = Array
@@ -949,14 +957,18 @@ struct CalibratedNumericClassifierCV[
     ) raises:
         comptime assert Self.label_dtype in (
             DType.int64, DType.float32, DType.float64,
-        ) and Self.E.Target == Self.Target, (
-            "CalibratedNumericClassifierCV requires Int64, Float32 or Float64 array targets"
+        ) and Self.Target == Self.E.Target and (
+            Self.label_dtype == Self._Adapter._array_label_dtype
+        ) and (
+            Self.Target == Self._LabelArray or Self._Adapter._domain.supported
+        ), (
+            "CalibratedNumericClassifierCV requires a supported numeric target matching label_dtype"
         )
         self._model = CalibratedClassifierCV(
             Self._Adapter(estimator^, String(reflect[Self.E].base_name()), _read_classes=None),
             method=method^, cv=cv^, n_jobs=n_jobs, ensemble=ensemble^,
         )
-        self.classes_ = Self.Target(nm.Shape(0))
+        self.classes_ = Self._restore_labels(Self._LabelArray(nm.Shape(0)))
         self.n_features_in_ = 0
 
     def __init__(
@@ -1024,7 +1036,12 @@ struct CalibratedNumericClassifierCV[
         mut self, X: Self.Input, y: Self.Target, *,
         metadata: Dict[String, Self.SampleWeight],
     ) raises -> ref[self] Self:
-        var routed = self._model._resolve_fit_metadata(metadata, y.size)
+        var sample_count: Int
+        comptime if Self._Adapter._domain.supported:
+            sample_count = len(rebind[List[Self._Adapter._domain.Label]](y))
+        else:
+            sample_count = rebind[Self._LabelArray](y).size
+        var routed = self._model._resolve_fit_metadata(metadata, sample_count)
         self._fit(X, y, routed[0], routed[1])
         return self
 
@@ -1036,6 +1053,23 @@ struct CalibratedNumericClassifierCV[
 
     def _fit(
         mut self, X: Self.Input, y: Self.Target,
+        calibration_weight: Optional[Self.SampleWeight],
+        estimator_weight: Optional[Self.SampleWeight],
+    ) raises:
+        comptime if Self._Adapter._domain.supported:
+            var labels = Self._Adapter._list_as_array(
+                rebind[List[Self._Adapter._domain.Label]](y)
+            )
+            self._fit_labels(
+                X, rebind[Self._LabelArray](labels), calibration_weight, estimator_weight,
+            )
+        else:
+            self._fit_labels(
+                X, rebind[Self._LabelArray](y), calibration_weight, estimator_weight,
+            )
+
+    def _fit_labels(
+        mut self, X: Self.Input, y: Self._LabelArray,
         calibration_weight: Optional[Self.SampleWeight],
         estimator_weight: Optional[Self.SampleWeight],
     ) raises:
@@ -1053,9 +1087,19 @@ struct CalibratedNumericClassifierCV[
                 raise Error("ValueError: calibration labels must match the frozen classifier's classes")
         candidate._fit(X, codes, calibration_weight, estimator_weight)
         candidate.estimator._numeric_encoding = None
+        var classes = Self._restore_labels(encoding.classes.copy())
         self.n_features_in_ = candidate.n_features_in_
-        self.classes_ = encoding.classes.copy()
+        self.classes_ = classes^
         self._model = candidate^
+
+    @staticmethod
+    def _restore_labels(var labels: Self._LabelArray) raises -> Self.Target:
+        comptime if Self._Adapter._domain.supported:
+            return rebind_var[Self.Target](
+                Self._Adapter._list_from_array(rebind[Self._Adapter._array_target](labels))
+            )
+        else:
+            return rebind_var[Self.Target](labels^)
 
     def fit(
         mut self, X: nm.NDArray[DType.float32], y: Self.Target,
@@ -1078,10 +1122,18 @@ struct CalibratedNumericClassifierCV[
 
     def predict(self, X: Self.Input) raises -> Self.Prediction:
         var codes = self._model.predict(X)
-        var labels = Self.Target(codes.shape)
-        for i in range(codes.size):
-            labels[nm.Item(i)] = self.classes_[nm.Item(Int(codes.item(i)))]
-        return labels^
+        comptime if Self._Adapter._domain.supported:
+            ref classes = rebind[List[Self._Adapter._domain.Label]](self.classes_)
+            var labels = List[Self._Adapter._domain.Label](capacity=codes.size)
+            for i in range(codes.size):
+                labels.append(classes[Int(codes.item(i))])
+            return rebind_var[Self.Target](labels^)
+        else:
+            ref classes = rebind[Self._LabelArray](self.classes_)
+            var labels = Self._LabelArray(codes.shape)
+            for i in range(codes.size):
+                labels[nm.Item(i)] = classes[nm.Item(Int(codes.item(i)))]
+            return rebind_var[Self.Target](labels^)
 
     def predict(self, X: nm.NDArray[DType.float32]) raises -> Self.Prediction:
         return self.predict(_widen_features(X))
@@ -1093,15 +1145,36 @@ struct CalibratedNumericClassifierCV[
         if sample_weight and not sample_weight.value().is_c_contiguous():
             return self.score(X, y, sample_weight.value().contiguous())
         var predictions = self.predict(X)
-        if y.ndim != 1 or y.size != predictions.size:
-            raise Error("ValueError: expected one numeric label per sample")
-        var w = weights(y.size, sample_weight)
+        var size: Int
+        comptime if Self._Adapter._domain.supported:
+            ref expected = rebind[List[Self._Adapter._domain.Label]](y)
+            ref actual = rebind[List[Self._Adapter._domain.Label]](predictions)
+            if len(expected) != len(actual):
+                raise Error("ValueError: expected one numeric label per sample")
+            size = len(expected)
+        else:
+            ref expected = rebind[Self._LabelArray](y)
+            ref actual = rebind[Self._LabelArray](predictions)
+            if expected.ndim != 1 or expected.size != actual.size:
+                raise Error("ValueError: expected one numeric label per sample")
+            size = expected.size
+        var w = weights(size, sample_weight)
         var correct = Float64(0)
         var total = Float64(0)
-        for i in range(y.size):
-            total += w.item(i)
-            if y[nm.Item(i)] == predictions[nm.Item(i)]:
-                correct += w.item(i)
+        for i in range(size):
+            var weight = w.item(i)
+            total += weight
+            var matches: Bool
+            comptime if Self._Adapter._domain.supported:
+                ref expected = rebind[List[Self._Adapter._domain.Label]](y)
+                ref actual = rebind[List[Self._Adapter._domain.Label]](predictions)
+                matches = expected[i] == actual[i]
+            else:
+                ref expected = rebind[Self._LabelArray](y)
+                ref actual = rebind[Self._LabelArray](predictions)
+                matches = expected[nm.Item(i)] == actual[nm.Item(i)]
+            if matches:
+                correct += weight
         return correct / total
 
     def score(

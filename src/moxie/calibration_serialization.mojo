@@ -1258,7 +1258,7 @@ struct _NumericCalibrationSchema[
 
     @staticmethod
     def encode(model: Self.Model) raises -> ModelArchive:
-        ref classes = model.classes_
+        ref classes = rebind[NDArray[Self.label_dtype]](model.classes_)
         if classes.ndim != 1:
             raise Error("ModelSchemaError: numeric calibration classes must be a vector")
         Self._check_codes(classes.size, model._model.classes_)
@@ -1275,7 +1275,7 @@ struct _NumericCalibrationSchema[
             if labels.ndim != 1 or labels.size != classes.size:
                 raise Error("ModelSchemaError: numeric calibration fold class shape mismatch")
             for i in range(classes.size):
-                if rebind[Self.Model.Target](labels)[Item(i)] != values[i]:
+                if rebind[NDArray[Self.label_dtype]](labels)[Item(i)] != values[i]:
                     raise Error("ModelSchemaError: numeric calibration fold class order mismatch")
 
         var archive = ModelArchive(Self.TypeId, Self.StateVersion)
@@ -1327,7 +1327,7 @@ struct _NumericCalibrationSchema[
         Self._check_codes(classes.size, engine.classes_)
         engine.estimator._read_classes = None
         engine.estimator._builtin_reader = False
-        return Self.Model(_engine=engine^, _classes=classes^)
+        return Self.Model(_engine=engine^, _classes=rebind_var[Self.Model.Target](classes^))
 
     @staticmethod
     def _check_codes(count: Int, codes: Array) raises:

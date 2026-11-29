@@ -4,7 +4,7 @@
 
 from numojo import NDArray, Shape, zeros
 from moxie._feature_metadata import InputFeatureCount
-from moxie._labels import NumericEncoding, encode_column
+from moxie._labels import NumericEncoding, check_classification_targets, encode_column
 from moxie._random import RandomState
 from moxie.base import (
     ClassifierClasses, WeightedIncrementalClassifier, WeightedIncrementalRegressor,
@@ -29,12 +29,14 @@ from ._plumbing import validate_incremental
 
 def _validate_labels[dtype: DType](y: NDArray[dtype], rows: Int) raises:
     if y.ndim != 1 and (y.ndim != 2 or y.shape[1] != 1):
-        raise Error("ValueError: expected a vector or one column of integer or Boolean labels")
+        raise Error("ValueError: expected a vector or one column of class labels")
     if y.shape[0] != rows or rows == 0:
         raise Error("ValueError: expected one label per sample")
+    comptime if dtype.is_floating_point():
+        check_classification_targets(y)
 
 
-def _label_values[dtype: DType](y: NDArray[dtype]) raises -> NDArray[DType.int64]:
+def _integer_label_values[dtype: DType](y: NDArray[dtype]) raises -> NDArray[DType.int64]:
     var result = zeros[DType.int64](Shape(y.shape[0]))
     for row in range(result.size):
         var value = y.unsafe_get(row * Int(y.strides[0]))
@@ -65,7 +67,7 @@ def _probability_output[dtype: DType, //, output_dtype: DType, logarithmic: Bool
         return activation.astype[output_dtype]()
 
 
-def _same_classes(left: NDArray[DType.int64], right: NDArray[DType.int64]) -> Bool:
+def _same_classes[dtype: DType](left: NDArray[dtype], right: NDArray[dtype]) -> Bool:
     if left.size != right.size:
         return False
     for index in range(left.size):
@@ -90,6 +92,9 @@ struct MLPClassifier[dtype: DType = DType.float64, label_dtype: DType = DType.in
     comptime SampleWeight = Self.Input
     comptime PartialFitWeight = Self.SampleWeight
     comptime Probabilities = Self.Input
+    comptime _FloatingLabels = Self.label_dtype in (DType.float32, DType.float64)
+    comptime _EncodingDType = Self.label_dtype if Self._FloatingLabels else DType.int64
+    comptime _Encoding = NumericEncoding[Self._EncodingDType]
 
     var _params: Self.Params
     var _metadata: FitScoreMetadataRequest
@@ -155,8 +160,8 @@ struct MLPClassifier[dtype: DType = DType.float64, label_dtype: DType = DType.in
 
     def __init__(out self, params: Self.Params) raises:
         comptime assert Self.dtype in (DType.float32, DType.float64)
-        comptime assert Self.label_dtype.is_integral() or Self.label_dtype == DType.bool, (
-            "MLPClassifier requires integer or Boolean labels"
+        comptime assert Self.label_dtype.is_integral() or Self.label_dtype == DType.bool or Self._FloatingLabels, (
+            "MLPClassifier requires Boolean, integer, Float32 or Float64 labels"
         )
         self._params = params.copy()
         self._metadata = FitScoreMetadataRequest(SampleWeightRequest(), SampleWeightRequest())
@@ -413,8 +418,8 @@ struct MLPClassifier[dtype: DType = DType.float64, label_dtype: DType = DType.in
             self._fit_multilabel(X, y, rng, weights, incremental, classes)
             return
         _validate_labels(y, X.shape[0])
-        var values = _label_values(y)
-        var encoding: NumericEncoding[DType.int64]
+        var values = self._label_values(y)
+        var encoding: Self._Encoding
         var codes: NDArray[DType.int64]
         if incremental:
             encoding = self._incremental_encoding(values, classes)
@@ -422,7 +427,7 @@ struct MLPClassifier[dtype: DType = DType.float64, label_dtype: DType = DType.in
         else:
             encoding = encode_column(values, classification=False)
             if self._params.warm_start and self._classes:
-                if not _same_classes(_label_values(self._classes.value()), encoding.classes):
+                if not _same_classes(self._label_values(self._classes.value()), encoding.classes):
                     raise Error("ValueError: warm_start requires y to contain the same classes")
             codes = encoding.index.inverse.copy()
         var count = encoding.classes.size
@@ -462,19 +467,24 @@ struct MLPClassifier[dtype: DType = DType.float64, label_dtype: DType = DType.in
         var width = y.shape[1]
         if rows == 0 or y.shape[0] != rows:
             raise Error("ValueError: expected one indicator row per sample")
-        if Int(Scalar[Self.label_dtype](width - 1)) != width - 1:
-            raise Error("ValueError: multilabel column indices must fit in the label dtype")
+        comptime if Self._FloatingLabels:
+            comptime last_exact_index = 1 << (24 if Self.label_dtype == DType.float32 else 53)
+            if width - 1 > last_exact_index:
+                raise Error("ValueError: multilabel column indices must fit in the label dtype")
+        else:
+            if Int(Scalar[Self.label_dtype](width - 1)) != width - 1:
+                raise Error("ValueError: multilabel column indices must fit in the label dtype")
         if incremental and not self._classes and not classes:
             raise Error("ValueError: classes must be provided on the first partial_fit")
         if incremental and classes:
             ref supplied = classes.value()
             if supplied.ndim != 1 or supplied.size == 0:
                 raise Error("ValueError: classes must be a nonempty vector")
-            var encoding = encode_column(_label_values(supplied), classification=False)
+            var encoding = encode_column(self._label_values(supplied), classification=False)
             if encoding.classes.size != width:
                 raise Error("ValueError: multilabel classes must match the indicator columns")
             for column in range(width):
-                if encoding.classes.unsafe_get(column) != Int64(column):
+                if encoding.classes.unsafe_get(column) != Scalar[Self._EncodingDType](column):
                     raise Error("ValueError: multilabel classes must match the indicator columns")
 
         var encoded = zeros[Self.dtype](Shape(rows, width))
@@ -494,18 +504,26 @@ struct MLPClassifier[dtype: DType = DType.float64, label_dtype: DType = DType.in
         self._state = state^
         self._classes = labels^
 
+    def _label_values(self, y: Self.Target) raises -> NDArray[Self._EncodingDType]:
+        comptime if Self._FloatingLabels:
+            return rebind_var[NDArray[Self._EncodingDType]](
+                y.view_with_layout(y.shape, y.strides, y.offset),
+            )
+        else:
+            return rebind_var[NDArray[Self._EncodingDType]](_integer_label_values(y))
+
     def _incremental_encoding(
-        self, values: NDArray[DType.int64], classes: Optional[Self.Classes],
-    ) raises -> NumericEncoding[DType.int64]:
-        var supplied: Optional[NumericEncoding[DType.int64]] = None
+        self, values: NDArray[Self._EncodingDType], classes: Optional[Self.Classes],
+    ) raises -> Self._Encoding:
+        var supplied: Optional[Self._Encoding] = None
         if classes:
             ref labels = classes.value()
             if labels.ndim != 1 or labels.size == 0:
                 raise Error("ValueError: classes must be a nonempty vector")
-            supplied = encode_column(_label_values(labels), classification=False)
-        var encoding: NumericEncoding[DType.int64]
+            supplied = encode_column(self._label_values(labels), classification=Self._FloatingLabels)
+        var encoding: Self._Encoding
         if self._classes:
-            encoding = encode_column(_label_values(self._classes.value()), classification=False)
+            encoding = encode_column(self._label_values(self._classes.value()), classification=False)
             if supplied and not _same_classes(encoding.classes, supplied.value().classes):
                 raise Error("ValueError: classes differ from the previous fit")
         elif supplied:

@@ -364,6 +364,22 @@ def main():
             "metric": "correlation", "metric_params": params,
             "n_jobs": 2, "min_samples": 3,
         }))
+    # Positive-weight coordinates are constant when centered and zero
+    # otherwise. Serial squareform supplies a zero diagonal, so
+    # min_samples=1 has a defined core even for that row.
+    degenerate_correlation_inputs = []
+    for centered in (True, False):
+        value = 4. if centered else 0.
+        rows = np.vstack((correlation_rows, [value, value, value, value, 19.]))
+        params = {"w": [1., 2., 1., 4., 0.], "centered": centered}
+        degenerate_correlation_inputs.append(("correlation", rows, params, (2, 1)))
+        for backend in ("auto", "brute"):
+            cases.append(("weighted_correlation_defined_core", rows, {
+                "metric": "correlation", "metric_params": params,
+                "algorithm": backend, "n_jobs": 1, "min_samples": 1,
+                "min_cluster_size": 3, "store_centers": "both",
+            }))
+
     boolean_rows = _boolean_rows(314, .10)
     empty_boolean_rows = np.vstack((boolean_rows, np.zeros((2, boolean_rows.shape[1]))))
     empty_row_metrics = ("dice", "sokalsneath")
@@ -677,19 +693,12 @@ def main():
     undefined_cases = [
         (metric, weights, message)
         for metric, (weights, message) in itertools.product(("matching", "correlation"), undefined_weights)
-    ] + [("correlation", [0., 1., 0.], "undefined or negative distance")]
+    ]
     for (metric, weights, message), dtype in itertools.product(undefined_cases, float32_and_float64):
         result = native(x.astype(dtype), "contiguous", {
             "metric": metric, "metric_params": {"w": weights},
         })
         assert result.returncode and message in result.stderr + result.stdout, result
-    for dtype in float32_and_float64:
-        zero_norm = groups.astype(dtype)
-        zero_norm[0, :2] = 0
-        result = native(zero_norm, "strided", {
-            "metric": "correlation", "metric_params": {"w": [1., 2., 0.], "centered": False},
-        })
-        assert result.returncode and "undefined or negative distance" in result.stderr + result.stdout, result
     boolean_undefined = [
         (metric, weights, message)
         for metric, (weights, message) in itertools.product(BOOLEAN_METRICS, undefined_weights[2:])
@@ -719,6 +728,9 @@ def main():
         ("nan_euclidean", disjoint, {"missing_values": marker}, (len(disjoint), len(disjoint) - 1)),
         ("nan_euclidean", all_missing, {"missing_values": marker}, (1, 1)),
         ("correlation", constant_correlation, {}, (2, 1)),
+        # One positive weight gives every centered row zero variance.
+        ("correlation", x, {"w": [0., 1., 0.]}, (2, 1)),
+        *degenerate_correlation_inputs,
     ]
     undefined_core_cases = list(itertools.product(undefined_core_inputs, (1, 2), float32_and_float64))
     for (metric, data, params, sample_counts), jobs, dtype in undefined_core_cases:
@@ -739,7 +751,7 @@ def main():
         "reference": REVISION, "source_hashes": hashes, "cases": checked,
         "cuts_per_case": len(cuts),
         "rejections": (len(rejected) + len(metric_errors)) * len(float32_and_float64),
-        "undefined_weight_rejections": (len(undefined_cases) + len(boolean_undefined) + 1) * len(float32_and_float64),
+        "undefined_weight_rejections": (len(undefined_cases) + len(boolean_undefined)) * len(float32_and_float64),
         "undefined_core_rejections": len(undefined_core_cases),
     }
     (BUILD / "hdbscan-estimator-parity.json").write_text(json.dumps(report, indent=2, default=np.ndarray.tolist) + "\n")

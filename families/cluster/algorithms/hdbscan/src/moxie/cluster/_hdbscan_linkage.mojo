@@ -670,7 +670,7 @@ def _feature_hierarchy(
         var empty_row_pairs = metric.name in ("braycurtis", "dice", "sokalsneath")
         var nan_euclidean = metric.name == "nan_euclidean"
         var correlation = metric.name == "correlation"
-        var allow_undefined_pair = empty_row_pairs or (correlation and not metric.w) or (
+        var allow_undefined_pair = empty_row_pairs or correlation or (
             nan_euclidean and not isnan(metric.missing_values)
         )
         # Sliced pairwise queries evaluate self-distances that self-queries skip.

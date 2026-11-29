@@ -141,11 +141,8 @@ def _correlation_contract[dtype: DType]() raises:
     assert_true(fresh.labels_.item(0) >= 0)
     assert_true(fresh.labels_.item(5) >= 0)
     assert_true(fresh.labels_.item(0) != fresh.labels_.item(5))
-    try:
+    with assert_raises(contains="fewer than min_samples defined distances"):
         _ = model.set_params(centered).fit(x)
-        raise Error("unexpected successful centered fit")
-    except error:
-        assert_true(String(error).startswith("ValueError: HDBSCAN metric produced"))
     assert_equal(model.labels_.item(5), fresh.labels_.item(5))
     _ = model.set_params(uncentered).fit(x)
     assert_equal(model.labels_.item(5), fresh.labels_.item(5))

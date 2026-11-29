@@ -44,8 +44,9 @@ NaN and infinite feature rows raise at this kernel boundary. The [estimator](api
   Cosine, nan-Euclidean, Bray–Curtis, Dice, Sokal–Sneath, correlation,
   and the other weighted Boolean metrics use the computed self-distance when
   the effective job count exceeds one. Unweighted Dice and Sokal–Sneath reuse
-  the neighbors metric. For Bray–Curtis, Dice and Sokal–Sneath the core pass
-  skips undefined pairs, including when both rows are empty after weighting.
+  the neighbors metric. For Bray–Curtis, Dice, Sokal–Sneath and correlation
+  the core pass skips undefined pairs, including when weights leave a
+  row with zero correlation norm.
   The pass uses the existing row scratch and raises if too few distances
   are defined. Prim uses the larger core distance for an undefined pair
   and follows the precomputed brute path's edge convention.

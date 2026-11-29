@@ -16,20 +16,26 @@ comptime ClassLabel = Copyable & Comparable & Writable & Deinitable
 """
 
 
-def integer_array_labels[L: ClassLabel](y: NDArray[DType.int64]) raises -> List[L]:
+comptime supports_integer_array_labels[L: ClassLabel, dtype: DType] = (
+    dtype.is_integral()
+    and dtype != DType.bool
+    and (L == Scalar[dtype] or (L == Int and dtype != DType.uint64))
+)
+
+
+def integer_array_labels[L: ClassLabel, dtype: DType](
+    y: NDArray[dtype],
+) raises -> List[L] where supports_integer_array_labels[L, dtype]:
     """Read a vector or single column in logical row order."""
     if y.ndim != 1 and (y.ndim != 2 or y.shape[1] != 1):
         raise Error("ValueError: y must be a one-dimensional array or a single column")
     var labels = List[L](capacity=y.shape[0])
     for row in range(y.shape[0]):
         var label = y[Item(row)] if y.ndim == 1 else y[Item(row, 0)]
-        var converted: L
         comptime if L == Int:
-            converted = rebind_var[L](Int(label))
+            labels.append(rebind_var[L](Int(label)))
         else:
-            comptime assert L == Int64, "Int64 target arrays require Int or Int64 labels"
-            converted = rebind_var[L](label)
-        labels.append(converted^)
+            labels.append(rebind_var[L](label))
     return labels^
 
 

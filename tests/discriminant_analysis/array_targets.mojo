@@ -1,4 +1,4 @@
-"""Native array targets at the LDA and QDA public entry points."""
+"""Native integer array targets at the LDA and QDA public entry points."""
 from std.testing import assert_equal, assert_false, assert_raises
 from numojo import Item, NDArray, Shape, zeros
 from numojo.core.layout.ndstrides import NDArrayStrides
@@ -98,4 +98,43 @@ def check[dtype: DType]() raises:
 def main() raises:
     check[DType.float32]()
     check[DType.float64]()
-    print("PASS: discriminant classifiers accept native Int64 targets")
+    check_other_widths[DType.float32]()
+    check_other_widths[DType.float64]()
+    print("PASS: discriminant classifiers accept native integer array targets")
+
+
+def check_other_widths[dtype: DType]() raises:
+    var X = matrix[dtype](6, 1, [2.0, 3.0, 5.0, -5.0, -3.0, -2.0])
+    var table = ColumnTable[dtype](X, ["length"])
+    var weights = matrix[dtype](1, 6, [4.0, 1.0, 1.0, 1.0, 1.0, 1.0]).reshape(Shape(6))
+    var signed = zeros[DType.int32](Shape(6))
+    var wide = zeros[DType.uint64](Shape(6, 1))
+    var unsigned = zeros[DType.uint32](Shape(6))
+    var low = UInt64(9223372036854775808)
+    var high = low + 1
+    for row in range(6):
+        signed[Item(row)] = 500 if row < 3 else -500
+        wide[Item(row, 0)] = high if row < 3 else low
+        unsigned[Item(row)] = 4000000001 if row < 3 else 4000000000
+
+    var lda = LinearDiscriminantAnalysis[dtype, Int32]()
+    var qda = QuadraticDiscriminantAnalysis[dtype, UInt64]()
+    var projection = lda.fit_transform_table(table, signed)
+    assert_equal(lda.classes_, [Int32(-500), Int32(500)])
+    assert_equal(lda.fit(table, signed).predict(X), [
+        Int32(500), Int32(500), Int32(500), Int32(-500), Int32(-500), Int32(-500),
+    ])
+    assert_equal(qda.fit(X, wide).classes_, [low, high])
+    var expected: List[UInt64] = [high, high, high, low, low, low]
+    var labels = qda.fit(table, wide).predict(table)
+    assert_equal(labels, expected)
+    assert_equal(lda.score(table, signed), 1.0)
+    wide[Item(0, 0)] = low
+    var score = qda.score(table, wide, sample_weight=weights.copy())
+    var probabilities = qda.predict_proba(table).reshape(Shape(12))
+    print("qda-uint64|", String(dtype), "|", labels, "|", probabilities.tolist(), "|", score, sep="")
+    print("projection-int32|", String(dtype), "|", projection.values().tolist(), sep="")
+
+    var default_lda = LinearDiscriminantAnalysis[dtype]()
+    assert_equal(default_lda.fit(X, unsigned).classes_, [4000000000, 4000000001])
+    assert_equal(default_lda.score(X, unsigned), 1.0)

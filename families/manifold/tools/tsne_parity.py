@@ -858,6 +858,49 @@ def barnes_hut_finite_minkowski_checks(reference):
     return checks
 
 
+def infinite_minkowski_checks(reference):
+    rng = np.random.RandomState(113)
+    checks = 0
+    for dtype, width, jobs in product((np.float32, np.float64), (5, 16), (1, 2)):
+        data = rng.normal(size=(40, width)).astype(dtype)
+        initial = rng.normal(scale=0.1, size=(len(data), 2)).astype(np.float32)
+        weights = np.linspace(0, 2, width, dtype=dtype)
+        options = dict(metric="minkowski", n_jobs=jobs, perplexity=2, max_iter=275,
+                       early_exaggeration=1, learning_rate=0.125, min_grad_norm=0,
+                       random_state=0, angle=0)
+        native_options = dict(metric="minkowski", n_jobs=jobs, perplexity=2, max_iter=275,
+                              lr=0.125, angle=0, p=np.inf)
+        for method, feature_weights in (("barnes_hut", None), ("exact", weights)):
+            params = {"p": np.inf}
+            if feature_weights is not None:
+                params["w"] = feature_weights
+            model = reference.TSNE(method=method, metric_params=params, init=initial.copy(), **options)
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always")
+                expected = model.fit_transform(data)
+            expected_warnings = [(w.category.__name__, str(w.message)) for w in caught]
+            iteration, kl, rate, features, actual = native_fit(
+                data, initial, method=method, feature_weights=feature_weights,
+                expected_warnings=expected_warnings, **native_options,
+            )
+            assert (iteration, rate, features) == (model.n_iter_, model.learning_rate_, model.n_features_in_)
+            np.testing.assert_allclose(kl, model.kl_divergence_, atol=5e-6, rtol=0)
+            np.testing.assert_allclose(actual, expected, atol=5e-5, rtol=0)
+
+        message = "MinkowskiDistance requires finite p"
+        model = reference.TSNE(method="barnes_hut", metric_params={"p": np.inf, "w": weights},
+                               init=initial.copy(), **options)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", SyntaxWarning)
+            with np.testing.assert_raises_regex(ValueError, message):
+                model.fit(data)
+        with np.testing.assert_raises(subprocess.CalledProcessError) as failure:
+            native_fit(data, initial, method="barnes_hut", feature_weights=weights, **native_options)
+        assert message in failure.exception.output
+        checks += 1
+    return checks
+
+
 def barnes_hut_sqeuclidean_weights_checks(reference):
     source("sklearn/metrics/_pairwise_distances_reduction/_argkmin.pyx.tp")
     rng = np.random.RandomState(113)
@@ -1888,6 +1931,11 @@ def main():
     print(f"PASS: {norm_checks} exact l2 cached-norm distance matrices and {norm_checks} fits")
     print(f"PASS: {standardized_checks} exact standardized Euclidean distance matrices and fits with large feature offsets")
     print(f"PASS: {nan_euclidean_checks} exact nan_euclidean distance matrices and fits, including masked cancellation")
+    with pinned_neighbor_queries(reference, pinned_pairwise), patch.object(
+        reference, "pairwise_distances", pinned_pairwise.pairwise_distances,
+    ):
+        infinite_minkowski = infinite_minkowski_checks(reference)
+    print(f"PASS: {infinite_minkowski} infinite Minkowski cases per method and weighted Barnes–Hut rejection")
     with pinned_neighbor_queries(reference, pinned_pairwise):
         euclidean_precision_checks = barnes_hut_euclidean_precision_checks(reference)
         brute_euclidean_checks = barnes_hut_brute_euclidean_checks(reference)

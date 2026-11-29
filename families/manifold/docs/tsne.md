@@ -173,6 +173,11 @@ coordinate difference in Float64. The optimized brute-force path takes
 the maximum in Float32 before ranking. Moxie applies the same rounding to
 packed and strided rows.
 
+Unweighted Minkowski with `p=inf` is equivalent to Chebyshev. With explicit
+weights and `p=inf`, exact t-SNE takes the largest absolute difference among
+features with positive weights. Barnes–Hut raises `ValueError` for this
+configuration, matching sklearn's dense neighbor backends for packed input.
+
 For Float32 `canberra` and `braycurtis`, Barnes–Hut uses Float64
 distances when sklearn's auto policy selects BallTree. In the optimized
 brute-force case it subtracts coordinates in Float32, computes the ratios

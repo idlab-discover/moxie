@@ -571,8 +571,24 @@ def minkowski_warnings_contract[dtype: DType]() raises:
     assert_equal(len(model.fit_warnings), 1)
     assert_equal(model.fit_warnings[0].category, "SyntaxWarning")
 
+    var weights = zeros[dtype](Shape(3))
+    weights.unsafe_set(1, 1)
+    var infinite = TSNEMetricParams[dtype](p=Float64("inf"), w=weights^)
+    params.metric_params = infinite.copy()
+    kl = model.kl_divergence_
+    with assert_raises(contains="ValueError: MinkowskiDistance requires finite p"):
+        _ = model.set_params(params).fit(X)
+    assert_equal(len(model.fit_warnings), 1)
+    assert_equal(model.kl_divergence_, kl)
+
+    # Exact Minkowski uses only the features with positive weights at p=inf.
+    var distances = _squared_distances(X, "minkowski", Optional(infinite.copy()))
+    assert_equal(distances.unsafe_get(3), Float32(0))
+    assert_equal(distances.unsafe_get(5), Float32(4))
     params.method = "exact"
-    params.metric_params.value().p = 0.75
+    _ = model.set_params(params).fit(X)
+    assert_equal(len(model.fit_warnings), 0)
+    params.metric_params = TSNEMetricParams[dtype](p=0.75)
     _ = model.set_params(params).fit(X)
     assert_equal(len(model.fit_warnings), 0)
 

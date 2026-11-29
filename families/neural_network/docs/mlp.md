@@ -40,7 +40,11 @@ returns an indicator matrix in `label_dtype`, using a strict threshold of 0.5.
 indicator agrees. A single-column target uses the single-label contract.
 The native interface uses integer indicators of the declared label dtype,
 including for predictions and column indices. Choose a label dtype wide
-enough to represent those indices.
+enough to represent those indices. Binary and multilabel classifiers keep
+encoded indicators in the feature dtype for native backpropagation. When
+training in Float32, they reproduce scikit-learn's Boolean-target loss,
+which combines Float32 positive-label terms with Float64 complement terms
+and reduces the weighted loss in Float64. Gradients still use Float32.
 
 Use `MLPClassifier[dtype, label_dtype]` or `MLPRegressor[dtype]` to specialize
 the input dtype. Defaults are Float64 features and Int64 classifier labels.

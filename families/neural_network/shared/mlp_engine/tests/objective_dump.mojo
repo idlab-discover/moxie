@@ -285,13 +285,57 @@ def dump_binary_loss_reductions[dtype: DType]() raises:
         dump_weighted_loss(prediction, y, weights, Float64(weight_sum), "binary_log_loss", delta)
 
 
-def dump_weighted_loss[dtype: DType, weight_origin: ImmOrigin](
+def dump_boolean_binary_loss() raises:
+    var shapes: List[Tuple[Int, Int]] = [(7, 1), (8, 1), (129, 1), (129, 3), (17, 9)]
+    for shape in shapes:
+        var rows = shape[0]
+        var width = shape[1]
+        var y = zeros[DType.float32](Shape(rows, width))
+        var prediction = zeros[DType.float32](Shape(rows, width))
+        var delta = zeros[DType.float32](Shape(rows, width))
+        var backing = zeros[DType.float32](Shape(rows + 2))
+        for row in range(rows):
+            backing.unsafe_set(rows - row, Float32(16777216 if row == 0 else 1))
+            for column in range(width):
+                var index = row * width + column
+                y.unsafe_set(index, Float32((row + column) % 2))
+                prediction.unsafe_set(index, Float32((row + 3 * column) % 17) / 16)
+        var weights = backing.view_with_layout(Shape(rows), NDArrayStrides(-1), rows)
+        var no_weights: Optional[ImmPointer[NDArray[DType.float32], ImmStaticOrigin]] = None
+        print(_loss_and_delta[boolean_binary=True](
+            prediction, y, no_weights, Float64(rows), "binary_log_loss", delta,
+        ))
+        dump_weighted_loss[boolean_binary=True](
+            prediction, y, weights, Float64(rows), "binary_log_loss", delta,
+        )
+        for index in range(delta.size):
+            print(Float64(delta.unsafe_get(index)))
+
+
+def check_boolean_loss_zero_weight_sum() raises:
+    var X = zeros[DType.float32](Shape(4, 1))
+    var params = allocate[DType.float32](LayerLayout([1, 1]))
+    var weights = zeros[DType.float32](Shape(4))
+    weights.unsafe_set(0, 16777216)
+    weights.unsafe_set(1, 1)
+    weights.unsafe_set(2, -16777216)
+    weights.unsafe_set(3, -1)
+    # The Float32 reduction rounds to -1, but the loss sees a zero sum.
+    with assert_raises(contains="nonzero sum in the loss dtype"):
+        _ = loss_gradient(X, X, params, "identity", "logistic", "boolean_binary_log_loss", 0, weights)
+
+
+def dump_weighted_loss[
+    dtype: DType, weight_origin: ImmOrigin, boolean_binary: Bool = False,
+](
     prediction: NDArray[dtype], y: NDArray[dtype],
     ref[weight_origin] weights: NDArray[dtype], weight_sum: Float64,
     loss: String, mut delta: NDArray[dtype],
 ) raises:
     var sample_weight: Optional[ImmPointer[NDArray[dtype], weight_origin]] = Pointer(to=weights)
-    print(_loss_and_delta(prediction, y, sample_weight, weight_sum, loss, delta))
+    print(_loss_and_delta[boolean_binary=boolean_binary](
+        prediction, y, sample_weight, weight_sum, loss, delta,
+    ))
 
 
 def dump_regression_loss_reductions[dtype: DType](losses: List[String]) raises:
@@ -482,6 +526,8 @@ def main() raises:
     dump_cross_entropy_edges[DType.float64]()
     dump_binary_loss_reductions[DType.float32]()
     dump_binary_loss_reductions[DType.float64]()
+    check_boolean_loss_zero_weight_sum()
+    dump_boolean_binary_loss()
     for width in range(1, 4):
         dump_bias_gradients[DType.float64](width, False)
         dump_bias_gradients[DType.float32](width, False)

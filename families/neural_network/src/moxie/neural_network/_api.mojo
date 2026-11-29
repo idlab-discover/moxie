@@ -367,7 +367,7 @@ struct MLPClassifier[dtype: DType = DType.float64, label_dtype: DType = DType.in
             stratify = codes^
         var state = _MLPState(
             X, encoded, self._params, "softmax" if count > 2 else "logistic",
-            "log_loss" if count > 2 else "binary_log_loss", rng, weights,
+            "log_loss" if count > 2 else "boolean_binary_log_loss", rng, weights,
             previous=self._state, incremental=incremental,
             validation_score=_classification_validation_score[Self.dtype, True] if count == 1
                 else _classification_validation_score[Self.dtype, False],
@@ -414,7 +414,7 @@ struct MLPClassifier[dtype: DType = DType.float64, label_dtype: DType = DType.in
         for column in range(width):
             labels.unsafe_set(column, Scalar[Self.label_dtype](column))
         var state = _MLPState(
-            X, encoded, self._params, "logistic", "binary_log_loss", rng, weights,
+            X, encoded, self._params, "logistic", "boolean_binary_log_loss", rng, weights,
             previous=self._state, incremental=incremental,
             validation_score=_multilabel_score[Self.dtype, Self.dtype, Self.dtype],
         )

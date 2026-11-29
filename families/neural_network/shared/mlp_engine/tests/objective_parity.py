@@ -282,6 +282,26 @@ def main():
                 actual[offset:offset + 2], expected, err_msg=f"binary loss, {dtype=}, {rows=}",
             )
             offset += 2
+    for rows, width in ((7, 1), (8, 1), (129, 1), (129, 3), (17, 9)):
+        row, col = np.ogrid[:rows, :width]
+        targets = ((row + col) % 2).astype(bool)
+        estimates = (((row + 3 * col) % 17) / 16).astype(np.float32)
+        weights = np.ones(rows, dtype=np.float32)
+        weights[0] = 2**24
+        expected = [
+            reference["binary_log_loss"](targets, estimates, sample_weight)
+            for sample_weight in (None, weights)
+        ]
+        np.testing.assert_array_equal(
+            actual[offset:offset + 2], expected,
+            err_msg=f"Float32 boolean binary loss, {rows=}, {width=}",
+        )
+        offset += 2
+        end = offset + estimates.size
+        np.testing.assert_array_equal(
+            actual[offset:end], ((estimates - targets) * weights[:, None]).ravel(),
+        )
+        offset = end
     for width in (1, 2, 3):
         for layer in ("output", "hidden"):
             for dtype in (np.float64, np.float32):
@@ -399,6 +419,7 @@ def main():
     print("PASS Float32 and Float64 Poisson loss and residual edges against pinned sklearn")
     print("PASS Float32 and Float64 classifier loss, clipping and residual edges against pinned sklearn")
     print("PASS 24 single-output binary loss reduction cases against pinned sklearn")
+    print("PASS 10 Float32 boolean binary loss and weighted residual cases against pinned sklearn")
     print("PASS 144 weighted and unweighted Float32 and Float64 output and hidden bias reductions against pinned sklearn")
     print("PASS 40 weighted and unweighted Float32 and Float64 regression loss reductions against pinned sklearn")
     print("PASS 8 Float32 and Float64 per-layer regularized loss reductions against pinned sklearn")

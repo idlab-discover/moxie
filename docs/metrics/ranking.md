@@ -207,17 +207,30 @@ use Numax `core.libm.log` in Float64 once per metric call.
 ## Named ranking scorers
 
 Use `get_scorer[Estimator]("roc_auc")` or
-`check_scoring(estimator, scoring="top_k_accuracy")` to select a ranking
-scorer. Both prefer an estimator's `DecisionFunction` trait and use
+`check_scoring(estimator, scoring="average_precision")` to select a ranking
+scorer. The names `roc_auc`, `average_precision`, and `top_k_accuracy` prefer
+an estimator's `DecisionFunction` trait and use
 `ProbabilityPredictor` when that trait is absent. Mojo resolves capabilities
 from the estimator type. Errors from the selected response method propagate.
 Decision values use Float32 or Float64 NuMojo arrays with rank one for binary
 margins or rank two for class or multilabel scores. For a binary probability
-matrix the scorer uses the second class column. An unqualified `roc_auc`
-scores binary and dense multilabel targets. Use a multiclass ROC AUC name for
-multiclass targets. `top_k_accuracy` uses `k=2` and evaluates against the
-class set present in the scored fold. For two classes it emits the reference
-undefined-metric warning and yields 1 for nonzero total sample weight.
+matrix, `roc_auc` and `top_k_accuracy` use the second class column. An
+unqualified `roc_auc` scores binary and dense multilabel targets. Use a
+multiclass ROC AUC name for multiclass targets. `top_k_accuracy` uses `k=2` and
+evaluates against the class set present in the scored fold. For two classes
+it emits the reference undefined-metric warning and yields 1 for nonzero
+total sample weight.
+
+`average_precision` uses numeric label `1` as the binary positive label.
+When it is the first class, the scorer selects the first probability column
+or negates binary margins. It reads ordered classes through `ClassifierClasses`
+when the estimator exposes them in the scoring target representation.
+Otherwise a binary fold must contain both classes, and the scorer assumes
+sorted class order. Multiclass and dense multilabel scores use macro averaging.
+Multiclass score columns follow the sorted labels in the scored fold, which
+must contain every class. Dense multilabel probabilities use one positive-class
+column per output. Use `make_scorer` with an explicit metric and response for a
+custom positive label or averaging rule.
 
 ### Named ROC AUC scorers
 

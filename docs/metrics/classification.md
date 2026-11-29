@@ -399,7 +399,8 @@ The registry suite checks the supported name order, weighted binary scores,
 multilabel samples averages, lookup and scoring errors, and named metrics in
 weighted binary and multiclass logistic-regression CV. It covers Float32
 string-label and Float64 numeric probability scoring, decision-response
-precedence, probability fallback, and top-k tie behavior. It checks the existing
+precedence, probability fallback, average precision with either binary class
+order and missing positives, and top-k tie behavior. It checks the existing
 type aliases across nine target representations with strided Float32 score
 weights.
 

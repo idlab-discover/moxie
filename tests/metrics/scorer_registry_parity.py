@@ -15,7 +15,7 @@ from sklearn.model_selection import KFold, cross_validate
 from parity import REVISION, compare, native_output, verify_oracle
 
 PROBABILITY_NAMES = {"neg_log_loss", "d2_log_loss_score"}
-DECISION_NAMES = {"roc_auc", "top_k_accuracy"}
+DECISION_NAMES = {"average_precision", "roc_auc", "top_k_accuracy"}
 ROC_NAMES = {"roc_auc_ovo", "roc_auc_ovo_weighted", "roc_auc_ovr", "roc_auc_ovr_weighted"}
 
 
@@ -201,7 +201,48 @@ def decision_ranking_scores():
         warnings.simplefilter("always")
         binary_top_k = top_k(only, None, labels, sample_weight=weights)
     np.testing.assert_equal(len(recorded), 1)
+    ap = get_scorer("average_precision")
+    positives_first = [1, 1, 7, 7]
+    decision_both = FixedDecisionsAndProbabilities(margins, [1, 7], probabilities)
+    with np.testing.assert_raises(ValueError):
+        ap(both, None, labels)
+    with np.testing.assert_raises(ValueError):
+        ap(fallback, None, ["ant", "ant", "zebra", "zebra"])
+
+    X = np.array([0, 1, 7, 8])[:, None]
+    fitted_y = [1, 1, 2, 2]
+    fitted = LogisticRegression().fit(X, fitted_y)
+    with np.testing.assert_raises(ValueError):
+        ap(LogisticRegression().fit(X, [2, 2, 3, 3]), X, [2] * 4)
+    with warnings.catch_warnings(record=True) as ap_warnings:
+        warnings.simplefilter("always")
+        no_positives = ap(fitted, X, [2] * 4)
+    np.testing.assert_equal(len(ap_warnings), 1)
+    recorded.extend(ap_warnings)
+
     return {
+        "ap_decision_first_class": [
+            ap(decision_both, None, positives_first, sample_weight=weights)
+        ],
+        "ap_decision_second_class": [
+            ap(FixedDecisionsAndProbabilities(margins, [-4, 1], probabilities),
+               None, [-4, -4, 1, 1], sample_weight=weights)
+        ],
+        "ap_probability_first_class": [
+            ap(FixedProbabilities(probabilities, [1, 7]), None, positives_first, sample_weight=weights)
+        ],
+        "ap_multilabel_decision": [ap(multilabel, None, indicators, sample_weight=weights)],
+        "ap_multilabel_probability": [
+            ap(FixedProbabilities(probabilities, [[0, 1], [0, 1]]),
+               None, indicators, sample_weight=weights)
+        ],
+        "ap_multiclass_decision": [ap(ranker, None, multiclass, sample_weight=weights)],
+        "ap_multiclass_strings": [
+            ap(FixedProbabilities(proba_ranker.prediction, ["ant", "elm", "zebra"]),
+               None, ["ant", "elm", "zebra", "elm"], sample_weight=weights)
+        ],
+        "ap_fitted_first_class": [ap(fitted, X, fitted_y)],
+        "ap_fitted_no_positives": [no_positives],
         "decision_preferred_roc_auc": [auc(both, None, labels, sample_weight=weights)],
         "decision_only_roc_auc": [auc(only, None, labels, sample_weight=weights)],
         "probability_fallback_roc_auc": [
@@ -226,7 +267,7 @@ def cv_scores():
         for name in (
             "accuracy", "balanced_accuracy", "f1_weighted", "jaccard_weighted",
             "matthews_corrcoef", "neg_log_loss", "d2_log_loss_score", "roc_auc_ovo", "roc_auc_ovr_weighted",
-            "roc_auc",
+            "average_precision", "roc_auc",
         )
     }
     with config_context(enable_metadata_routing=True):
@@ -244,7 +285,7 @@ def cv_scores():
 def multiclass_cv_scores():
     X = np.array([0, 2, 4, 3, 1, 2, 3, 5, 0, 1, 3, 4])[:, None]
     y = np.array([-4, 7, 13, 7, -4, 7, 13, 13, -4, 7, 13, 7])
-    names = ("roc_auc_ovr", "roc_auc_ovr_weighted", "top_k_accuracy")
+    names = ("average_precision", "roc_auc_ovr", "roc_auc_ovr_weighted", "top_k_accuracy")
     with config_context(enable_metadata_routing=True):
         result = cross_validate(
             LogisticRegression().set_fit_request(sample_weight=False),
@@ -321,7 +362,7 @@ def main():
     aliases = check_existing_aliases(args.aliases)
     print(
         f"Matched {len(expected_names)} registry names, {len(expected)} direct scores, "
-        f"{sum(map(len, cv.values()))} weighted CV scores, 32 shared error cases, "
+        f"{sum(map(len, cv.values()))} weighted CV scores, 36 shared error cases, "
         f"and {aliases} existing alias scores against sklearn {REVISION}. "
         "Native unfitted and alias validation assertions also passed."
     )

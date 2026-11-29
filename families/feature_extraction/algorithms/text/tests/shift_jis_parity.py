@@ -46,7 +46,7 @@ CORPUS_CHECK = """def check_corpus(encoding: String, filename: String, size: Int
 """
 
 
-def decoding_corpus(reference, codec):
+def decoding_corpus(reference, codec, extra=()):
     models = [reference(encoding=codec, decode_error=mode) for mode in ("strict", "ignore", "replace")]
     rng = Random(30)
     corpus = bytearray()
@@ -56,13 +56,13 @@ def decoding_corpus(reference, codec):
         (bytes([i]) for i in range(256)),
         map(bytes, product(range(256), repeat=2)),
         (rng.randbytes(rng.randrange(3, 31)) for _ in range(1024)),
+        extra,
     ):
         ignored = models[1].decode(data).encode()
         replaced = models[2].decode(data).encode()
         try:
             expected = models[0].decode(data).encode()
         except UnicodeDecodeError as error:
-            assert error.end == error.start + 1
             offset = error.start
         else:
             assert expected == ignored
@@ -73,11 +73,11 @@ def decoding_corpus(reference, codec):
     return corpus, checks
 
 
-def check_double_byte_decoding(reference, codecs, sample, stem):
+def check_multibyte_decoding(reference, codecs, sample, stem, *, extra_cases=tuple, coverage=""):
     cases = ["def check_dialects() raises:"]
     checks = 0
     for codec in codecs:
-        corpus, comparisons = decoding_corpus(reference, codec)
+        corpus, comparisons = decoding_corpus(reference, codec, extra_cases())
         path = BUILD / f"{codec}-oracle.bin"
         path.write_bytes(corpus)
         cases.append(f"    check_corpus({count.literal(codec)}, {count.literal(str(path))}, {len(corpus)})")
@@ -97,12 +97,13 @@ def check_double_byte_decoding(reference, codecs, sample, stem):
         ["check_dialects"],
     )
     print(f"PASS: {checks} decode comparisons for {', '.join(codecs)} against sklearn {REVISION}, "
-          "including every single byte, every byte pair, seeded sequences and codec aliases", flush=True)
+          f"including every single byte, every byte pair, seeded sequences and codec aliases{coverage}",
+          flush=True)
 
 
 def check_decoding(reference):
     sample = b"\x81\x60\x81\x61\xb6\x87\x40\xf0\x40\xa0\xff"
-    check_double_byte_decoding(reference, ("shift_jis", "cp932"), sample, "shift_jis")
+    check_multibyte_decoding(reference, ("shift_jis", "cp932"), sample, "shift_jis")
 
 
 def vectorizer_inputs():

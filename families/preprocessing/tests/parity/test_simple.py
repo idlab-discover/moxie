@@ -126,6 +126,9 @@ for dt in (np.float64, np.float32):
         ):
             expected[(tag, key)] = np.asarray(result)
             expected[(tag, key + '_names')] = list(result.columns) if pd is not None else columns
+            expected[(tag, 'selected_' + key)] = np.asarray(result)
+            expected[(tag, 'selected_' + key + '_names')] = expected[(tag, key + '_names')]
+        expected[(tag, 'reset')] = np.asarray(inference)
         arguments = ', '.join(f'{key}={json.dumps(value)}' for key, value in params.items())
         d.case(tag, f"""
 var X = {d.input(X)}
@@ -141,6 +144,19 @@ emit("labeled", labeled.values())
 emit_names("labeled_names", labeled.schema().names)
 emit("inference", inference.values())
 emit_names("inference_names", inference.schema().names)
+comptime Table = ColumnTable[{MOJO[dt]}]
+comptime Array = NDArray[{MOJO[dt]}]
+var selected_dense = model.set_output(transform="table").fit_transform_output(X)
+var selected_labeled = model.fit_transform_output(train)
+var selected_inference = model.transform_output(test)
+var reset = model.set_output(transform="default").transform_output(test)
+emit("selected_dense", selected_dense[Table].values())
+emit_names("selected_dense_names", selected_dense[Table].schema().names)
+emit("selected_labeled", selected_labeled[Table].values())
+emit_names("selected_labeled_names", selected_labeled[Table].schema().names)
+emit("selected_inference", selected_inference[Table].values())
+emit_names("selected_inference_names", selected_inference[Table].schema().names)
+emit("reset", reset[Array])
 """)
 
 # Error behavior: NaN/inf rejection, bad norm, non-square kernel.

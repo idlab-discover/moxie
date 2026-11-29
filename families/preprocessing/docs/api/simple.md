@@ -40,8 +40,8 @@ Both forms of `normalize` return a new array even with `copy=False`.
 `normalize_inplace`, `binarize_inplace` and each estimator's
 `transform_inplace(mut X)` implement copy=False without allocating.
 
-Memory: copying transforms allocate the result only; norms and centering use
-O(1) (Normalizer/Binarizer) or O(n_fit) (KernelCenterer) extra storage.
+Array transforms allocate the result only. Norms and centering use O(1)
+(Normalizer/Binarizer) or O(n_fit) (KernelCenterer) extra storage.
 
 ## Labeled output
 
@@ -54,8 +54,22 @@ order during table inference. Normalizer and Binarizer preserve the fitted
 names or generate `x0, x1, ...` after an array fit. KernelCenterer uses
 `kernelcenterer0, kernelcenterer1, ...` for both input forms and still accepts
 rectangular test kernels. Labeled inference requires a fit to establish output
-names, including for Normalizer and Binarizer. Output selection uses these
-explicit methods in place of sklearn's pandas output configuration.
+names, including for Normalizer and Binarizer.
+
+## Runtime output selection
+
+All three estimators implement `ConfigurableTransformOutput`. Use
+`set_output(transform="table")` for native tables or
+`set_output(transform="default")` for arrays. Calling `set_output()` keeps
+the current selection. Cloning and refitting preserve it.
+
+`fit_transform_output` and `transform_output` accept a dense array or a
+same-dtype numeric table and return an owned
+`Variant[NDArray[dtype], ColumnTable[dtype]]`. Table input follows the fitted
+column order in either mode. Array mode can transform before fit for
+Normalizer and Binarizer. Table mode requires a fit to establish names and
+uses positional rows with unique column names. The ordinary `fit_transform`
+and `transform` methods return arrays in either mode.
 
 Parity (`tests/parity/test_simple.py`): Float32/Float64 Gaussian, zero-row,
 subnormal, wide and single-element inputs; every norm/axis pair with returned

@@ -1,7 +1,7 @@
 """Lifecycle contracts for Normalizer, Binarizer and KernelCenterer."""
 from numojo import NDArray, Shape, full, zeros
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
-from moxie.base import LabeledTransformer, clone
+from moxie.base import ConfigurableTransformOutput, LabeledTransformer, clone
 from moxie.compose import ColumnTable
 from moxie.preprocessing import (
     Preprocessor, Normalizer, Binarizer, KernelCenterer, binarize, normalize,
@@ -52,9 +52,9 @@ def test_normalizer() raises:
         _ = model.fit(X)
     _ = model.set_params(NormalizerParamsLike())
     assert_equal(model.norm, "max")
-    with assert_raises(contains="only 'default'"):
-        model.set_output(transform=String("pandas"))
-    model.set_output(transform=String("default"))
+    with assert_raises(contains="output must be 'default' or 'table'"):
+        _ = model.set_output(transform="pandas")
+    _ = model.set_output(transform="default")
     var names: List[String] = ["a", "b"]
     _ = model.fit_named(X, names)
     assert_equal(model.get_feature_names_out()[1], "b")
@@ -202,10 +202,66 @@ def test_labeled_output() raises:
         _ = normalizer.fit(mixed)
 
 
+def fit_selected[P: ConfigurableTransformOutput](
+    mut model: P, X: P.Input, y: Optional[P.Target],
+) raises -> P.TransformOutput:
+    _ = model.set_output(transform="table")
+    return model.fit_transform_output(X, y)
+
+
+def test_runtime_output_selection() raises:
+    comptime Array = NDArray[DType.float64]
+    comptime Table = ColumnTable[DType.float64]
+    var X = matrix(2, 2)
+    var named = Table(X, ["left", "right"])
+    var reordered = Table(X, ["right", "left"])
+    var normalizer = Normalizer(copy=False)
+    var binarizer = Binarizer(copy=False)
+    var centerer = KernelCenterer()
+    assert_true(normalizer.transform_output(X).isa[Array]())
+    assert_true(binarizer.transform_output(named).isa[Array]())
+    with assert_raises(contains="NotFittedError"):
+        _ = centerer.transform_output(X)
+    with assert_raises(contains="NotFittedError"):
+        _ = normalizer.set_output(transform="table").transform_output(X)
+    assert_equal(fit_selected(normalizer, X, None)[Table].schema().names, ["x0", "x1"])
+    var fitted = normalizer.fit_transform_output(named)
+    assert_equal(fitted[Table].schema().names, ["left", "right"])
+    with assert_raises(contains="output must be"):
+        _ = normalizer.set_output(transform="pandas")
+    assert_true(normalizer.set_output().transform_output(named).isa[Table]())
+    with assert_raises(contains="feature names must match"):
+        _ = normalizer.transform_output(reordered)
+    _ = normalizer.set_output(transform="default")
+    with assert_raises(contains="feature names must match"):
+        _ = normalizer.transform_output(reordered)
+    assert_true(normalizer.transform_output(named).isa[Array]())
+    assert_equal(fitted[Table].schema().names, ["left", "right"])
+    assert_equal(named.values().item(0, 0), -2.5)
+
+    _ = binarizer.set_output(transform="table").fit_transform_output(named)
+    var fresh_binarizer = clone(binarizer)
+    assert_equal(fresh_binarizer.n_features_in_, 0)
+    assert_true(fresh_binarizer.fit_transform_output(named).isa[Table]())
+    assert_equal(binarizer.fit_transform(X).item(0, 0), 0)
+    assert_true(binarizer.transform_output(X).isa[Table]())
+
+    _ = centerer.set_output(transform="table").fit_transform_output(named)
+    var fresh_centerer = clone(centerer)
+    assert_false(fresh_centerer.__sklearn_is_fitted__())
+    assert_true(fresh_centerer.fit_transform_output(named).isa[Table]())
+    var mixed = named.copy()
+    mixed.add_strings("text", ["one", "two"])
+    with assert_raises(contains="mixed ColumnTable"):
+        _ = centerer.fit_transform_output(mixed)
+    assert_true(centerer.transform_output(named).isa[Table]())
+
+
 def main() raises:
     test_normalizer()
     test_binarizer()
     test_kernel_centerer()
     test_functions()
     test_labeled_output()
+    test_runtime_output_selection()
     print("PASS simple estimator lifecycle contracts")

@@ -215,20 +215,24 @@ def main():
             actual[offset:end], expected, err_msg=f"Float64 bias gradient, {rows=}",
         )
         offset = end
-    for rows, width in ((7, 1), (8, 1), (129, 1), (129, 3), (17, 9)):
-        row, col = np.ogrid[:rows, :width]
-        estimates = np.where((row + col) % 8 == 0, 94906266, 1 + col % 3).astype(np.float64)
-        targets = np.zeros_like(estimates)
-        weights = (1 + row.ravel() % 2).astype(np.float64)
-        for loss in ("squared_loss", "poisson_loss"):
-            expected = [
-                reference[loss](targets, estimates, sample_weight)
-                for sample_weight in (None, weights)
-            ]
-            np.testing.assert_array_equal(
-                actual[offset:offset + 2], expected, err_msg=f"{loss=}, {rows=}, {width=}",
-            )
-            offset += 2
+    for dtype, losses in (
+        (np.float64, ("squared_loss", "poisson_loss")),
+        (np.float32, ("poisson_loss",)),
+    ):
+        for rows, width in ((7, 1), (8, 1), (129, 1), (129, 3), (17, 9)):
+            row, col = np.ogrid[:rows, :width]
+            estimates = np.where((row + col) % 8 == 0, 94906266, 1 + col % 3).astype(dtype)
+            targets = np.zeros_like(estimates)
+            weights = (1 + row.ravel() % 2).astype(dtype)
+            for loss in losses:
+                expected = [
+                    reference[loss](targets, estimates, sample_weight)
+                    for sample_weight in (None, weights)
+                ]
+                np.testing.assert_array_equal(
+                    actual[offset:offset + 2], expected, err_msg=f"{loss=}, {dtype=}, {rows=}, {width=}",
+                )
+                offset += 2
     assert offset == len(actual)
     print("PASS 40 dense forward/gradient fixtures, weighted and unweighted, against pinned sklearn")
     print("PASS Float32 and Float64 logistic saturation against pinned sklearn")
@@ -237,7 +241,7 @@ def main():
     print("PASS Float32 and Float64 classifier loss, clipping and residual edges against pinned sklearn")
     print("PASS 24 single-output binary loss reduction cases against pinned sklearn")
     print("PASS 12 single-output Float64 bias gradient reduction cases against pinned sklearn")
-    print("PASS 20 weighted and unweighted Float64 regression loss reductions against pinned sklearn")
+    print("PASS 30 weighted and unweighted Float64 regression and Float32 Poisson loss reductions against pinned sklearn")
 
 
 if __name__ == "__main__":

@@ -273,10 +273,8 @@ def dump_weighted_loss[dtype: DType, weight_origin: ImmOrigin](
     print(_loss_and_delta(prediction, y, sample_weight, weight_sum, loss, delta))
 
 
-def dump_regression_loss_reductions() raises:
-    comptime dtype = DType.float64
+def dump_regression_loss_reductions[dtype: DType](losses: List[String]) raises:
     var shapes: List[Tuple[Int, Int]] = [(7, 1), (8, 1), (129, 1), (129, 3), (17, 9)]
-    var losses: List[String] = ["squared_error", "poisson"]
     for shape in shapes:
         var rows = shape[0]
         var width = shape[1]
@@ -291,7 +289,7 @@ def dump_regression_loss_reductions() raises:
             weight_sum += weight
             for j in range(width):
                 var estimate = 94906266 if (row + j) % 8 == 0 else 1 + j % 3
-                prediction.unsafe_set(row * width + j, Float64(estimate))
+                prediction.unsafe_set(row * width + j, Scalar[dtype](estimate))
         var no_weights: Optional[ImmPointer[NDArray[dtype], ImmStaticOrigin]] = None
         for loss in losses:
             print(_loss_and_delta(prediction, y, no_weights, Float64(rows), loss, delta))
@@ -337,4 +335,5 @@ def main() raises:
     dump_binary_loss_reductions[DType.float32]()
     dump_binary_loss_reductions[DType.float64]()
     dump_bias_gradients()
-    dump_regression_loss_reductions()
+    dump_regression_loss_reductions[DType.float64](["squared_error", "poisson"])
+    dump_regression_loss_reductions[DType.float32](["poisson"])

@@ -63,10 +63,19 @@ struct ClassifierAdapter[
     comptime _Weight = (
         List[Float64] if Self.E.SampleWeight == List[Float64] else NDArray[Self.dtype]
     )
+    comptime _LabelDType = (
+        DType.float32 if Self.Label == Float32 else (
+            DType.float64 if Self.Label == Float64 else DType.int64
+        )
+    )
+    comptime _ArrayTarget = NDArray[Self._LabelDType]
+    comptime _ArrayLabel = (
+        Self.Label == Int or Self.Label == Float32 or Self.Label == Float64
+    )
     comptime _ConvertedTarget = (
         StringTarget if Self.E.Target == StringTarget else (
             List[Optional[Self.Label]] if Self.E.Target == List[Optional[Self.Label]]
-            else NDArray[DType.int64]
+            else Self._ArrayTarget
         )
     )
 
@@ -87,9 +96,9 @@ struct ClassifierAdapter[
         comptime assert (
             Self.E.Target == List[Self.Label]
             or Self.E.Target == List[Optional[Self.Label]]
-            or (Self.Label == Int and Self.E.Target == NDArray[DType.int64])
+            or (Self._ArrayLabel and Self.E.Target == Self._ArrayTarget)
             or (Self.Label == String and Self.E.Target == StringTarget)
-        ), "expected a label list, a tagged label list, an Int64 label array, or a StringTarget"
+        ), "expected a label list, a tagged label list, an Int64 or floating-point label array, or a StringTarget"
         comptime assert (
             Self.E.SampleWeight == Self._Weight
         ), "expected dense sample weights or List[Float64]"
@@ -114,8 +123,13 @@ struct ClassifierAdapter[
             for label in y:
                 labels.append(Optional(label.copy()))
             return rebind_var[Self._ConvertedTarget](labels^)
-        else:
+        elif Self.Label == Int:
             return rebind_var[Self._ConvertedTarget](_label_array(rebind[List[Int]](y)))
+        else:
+            var values = Self._ArrayTarget(Shape(len(y)))
+            for i in range(len(y)):
+                values.unsafe_set(i, rebind[Scalar[Self._LabelDType]](y[i]))
+            return rebind_var[Self._ConvertedTarget](values^)
 
     def fit(mut self, X: Self.Input, y: List[Self.Label]) raises:
         comptime if Self.E.Target == List[Self.Label]:
@@ -129,9 +143,9 @@ struct ClassifierAdapter[
         comptime assert (
             T == List[Self.Label]
             or T == List[Optional[Self.Label]]
-            or (Self.Label == Int and T == NDArray[DType.int64])
+            or (Self._ArrayLabel and T == Self._ArrayTarget)
             or (Self.Label == String and T == StringTarget)
-        ), "expected a label list, a tagged label list, an Int64 label array, or a StringTarget"
+        ), "expected a label list, a tagged label list, an Int64 or floating-point label array, or a StringTarget"
         comptime if T == List[Self.Label]:
             return rebind_var[List[Self.Label]](values^)
         elif T == List[Optional[Self.Label]]:
@@ -147,9 +161,18 @@ struct ClassifierAdapter[
             if labels.rank() != 1:
                 raise Error("ValueError: classifier labels must be a vector")
             return rebind_var[List[Self.Label]](labels.values())
-        else:
+        elif Self.Label == Int:
             var labels = rebind_var[NDArray[DType.int64]](values^)
             return rebind_var[List[Self.Label]](_label_list(labels))
+        else:
+            var array = rebind_var[Self._ArrayTarget](values^)
+            if array.ndim != 1:
+                raise Error("ValueError: classifier labels must be a vector")
+            var labels = List[Self.Label](capacity=array.size)
+            for i in range(array.size):
+                var label = array[Item(i)]
+                labels.append(rebind_var[Self.Label](label^))
+            return labels^
 
     def classes(self) raises -> List[Self.Label]:
         if not self.estimator.__sklearn_is_fitted__():

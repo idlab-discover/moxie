@@ -685,12 +685,14 @@ when they explicitly request the same name. The explicit `fit_metadata` and
 The [model-selection check](../../tests/calibration/check_cv_routing.py)
 compares outer predictions and scores against pinned scikit-learn.
 
-Use the same adapters with `GridSearchCV` and `validation_curve`. Mojo uses
-`CalibrationSearchValue` for heterogeneous candidates. Its alternatives are
+Use the same adapters with `GridSearchCV`, `RandomizedSearchCV`, and
+`validation_curve`. Mojo uses `CalibrationSearchValue` for heterogeneous
+candidates. Its alternatives are
 `String` for `method`, `Bool` or `"auto"` for `ensemble`, and `Int` or
 `None` for `cv` and `n_jobs`. The search keeps the configured base estimator;
-supported candidates update only these top-level parameters. For weighted
-search, split the full metadata dictionary using the adapter:
+supported candidates update only these top-level parameters. With the default
+accuracy scorer, pass a `Dict[String, NDArray[DType.float64]]` as `metadata`
+to search fit.
 
 ```mojo
 from moxie.calibration import CalibrationSearchValue
@@ -700,15 +702,19 @@ var methods: List[CalibrationSearchValue] = [
     CalibrationSearchValue("sigmoid"), CalibrationSearchValue("isotonic"),
 ]
 var search = GridSearchCV[type_of(adapter)](model, {"method": methods^}, adapter)
-var routed = adapter.route_scoring_metadata(model, all_weights, None)
-_ = search.fit(X, y, routed[0], routed[1])
-var weighted_score = search.score(X, y, metadata=routed[1])
+_ = search.fit(X, y, metadata=all_weights)
+var weighted_score = search.score(
+    X_test, y_test, metadata={"scoring_weight": test_scoring_weights.copy()},
+)
 ```
 
 Search selects fit weights on the outer training rows, scoring weights on
 the scored rows, and uses the full fit vectors when refitting the best
-estimator. `validation_curve` takes the same two dictionaries as
-`fit_metadata` and `score_metadata`.
+estimator. After refit, `score` accepts the calibrator's requested score
+key and expects weights for the evaluation rows. To use separately resolved
+dictionaries, call `adapter.route_scoring_metadata(model, all_weights, None)`.
+Pass its two results as `fit_metadata` and `score_metadata` to the search
+or to `validation_curve`.
 
 ## Native model files
 

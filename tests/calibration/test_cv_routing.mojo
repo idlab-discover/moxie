@@ -11,7 +11,8 @@ from moxie.calibration import (
 )
 from moxie.base import ClassifierClasses
 from moxie.model_selection import (
-    ErrorPolicy, GridSearchCV, KFold, RoutedScoringAdapter, SearchAdapter,
+    ErrorPolicy, GridSearchCV, KFold, ParameterGrid, RandomizedSearchCV,
+    RoutedSearchScoringAdapter,
     StratifiedKFold, encode_prediction_target,
     cross_val_predict, cross_val_score, select_rows, validation_curve,
 )
@@ -326,11 +327,10 @@ def check_strings[feature_dtype: DType](
         _ = cross_val_predict[Adapter](model, X, y, adapter, metadata=shared)
 
 
-def check_search[A: SearchAdapter & RoutedScoringAdapter, *, curve: Bool = False](
+def check_search[A: RoutedSearchScoringAdapter, *, curve: Bool = False](
     model: A.Scorer.Estimator, X: A.Scorer.Input, y: A.Scorer.Target, adapter: A,
     weights: Dict[String, A.ScoringMetadataValue],
-) raises where A.Value == CalibrationSearchValue:
-    var routed = adapter.route_scoring_metadata(model, weights, None)
+) raises where A.Value == CalibrationSearchValue and A.ScoringMetadataValue == Array:
     var methods: List[A.Value] = [
         rebind_var[A.Value](CalibrationSearchValue("sigmoid")),
         rebind_var[A.Value](CalibrationSearchValue("isotonic")),
@@ -346,16 +346,46 @@ def check_search[A: SearchAdapter & RoutedScoringAdapter, *, curve: Bool = False
     var search = GridSearchCV[A](
         model, grid, adapter, return_train_score=True, error_score=ErrorPolicy(True, 0.0),
     )
-    _ = search.fit(X, y, routed[0], routed[1])
+    var score_weights = Dict[String, A.ScoringMetadataValue]()
+    score_weights["scoring_weight"] = weights["scoring_weight"].copy()
+    with assert_raises(contains="NotFittedError"):
+        _ = search.score(X, y, metadata=score_weights)
+    _ = search.fit(X, y, metadata=weights)
+    with assert_raises(contains="unexpected metadata"):
+        _ = search.score(X, y, metadata=weights)
+    var short: Dict[String, A.ScoringMetadataValue] = {
+        "scoring_weight": rebind_var[A.ScoringMetadataValue](Array(Shape(1))),
+    }
+    with assert_raises(contains="inconsistent cross-validation sample weights"):
+        _ = search.score(X, y, metadata=short)
     var results = search.cv_results_()
     ref test_scores = results.scores.test_scores
     ref train_scores = results.scores.train_scores.value()
     for candidate in range(test_scores.shape[0]):
         for fold in range(test_scores.shape[1]):
             print(train_scores[Item(candidate, fold, 0)], test_scores[Item(candidate, fold, 0)])
-    print(search.best_index_(), search.score(X, y, metadata=routed[1]))
+    print(search.best_index_(), search.score(X, y, metadata=score_weights))
 
     comptime if curve:
+        var distributions: Dict[String, List[A.Value]] = {
+            "method": [rebind_var[A.Value](CalibrationSearchValue("isotonic"))],
+            "cv": [rebind_var[A.Value](CalibrationSearchValue(3))],
+        }
+        var random_search = RandomizedSearchCV[A](
+            model, ParameterGrid[A.Value](distributions), adapter, n_iter=1, random_state=13,
+            return_train_score=True, error_score=ErrorPolicy(True, 0.0),
+        )
+        _ = random_search.fit(X, y, metadata=weights)
+        with assert_raises(contains="unexpected metadata"):
+            _ = random_search.score(X, y, metadata=weights)
+        var random_results = random_search.cv_results_()
+        ref random_test = random_results.scores.test_scores
+        ref random_train = random_results.scores.train_scores.value()
+        for fold in range(random_test.shape[1]):
+            print(random_train[Item(0, fold, 0)], random_test[Item(0, fold, 0)])
+        print(random_search.best_index_(), random_search.score(X, y, metadata=score_weights))
+
+        var routed = adapter.route_scoring_metadata(model, weights, None)
         var scores = validation_curve[A](
             model, X, y, adapter, param_name="method", param_range=methods^,
             fit_metadata=routed[0], score_metadata=routed[1], error_score=ErrorPolicy(True, 0.0),

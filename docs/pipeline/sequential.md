@@ -338,17 +338,36 @@ _ = pipe.fit(X, y, metadata={
 ```
 
 Use `True` for the standard `sample_weight` key or a string for an alias.
-Both steps can request the same key. A step that declines its request can
-still participate in a fit where the other step consumes the key. An unset
+Several steps can request the same key. A step that declines its request can
+still participate in a fit where another step consumes the key. An unset
 request raises for the standard key. The pipeline checks requests and all
-supplied keys before fitting either step. Each step validates the values it
+supplied keys before fitting any step. Each step validates the values it
 receives.
 
 The explicit, typed dictionary selects routing per call. It uses a single
-copyable weight type, which must match both routable steps when present. An
-empty dictionary uses ordinary unweighted fit. Request routing applies to
-the immediate steps. For step-qualified weights on a nested terminal
-estimator, use the `fit_params` overload described above.
+copyable weight type, which must match each requesting step's weight type.
+An empty dictionary uses ordinary unweighted fit. If the final estimator
+is itself a predictive pipeline, pass all request keys to the outer
+`fit` call. This works with the three-argument `make_pipeline` and with
+explicitly nested final pipelines. Access the inner requests through
+`pipe.estimator.transformer` and `pipe.estimator.estimator`. Use each
+request's alias directly as a key. The `fit_params` overload above uses
+step-qualified names.
+
+The [fit metadata parity check](../../tests/pipeline/fit_metadata_parity.py)
+compares predictions and scaler means with pinned scikit-learn in Float32
+and Float64, including shared keys, distinct aliases, and nested refits.
+With the locked toolchain active, compile and run that check from the root:
+
+```sh
+python shared/assembly/tools/assemble_family.py --consumer "$PWD" \
+  --lock "$PWD/DEPENDENCIES.json" --output "$PWD/builds/deps"
+mkdir -p builds/tests/pipeline
+mojo build -O1 --fp-mode=contract=off -I builds/deps -I tests/pipeline \
+  -I tests/compose/support tests/pipeline/test_pipeline_fit_metadata.mojo \
+  -o builds/tests/pipeline/test_pipeline_fit_metadata
+python tests/pipeline/fit_metadata_parity.py
+```
 
 For a pipeline with an unweighted final transformer such as LDA, the prefix
 fit request also applies to `fit_transform(X, y, metadata=...)` and

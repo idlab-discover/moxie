@@ -67,7 +67,60 @@ def check[dtype: DType]() raises:
     result.add("terminal_only", terminal_only.fit(X, y, metadata=shared).predict(X))
     assert_equal(scale_weights.item(3), Scalar[dtype](5))
     assert_equal(model_weights.item(2), Scalar[dtype](3))
+    check_nested(X, y, scale_weights, model_weights, result)
     result.emit()
+
+
+def check_nested[dtype: DType](
+    X: NDArray[dtype], y: NDArray[dtype], scale_weights: NDArray[dtype],
+    model_weights: NDArray[dtype], mut result: ResultLine,
+) raises:
+    var nested = make_pipeline(
+        StandardScaler[dtype](), StandardScaler[dtype](), IsotonicRegression[dtype](),
+    )
+    _ = nested.transformer.set_fit_request(sample_weight=True)
+    _ = nested.estimator.transformer.set_fit_request(sample_weight=True)
+    var shared = {"sample_weight": model_weights.copy()}
+    var invalid = shared.copy()
+    invalid["typo"] = scale_weights.copy()
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = nested.fit(X, y, metadata=invalid)
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = nested.fit(X, y, metadata=shared)
+    assert_false(nested.transformer.__sklearn_is_fitted__())
+    assert_false(nested.estimator.transformer.__sklearn_is_fitted__())
+    assert_false(nested.__sklearn_is_fitted__())
+
+    _ = nested.estimator.estimator.set_fit_request(sample_weight=True)
+    result.add("nested_shared", nested.fit(X, y, metadata=shared).predict(X))
+    result.add("nested_shared_outer_mean", nested.transformer.mean_.value())
+    result.add("nested_shared_inner_mean", nested.estimator.transformer.mean_.value())
+
+    _ = nested.transformer.set_fit_request(sample_weight=String("outer_weights"))
+    _ = nested.estimator.transformer.set_fit_request(sample_weight=String("inner_weights"))
+    var inner_weights = model_weights.copy()
+    inner_weights.itemset(0, Scalar[dtype](4))
+    var separate = {
+        "outer_weights": scale_weights.copy(),
+        "inner_weights": inner_weights^,
+        "sample_weight": model_weights.copy(),
+    }
+    var fresh = clone(nested)
+    assert_false(fresh.__sklearn_is_fitted__())
+    result.add("nested_separate", fresh.fit(X, y, metadata=separate).predict(X))
+    result.add("nested_separate_outer_mean", fresh.transformer.mean_.value())
+    result.add("nested_separate_inner_mean", fresh.estimator.transformer.mean_.value())
+    result.add("nested_empty", fresh.fit(X, y, metadata={}).predict(X))
+
+    var inner_only = make_pipeline(
+        Passthrough[NDArray[dtype]](),
+        StandardScaler[dtype](),
+        IsotonicRegression[dtype](),
+    )
+    _ = inner_only.estimator.transformer.set_fit_request(sample_weight=True)
+    _ = inner_only.estimator.estimator.set_fit_request(sample_weight=False)
+    result.add("nested_inner_only", inner_only.fit(X, y, metadata=shared).predict(X))
+    result.add("nested_inner_only_mean", inner_only.estimator.transformer.mean_.value())
 
 
 def main() raises:

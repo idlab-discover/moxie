@@ -3,6 +3,8 @@ from std.sys import argv
 from std.testing import assert_equal
 from numojo import NDArray, Shape
 from moxie.decomposition import DictionaryLearning
+from moxie.decomposition_serialization import DictionaryLearningSchema
+from moxie.serialization import dumps, loads
 from decomposition_testing import read_matrix, emit
 
 
@@ -25,6 +27,8 @@ def evaluate[dtype: DType]() raises:
         random_state=12,
     )
     var train: NDArray[dtype] = model.fit_transform(x)
+    comptime Schema = DictionaryLearningSchema[dtype]
+    model = Schema.decode(loads(dumps(Schema.encode(model))))
     var count = n_components.or_else(x.shape[1])
     assert_equal(train.shape, Shape(x.shape[0], count))
     assert_equal(model.components_.shape, Shape(count, x.shape[1]))

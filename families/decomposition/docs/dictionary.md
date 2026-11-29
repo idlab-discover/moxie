@@ -32,6 +32,10 @@ configuration and starts unfitted. The estimator uses the same callback,
 integer seed, serial coding, and Float32 padding conventions as the function.
 Both `fit` and `fit_transform` accept an ignored optional dense target.
 
+Use [`DictionaryLearningSchema`](serialization.md) to save a fitted or unfitted
+estimator. Clear `callback` before saving and reattach it after loading if a
+future fit needs it.
+
 ## Batch function
 
 `dict_learning(X, n_components, alpha=...)` borrows a rank-2 Float32 or Float64

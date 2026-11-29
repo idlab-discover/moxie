@@ -105,8 +105,8 @@ environment.
 ## Batch fit metadata
 
 Pass `fit(X, y, metadata=weights)` to route sample weights. The component
-must implement `WeightedSupervisedEstimator` and
-`FitScoreMetadataRequestProvider`, with weights of type `List[Float64]`
+must implement `FitWeightRouter` or both `WeightedSupervisedEstimator` and
+`FitScoreMetadataRequestProvider`. Weight values can be `List[Float64]`
 or a rank-one Float32 or Float64 `NDArray`. This example routes weights to SVC.
 
 ```mojo
@@ -122,25 +122,37 @@ metadata["sample_weight"] = weights.copy()
 _ = model.fit(K_train, y, metadata=metadata)
 ```
 
-The typed dictionary enables routing for that call. The fit request accepts
-the standard key or a configured alias. Unset requests and unconsumed keys
-raise through the shared routing contract. An empty dictionary uses ordinary
-fit. The wrapper subsets sample-aligned weights using the same rows and order
-as the component targets, including for precomputed kernels. As in scikit-learn,
-weights whose length differs from the training set are passed unchanged to
-the component, which validates them.
+The typed dictionary enables routing for that call. A fit request accepts
+the standard key or a configured alias. A component that implements
+`FitWeightRouter` can request multiple aliases. For example, a pipeline with
+`StandardScaler` and `BinaryAdapter(GaussianNB())` can request `"scale"` and
+`"train"` independently. All values in the dictionary share a weight type.
+OvO also implements `FitWeightRouter` for supported components so a parent
+pipeline can route these keys alongside its own requests.
+
+Unset requests and unconsumed keys in direct calls raise through the shared
+routing contract. An empty dictionary uses ordinary fit. The wrapper subsets
+each requested sample-aligned weight vector using the same rows and order as
+the component targets, including for precomputed kernels. As in scikit-learn,
+weights whose length differs from the training set pass unchanged to the
+component for validation.
 
 After assembling dependencies, the scoped production check is:
 
 ```sh
 mojo build -O1 --fp-mode=contract=off -I builds/deps tests/multiclass/test_ovo_metadata.mojo -o builds/ovo_metadata
 builds/reference-env/bin/python tests/multiclass/ovo_metadata_parity.py builds/ovo_metadata
+mojo build -O1 --fp-mode=contract=off -I builds/deps tests/multiclass/test_ovo_nested_fit.mojo -o builds/ovo_nested
+builds/reference-env/bin/python tests/multiclass/ovo_metadata_parity.py builds/ovo_nested --nested-fit
 ```
 
 The check compares class order, predictions and decision values with pinned
 scikit-learn. It checks exact MultinomialNB class counts, exact precomputed SVC
 pair indices with strided weights, and native Float32 weights and targets
 with IsotonicRegression.
+The nested check compares predictions, decisions, scaler means and weighted
+GaussianNB class counts for a direct fit and a parent pipeline. It also checks
+weights supplied at the pair size.
 
 ## Dense precomputed kernels
 

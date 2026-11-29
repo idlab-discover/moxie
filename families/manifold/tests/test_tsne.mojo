@@ -907,6 +907,32 @@ def barnes_hut_euclidean_precision_contract() raises:
         assert_equal(pair[2], uniform[0][2])
 
 
+def barnes_hut_manhattan_layout_contract() raises:
+    comptime rows = 16
+    for width in [5, 16]:
+        var backing = zeros[DType.float32](Shape(rows, width))
+        var backwards = backing.view_with_layout(
+            backing.shape, NDArrayStrides(-width, 1), (rows - 1) * width,
+        )
+        var packed = zeros[DType.float32](backing.shape)
+        for i in range(rows):
+            for j in range(width):
+                var coordinate = Float32((i * i + 3 * i * j + j) % 31) / 13
+                backwards.unsafe_set(-i * width + j, coordinate)
+                packed.unsafe_set(i * width + j, coordinate)
+        var expected = _neighbor_probabilities(packed, "manhattan", None, 2)
+        for metric in ["manhattan", "cityblock", "l1", "minkowski"]:
+            var options: Optional[TSNEMetricParams[DType.float32]] = None
+            if metric == "minkowski":
+                options = TSNEMetricParams[DType.float32](p=1.0)
+            var actual = _neighbor_probabilities(backwards, metric, options, 2, n_jobs=2)
+            assert_equal(len(actual), len(expected))
+            for i in range(len(expected)):
+                assert_equal(actual[i][0], expected[i][0])
+                assert_equal(actual[i][1], expected[i][1])
+                assert_equal(actual[i][2], expected[i][2])
+
+
 def weighted_boolean_contract[dtype: DType]() raises:
     var X = zeros[dtype](Shape(6, 5))
     for row in range(6):
@@ -1034,6 +1060,7 @@ def main() raises:
     cosine_contract[DType.float32](1e-7)
     cosine_contract[DType.float64](1e-16)
     barnes_hut_euclidean_precision_contract()
+    barnes_hut_manhattan_layout_contract()
     weighted_boolean_contract[DType.float32]()
     weighted_boolean_contract[DType.float64]()
     for method in ["exact", "barnes_hut"]:

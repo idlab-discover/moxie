@@ -87,16 +87,20 @@ queries use the two vectors independently and compute missing norms from
 the input. The dot-product formula can round differently from sklearn's BLAS
 calculation. Barnes–Hut and MDS reject these options.
 
-Exact `metric="nan_euclidean"` interprets a finite `missing_values` marker
-in the input dtype. It computes squared distances as if missing entries were
-zero, then subtracts the two missing-feature corrections in the input dtype.
-It clamps negative roundoff to zero and rescales by the ratio of total
-features to common features. The two corrections can round differently in
-opposite directions, so the perplexity search uses both triangles. By default
-the metric takes the square root before t-SNE's outer square. With
-`squared=True` it skips the square root. Each pair must share a present
-feature. The input is borrowed, and the calculation uses one Float64 norm
-per row plus constant scratch space per pair. Numax's `linalg.blas.dot`
+Both methods with `metric="nan_euclidean"` interpret a finite `missing_values`
+marker in the input dtype. They compute squared distances as if missing entries
+were zero, subtract both missing-feature corrections in the input dtype,
+clamp negative roundoff to zero and rescale by the ratio of total features to
+common features. The corrections can round differently in opposite directions,
+so both methods compute ordered distances. By default
+the metric takes the square root before t-SNE's outer square. Exact
+t-SNE skips the square root with `squared=True` and requires every pair to
+share a present feature. Barnes–Hut ranks undefined distances after defined
+ones and raises if any row has too few defined neighbors for its fixed-k
+query. This matches the reference's selection of finite candidates and
+reports insufficient overlap as a native `ValueError`. The input is borrowed,
+and the calculation uses one Float64 norm per row plus constant scratch
+space per pair. Numax's `linalg.blas.dot`
 requires a static feature length. Its `linalg.blas.matmul` would require
 packing the zero-filled values and masks and allocating pairwise products.
 The fused pair reduction works with strided input and can round differently
@@ -351,6 +355,11 @@ The cancellation fixture produces different distances in opposite directions
 and checks both triangles with one or two workers.
 The corresponding fits allow absolute errors of
 `1e-6` in KL and `2e-5` in coordinates for optimizer rounding.
+Barnes–Hut `nan_euclidean` tests compare probabilities and fitted coordinates
+for both dtypes and worker counts, including asymmetric cancellation,
+a rounded Float32 marker, and a pair with no shared feature that falls
+outside the selected neighbors. The fits allow absolute errors of `5e-6`
+in KL and `5e-5` in coordinates for Float32 tree and optimizer rounding.
 The native contracts exercise strided inputs and failed worker calls.
 SciPy, NumPy and scikit-learn are used in validation only.
 The estimator and perplexity oracle sources come from sklearn revision

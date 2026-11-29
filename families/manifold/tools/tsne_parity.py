@@ -111,7 +111,8 @@ def native_fit(X, init, *, operation="fit", components=2, metric="euclidean", ma
     dtype = init.dtype if isinstance(init, np.ndarray) else np.dtype("float32")
     init = matrix("init", init) if isinstance(init, np.ndarray) else init
     options = [] if feature_weights is None else [matrix("weights", feature_weights[None, :])]
-    if n_jobs is not None or centered is not None or squared is not None or norm_cache is not None:
+    if (n_jobs is not None or centered is not None or squared is not None
+            or missing_values is not None or norm_cache is not None):
         if not options:
             options.append("-")
         options.append(1 if n_jobs is None else n_jobs)
@@ -123,6 +124,8 @@ def native_fit(X, init, *, operation="fit", components=2, metric="euclidean", ma
         options.append("squared" if squared else "unsquared")
         if missing_values is not None:
             options.append(missing_values)
+    elif missing_values is not None:
+        options.extend(["missing", missing_values])
     lines = native(operation, X.dtype, dtype, path, init, components, metric, max_iter,
                    exaggeration, lr, min_grad, patience, seed, perplexity, method, angle, *options).splitlines()
     if operation == "init":
@@ -548,6 +551,74 @@ def nan_euclidean_option_checks(reference):
                 assert (iteration, rate, features) == (model.n_iter_, model.learning_rate_, model.n_features_in_)
                 np.testing.assert_allclose(kl, model.kl_divergence_, atol=1e-6, rtol=0)
                 np.testing.assert_allclose(got, coordinates, atol=2e-5, rtol=0)
+                count += 1
+    return count
+
+
+def barnes_hut_nan_euclidean_checks(reference, pinned_pairwise):
+    base = imported("sklearn.neighbors._moxie_tsne_base", source("sklearn/neighbors/_base.py"))
+    base.pairwise_distances_chunked = pinned_pairwise.pairwise_distances_chunked
+    with patch.dict(sys.modules, {"sklearn.neighbors._base": base}):
+        neighbors = imported(
+            "sklearn.neighbors._moxie_tsne_unsupervised", source("sklearn/neighbors/_unsupervised.py"),
+        )
+    with patch.object(reference, "NearestNeighbors", neighbors.NearestNeighbors):
+        return compare_barnes_hut_nan_euclidean(reference)
+
+
+def compare_barnes_hut_nan_euclidean(reference):
+    rng = np.random.RandomState(176)
+    X = rng.normal(size=(24, 4))
+    init_fixture = rng.normal(scale=0.1, size=(len(X), 2)).astype(np.float32)
+    count = 0
+    for dtype in (np.float32, np.float64):
+        # These two rows have no common features, but both have enough
+        # finite distances for the bounded query. The marker rounds in Float32.
+        masked = X.astype(dtype)
+        masked[0, :2] = masked[1, 2:] = -8.1
+        scale = 4096 if dtype == np.float32 else 2**27
+        cancellation = np.array(
+            [[1, scale, 0], [3, 0, 1], [5, 0, 2], [7, 0, -2], [9, 0, 4], [13, 0, -4]],
+            dtype=dtype,
+        )
+        for data, marker in ((X.astype(dtype), None), (masked, -8.1), (cancellation, 0)):
+            init = init_fixture[: len(data)]
+            params = {} if marker is None else {"missing_values": marker}
+            for jobs in (1, 2):
+                nearest = reference.NearestNeighbors(
+                    n_neighbors=min(len(data) - 1, 7), metric="nan_euclidean",
+                    metric_params=params, n_jobs=jobs,
+                ).fit(data)
+                assert nearest._fit_method == "brute"
+                distances = nearest.kneighbors_graph(mode="distance")
+                assert distances.dtype == np.dtype(dtype)
+                if data is masked:
+                    assert 1 not in distances[0].indices and 0 not in distances[1].indices
+                if data is cancellation:
+                    assert distances[0, 1] == 3 and distances[0, 1] != distances[1, 0]
+                distances.data **= 2
+                expected = reference._joint_probabilities_nn(distances, 2, 0).toarray()
+                marker_args = [] if marker is None else [marker]
+                lines = native(
+                    "barnes_hut_objective", data.dtype, matrix("X", data),
+                    matrix("Y", init), "nan_euclidean", 2, 0, jobs, *marker_args,
+                ).splitlines()
+                actual = read_barnes_hut_probabilities(lines[1 + init.size:], len(data))
+                np.testing.assert_allclose(actual, expected, atol=2e-8, rtol=2e-5)
+                model = reference.TSNE(
+                    method="barnes_hut", metric="nan_euclidean", metric_params=params,
+                    n_jobs=jobs, init=init.copy(), perplexity=2, max_iter=275,
+                    early_exaggeration=1, learning_rate=0.5, min_grad_norm=0,
+                    random_state=0, angle=0,
+                )
+                coordinates = model.fit_transform(data)
+                iteration, kl, rate, features, actual = native_fit(
+                    data, init, method="barnes_hut", metric="nan_euclidean", max_iter=275,
+                    perplexity=2, lr=0.5, angle=0, n_jobs=jobs, missing_values=marker,
+                )
+                assert (iteration, rate, features) == (model.n_iter_, model.learning_rate_, model.n_features_in_)
+                np.testing.assert_allclose(kl, model.kl_divergence_, atol=5e-6, rtol=0)
+                np.testing.assert_allclose(actual, coordinates, atol=5e-5, rtol=0)
                 count += 1
     return count
 
@@ -1014,6 +1085,8 @@ def main():
     print(f"PASS: {norm_checks} exact l2 cached-norm distance matrices and {norm_checks} fits")
     print(f"PASS: {standardized_checks} exact standardized Euclidean distance matrices and fits with large feature offsets")
     print(f"PASS: {nan_euclidean_checks} exact nan_euclidean distance matrices and fits, including masked cancellation")
+    masked_barnes_hut_checks = barnes_hut_nan_euclidean_checks(reference, pinned_pairwise)
+    print(f"PASS: {masked_barnes_hut_checks} Barnes–Hut nan_euclidean probability matrices and fits")
     print(f"PASS: {fit_checks(reference)} explicit-initialization fits, including stopping edges")
     callable_count = metric_fit_checks(reference, "callable", weighted_distance, 5)
     print(f"PASS: {callable_count} exact and Barnes–Hut callable metric fits")

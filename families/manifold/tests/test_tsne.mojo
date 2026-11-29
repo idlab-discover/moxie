@@ -766,6 +766,42 @@ def masked_euclidean_rounding_contract[dtype: DType]() raises:
     assert_equal(at(X, 1, 1), Float64(0))
 
 
+def barnes_hut_nan_euclidean_contract[dtype: DType]() raises:
+    var backing = zeros[dtype](Shape(8, 4))
+    var X = backing.view_with_layout(Shape(8, 2), NDArrayStrides(4, -2), 3)
+    var marker = Scalar[dtype](-8.1)
+    for row in range(8):
+        X.unsafe_set(row * 4, Scalar[dtype](row + 1))
+        X.unsafe_set(row * 4 - 2, Scalar[dtype](row * row))
+    X.unsafe_set(-2, marker)
+    X.unsafe_set(4, marker)
+    var model = TSNE[dtype](
+        metric="nan_euclidean", metric_params=TSNEMetricParams[dtype](missing_values=-8.1),
+        perplexity=1, init="random", random_state=17, max_iter=260,
+    )
+    var contiguous = zeros[dtype](X.shape)
+    for row in range(8):
+        for feature in range(2):
+            contiguous.unsafe_set(row * 2 + feature, at(X, row, feature).cast[dtype]())
+    var expected = model.fit_transform(contiguous)
+    var params = model.get_params()
+    params.n_jobs = 2
+    _ = model.set_params(params)
+    var actual = model.fit_transform(X)
+    for i in range(expected.size):
+        assert_equal(actual.unsafe_get(i), expected.unsafe_get(i))
+    assert_equal(at(X, 0, 1), Float64(marker))
+    assert_equal(at(X, 1, 0), Float64(marker))
+
+    # Row zero now has no defined distances and cannot supply four neighbors.
+    for row in range(1, 8):
+        X.unsafe_set(row * 4, marker)
+    var fitted_kl = model.kl_divergence_
+    with assert_raises(contains="finite squared neighbor distances"):
+        _ = model.fit(X)
+    assert_equal(model.kl_divergence_, fitted_kl)
+
+
 def exact_euclidean_contract[dtype: DType]() raises:
     var backing = zeros[dtype](Shape(4, 4))
     var X = backing.view_with_layout(Shape(4, 2), NDArrayStrides(4, -2), 3)
@@ -928,6 +964,8 @@ def main() raises:
     unsquared_nan_euclidean_contract[DType.float64]()
     masked_euclidean_rounding_contract[DType.float32]()
     masked_euclidean_rounding_contract[DType.float64]()
+    barnes_hut_nan_euclidean_contract[DType.float32]()
+    barnes_hut_nan_euclidean_contract[DType.float64]()
     exact_cosine_contract[DType.float32](1e-7)
     exact_cosine_contract[DType.float64](1e-16)
     weighted_boolean_contract[DType.float32]()

@@ -70,10 +70,14 @@ OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 pixi run -e notebooks notebooks noteboo
 ```
 
 The gallery compiles the native MLP and scaler pipeline. It compares the
-reported training loss and test probabilities at the native fitted parameters
-against pinned scikit-learn on all 15 panels. Independent full-budget fits
-also check exact iteration counts and test labels, plus numerically close
-test and mesh probabilities, on moons and circles at the two largest
-regularization strengths. For the other 11 panels, the report records the
-optimizer iterations, final losses, accuracies, and label and probability
-differences from the independent fits.
+training loss, test probabilities and mesh probabilities at the native
+fitted parameters against pinned scikit-learn on all 15 panels. Independent
+full-budget fits check exact iteration counts and test labels, and compare
+training loss and test and mesh probabilities. They cover moons and circles
+at the two largest regularization strengths and the linearly separable
+dataset at alpha `sqrt(10)`. The latter uses a probability absolute tolerance
+of `2e-8` to cover the drift observed across OpenBLAS dispatch and independent
+solves. All other probability and loss comparisons between independent fits
+use an absolute tolerance of `2e-11`. The relative tolerance is `2e-10`.
+For the other ten panels, the report records optimizer iterations, final
+losses, accuracies, and label and probability differences from the independent fits.

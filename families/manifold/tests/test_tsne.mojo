@@ -820,7 +820,7 @@ def exact_euclidean_contract[dtype: DType]() raises:
                 assert_equal(at(X, row, 1), Float64(row))
 
 
-def exact_cosine_contract[dtype: DType](tiny: Scalar[dtype]) raises:
+def cosine_contract[dtype: DType](tiny: Scalar[dtype]) raises:
     var backing = zeros[dtype](Shape(4, 6))
     var X = backing.view_with_layout(Shape(4, 3), NDArrayStrides(6, -2), 5)
     X.unsafe_set(0, tiny)
@@ -839,6 +839,15 @@ def exact_cosine_contract[dtype: DType](tiny: Scalar[dtype]) raises:
         assert_equal(distances.unsafe_get(1), Float32(tiny_distance * tiny_distance))
         assert_equal(distances.unsafe_get(6), Float32(4))
         assert_equal(distances.unsafe_get(7), Float32(1))
+    var model = TSNE[dtype](
+        metric="cosine", perplexity=2, init="random", random_state=17, max_iter=260,
+    )
+    var expected = model.fit_transform(packed)
+    var params = model.get_params()
+    params.n_jobs = 2
+    var actual = model.set_params(params).fit_transform(X)
+    for i in range(expected.size):
+        assert_equal(actual.unsafe_get(i), expected.unsafe_get(i))
     assert_equal(at(X, 0, 0), Float64(tiny))
     assert_equal(at(X, 1, 0), Float64(4))
 
@@ -966,8 +975,8 @@ def main() raises:
     masked_euclidean_rounding_contract[DType.float64]()
     barnes_hut_nan_euclidean_contract[DType.float32]()
     barnes_hut_nan_euclidean_contract[DType.float64]()
-    exact_cosine_contract[DType.float32](1e-7)
-    exact_cosine_contract[DType.float64](1e-16)
+    cosine_contract[DType.float32](1e-7)
+    cosine_contract[DType.float64](1e-16)
     weighted_boolean_contract[DType.float32]()
     weighted_boolean_contract[DType.float64]()
     for method in ["exact", "barnes_hut"]:

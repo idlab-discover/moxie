@@ -812,7 +812,7 @@ def _row_dot[dtype: DType](
 
 
 @fieldwise_init
-struct _ExactCosine[input_dtype: DType](DenseMetric):
+struct _CosineDistance[input_dtype: DType](DenseMetric):
     comptime dtype = Self.input_dtype
 
     def validate_features(self, n_features: Int) raises:
@@ -825,7 +825,7 @@ struct _ExactCosine[input_dtype: DType](DenseMetric):
         return Float64(min(Scalar[Self.dtype](2), max(Scalar[Self.dtype](0), 1 - similarity)))
 
 
-def _exact_cosine_rows[dtype: DType](X: NDArray[dtype]) raises -> NDArray[dtype]:
+def _cosine_rows[dtype: DType](X: NDArray[dtype]) raises -> NDArray[dtype]:
     var norms = row_squared_norms(X)
     var normalized = zeros[dtype](X.shape)
     var threshold = Scalar[dtype](10 * machine_epsilon[dtype]())
@@ -1073,8 +1073,8 @@ def _squared_distances[dtype: DType](
     var kernel = _metric(metric_name, options)
     kernel.validate_features(X.shape[1])
     if name == "cosine":
-        var normalized = _exact_cosine_rows(X)
-        return _dense_squared_distances(_ExactCosine[dtype](), normalized, name, jobs)
+        var normalized = _cosine_rows(X)
+        return _dense_squared_distances(_CosineDistance[dtype](), normalized, name, jobs)
     if name == "nan_euclidean":
         # TSNE has already checked finite inputs, so a NaN sentinel matches no feature.
         var squared = options.value().squared.or_else(False) if options else False
@@ -1223,6 +1223,11 @@ def _neighbor_probabilities[dtype: DType](
     if precomputed:
         validate_pairwise(X, nonnegative=True, symmetric=False)
     var kernel = _metric("euclidean" if precomputed else name, options)
+    if name == "cosine":
+        var normalized = _cosine_rows(X)
+        return _metric_neighbor_probabilities(
+            _CosineDistance[dtype](), normalized, False, perplexity, verbose, workers,
+        )
     if name == "nan_euclidean":
         var masked = _NanEuclidean[dtype](X, kernel.missing_values, False)
         return _metric_neighbor_probabilities(

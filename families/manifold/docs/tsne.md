@@ -55,13 +55,17 @@ and divides by those variances in Float64. An explicit `V` in
 reads each feature in logical sample order and uses feature-sized scratch
 space. NumPy can use a different reduction order depending on input layout.
 
-With `method="exact"` and `metric="cosine"`, t-SNE normalizes each input row
-once in its input dtype. Rows with L2 norm below ten machine epsilons keep
+With `metric="cosine"`, both methods normalize each input row once in its
+input dtype. Rows with L2 norm below ten machine epsilons keep
 their original values, following sklearn's cosine pairwise path. The
-normalized rows are packed in one temporary matrix, including for strided
+normalized rows are packed in a temporary matrix, including for strided
 input. Norm and dot-product accumulations can round differently from
-sklearn's NumPy and BLAS reductions. Barnes–Hut uses the dense neighbor
-engine's cosine metric.
+sklearn's NumPy and BLAS reductions. The Barnes–Hut neighbor query snapshots
+the normalized rows, excludes each query row by index, and breaks ties by
+sample index. Sklearn's partial sort can select other tied neighbors at the
+cutoff. In a parallel cross-query, a tiny row can also have a nonzero
+self-distance. When sklearn's candidate set omits the query row, it drops
+the first candidate before returning the neighborhood.
 
 Exact `euclidean` and `l2` compute squared distances from Float64 row norms
 and dot products, following sklearn's dense pairwise path. They clamp
@@ -330,6 +334,11 @@ Exact callable checks compare squared distance matrices bit for bit for
 an asymmetric callback with a nonzero diagonal, for both dtypes and one
 or two workers. Fits allow absolute errors of `1e-6` in KL and `2e-5` in
 coordinates for optimizer rounding.
+Barnes–Hut cosine checks compare neighbor probabilities and fits on rows
+around the normalization cutoff, zero rows, and ordinary inputs with a
+bounded neighborhood. They cover both dtypes and one or two workers.
+The fits allow absolute errors of `5e-6` in KL divergence and `5e-5` in
+coordinates for Float32 tree and optimizer rounding.
 Exact cosine checks compare off-diagonal distances bit for bit on axis-aligned
 rows around the normalization cutoff, with zero and opposite rows, and
 compare fits in both input dtypes with one or two workers.

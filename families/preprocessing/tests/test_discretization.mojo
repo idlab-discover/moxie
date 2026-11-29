@@ -57,6 +57,28 @@ def test_params_and_clone() raises:
         _ = model.set_output(transform=String("pandas"))
 
 
+def test_fit_request() raises:
+    var model = KBinsDiscretizer(3, encode="ordinal", strategy="uniform")
+    assert_false(model.get_metadata_routing().requested_name())
+    _ = model.set_fit_request(sample_weight="bin_weight").set_fit_request()
+    var snapshot = model.get_metadata_routing()
+    _ = model.fit(data(8, 2)).fit(data(12, 2))
+    assert_equal(model.get_metadata_routing().requested_name().value(), "bin_weight")
+    var fresh = clone(model)
+    assert_false(fresh.__sklearn_is_fitted__())
+    with assert_raises(contains="ASCII identifier"):
+        _ = model.set_fit_request(sample_weight="bad alias")
+    assert_equal(model.get_metadata_routing().requested_name().value(), "bin_weight")
+    _ = model.set_fit_request(sample_weight=True)
+    assert_equal(model.get_metadata_routing().requested_name().value(), "sample_weight")
+    _ = model.set_fit_request(sample_weight=False)
+    assert_false(model.get_metadata_routing().requested_name())
+    _ = model.set_fit_request(sample_weight=None)
+    assert_true(model.get_metadata_routing().value().isa[NoneType]())
+    assert_equal(snapshot.requested_name().value(), "bin_weight")
+    assert_equal(fresh.get_metadata_routing().requested_name().value(), "bin_weight")
+
+
 def test_defaults_and_sparse() raises:
     var model = KBinsDiscretizer()
     assert_equal(model.n_bins, 5)
@@ -299,6 +321,7 @@ def test_selected_output() raises:
 def main() raises:
     test_selected_output()
     test_params_and_clone()
+    test_fit_request()
     test_defaults_and_sparse()
     test_unfitted_and_validation()
     test_refit_and_failed_fit_keep_state()

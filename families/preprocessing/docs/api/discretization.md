@@ -74,6 +74,25 @@ feature blocks.
 Learned attributes: `bin_edges_`, `n_bins_` (Int64), `n_features_in_`,
 `feature_names_in_` (set by `fit_named` or a table fit).
 
+## Fit metadata routing
+
+Call `set_fit_request(sample_weight=True)` to request the standard key, or
+pass a string alias to request weights under a different key. Pipeline and
+ColumnTransformer can discover the request and forward an input-dtype,
+rank-one `NDArray` in row order. Direct fit also accepts a scalar weight.
+`get_metadata_routing()` returns an owned request snapshot. The request
+survives refits and unfitted cloning, and `set_fit_request()` keeps it.
+
+```mojo
+from moxie.pipeline import make_pipeline
+from moxie.preprocessing import KBinsDiscretizer, StandardScaler
+
+var bins = KBinsDiscretizer(3, encode="ordinal", strategy="uniform")
+_ = bins.set_fit_request(sample_weight="bin_weight")
+var pipe = make_pipeline(bins^, StandardScaler())
+var values = pipe.fit_transform(X, metadata={"bin_weight": weights.copy()})
+```
+
 ## Labeled output
 
 Call `fit_transform_table(X)` or `transform_table(X)` to return an owned

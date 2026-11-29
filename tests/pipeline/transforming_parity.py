@@ -15,11 +15,13 @@ PIPELINE = "sklearn/pipeline.py"
 COMPOSE = "sklearn/compose/_column_transformer.py"
 PREPROCESSING = "sklearn/preprocessing/_data.py"
 POLYNOMIAL = "sklearn/preprocessing/_polynomial.py"
-hashes = io.verify_reference([PIPELINE, COMPOSE, PREPROCESSING, POLYNOMIAL])
+DISCRETIZATION = "sklearn/preprocessing/_discretization.py"
+hashes = io.verify_reference([PIPELINE, COMPOSE, PREPROCESSING, POLYNOMIAL, DISCRETIZATION])
 pipeline = io.load_pinned(PIPELINE)
 compose = io.load_pinned(COMPOSE)
 scalers = io.load_pinned(PREPROCESSING)
 polynomial = io.load_pinned(POLYNOMIAL)
+discretization = io.load_pinned(DISCRETIZATION)
 io.pinned_code(pipeline.Pipeline.inverse_transform, PIPELINE)
 io.pinned_code(pipeline.Pipeline.transform, PIPELINE)
 io.pinned_code(pipeline.Pipeline.fit, PIPELINE)
@@ -34,6 +36,8 @@ io.pinned_code(polynomial.PolynomialFeatures.transform, POLYNOMIAL)
 io.pinned_code(polynomial.PolynomialFeatures.get_feature_names_out, POLYNOMIAL)
 io.pinned_code(polynomial.SplineTransformer.fit, POLYNOMIAL)
 io.pinned_code(polynomial.SplineTransformer.transform, POLYNOMIAL)
+io.pinned_code(discretization.KBinsDiscretizer.fit, DISCRETIZATION)
+io.pinned_code(discretization.KBinsDiscretizer.transform, DISCRETIZATION)
 io.pinned_code(compose.ColumnTransformer.fit_transform, COMPOSE)
 
 
@@ -131,6 +135,32 @@ def spline_weight_cases(X):
     }
 
 
+def discretizer_weight_cases(X):
+    weights = np.array([0, 1, 1], dtype=X.dtype)
+    with config_context(enable_metadata_routing=True):
+        bins = discretization.KBinsDiscretizer(3, encode="ordinal", strategy="uniform")
+        bins.set_fit_request(sample_weight="bin_weight")
+        prefix = pipeline.make_pipeline(bins, "passthrough")
+        weighted = prefix.fit_transform(X, bin_weight=weights)
+        unweighted = prefix.fit_transform(X)
+        refitted = prefix.fit(X, bin_weight=weights).transform(X)
+        columns = compose.ColumnTransformer([("bins", bins, [0])])
+        projected = columns.fit_transform(X, bin_weight=weights)
+        bins.set_fit_request(sample_weight=True)
+        terminal = pipeline.make_pipeline("passthrough", bins)
+        selected = terminal.fit_transform(X, sample_weight=weights)
+    assert list(columns.get_feature_names_out()) == ["bins__x0"]
+    assert not np.array_equal(weighted, unweighted)
+    assert all(value.dtype == X.dtype for value in (weighted, unweighted, refitted, projected, selected))
+    return {
+        "bins_weighted_prefix": weighted,
+        "bins_unweighted_refit": unweighted,
+        "bins_weighted_refit": refitted,
+        "bins_weighted_terminal": selected,
+        "bins_weighted_columns": projected,
+    }
+
+
 def terminal_projection_copy_cases(X):
     with config_context(enable_metadata_routing=True):
         prefix = scalers.StandardScaler().set_transform_request(copy="prefix_copy")
@@ -199,6 +229,7 @@ for dtype, tolerance in [(np.float32, 2e-6), (np.float64, 1e-12)]:
     expected.update(selected_projection_cases(X))
     expected.update(weighted_projection_cases(X))
     expected.update(spline_weight_cases(X))
+    expected.update(discretizer_weight_cases(X))
     expected.update(terminal_projection_copy_cases(X))
     expected.update(simple_copy_cases(dtype))
     with config_context(enable_metadata_routing=True):

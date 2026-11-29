@@ -354,3 +354,20 @@ Moxie also records `classes_` after the first `partial_fit`.
 Wrappers are `Copyable` when their component is `Copyable`. A fitted copy owns
 separate component state under that component's copy contract; cloning remains
 unfitted. Copy support does not impose a requirement on move-only components.
+
+### Component-specific fit parameters
+
+For independent regression and classification, a component can implement
+`MultiOutputFitParameters` from `moxie.multioutput`. It declares a
+`FitParams` type and implements `fit_with_params(mut self, X, y, fit_params)`
+alongside its ordinary `fit(X, y)`. Pass the component's record as
+`model.fit(X, y, fit_params=options)` with a numeric matrix or `ColumnTable`.
+The record can contain fields of different types, such as a sample weight
+vector and a Boolean flag, and can be move-only.
+
+Each fresh clone receives its own target column and borrows the same record
+for the duration of its fit. Components validate their record and must allow
+concurrent reads when `n_jobs` enables multiple workers. This corresponds to
+scikit-learn's direct forwarding of component fit keywords with metadata
+routing disabled. Put all component arguments for that call, including any
+component-specific weights, in the record.

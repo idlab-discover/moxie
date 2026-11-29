@@ -22,7 +22,9 @@ from moxie.metadata_routing import (
     FitWeightRouter,
     PartialFitMetadataRequestProvider, SampleWeightRequest,
 )
-from moxie._multioutput_contracts import MultiOutputClassifierAPI, MultiOutputRegressorAPI, MultiOutputProbability
+from moxie._multioutput_contracts import (
+    MultiOutputClassifierAPI, MultiOutputFitParameters, MultiOutputProbability, MultiOutputRegressorAPI,
+)
 from moxie._multioutput import (
     validate_targets, clone_outputs, target_column, stack_predictions,
     augment_features, ChainOrder, ChainResponses, output_workers, fit_outputs,
@@ -756,6 +758,7 @@ struct MultiOutputRegressor[E: SupervisedEstimator & Predictor & Deinitable, dty
     comptime SampleWeight = NDArray[DType.float64]
     comptime FitMetadataWeight = downcast[_FitMetadataWeight[Self.E], Copyable & Deinitable]
     comptime PartialFitWeight = Self.SampleWeight
+    comptime FitParams where conforms_to(Self.E, MultiOutputFitParameters) = Self.E.FitParams
     comptime Params = IndependentParams[Self.E.Params]
     var estimator: Self.E
     var n_jobs: Optional[Int]
@@ -897,9 +900,46 @@ struct MultiOutputRegressor[E: SupervisedEstimator & Predictor & Deinitable, dty
         self.feature_names_in_ = names^
         return self
 
+    def fit[
+        origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin, params_origin: ImmOrigin,
+    ](
+        ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
+        *, ref[params_origin] fit_params: Self.FitParams[],
+    ) raises -> ref[self] Self where conforms_to(Self.E, MultiOutputFitParameters):
+        """Fit each output with the component's typed fit arguments."""
+        def fit_component(mut model: Self.E, target: Self.E.Target) raises {imm X, imm fit_params}:
+            model.fit_with_params(rebind[Self.E.Input](X), target, fit_params)
+
+        self._fit_columns(X, y, fit_component)
+        return self
+
+    def fit[
+        origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin, params_origin: ImmOrigin,
+    ](
+        ref[origin] self, ref[x_origin] X: ColumnTable[Self.dtype], ref[y_origin] y: Self.Target,
+        *, ref[params_origin] fit_params: Self.FitParams[],
+    ) raises -> ref[self] Self where conforms_to(Self.E, MultiOutputFitParameters):
+        var names = X.schema().names.copy()
+        _ = self.fit(X._numeric_input(), y, fit_params=fit_params)
+        self.feature_names_in_ = names^
+        return self
+
     def _fit(
         mut self, X: Self.Input, y: Self.Target, sample_weight: Optional[Self.SampleWeight],
         metadata: Dict[String, Self.FitMetadataWeight] = {},
+    ) raises:
+        def fit_component(
+            mut model: Self.E, target: Self.E.Target,
+        ) raises {imm X, imm sample_weight, imm metadata}:
+            _fit_native_component(
+                model, rebind[Self.E.Input](X), target, sample_weight, X.shape[0],
+                metadata=metadata,
+            )
+
+        self._fit_columns(X, y, fit_component)
+
+    def _fit_columns[F: def(mut Self.E, Self.E.Target) raises -> None](
+        mut self, X: Self.Input, y: Self.Target, fit_component: F,
     ) raises:
         _features(X)
         validate_targets(y, X.shape[0])
@@ -907,12 +947,9 @@ struct MultiOutputRegressor[E: SupervisedEstimator & Predictor & Deinitable, dty
         var workers = output_workers(self.n_jobs, y.shape[1])
         var models = clone_outputs(self.estimator, y.shape[1])
 
-        def fit_one(mut model: Self.E, j: Int) raises {X, y, sample_weight, metadata}:
+        def fit_one(mut model: Self.E, j: Int) raises {imm y, fit_component}:
             var target = target_column(y, j)
-            _fit_native_component(
-                model, rebind[Self.E.Input](X), rebind[Self.E.Target](target),
-                sample_weight, X.shape[0], metadata=metadata,
-            )
+            fit_component(model, rebind[Self.E.Target](target))
 
         fit_outputs(models, fit_one, workers)
         self.estimators_ = models^
@@ -1087,6 +1124,7 @@ struct MultiOutputClassifier[
     comptime SampleWeight = NDArray[DType.float64]
     comptime FitMetadataWeight = downcast[_FitMetadataWeight[Self.E], Copyable & Deinitable]
     comptime PartialFitWeight = Self.SampleWeight
+    comptime FitParams where conforms_to(Self.E, MultiOutputFitParameters) = Self.E.FitParams
     comptime Params = IndependentParams[Self.E.Params]
     var estimator: Self.E
     var n_jobs: Optional[Int]
@@ -1321,9 +1359,46 @@ struct MultiOutputClassifier[
                 raise Error("ValueError: component classes must be unique")
         return ordered^
 
+    def fit[
+        origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin, params_origin: ImmOrigin,
+    ](
+        ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
+        *, ref[params_origin] fit_params: Self.FitParams[],
+    ) raises -> ref[self] Self where conforms_to(Self.E, MultiOutputFitParameters):
+        """Fit each output with the component's typed fit arguments."""
+        def fit_component(mut model: Self.E, target: Self.E.Target) raises {imm X, imm fit_params}:
+            model.fit_with_params(rebind[Self.E.Input](X), target, fit_params)
+
+        self._fit_columns(X, y, fit_component)
+        return self
+
+    def fit[
+        origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin, params_origin: ImmOrigin,
+    ](
+        ref[origin] self, ref[x_origin] X: ColumnTable[Self.dtype], ref[y_origin] y: Self.Target,
+        *, ref[params_origin] fit_params: Self.FitParams[],
+    ) raises -> ref[self] Self where conforms_to(Self.E, MultiOutputFitParameters):
+        var names = X.schema().names.copy()
+        _ = self.fit(X._numeric_input(), y, fit_params=fit_params)
+        self.feature_names_in_ = names^
+        return self
+
     def _fit(
         mut self, X: Self.Input, y: Self.Target, sample_weight: Optional[Self.SampleWeight],
         metadata: Dict[String, Self.FitMetadataWeight] = {},
+    ) raises:
+        def fit_component(
+            mut model: Self.E, target: Self.E.Target,
+        ) raises {imm X, imm sample_weight, imm metadata}:
+            _fit_native_component(
+                model, rebind[Self.E.Input](X), target, sample_weight, X.shape[0],
+                metadata=metadata,
+            )
+
+        self._fit_columns(X, y, fit_component)
+
+    def _fit_columns[F: def(mut Self.E, Self.E.Target) raises -> None](
+        mut self, X: Self.Input, y: Self.Target, fit_component: F,
     ) raises:
         _features(X)
         var outputs = Self._output_count(y, X.shape[0])
@@ -1332,14 +1407,11 @@ struct MultiOutputClassifier[
         var class_slots = List[Optional[Self.ClassVector]](length=outputs, fill=None)
         var class_ptr = class_slots.unsafe_ptr()
 
-        def fit_one(mut model: Self.E, j: Int) raises {X, y, sample_weight, metadata, class_ptr}:
+        def fit_one(mut model: Self.E, j: Int) raises {imm y, fit_component, class_ptr}:
             var column = Self._target_column(y, j)
             var observed_classes = Self._class_values(column)
             var target = Self._component_target(column^)
-            _fit_native_component(
-                model, rebind[Self.E.Input](X), rebind[Self.E.Target](target),
-                sample_weight, X.shape[0], metadata=metadata,
-            )
+            fit_component(model, rebind[Self.E.Target](target))
 
             # Each fit owns the class slot for its target column.
             comptime if conforms_to(Self.E, ClassifierClasses):

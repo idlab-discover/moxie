@@ -12,7 +12,7 @@ REFERENCE = ROOT.parent / 'scikit-learn'
 REVISION = '4358542a1bd39af2e7e1cbace8b9fed067473c5b'
 
 def oracle(named=False, persistence=False, string_labels=False, chain_string_labels=False,
-           nested_fit_metadata=False):
+           nested_fit_metadata=False, fit_params=False):
     import numpy as np
     import sklearn.multioutput
     from sklearn import config_context
@@ -59,6 +59,46 @@ def oracle(named=False, persistence=False, string_labels=False, chain_string_lab
     y = np.column_stack([np.arange(4)*10, 3-np.arange(4)]).astype(float)
     labels = np.column_stack([np.arange(4)%2, (np.arange(4)//2)%2])
     query = np.array([[0.4], [1.7], [2.6]])
+    if fit_params:
+        from sklearn.base import BaseEstimator, ClassifierMixin, RegressorMixin
+
+        class SelectRow(BaseEstimator):
+            def fit(self, X, y, *, rows=(0,), last=False):
+                self.selected_ = y[rows[-1 if last else 0]]
+                if self.selected_ < 0:
+                    raise ValueError('negative selected target')
+                self.classes_ = np.unique(y)
+                return self
+
+            def predict(self, X):
+                return np.full(len(X), self.selected_)
+
+        class Classifier(ClassifierMixin, SelectRow):
+            pass
+
+        class Regressor(RegressorMixin, SelectRow):
+            pass
+
+        i = np.arange(3)
+        X = i.reshape(-1, 1).astype(float)
+        y = np.column_stack([10 + i, 20 + i]).astype(float)
+        labels = np.column_stack([i, 2 - i])
+        rows = [1, 2]
+        with config_context(enable_metadata_routing=False):
+            regressor = module.MultiOutputRegressor(Regressor()).fit(X, y, rows=rows, last=True)
+            regressor_predictions = regressor.predict(X)
+            y[2, 1] = -1
+            regressor.fit(X, y)
+            classifier = module.MultiOutputClassifier(Classifier()).fit(X, labels, rows=rows, last=True)
+            classifier_predictions = classifier.predict(X)
+            classifier.fit(X, labels, rows=rows, last=False)
+        print(json.dumps({
+            'regressor': regressor_predictions.ravel().tolist(),
+            'regressor_default': regressor.predict(X).ravel().tolist(),
+            'classifier': classifier_predictions.ravel().tolist(),
+            'classifier_refit': classifier.predict(X).ravel().tolist(),
+        }))
+        return
     if nested_fit_metadata:
         from sklearn.linear_model import Ridge, RidgeClassifier, _ridge
         from sklearn.naive_bayes import GaussianNB
@@ -856,12 +896,27 @@ if __name__ == '__main__':
             string_labels='--string-labels' in sys.argv,
             chain_string_labels='--chain-string-labels' in sys.argv,
             nested_fit_metadata='--nested-fit-metadata' in sys.argv,
+            fit_params='--fit-params' in sys.argv,
         )
     else:
         # The oracle runtime is validation-only and can be supplied explicitly.
         python = os.environ.get('MOXIE_REFERENCE_PYTHON', sys.executable)
         env = dict(os.environ, PYTHONDONTWRITEBYTECODE='1', OMP_NUM_THREADS='1', OPENBLAS_NUM_THREADS='1')
         command = [python, __file__, '--oracle']
+        if '--fit-params' in sys.argv:
+            reference = json.loads(subprocess.check_output(
+                command + ['--fit-params'], env=env, text=True,
+            ))
+            output = subprocess.check_output(
+                [str(ROOT / 'builds/tests/multioutput/test_fit_params')], env=env, text=True,
+            )
+            actual = {}
+            for line in output.splitlines():
+                key, value = line.split()
+                actual.setdefault(key, []).append(float(value))
+            assert actual == reference, (actual, reference)
+            print(f'PASS: {len(reference)} exact sklearn comparisons for independent fit parameters')
+            sys.exit(0)
         if '--nested-fit-metadata' in sys.argv:
             reference = json.loads(subprocess.check_output(
                 command + ['--nested-fit-metadata'], env=env, text=True,

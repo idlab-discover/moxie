@@ -39,6 +39,9 @@ tree folds. Mixed-dtype parity covers Float32 input with Float64 augmentation
 using Ridge and RidgeClassifier, with the same 1e-12 tolerance as the other
 Float64 Ridge cases. Fit metadata parity covers standard-name regression
 weights and aliased GaussianNB weights with independent fits and chain CV.
+Run `python tests/multioutput/parity.py --fit-params` after building
+`test_fit_params` to compare independent fits with additional component
+arguments and repeated fits exactly.
 Incremental metadata parity covers standard-name weights and aliases across
 successive GaussianNB and MLPRegressor batches, including signed weights for
 GaussianNB. MLPRegressor predictions use 2e-6 for Float32 and 1e-12 for

@@ -446,6 +446,7 @@ struct _TokenStep(Copyable, Movable):
     comptime END_OR_FINAL_NEWLINE = 8
     comptime LINE_START = 9
     comptime LINE_END = 10
+    comptime FIXED_GROUP_REPEAT = 11
 
     var kind: Int
     var characters: _BracketClass
@@ -633,9 +634,14 @@ def _parse_token_group(
             if capture:
                 steps.append(_TokenStep(_TokenStep.CAPTURE_END, _BracketClass(False)))
             var bounds = _take_quantifier(pattern, i)
-            if bounds[1] > 1:
+            if bounds[1] > 1 and bounds[0] != bounds[1]:
                 raise Error("NotImplementedError: unsupported word token_pattern group repetition")
-            if bounds[1] == 0:
+            if bounds[0] > 1:
+                steps.append(_TokenStep(
+                    _TokenStep.FIXED_GROUP_REPEAT, _BracketClass(False),
+                    minimum=bounds[0], maximum=bounds[1], branch_offsets=[group_start],
+                ))
+            elif bounds[1] == 0:
                 while len(steps) > group_start:
                     _ = steps.pop()
             elif bounds[0] == 0:
@@ -692,7 +698,7 @@ def _parse_token_group(
         ))
 
 
-struct _TokenMatch(ImplicitlyCopyable):
+struct _TokenMatch(ImplicitlyCopyable, Equatable):
     var end: Int
     var capture_start: Int
     var capture_end: Int
@@ -702,8 +708,14 @@ struct _TokenMatch(ImplicitlyCopyable):
         self.capture_start = -1
         self.capture_end = -1
 
+    def __eq__(self, other: Self) -> Bool:
+        return (
+            self.end == other.end and self.capture_start == other.capture_start
+            and self.capture_end == other.capture_end
+        )
 
-struct _TokenChoices(ImplicitlyCopyable):
+
+struct _TokenChoices(ImplicitlyCopyable, Equatable):
     var first: _TokenMatch
     var nonempty: _TokenMatch
 
@@ -712,6 +724,9 @@ struct _TokenChoices(ImplicitlyCopyable):
     ):
         self.first = first
         self.nonempty = nonempty
+
+    def __eq__(self, other: Self) -> Bool:
+        return self.first == other.first and self.nonempty == other.nonempty
 
 
 def _repeat_matches(
@@ -760,6 +775,20 @@ def _match_token_steps(
     while k > start_step:
         k -= 1
         ref step = steps[k]
+        if step.kind == _TokenStep.FIXED_GROUP_REPEAT:
+            var group_start = step.branch_offsets[0]
+            # Each pass prepends one required iteration to the continuation.
+            # An identical table is a fixed point, even for a nullable body.
+            for _ in range(step.minimum):
+                var previous = suffix.copy()
+                _match_token_steps(
+                    steps, group_start, k, codepoints, boundaries, ascii_only,
+                    suffix, current, reachable,
+                )
+                if suffix == previous:
+                    break
+            k = group_start
+            continue
         if step.kind == _TokenStep.ALTERNATIVES:
             var continuation = suffix.copy()
             # Evaluate each branch against the same continuation. The earlier
@@ -788,11 +817,16 @@ def _match_token_steps(
             for i in range(end + 1):
                 var choices = suffix[i]
                 if step.kind == _TokenStep.CAPTURE_START:
-                    choices.first.capture_start = i
-                    choices.nonempty.capture_start = i
+                    # A later participating iteration has already set its span.
+                    if choices.first.end >= 0 and choices.first.capture_start < 0:
+                        choices.first.capture_start = i
+                    if choices.nonempty.end >= 0 and choices.nonempty.capture_start < 0:
+                        choices.nonempty.capture_start = i
                 elif step.kind == _TokenStep.CAPTURE_END:
-                    choices.first.capture_end = i
-                    choices.nonempty.capture_end = i
+                    if choices.first.end >= 0 and choices.first.capture_end < 0:
+                        choices.first.capture_end = i
+                    if choices.nonempty.end >= 0 and choices.nonempty.capture_end < 0:
+                        choices.nonempty.capture_end = i
                 elif (
                     (step.kind == _TokenStep.BOUNDARY and not boundaries[i])
                     or (step.kind == _TokenStep.NON_BOUNDARY and boundaries[i])

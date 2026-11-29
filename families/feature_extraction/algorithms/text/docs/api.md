@@ -213,8 +213,12 @@ Use `?`, `{0,1}`, or `{,1}` on a capturing or noncapturing group to make
 it optional. A greedy optional group tries its body before skipping it.
 Append `?` to try skipping it first. For example, `"(ab)?b"` extracts
 `"ab"` from `"abb"` and an empty string from `"b"`. Fixed bounds of zero
-or one also work. A group quantifier that allows more than one repetition
-raises when the tokenizer is built.
+or one also work. Use `{n}` or `{n,n}` (with optional lazy suffix) for an
+exact count greater than one. If a capture participates more than once, its
+last participating match gives the token. A later iteration that skips the
+capture preserves the earlier capture. The entire repeated match determines
+where tokenization resumes. Variable-count group quantifiers beyond the
+optional forms raise when the tokenizer is built.
 
 Use a backslash in the regex to quote a metacharacter such as a period or
 parenthesis. Literal escapes also include `\a`, `\f`, `\n`, `\r`, `\t`,
@@ -227,7 +231,9 @@ backspace. For example, the Mojo string `"[\\u00E9-\\u00EB]+"` matches runs
 of é, ê, and ë. Named Unicode escapes and backreferences raise.
 The default tokenizer scans code points directly. Custom patterns use
 scratch storage proportional to the document's code-point count for each
-level of nested alternation or optional grouping.
+level of nested alternation or quantified grouping. Exact group repetition
+reuses that storage for successive passes over the body and stops early if
+another pass would leave all matches unchanged.
 
 A bracket class can contain ranges and take a quantifier, as in
 `[A-Za-zé]+`, `[β-δ]{2,4}` or `[^0-9]+`. Classes accept literal Unicode characters, ranges in ascending

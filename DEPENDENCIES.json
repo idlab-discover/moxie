@@ -979,6 +979,7 @@
             "LarsCVImportance": "moxie.feature_selection._least_angle_importance",
             "LarsImportance": "moxie.feature_selection._least_angle_importance",
             "LassoLarsCVImportance": "moxie.feature_selection._least_angle_importance",
+            "LassoLarsICImportance": "moxie.feature_selection._least_angle_importance",
             "LassoLarsImportance": "moxie.feature_selection._least_angle_importance",
             "MultiTaskElasticNetImportance": "moxie.feature_selection._multitask_importance",
             "MultiTaskLassoImportance": "moxie.feature_selection._multitask_importance",

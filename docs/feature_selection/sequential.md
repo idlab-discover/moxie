@@ -3,7 +3,7 @@
 `SequentialFeatureSelector` greedily adds or removes features using mean
 cross-validation scores. It requires fitting and scoring capabilities, not
 coefficients or feature importances. Each fold fits a fresh clone through the
-shared `model_selection.cross_val_score` engine. The supplied estimator is
+shared model-selection fold evaluator. The supplied estimator is
 preserved; the selector does not refit a final estimator or expose prediction.
 
 ```mojo
@@ -57,7 +57,7 @@ Constructor keywords retain the reference defaults:
 | `direction="forward"` | Add features; `"backward"` removes them |
 | `scoring=None` | Use the adapter's default scorer; alternatively pass an instance of its typed Scorer |
 | `cv=5` | Native `SequentialCV`: integer/None or an owned snapshot of shared `IndexSplit` pairs |
-| `n_jobs=None` | Nonzero integers accepted for executed searches; the adopted CV engine currently executes serially |
+| `n_jobs=None` | `None` and `1` run serially. Positive values request up to that many workers, bounded by the number of folds. Negative values count back from the logical CPU count, with `-1` using all logical CPUs and at least one worker. Zero raises when folds would run |
 
 The native constructor specializes on a `SequentialAdapter` type. Its optional
 second positional argument supplies an adapter instance; otherwise its default
@@ -75,10 +75,13 @@ fit and fail, as in the reference. A fraction of 1.0 selects all columns.
 Zero-step requests do not execute folds, so they can succeed even when the
 dataset has fewer rows than the configured fold count.
 
-Candidates are visited in original column order. Equal scores retain the first
-candidate. NaN comparisons preserve Python max behavior, including a first
-candidate whose mean is NaN. Shared CV fills failed-fold scores with NaN and
-raises if every fit fails. Python warning transport is unavailable.
+Candidates are visited in original column order. With multiple workers, native
+MAX CPU threads evaluate the folds of each candidate. Fold scores and errors
+are collected in split order. Custom adapters, scorers and estimator cloning
+must support concurrent calls when multiple workers are requested. Ties retain
+the earliest candidate. A NaN mean for the first candidate also keeps it in
+first place. Shared CV fills failed-fold scores with NaN and raises if every fit
+fails. Python warning transport is unavailable.
 
 Default CV uses unshuffled KFold for regression/unsupervised targets and
 StratifiedKFold for classifiers with binary/multiclass targets. Classifier
@@ -121,15 +124,17 @@ estimator. Sparse input remains deferred.
 
 Run `pixi run build`, `pixi run test` and `pixi run parity`. The sequential parity
 harness loads the original class from scikit-learn revision
-`4358542a1bd39af2e7e1cbace8b9fed067473c5b` with installed sklearn 1.9.1 validation,
-CV and estimator infrastructure. Set `MOXIE_REFERENCE_PYTHON` to such an
-interpreter if the existing workspace oracle environment is unavailable.
+`4358542a1bd39af2e7e1cbace8b9fed067473c5b`. It uses the pinned oracle build
+or sklearn 1.9.1 validation, CV and estimator infrastructure. Set
+`MOXIE_REFERENCE_PYTHON` to an interpreter with the supported reference packages.
 
 The 64 real-model cases cover both dtypes and directions, count/fraction/auto
 selection, tolerance stopping, negative strides, multi-output regression,
-explicit folds and routed weights. Support/count comparisons are exact; fold
-scores use rtol=5e-5/3e-8 for Float32/Float64 and atol=rtol/10, accounting for
-coordinate-descent and reduction rounding. Native contracts separately exercise
+explicit folds and routed weights. The harness compares native serial and
+parallel output exactly and runs the pinned selector with two joblib threads.
+Support and count comparisons are exact. Fold scores use rtol=5e-5/3e-8 for
+Float32/Float64 and atol=rtol/10 to account for coordinate-descent and reduction
+rounding. Native contracts separately exercise
 cloning, names, ownership, parameter changes, failure behavior, classifier
 stratification, unsupervised adapters, ties, NaNs and invalid inputs. Both
 isolated consumer assemblies run real sequential selection. This evidence does

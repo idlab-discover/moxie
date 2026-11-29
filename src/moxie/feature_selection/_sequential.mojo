@@ -2,11 +2,14 @@
 """Greedy dense feature selection using the shared cross-validation engine."""
 import numojo as nm
 from std.utils import Variant
-from std.math import inf, isfinite
+from std.math import inf, isfinite, nan, min, max
+from std.sys import num_logical_cores
+from max.algorithm import parallelize
 from moxie.base import BaseEstimator, FitTransformer, clone
 from moxie.model_selection._evaluation import TypedScorer
 from moxie._dense import sum_axis2d
-from moxie.model_selection._validation import CVAdapter, cross_val_score
+from moxie.model_selection._validation import CVAdapter, cross_val_score, _checked_splits, _evaluate_fold
+from moxie.model_selection._results import ErrorPolicy, ScoreTable
 from moxie.model_selection._indices import IndexArray, IndexSplit
 from moxie.model_selection._split import SplitLabels, check_cv
 from ._base import SupervisedSelector
@@ -14,6 +17,57 @@ from ._selection import SelectionState, SupportResult
 from ._selector_mixin import SelectorMixin, validate_selector_input
 
 comptime SequentialCount = Variant[String, Int, Float64]
+
+
+@fieldwise_init
+struct _SequentialFold(Copyable):
+    var score: Float64
+    var fit_failed: Bool
+    var error: Optional[String]
+
+
+def _parallel_cv_scores[A: SequentialAdapter](
+    estimator: A.Scorer.Estimator, X: A.Scorer.Input, y: A.Scorer.Target,
+    adapter: A, var scorer: A.Scorer, splits: List[IndexSplit],
+    fit_metadata: A.Scorer.Metadata, score_metadata: A.Scorer.Metadata, workers: Int,
+) raises -> nm.NDArray[DType.float64]:
+    var n = adapter.n_samples(X, y)
+    _checked_splits(splits, n)
+    adapter.validate_metadata(fit_metadata, n)
+    adapter.validate_metadata(score_metadata, n)
+    var scorers = List[A.Scorer]()
+    scorers.append(scorer^)
+    var policy = ErrorPolicy(False, nan[DType.float64]())
+    var folds = List[_SequentialFold](
+        length=len(splits), fill=_SequentialFold(0, False, None),
+    )
+    var slots = folds.unsafe_ptr()
+
+    # Fold inputs are borrowed, and each worker owns its model, table and slot.
+    def run_fold(fold: Int) {estimator, X, y, adapter, scorers, splits, fit_metadata, score_metadata, policy, slots}:
+        try:
+            var model = clone(estimator)
+            var table = ScoreTable(nm.NDArray[DType.float64](nm.Shape(1, 1, 1)), None, ["score"])
+            var status = _evaluate_fold[A](
+                model, X, y, adapter, scorers, splits[fold], fit_metadata,
+                score_metadata, table, 0, 0, policy,
+            )
+            slots[unsafe_offset=fold] = _SequentialFold(table.test_scores.unsafe_get(0), status.failed, None)
+        except error:
+            slots[unsafe_offset=fold].error = String(error)
+
+    parallelize(run_fold, len(splits), workers)
+
+    var scores = nm.NDArray[DType.float64](nm.Shape(len(splits)))
+    var failed = 0
+    for fold in range(len(splits)):
+        if folds[fold].error:
+            raise Error(folds[fold].error.value())
+        scores.unsafe_set(fold, folds[fold].score)
+        failed += Int(folds[fold].fit_failed)
+    if failed == len(splits):
+        raise Error("ValueError: all cross-validation fits failed")
+    return scores^
 
 
 trait SequentialAdapter(CVAdapter, Copyable, Deinitable):
@@ -173,10 +227,15 @@ struct SequentialFeatureSelector[A: SequentialAdapter, E: BaseEstimator & Copyab
             raise Error("ValueError: adapter sample count differs from X")
         var iterations = count if automatic or self.direction == "forward" else width - count
         var splits = List[IndexSplit]()
+        var workers = 1
         if iterations > 0:
-            if self.n_jobs and self.n_jobs.value() == 0:
+            var jobs = self.n_jobs.or_else(1)
+            if jobs == 0:
                 raise Error("ValueError: n_jobs cannot be zero")
+            if jobs < 0:
+                jobs = max(1, num_logical_cores() + jobs + 1)
             splits = self.cv.splits(n, self.adapter.cv_labels(y), self.adapter.is_classifier())
+            workers = min(jobs, len(splits))
         elif not self.cv.pairs:
             # check_cv validates the count, but sklearn does not execute unused folds.
             _ = check_cv(self.cv.n_splits)
@@ -209,7 +268,20 @@ struct SequentialFeatureSelector[A: SequentialAdapter, E: BaseEstimator & Copyab
                         candidate_mask[k] = not candidate_mask[k]
                 selected.commit(candidate_mask, names)
                 var candidate = selected.transform(dense)
-                var scores = cross_val_score[Self.A](rebind[Self.A.Scorer.Estimator](estimator), rebind[Self.A.Scorer.Input](candidate^), y, self.adapter, rebind[Self.A.Scorer](scorer).copy(), splits, fit_meta, score_meta)
+                ref model = rebind[Self.A.Scorer.Estimator](estimator)
+                ref input = rebind[Self.A.Scorer.Input](candidate)
+                var candidate_scorer = rebind[Self.A.Scorer](scorer).copy()
+                var scores: nm.NDArray[DType.float64]
+                if workers > 1:
+                    scores = _parallel_cv_scores[Self.A](
+                        model, input, y, self.adapter, candidate_scorer^,
+                        splits, fit_meta, score_meta, workers,
+                    )
+                else:
+                    scores = cross_val_score[Self.A](
+                        model, input, y, self.adapter, candidate_scorer^,
+                        splits, fit_meta, score_meta,
+                    )
                 var matrix = scores.reshape(nm.Shape(1, scores.shape[0]))
                 var total = sum_axis2d(matrix, 1)
                 var score = total.unsafe_get(0) / Float64(scores.shape[0])

@@ -83,7 +83,7 @@ through the shared model-selection CV engine, with typed scoring/adapters,
 count/fraction/auto/tol modes, default or materialized folds, names, cloning and
 explicit fit/scoring metadata. Lasso, ElasticNet and DecisionTreeClassifier are the real-model parity
 consumers. See [sequential.md](sequential.md) for classification/unsupervised
-extension coverage, serial execution and native API limits. Sparse paths remain
+extension coverage, fold-parallel execution and native API limits. Sparse paths remain
 deferred. Root build/test/parity covers SFS and
 both isolated consumers; no full sklearn parity or performance claim is made.
 

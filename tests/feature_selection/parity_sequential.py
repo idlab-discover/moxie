@@ -1,7 +1,7 @@
 """Compare native SFS with the pinned sklearn class and real Lasso/ElasticNet.
 
-The pinned selector runs on sklearn 1.9.1 infrastructure in the existing oracle
-environment. No Python is involved in native selection or fitting.
+The pinned selector runs on sklearn 1.9.1 or the existing pinned oracle build.
+No Python is involved in native selection or fitting.
 """
 import importlib.util
 import json
@@ -19,10 +19,15 @@ OUTPUT = ROOT / 'builds/sequential-parity'
 def oracle():
     import numpy as np
     import sklearn
+    from joblib import parallel_config
     from sklearn.linear_model import Lasso, ElasticNet
     from sklearn.model_selection import KFold, cross_val_score
     from scipy.linalg import hadamard
-    assert sklearn.__version__ == '1.9.1'
+    if sklearn.__version__ != '1.9.1':
+        oracle_root = ROOT / 'families/ensemble/builds/oracle-env'
+        receipt = ROOT / 'families/ensemble/docs/private/forest_engine/oracle-build.json'
+        assert oracle_root in Path(sklearn.__file__).resolve().parents
+        assert json.loads(receipt.read_text())['revision'] == REVISION
     assert subprocess.check_output(['git', '-C', REFERENCE, 'rev-parse', 'HEAD'], text=True).strip() == REVISION
     source = REFERENCE / 'sklearn/feature_selection/_sequential.py'
     assert not subprocess.check_output(['git', '-C', REFERENCE, 'diff', 'HEAD', '--', source], text=True)
@@ -48,13 +53,14 @@ def oracle():
     for case in cases:
         estimator = (Lasso if case['model'] == 'Lasso' else ElasticNet)(alpha=.08, fit_intercept=False, max_iter=5000, tol=1e-9)
         cv = list(KFold(3).split(case['x'])) if case['custom'] else 5
-        selector = module.SequentialFeatureSelector(estimator, n_features_to_select=case['count'], direction=case['direction'], tol=case['tol'], cv=cv)
-        if case['weights'] is None:
-            selector.fit(case['x'], case['y'])
-        else:
-            with sklearn.config_context(enable_metadata_routing=True):
-                estimator.set_fit_request(sample_weight=True).set_score_request(sample_weight=True)
-                selector.fit(case['x'], case['y'], sample_weight=case['weights'])
+        selector = module.SequentialFeatureSelector(estimator, n_features_to_select=case['count'], direction=case['direction'], tol=case['tol'], cv=cv, n_jobs=2)
+        with parallel_config(backend='threading'):
+            if case['weights'] is None:
+                selector.fit(case['x'], case['y'])
+            else:
+                with sklearn.config_context(enable_metadata_routing=True):
+                    estimator.set_fit_request(sample_weight=True).set_score_request(sample_weight=True)
+                    selector.fit(case['x'], case['y'], sample_weight=case['weights'])
         case['support'] = selector.get_support().astype(int).tolist()
         case['cv_scores'] = []
         if any(case['support']):
@@ -78,14 +84,14 @@ def main():
     python = os.environ.get('MOXIE_REFERENCE_PYTHON', sys.executable)
     subprocess.run([python, str(Path(__file__).resolve()), '--oracle'], check=True)
     cases = json.loads((OUTPUT / 'oracle.json').read_text())['cases']
-    source = ['import numojo as nm', 'from moxie.linear_model import Lasso, ElasticNet',
+    source = ['import numojo as nm', 'from std.sys import argv', 'from moxie.linear_model import Lasso, ElasticNet',
               'from moxie.feature_selection import SequentialFeatureSelector, DenseSupervisedCV, SequentialCount, SequentialCV',
               'from moxie.model_selection._indices import IndexSplit',
               'from moxie.model_selection._validation import cross_val_score']
     expected, tolerances = [], []
     for number, case in enumerate(cases):
         dt, model = case['dtype'], case['model']
-        source.append(f'@no_inline\ndef case_{number}() raises:')
+        source.append(f'@no_inline\ndef case_{number}(jobs: Int) raises:')
         def array(name, values, dtype=dt):
             a = np.asarray(values)
             source.append(f'    var {name} = nm.zeros[DType.{dtype}](nm.Shape({", ".join(map(str,a.shape))}))')
@@ -109,7 +115,7 @@ def main():
         tol = 'None' if case['tol'] is None else repr(case['tol'])
         source += [f'    comptime Adapter = DenseSupervisedCV[{model}[DType.{dt}], DType.{dt}]',
                    f'    var estimator = {model}[DType.{dt}](alpha=0.08, fit_intercept=False, max_iter=5000, tol=1e-9)',
-                   f'    var selector = SequentialFeatureSelector[Adapter](estimator.copy(), n_features_to_select=SequentialCount({count}), direction="{case["direction"]}", tol={tol}, cv=cv.copy())']
+                   f'    var selector = SequentialFeatureSelector[Adapter](estimator.copy(), n_features_to_select=SequentialCount({count}), direction="{case["direction"]}", tol={tol}, cv=cv.copy(), n_jobs=jobs)']
         source.append(f'    var weights: Optional[nm.NDArray[DType.{dt}]] = None')
         if case['weights'] is not None:
             array('weight_values', case['weights'])
@@ -128,12 +134,15 @@ def main():
                        '    for j in range(scores.shape[0]):', '        print(scores.unsafe_get(j))']
             expected += case['cv_scores']
             tolerances += [5e-5 if dt == 'float32' else 3e-8] * len(case['cv_scores'])
-    source.append('def main() raises:\n' + '\n'.join(f'    case_{i}()' for i in range(len(cases))))
+    source += ['def main() raises:', '    var jobs = 2 if argv()[1] == "parallel" else 1']
+    source.extend(f'    case_{i}(jobs)' for i in range(len(cases)))
     path = OUTPUT / 'main.mojo'
     path.write_text('\n'.join(source)+'\n')
     check.compile_file(ROOT, path, 'sequential-parity-run')
-    result = check.run(ROOT / 'builds/sequential-parity-run', capture=True)
+    result = check.run(ROOT / 'builds/sequential-parity-run', 'parallel', capture=True)
+    serial = check.run(ROOT / 'builds/sequential-parity-run', 'serial', capture=True)
     (OUTPUT / 'native.txt').write_text(result.stdout)
+    assert result.stdout == serial.stdout, 'serial and parallel SFS results differ'
     actual = [float(v) for v in result.stdout.splitlines()]
     assert len(actual) == len(expected), (len(actual), len(expected))
     for index, (got, want, tol) in enumerate(zip(actual, expected, tolerances)):

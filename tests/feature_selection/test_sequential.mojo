@@ -40,6 +40,7 @@ def real_model() raises:
         weights.unsafe_set(i, y.unsafe_get(i) + 1)
     var params = selector.get_params()
     params.scoring = EstimatorCVScore[Lasso[]](held_out_score)
+    params.n_jobs = 2
     _ = selector.set_params(params)
     var cloned = selector.__sklearn_clone__()
     assert_false(cloned.__sklearn_is_fitted__())
@@ -47,7 +48,7 @@ def real_model() raises:
     assert_equal(cloned.get_support(True)[List[Int]][0], 1)
     print("PASS sequential selection")
 
-def controls() raises:
+def controls(jobs: Int) raises:
     var X = nm.zeros[DType.float64](nm.Shape(20, 5))
     var y = nm.zeros[DType.float64](nm.Shape(20))
     var weights = nm.zeros[DType.float64](nm.Shape(20))
@@ -58,7 +59,7 @@ def controls() raises:
         weights.unsafe_set(i, Float64(i + 1))
     var original = ProbeEstimator()
     original.fitted = True
-    var s = SequentialFeatureSelector[ProbeAdapter](original.copy())
+    var s = SequentialFeatureSelector[ProbeAdapter](original.copy(), n_jobs=jobs)
     with assert_raises():
         _ = s.support_()
     with assert_raises():
@@ -82,6 +83,7 @@ def controls() raises:
     assert_false(clone.__sklearn_is_fitted__())
     var clone_params = clone.get_params()
     assert_false(clone_params.estimator.fitted)
+    assert_equal(clone_params.n_jobs.or_else(0), jobs)
     _ = clone.fit(X)
     assert_equal(clone.support_(), s.support_())
     s.direction = "forward"
@@ -148,9 +150,16 @@ def controls() raises:
     _ = s.fit(X)
     assert_equal(s.n_features_to_select_(), 1)
     s.estimator.failure = 2
-    with assert_raises():
+    var fitted_support = s.support_()
+    with assert_raises(contains="all cross-validation fits failed"):
         _ = s.fit(X)
+    assert_equal(s.support_(), fitted_support)
     s.estimator.failure = 0
+    s.adapter.fail_slicing = True
+    with assert_raises(contains="intentional slicing failure at row 4"):
+        _ = s.fit(X)
+    assert_equal(s.support_(), fitted_support)
+    s.adapter.fail_slicing = False
     # Materialized split configuration owns the indices supplied by its caller.
     var cursor = KFold(2).split(20)
     var pairs = List[IndexSplit]()
@@ -178,7 +187,7 @@ def controls() raises:
         for j in range(splits[i].test.shape[0]):
             ones += Int(y.unsafe_get(Int(splits[i].test.unsafe_get(j))))
         assert_equal(ones, 2)
-    var classified = SequentialFeatureSelector[ProbeAdapter](ProbeEstimator(), classifier^)
+    var classified = SequentialFeatureSelector[ProbeAdapter](ProbeEstimator(), classifier^, n_jobs=jobs)
     var classification_target = Optional(y.copy())
     _ = classified.fit(X, classification_target)
     assert_equal(classified.n_features_to_select_(), 2)
@@ -254,4 +263,5 @@ def controls() raises:
 
 def main() raises:
     real_model()
-    controls()
+    controls(1)
+    controls(2)

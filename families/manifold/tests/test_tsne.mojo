@@ -560,6 +560,38 @@ def uncentered_correlation_contract[dtype: DType]() raises:
         assert_equal(model.kl_divergence_, fitted_kl)
 
 
+def squared_l2_contract[dtype: DType]() raises:
+    var X = points[dtype]()
+    var options = Optional(TSNEMetricParams[dtype](squared=True))
+    var distances = _squared_distances(X, "l2", options, n_jobs=2)
+    assert_equal(distances.unsafe_get(1), Float32(9))
+    assert_equal(distances.unsafe_get(6), Float32(9))
+    assert_equal(distances.unsafe_get(0), Float32(0))
+    var euclidean = _squared_distances(X, "euclidean", options)
+    assert_equal(euclidean.unsafe_get(1), Float32(3))
+
+    var model = TSNE[dtype](
+        method="exact", metric="l2", metric_params=options,
+        init="random", perplexity=2, random_state=17, max_iter=260,
+    )
+    _ = model.fit(X)
+    var fitted_kl = model.kl_divergence_
+    var fresh = clone(model)
+    assert_false(fresh.__sklearn_is_fitted__())
+    assert_true(fresh.get_params().metric_params.value().squared.or_else(False))
+    _ = fresh.fit(X)
+    assert_equal(fresh.kl_divergence_, fitted_kl)
+    with assert_raises(contains="squared requires"):
+        _ = model.set_params(method="barnes_hut").fit(X)
+    var params = model.get_params()
+    params.method = "exact"
+    params.metric = "cosine"
+    params.metric_params = TSNEMetricParams[dtype](squared=False)
+    with assert_raises(contains="squared requires"):
+        _ = model.set_params(params).fit(X)
+    assert_equal(model.kl_divergence_, fitted_kl)
+
+
 def weighted_boolean_contract[dtype: DType]() raises:
     var X = zeros[dtype](Shape(6, 5))
     for row in range(6):
@@ -637,6 +669,8 @@ def main() raises:
     weighted_correlation_contract[DType.float64]()
     uncentered_correlation_contract[DType.float32]()
     uncentered_correlation_contract[DType.float64]()
+    squared_l2_contract[DType.float32]()
+    squared_l2_contract[DType.float64]()
     weighted_boolean_contract[DType.float32]()
     weighted_boolean_contract[DType.float64]()
     for method in ["exact", "barnes_hut"]:

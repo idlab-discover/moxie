@@ -158,6 +158,7 @@ struct TSNEMetricParams[dtype: DType](Copyable, Movable):
     var missing_values: Optional[Float64]
     var distance: Optional[_DistanceCallback[Self.dtype]]
     var centered: Optional[Bool]
+    var squared: Optional[Bool]
 
     def __init__(out self, *, p: Optional[Float64] = None,
                  w: Optional[NDArray[Self.dtype]] = None,
@@ -165,7 +166,8 @@ struct TSNEMetricParams[dtype: DType](Copyable, Movable):
                  VI: Optional[NDArray[Self.dtype]] = None,
                  missing_values: Optional[Float64] = None,
                  distance: Optional[_DistanceCallback[Self.dtype]] = None,
-                 centered: Optional[Bool] = None):
+                 centered: Optional[Bool] = None,
+                 squared: Optional[Bool] = None):
         self.p = p
         self.w = w.copy()
         self.V = V.copy()
@@ -173,6 +175,7 @@ struct TSNEMetricParams[dtype: DType](Copyable, Movable):
         self.missing_values = missing_values
         self.distance = distance
         self.centered = centered
+        self.squared = squared
 
 
 @fieldwise_init
@@ -738,8 +741,14 @@ def _metric[dtype: DType](
         or params.VI and name != "mahalanobis"
         or params.missing_values and name != "nan_euclidean"):
         raise Error("ValueError: metric_params do not match the selected metric")
+    var distance_name = name
+    # The exact distance writer still applies the outer square for "l2".
+    if squared_euclidean and (
+        name == "euclidean" or (name == "l2" and params.squared.or_else(False))
+    ):
+        distance_name = "sqeuclidean"
     return Metric[dtype](
-        "sqeuclidean" if squared_euclidean and name == "euclidean" else name,
+        distance_name,
         params.p.or_else(2.0), params.w, params.V, params.VI,
         params.missing_values.or_else(nan[DType.float64]()),
     )
@@ -785,6 +794,8 @@ def _squared_distances[dtype: DType](
     X: NDArray[dtype], name: String, options: Optional[TSNEMetricParams[dtype]],
     *, n_jobs: Optional[Int] = None,
 ) raises -> NDArray[DType.float32]:
+    if options and Bool(options.value().squared) and name not in ["l2", "euclidean"]:
+        raise Error("ValueError: squared requires metric='l2' or 'euclidean' with method='exact'")
     var jobs = 1 if name in ["euclidean", "precomputed"] else _distance_jobs(n_jobs)
     var callback = _metric_callback(name, options)
     if callback:
@@ -960,6 +971,8 @@ def _neighbor_probabilities[dtype: DType](
     X: NDArray[dtype], name: String, options: Optional[TSNEMetricParams[dtype]],
     perplexity: Float64, verbose: Int = 0, *, n_jobs: Optional[Int] = None,
 ) raises -> List[_Pair]:
+    if options and Bool(options.value().squared):
+        raise Error("ValueError: squared requires metric='l2' or 'euclidean' with method='exact'")
     var jobs = _distance_jobs(n_jobs)
     var workers = 1 if name == "precomputed" else jobs
     var callback = _metric_callback(name, options)

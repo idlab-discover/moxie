@@ -273,8 +273,11 @@ Omit weights for uniform weighting or pass
 per feature with a finite positive sum. The distance uses weighted row
 means, covariance and norms in Float64. Zero-weight features are ignored.
 The family kernel normalizes the weights once and uses constant scratch
-space per pair. Barnes–Hut rounds selected distances to the input dtype
-before squaring, following the native dense neighbor query contract.
+space per pair. With one worker, Barnes–Hut ranks and squares correlation
+distances in Float64, then converts to Float32 for the perplexity search.
+With multiple workers, it first rounds the distances to the input dtype,
+matching sklearn's parallel pairwise distance buffer. The same policy
+applies to packed and strided rows and breaks cutoff ties by sample index.
 The neighbors metric accepts weights only for Minkowski.
 Numax's `stats.correlation.cov` uses statically sized unweighted inputs, and
 its `linalg.blas.dot` requires static vector lengths.
@@ -347,8 +350,9 @@ rounds to the input dtype before squaring, as sklearn does with its parallel
 pairwise matrix, except that SciPy's boolean metrics use Float64.
 
 Barnes–Hut uses `n_jobs` for computed dense neighbor search, including
-Euclidean. Its workers own disjoint query rows, preserving distances and tie
-ordering across worker counts. Callable metrics must support concurrent calls.
+Euclidean. Its workers own disjoint query rows. Correlation and the
+Mahalanobis brute-force fallback follow the worker-dependent rounding
+described above. Callable metrics must support concurrent calls.
 As in sklearn, Barnes–Hut rejects `n_jobs=0` for precomputed input. Valid
 worker counts leave its precomputed distance selection serial. The native
 perplexity search and both optimizers run serially.

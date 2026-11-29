@@ -524,15 +524,18 @@ def _feature_weights[dtype: DType](weights: NDArray[dtype]) raises -> List[Float
     return values^
 
 
-struct _CorrelationDistance[input_dtype: DType](DenseMetric):
+struct _CorrelationDistance[input_dtype: DType, squared_neighbors: Bool](DenseMetric):
     comptime dtype = Self.input_dtype
     var _weights: List[Float64]
     var _first_weighted_feature: Int
     var _centered: Bool
+    var _round_neighbor_distance: Bool
 
     def __init__(
-        out self, n_features: Int, weights: Optional[NDArray[Self.dtype]], centered: Bool,
+        out self, n_features: Int, weights: Optional[NDArray[Self.dtype]],
+        centered: Bool, round_neighbor_distance: Bool,
     ) raises:
+        self._round_neighbor_distance = round_neighbor_distance
         if not weights:
             self._weights = List[Float64](length=n_features, fill=1 / Float64(n_features))
             self._first_weighted_feature = 0
@@ -593,12 +596,20 @@ struct _CorrelationDistance[input_dtype: DType](DenseMetric):
         var correlation = xy / (sqrt(xx) * sqrt(yy))
         if not isfinite(correlation):
             raise Error("ValueError: weighted correlation is not finite")
-        return min(Float64(2), max(Float64(0), 1 - correlation))
+        var distance = min(Float64(2), max(Float64(0), 1 - correlation))
+        comptime if Self.squared_neighbors:
+            # Square before writing the input-dtype neighbor buffer. The
+            # serial SciPy fallback preserves Float64 up to this point.
+            if self._round_neighbor_distance:
+                distance = Float64(distance.cast[Self.dtype]())
+            return distance * distance
+        return distance
 
 
-def _correlation_metric[dtype: DType](
+def _correlation_metric[dtype: DType, //, squared_neighbors: Bool = False](
     name: String, options: Optional[TSNEMetricParams[dtype]], n_features: Int,
-) raises -> Optional[_CorrelationDistance[dtype]]:
+    *, round_neighbor_distance: Bool = False,
+) raises -> Optional[_CorrelationDistance[dtype, squared_neighbors]]:
     if options:
         ref params = options.value()
         if Bool(params.centered) and (name != "correlation" or not Bool(params.w)):
@@ -606,9 +617,13 @@ def _correlation_metric[dtype: DType](
         if name == "correlation":
             if params.p or params.V or params.VI or params.missing_values:
                 raise Error("ValueError: metric_params do not match the selected metric")
-            return _CorrelationDistance(n_features, params.w, params.centered.or_else(True))
+            return _CorrelationDistance[dtype, squared_neighbors](
+                n_features, params.w, params.centered.or_else(True), round_neighbor_distance,
+            )
     if name == "correlation":
-        return _CorrelationDistance[dtype](n_features, None, True)
+        return _CorrelationDistance[dtype, squared_neighbors](
+            n_features, None, True, round_neighbor_distance,
+        )
     return None
 
 
@@ -1378,9 +1393,13 @@ def _neighbor_probabilities[dtype: DType](
         return _metric_neighbor_probabilities(
             _CallableDistance[dtype](callback.value()), X, False, perplexity, verbose, workers,
         )
-    var correlation = _correlation_metric(name, options, X.shape[1])
+    var correlation = _correlation_metric[squared_neighbors=True](
+        name, options, X.shape[1], round_neighbor_distance=jobs > 1,
+    )
     if correlation:
-        return _metric_neighbor_probabilities(correlation.value(), X, False, perplexity, verbose, workers)
+        return _metric_neighbor_probabilities(
+            correlation.value(), X, False, perplexity, verbose, workers, distance_is_squared=True,
+        )
     var boolean_distance = _weighted_boolean_distance(name, options)
     if boolean_distance:
         return _metric_neighbor_probabilities(boolean_distance.value(), X, False, perplexity, verbose, workers)
@@ -1529,7 +1548,7 @@ def _metric_neighbor_probabilities[M: DenseMetric & Deinitable](
     kernel: M, X: NDArray[M.dtype], precomputed: Bool, perplexity: Float64, verbose: Int, workers: Int,
     *, allow_nan: Bool = False, root_reduced_distance: Bool = False,
     round_squared_to_float32: Bool = False, minkowski_p: Optional[Float64] = None,
-    haversine_reduced: Bool = False,
+    haversine_reduced: Bool = False, distance_is_squared: Bool = False,
 ) raises -> List[_Pair]:
     var n = X.shape[0]
     var k = min(n - 1, Int(3 * perplexity + 1))
@@ -1563,7 +1582,9 @@ def _metric_neighbor_probabilities[M: DenseMetric & Deinitable](
                 continue
             var distance = distances.unsafe_get(offset)
             var value: Float32
-            if root_reduced_distance:
+            if distance_is_squared:
+                value = Float32(distance)
+            elif root_reduced_distance:
                 # Take the root only after ranking the reduced distances.
                 var root = (
                     Float64(sqrt(Float32(distance)))

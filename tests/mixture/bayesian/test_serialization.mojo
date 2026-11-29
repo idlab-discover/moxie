@@ -477,7 +477,7 @@ def posterior_gaussian_priors[dtype: DType]() raises:
     same_array(restored.degrees_of_freedom_, model.degrees_of_freedom_)
 
 
-def posterior_gaussian_counts[dtype: DType]() raises:
+def posterior_gaussian_counts[dtype: DType](zero_iteration: Bool = False) raises:
     comptime Schema = BayesianGaussianMixtureSchema[dtype]
     var x = data[dtype]()
     var path = "builds/mixture-bayesian-rejected-save.moxie"
@@ -485,11 +485,24 @@ def posterior_gaussian_counts[dtype: DType]() raises:
     for kind in kinds:
         var model = BayesianGaussianMixture[dtype](
             n_components=3, covariance_type=kind, mean_precision_prior=4.0,
-            degrees_of_freedom_prior=8.0, max_iter=1, random_state=7,
+            degrees_of_freedom_prior=8.0, max_iter=1, random_state=7, warm_start=True,
         )
         _ = model.fit(x)
         assert_equal(model.n_iter_, 1)
         assert_true(model.mean_precision_.unsafe_get(0) != model.mean_precision_.unsafe_get(1))
+        if zero_iteration:
+            var previous_precision = model.mean_precision_.copy()
+            var previous_dof = model.degrees_of_freedom_.copy()
+            _ = model.set_params(mean_precision_prior=10.0, degrees_of_freedom_prior=32.0, max_iter=0)
+            _ = model.fit(x)
+            assert_equal(model.n_iter_, 0)
+            assert_equal(model.mean_precision_prior_, 10.0)
+            assert_equal(model.degrees_of_freedom_prior_, 32.0)
+            var restored = Schema.decode(loads(dumps(Schema.encode(model))))
+            same_array(restored.mean_precision_, previous_precision)
+            same_array(restored.degrees_of_freedom_, previous_dof)
+            if kind == "tied":
+                continue
         save_model[Schema](model, path)
         var original = dumps(Schema.encode(model))
         var dof = model.degrees_of_freedom_.copy()
@@ -556,15 +569,20 @@ def posterior_weight_counts[dtype: DType]() raises:
         same_array(restored.weight_concentration_[0], model.weight_concentration_[0])
 
         # The current priors differ from the priors that produced the arrays.
-        # Changing one component still makes the differences disagree.
+        # Change both Gaussian posteriors so that the weight comparison is
+        # the only count check that fails.
         mean_precision[1] = model.mean_precision_.unsafe_get(1) + 1
         mean_precision[0] = model.mean_precision_.unsafe_get(0)
+        degrees_of_freedom[1] = model.degrees_of_freedom_.unsafe_get(1) + 1
+        degrees_of_freedom[0] = model.degrees_of_freedom_.unsafe_get(0)
         model.mean_precision_.unsafe_set(1, mean_precision[1])
+        model.degrees_of_freedom_.unsafe_set(1, degrees_of_freedom[1])
         with assert_raises(contains="weight and Gaussian posterior counts disagree"):
             save_model[Schema](model, path)
         assert_equal(dumps(Schema.encode(load_model[Schema](path))), warm_archive)
         archive = loads(warm_archive)
         replace_array[dtype](archive, "mean_precision_", [3], mean_precision)
+        replace_array[dtype](archive, "degrees_of_freedom_", [3], degrees_of_freedom)
         with assert_raises(contains="weight and Gaussian posterior counts disagree"):
             _ = Schema.decode(loads(dumps(archive)))
 
@@ -576,6 +594,13 @@ def posterior_weight_counts[dtype: DType]() raises:
         restored = Schema.decode(loads(dumps(Schema.encode(model))))
         same_array(restored.mean_precision_, model.mean_precision_)
         same_array(restored.weight_concentration_[0], model.weight_concentration_[0])
+
+        # Carry the rounded posterior through a warm start with smaller priors.
+        _ = model.set_params(mean_precision_prior=1.0, max_iter=0)
+        _ = model.fit(x)
+        var carried = Schema.decode(loads(dumps(Schema.encode(model))))
+        same_array(carried.mean_precision_, restored.mean_precision_)
+        same_array(carried.degrees_of_freedom_, restored.degrees_of_freedom_)
 
 
 def zero_iteration_warm_start_concentrations[dtype: DType]() raises:
@@ -625,6 +650,8 @@ def main() raises:
     posterior_gaussian_priors[DType.float64]()
     posterior_gaussian_counts[DType.float32]()
     posterior_gaussian_counts[DType.float64]()
+    posterior_gaussian_counts[DType.float32](zero_iteration=True)
+    posterior_gaussian_counts[DType.float64](zero_iteration=True)
     posterior_weight_counts[DType.float32]()
     posterior_weight_counts[DType.float64]()
     zero_iteration_warm_start_concentrations[DType.float32]()

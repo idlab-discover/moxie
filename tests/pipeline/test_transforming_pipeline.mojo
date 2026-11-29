@@ -12,7 +12,9 @@ from moxie.metadata_routing import (
     TransformOutputCopyRequestProvider, TransformTableCopyRequestProvider,
 )
 from moxie.pipeline import Passthrough, TransformerPipeline, make_pipeline
-from moxie.preprocessing import MinMaxScaler, PolynomialFeatures, StandardScaler
+from moxie.preprocessing import (
+    Binarizer, KernelCenterer, MinMaxScaler, Normalizer, PolynomialFeatures, StandardScaler,
+)
 from numojo import NDArray, Shape, zeros
 from parity_io import ResultLine
 from std.testing import assert_equal, assert_false, assert_raises, assert_true
@@ -466,6 +468,38 @@ def add_weighted_projection_cases[dtype: DType](
     line.add("weighted_prefix_only", selected_polynomial[Table].values())
 
 
+def add_simple_copy_cases[dtype: DType](mut line: ResultLine) raises:
+    comptime Table = ColumnTable[dtype]
+    var X = zeros[dtype](Shape(2, 2))
+    X.unsafe_set(1, 2)
+    X.unsafe_set(2, 3)
+    var pipe = make_pipeline(
+        Normalizer[dtype](),
+        make_pipeline(Binarizer[dtype](threshold=0.5), KernelCenterer[dtype]()),
+    )
+    _ = pipe.transformer.set_transform_request(copy="norm_copy")
+    _ = pipe.estimator.transformer.set_transform_request(copy="binary_copy")
+    _ = pipe.fit(X)
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = pipe.transform(X, metadata={"copy": False})
+    _ = pipe.estimator.estimator.set_transform_request(copy="kernel_copy")
+    var metadata: Dict[String, Bool] = {
+        "norm_copy": False, "binary_copy": True, "kernel_copy": False,
+    }
+    line.add("simple_copy_dense", pipe.transform(X, metadata=metadata))
+    var labeled = pipe.transform_table(X, metadata=metadata)
+    assert_equal(labeled.schema().names, ["kernelcenterer0", "kernelcenterer1"])
+    line.add("simple_copy_labeled", labeled.values())
+    _ = pipe.set_output(transform="table")
+    var selected = pipe.transform_output(X, metadata=metadata)
+    assert_true(selected.isa[Table]())
+    assert_equal(selected[Table].schema().names, labeled.schema().names)
+    line.add("simple_copy_selected", selected[Table].values())
+    line.add("simple_copy_input_after", X)
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = pipe.transform_output(X, metadata={"extra": False})
+
+
 def check_scalers[dtype: DType]() raises:
     var X = zeros[dtype](Shape(3, 2))
     var values: List[Int] = [2, 3, 4, 9, 6, 3]
@@ -506,6 +540,7 @@ def check_scalers[dtype: DType]() raises:
     add_inverse_copy_cases(X, line)
     add_selected_projection_cases(X, line)
     add_terminal_projection_copy_cases(X, line)
+    add_simple_copy_cases[dtype](line)
     add_weighted_projection_cases(X, line)
     line.emit()
 

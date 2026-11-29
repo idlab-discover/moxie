@@ -9,6 +9,10 @@ from std.utils import Variant
 from moxie.base import ConfigurableTransformOutput, LabeledTransformer
 from moxie.compose._table import ColumnTable
 from moxie._feature_metadata import FeatureNamesOut as NativeFeatureNamesOut
+from moxie.metadata_routing import (
+    MetadataRequest, MetadataRequestUpdate, TransformOutputCopyRequestProvider,
+    TransformTableCopyRequestProvider,
+)
 from numojo import NDArray, Shape
 from moxie.preprocessing._base import Preprocessor
 from moxie.preprocessing._common import (
@@ -140,7 +144,8 @@ struct NormalizerParams(Copyable, Movable):
 
 struct Normalizer[dtype: DType = DType.float64](
     Preprocessor, NativeFeatureNamesOut, LabeledTransformer,
-    ConfigurableTransformOutput, Copyable,
+    ConfigurableTransformOutput, TransformOutputCopyRequestProvider,
+    TransformTableCopyRequestProvider, Copyable,
 ):
     """Normalize samples individually to unit norm. Stateless: transform works unfitted."""
     comptime Params = NormalizerParams
@@ -150,6 +155,7 @@ struct Normalizer[dtype: DType = DType.float64](
     comptime LabeledOutput = ColumnTable[Self.dtype]
     comptime TransformOutput = Variant[Self.Transformed, Self.LabeledOutput]
     var _table_output: Bool
+    var _transform_request: MetadataRequest["copy"]
     var norm: String
     var copy_input: Bool
     var n_features_in_: Int
@@ -160,6 +166,7 @@ struct Normalizer[dtype: DType = DType.float64](
         self.norm = norm
         self.copy_input = copy
         self._table_output = False
+        self._transform_request = MetadataRequest["copy"]()
         self.n_features_in_ = 0
         self.feature_names_in_ = None
 
@@ -194,11 +201,23 @@ struct Normalizer[dtype: DType = DType.float64](
     def __sklearn_clone__(self) raises -> Self:
         var cloned = Self(self.norm, copy=self.copy_input)
         cloned._table_output = self._table_output
+        cloned._transform_request = self._transform_request.copy()
         return cloned^
 
     def __sklearn_is_fitted__(self) -> Bool:
         # Stateless (sklearn requires_fit=False).
         return True
+
+    def set_transform_request[origin: MutOrigin](
+        ref[origin] self, *, copy: MetadataRequestUpdate = MetadataRequestUpdate(),
+    ) raises -> ref[self] Self:
+        """Configure how a parent supplies copy metadata to transform."""
+        self._transform_request.set(copy)
+        return self
+
+    def get_transform_request(self) -> MetadataRequest["copy"]:
+        """Return an independently owned snapshot of the transform request."""
+        return self._transform_request.copy()
 
     def set_output[origin: MutOrigin](
         ref[origin] self, *, transform: Optional[String] = None,
@@ -279,8 +298,13 @@ struct Normalizer[dtype: DType = DType.float64](
 
     def transform_table(self, X: Self.Input) raises -> Self.LabeledOutput:
         """Transform to an owned dense table using the fitted output names."""
+        return self.transform_table(X, copy=None)
+
+    def transform_table(
+        self, X: Self.Input, *, copy: Optional[Bool],
+    ) raises -> Self.LabeledOutput:
         var names = self.get_feature_names_out()
-        return Self.LabeledOutput(self.transform(X), names)
+        return Self.LabeledOutput(self.transform(X, copy=copy), names)
 
     def transform_table(self, X: Self.LabeledOutput) raises -> Self.LabeledOutput:
         check_fitted(self.n_features_in_ > 0, "Normalizer")
@@ -288,9 +312,14 @@ struct Normalizer[dtype: DType = DType.float64](
         return self.transform_table(X.values())
 
     def transform_output(self, X: Self.Input) raises -> Self.TransformOutput:
+        return self.transform_output(X, copy=None)
+
+    def transform_output(
+        self, X: Self.Input, *, copy: Optional[Bool],
+    ) raises -> Self.TransformOutput:
         if self._table_output:
-            return Self.TransformOutput(self.transform_table(X))
-        return Self.TransformOutput(self.transform(X))
+            return Self.TransformOutput(self.transform_table(X, copy=copy))
+        return Self.TransformOutput(self.transform(X, copy=copy))
 
     def transform_output(self, X: Self.LabeledOutput) raises -> Self.TransformOutput:
         if self._table_output:
@@ -327,7 +356,8 @@ struct BinarizerParams(Copyable, Movable):
 
 struct Binarizer[dtype: DType = DType.float64](
     Preprocessor, NativeFeatureNamesOut, LabeledTransformer,
-    ConfigurableTransformOutput, Copyable,
+    ConfigurableTransformOutput, TransformOutputCopyRequestProvider,
+    TransformTableCopyRequestProvider, Copyable,
 ):
     """Threshold features: values > threshold map to 1, others to 0. Stateless."""
     comptime Params = BinarizerParams
@@ -337,6 +367,7 @@ struct Binarizer[dtype: DType = DType.float64](
     comptime LabeledOutput = ColumnTable[Self.dtype]
     comptime TransformOutput = Variant[Self.Transformed, Self.LabeledOutput]
     var _table_output: Bool
+    var _transform_request: MetadataRequest["copy"]
     var threshold: Float64
     var copy_input: Bool
     var n_features_in_: Int
@@ -347,6 +378,7 @@ struct Binarizer[dtype: DType = DType.float64](
         self.threshold = threshold
         self.copy_input = copy
         self._table_output = False
+        self._transform_request = MetadataRequest["copy"]()
         self.n_features_in_ = 0
         self.feature_names_in_ = None
 
@@ -381,10 +413,22 @@ struct Binarizer[dtype: DType = DType.float64](
     def __sklearn_clone__(self) raises -> Self:
         var cloned = Self(threshold=self.threshold, copy=self.copy_input)
         cloned._table_output = self._table_output
+        cloned._transform_request = self._transform_request.copy()
         return cloned^
 
     def __sklearn_is_fitted__(self) -> Bool:
         return True
+
+    def set_transform_request[origin: MutOrigin](
+        ref[origin] self, *, copy: MetadataRequestUpdate = MetadataRequestUpdate(),
+    ) raises -> ref[self] Self:
+        """Configure how a parent supplies copy metadata to transform."""
+        self._transform_request.set(copy)
+        return self
+
+    def get_transform_request(self) -> MetadataRequest["copy"]:
+        """Return an independently owned snapshot of the transform request."""
+        return self._transform_request.copy()
 
     def set_output[origin: MutOrigin](
         ref[origin] self, *, transform: Optional[String] = None,
@@ -462,8 +506,13 @@ struct Binarizer[dtype: DType = DType.float64](
 
     def transform_table(self, X: Self.Input) raises -> Self.LabeledOutput:
         """Transform to an owned dense table using the fitted output names."""
+        return self.transform_table(X, copy=None)
+
+    def transform_table(
+        self, X: Self.Input, *, copy: Optional[Bool],
+    ) raises -> Self.LabeledOutput:
         var names = self.get_feature_names_out()
-        return Self.LabeledOutput(self.transform(X), names)
+        return Self.LabeledOutput(self.transform(X, copy=copy), names)
 
     def transform_table(self, X: Self.LabeledOutput) raises -> Self.LabeledOutput:
         check_fitted(self.n_features_in_ > 0, "Binarizer")
@@ -471,9 +520,14 @@ struct Binarizer[dtype: DType = DType.float64](
         return self.transform_table(X.values())
 
     def transform_output(self, X: Self.Input) raises -> Self.TransformOutput:
+        return self.transform_output(X, copy=None)
+
+    def transform_output(
+        self, X: Self.Input, *, copy: Optional[Bool],
+    ) raises -> Self.TransformOutput:
         if self._table_output:
-            return Self.TransformOutput(self.transform_table(X))
-        return Self.TransformOutput(self.transform(X))
+            return Self.TransformOutput(self.transform_table(X, copy=copy))
+        return Self.TransformOutput(self.transform(X, copy=copy))
 
     def transform_output(self, X: Self.LabeledOutput) raises -> Self.TransformOutput:
         if self._table_output:
@@ -509,7 +563,8 @@ struct KernelCentererParams(Copyable, Movable):
 
 struct KernelCenterer[dtype: DType = DType.float64](
     Preprocessor, NativeFeatureNamesOut, LabeledTransformer,
-    ConfigurableTransformOutput, Copyable,
+    ConfigurableTransformOutput, TransformOutputCopyRequestProvider,
+    TransformTableCopyRequestProvider, Copyable,
 ):
     """Center an arbitrary kernel matrix K (equivalent to centering phi(X))."""
     comptime Params = KernelCentererParams
@@ -519,6 +574,7 @@ struct KernelCenterer[dtype: DType = DType.float64](
     comptime LabeledOutput = ColumnTable[Self.dtype]
     comptime TransformOutput = Variant[Self.Transformed, Self.LabeledOutput]
     var _table_output: Bool
+    var _transform_request: MetadataRequest["copy"]
     var K_fit_rows_: NDArray[Self.dtype]
     var K_fit_all_: Scalar[Self.dtype]
     var n_features_in_: Int
@@ -529,6 +585,7 @@ struct KernelCenterer[dtype: DType = DType.float64](
         self.K_fit_rows_ = vector[Self.dtype](0)
         self.K_fit_all_ = 0
         self._table_output = False
+        self._transform_request = MetadataRequest["copy"]()
         self.n_features_in_ = 0
         self.feature_names_in_ = None
 
@@ -547,10 +604,22 @@ struct KernelCenterer[dtype: DType = DType.float64](
     def __sklearn_clone__(self) raises -> Self:
         var cloned = Self()
         cloned._table_output = self._table_output
+        cloned._transform_request = self._transform_request.copy()
         return cloned^
 
     def __sklearn_is_fitted__(self) -> Bool:
         return self.n_features_in_ > 0
+
+    def set_transform_request[origin: MutOrigin](
+        ref[origin] self, *, copy: MetadataRequestUpdate = MetadataRequestUpdate(),
+    ) raises -> ref[self] Self:
+        """Configure how a parent supplies copy metadata to transform."""
+        self._transform_request.set(copy)
+        return self
+
+    def get_transform_request(self) -> MetadataRequest["copy"]:
+        """Return an independently owned snapshot of the transform request."""
+        return self._transform_request.copy()
 
     def set_output[origin: MutOrigin](
         ref[origin] self, *, transform: Optional[String] = None,
@@ -627,6 +696,10 @@ struct KernelCenterer[dtype: DType = DType.float64](
         """`copy` is accepted for API parity; use transform_inplace to mutate."""
         return self.transform(X)
 
+    def transform(self, X: Self.Input, copy: Optional[Bool]) raises -> Self.Transformed:
+        """Accept the resolved copy request while preserving the borrowed input."""
+        return self.transform(X)
+
     def transform_inplace(self, mut X: Self.Input) raises:
         check_fitted(self.__sklearn_is_fitted__(), "KernelCenterer")
         check_matrix(X, allow_nan=False)
@@ -669,8 +742,13 @@ struct KernelCenterer[dtype: DType = DType.float64](
 
     def transform_table(self, X: Self.Input) raises -> Self.LabeledOutput:
         """Transform to an owned dense table using the fitted output names."""
+        return self.transform_table(X, copy=None)
+
+    def transform_table(
+        self, X: Self.Input, *, copy: Optional[Bool],
+    ) raises -> Self.LabeledOutput:
         var names = self.get_feature_names_out()
-        return Self.LabeledOutput(self.transform(X), names)
+        return Self.LabeledOutput(self.transform(X, copy=copy), names)
 
     def transform_table(self, X: Self.LabeledOutput) raises -> Self.LabeledOutput:
         check_fitted(self.n_features_in_ > 0, "KernelCenterer")
@@ -678,9 +756,14 @@ struct KernelCenterer[dtype: DType = DType.float64](
         return self.transform_table(X.values())
 
     def transform_output(self, X: Self.Input) raises -> Self.TransformOutput:
+        return self.transform_output(X, copy=None)
+
+    def transform_output(
+        self, X: Self.Input, *, copy: Optional[Bool],
+    ) raises -> Self.TransformOutput:
         if self._table_output:
-            return Self.TransformOutput(self.transform_table(X))
-        return Self.TransformOutput(self.transform(X))
+            return Self.TransformOutput(self.transform_table(X, copy=copy))
+        return Self.TransformOutput(self.transform(X, copy=copy))
 
     def transform_output(self, X: Self.LabeledOutput) raises -> Self.TransformOutput:
         if self._table_output:

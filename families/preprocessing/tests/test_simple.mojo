@@ -3,6 +3,7 @@ from numojo import NDArray, Shape, full, zeros
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
 from moxie.base import ConfigurableTransformOutput, LabeledTransformer, clone
 from moxie.compose import ColumnTable
+from moxie.metadata_routing import TransformOutputCopyRequestProvider
 from moxie.preprocessing import (
     Preprocessor, Normalizer, Binarizer, KernelCenterer, binarize, normalize,
 )
@@ -257,6 +258,62 @@ def test_runtime_output_selection() raises:
     assert_true(centerer.transform_output(named).isa[Table]())
 
 
+def check_copy_request[P: TransformOutputCopyRequestProvider](model: P) raises:
+    var supplied: Dict[String, Bool] = {"copy": False}
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = model.get_transform_request().route(supplied)
+
+
+def test_copy_requests() raises:
+    var X = matrix(2, 2)
+    var normalizer = Normalizer()
+    var binarizer = Binarizer()
+    var centerer = KernelCenterer()
+    check_copy_request(normalizer)
+    check_copy_request(binarizer)
+    check_copy_request(centerer)
+
+    _ = normalizer.set_transform_request(copy="normalize_copy").set_output(transform="table")
+    _ = normalizer.set_transform_request().fit(X)
+    var snapshot = normalizer.get_transform_request()
+    var cloned = clone(normalizer)
+    assert_equal(cloned.n_features_in_, 0)
+    assert_equal(cloned.get_transform_request().requested_name().value(), "normalize_copy")
+    _ = cloned.set_transform_request(copy=False)
+    assert_false(Bool(cloned.get_transform_request().requested_name()))
+    var resolved = snapshot.route({"normalize_copy": False})
+    assert_true(Bool(resolved))
+    assert_false(resolved.value())
+    var table = normalizer.transform_table(X, copy=resolved)
+    assert_equal(table.schema().names, ["x0", "x1"])
+    assert_equal(table.values().item(0, 0), normalizer.transform(X).item(0, 0))
+    var selected = normalizer.transform_output(X, copy=resolved)
+    assert_true(selected.isa[ColumnTable[DType.float64]]())
+    assert_equal(X.item(0, 0), -2.5)
+
+    with assert_raises(contains="ASCII identifier"):
+        _ = normalizer.set_transform_request(copy="invalid alias")
+    assert_equal(normalizer.get_transform_request().requested_name().value(), "normalize_copy")
+    _ = normalizer.set_transform_request(copy=None)
+    assert_equal(snapshot.requested_name().value(), "normalize_copy")
+    check_copy_request(normalizer)
+
+    _ = binarizer.set_transform_request(copy=True)
+    var binary_copy = binarizer.get_transform_request().route({"copy": False})
+    var binary = binarizer.transform_output(X, copy=binary_copy)
+    var owned = binary[NDArray[DType.float64]].view()
+    owned.unsafe_set(0, 99)
+    assert_equal(X.item(0, 0), -2.5)
+
+    _ = centerer.set_transform_request(copy="kernel_copy").fit(X)
+    var fresh_centerer = clone(centerer)
+    assert_false(fresh_centerer.__sklearn_is_fitted__())
+    assert_equal(fresh_centerer.get_transform_request().requested_name().value(), "kernel_copy")
+    var kernel_copy = centerer.get_transform_request().route({"kernel_copy": False})
+    var centered = centerer.transform(X, copy=kernel_copy)
+    assert_equal(centered.item(0, 0), centerer.transform(X, copy=False).item(0, 0))
+
+
 def main() raises:
     test_normalizer()
     test_binarizer()
@@ -264,4 +321,5 @@ def main() raises:
     test_functions()
     test_labeled_output()
     test_runtime_output_selection()
+    test_copy_requests()
     print("PASS simple estimator lifecycle contracts")

@@ -13,6 +13,7 @@ from numojo import NDArray, Shape, zeros, mean
 from ._pca_backend import PCABackend, RuntimePCABackend
 from moxie.base import UnsupervisedScorer
 from moxie._feature_metadata import FeatureNamesOut, InputFeatureCount
+from moxie.compose._table import ColumnTable
 from moxie._random import entropy_state, RandomState
 from ._base import InvertibleDecomposition
 from ._contracts import validate_matrix
@@ -371,6 +372,7 @@ struct PCA[dtype: DType = DType.float64, Backend: PCABackend = RuntimePCABackend
         self.n_components_ = k
         self.n_samples_ = n
         self.n_features_in_ = p
+        self.feature_names_in_ = None
         self.noise_variance_ = noise
         self._fit_svd_solver = solver
         if solver == "covariance_eigh": return self.transform(X)
@@ -389,6 +391,19 @@ struct PCA[dtype: DType = DType.float64, Backend: PCABackend = RuntimePCABackend
         var owned = X.copy()
         return self._fit(owned)
 
+    def fit[origin: MutOrigin, x_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: ColumnTable[Self.dtype],
+        y: Optional[Self.Target] = None,
+    ) raises -> ref[self] Self:
+        _ = self.fit_transform(X, y)
+        return self
+
+    def fit_transform(mut self, X: ColumnTable[Self.dtype], y: Optional[Self.Target] = None) raises -> Self.Transformed:
+        var names = X.schema().names.copy()
+        var projected = self.fit_transform(X._numeric_input(), y)
+        self.feature_names_in_ = names^
+        return projected^
+
     def fit_inplace(mut self, mut X: Self.Input, y: Optional[Self.Target] = None) raises:
         _ = self._fit(X)
 
@@ -398,6 +413,15 @@ struct PCA[dtype: DType = DType.float64, Backend: PCABackend = RuntimePCABackend
     def transform(self, X: Self.Input) raises -> Self.Transformed:
         self._check_input(X)
         return _pca_transform[Self.dtype, Self.Backend](X, self.components_.value(), self.mean_.value(), self.explained_variance_.value(), self.whiten)
+
+    def _check_feature_names(self, X: ColumnTable[Self.dtype]) raises:
+        self._check()
+        if self.feature_names_in_ and X.schema().names != self.feature_names_in_.value():
+            raise Error("ValueError: The feature names should match those that were passed during fit.")
+
+    def transform(self, X: ColumnTable[Self.dtype]) raises -> Self.Transformed:
+        self._check_feature_names(X)
+        return self.transform(X._numeric_input())
 
     def inverse_transform(self, X: Self.Transformed) raises -> Self.Input:
         self._check()
@@ -439,6 +463,14 @@ struct PCA[dtype: DType = DType.float64, Backend: PCABackend = RuntimePCABackend
         for i in range(values.size): total += Float64(values.unsafe_get(i))
         return total / Float64(values.size)
 
+    def score_samples(self, X: ColumnTable[Self.dtype]) raises -> NDArray[Self.dtype]:
+        self._check_feature_names(X)
+        return self.score_samples(X._numeric_input())
+
+    def score(self, X: ColumnTable[Self.dtype], y: Optional[Self.Target] = None) raises -> Float64:
+        self._check_feature_names(X)
+        return self.score(X._numeric_input(), y)
+
     def get_n_features_in(self) raises -> Int:
         """sklearn's `n_features_in_` attribute, which exists only after fit."""
         if not self.__sklearn_is_fitted__():
@@ -448,6 +480,8 @@ struct PCA[dtype: DType = DType.float64, Backend: PCABackend = RuntimePCABackend
     def get_feature_names_out(self, input_features: Optional[List[String]] = None) raises -> List[String]:
         self._check()
         if input_features:
+            if self.feature_names_in_ and input_features.value() != self.feature_names_in_.value():
+                raise Error("ValueError: input_features is not equal to feature_names_in_")
             if len(input_features.value()) != self.n_features_in_:
                 raise Error("ValueError: input_features length differs from n_features_in_")
         var names = List[String]()

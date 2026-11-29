@@ -7,6 +7,7 @@ from pathlib import Path
 import ast
 import functools
 import math
+import os
 import subprocess
 import warnings
 import sys
@@ -21,6 +22,8 @@ assert subprocess.check_output(["git", "-C", str(SOURCE), "rev-parse", "HEAD"], 
 
 
 def validate_data(estimator, x, reset=True, **kwargs):
+    if "_check_feature_names" in namespace:
+        namespace["_check_feature_names"](estimator, x, reset=reset)
     a = np.asarray(x)
     if reset: estimator.n_features_in_ = a.shape[1]
     else: assert a.shape[1] == estimator.n_features_in_
@@ -32,7 +35,7 @@ namespace = dict(np=np, linalg=linalg, sparse=sparse, issparse=sparse.issparse, 
     get_namespace=lambda *args, **kw: (np, False), array_device=lambda a: None,
     check_random_state=lambda s: s if isinstance(s, np.random.RandomState) else np.random.RandomState(s),
     validate_data=validate_data, check_array=lambda a, **kw: np.asarray(a),
-    check_is_fitted=lambda e: None, check_same_namespace=lambda *a, **kw: None,
+    check_is_fitted=lambda *a: None, check_same_namespace=lambda *a, **kw: None,
     _is_numpy_namespace=lambda xp: True,
     _validate_diagonal_args=lambda a, v, xp: (v, min(a.shape)))
 
@@ -68,7 +71,8 @@ assert PCA._fit.__code__.co_filename == str(SOURCE / "sklearn/decomposition/_pca
 
 def native(a, components, solver, whiten, copy=True, score=True, power="auto", normalizer="auto", mode="inplace"):
     kind = "none" if components is None else "mle" if components == "mle" else "int" if isinstance(components, int) else "fraction"
-    args = [(ROOT / "builds/numax_pca_static_evaluate" if "--numax" in sys.argv else ROOT / "builds/pca_evaluate"), "f32" if a.dtype == np.float32 else "f64", *a.shape,
+    driver = ROOT / ("builds/numax_pca_static_evaluate" if "--numax" in sys.argv else "builds/pca_evaluate")
+    args = [os.environ.get("MOXIE_PCA_DRIVER", driver), "f32" if a.dtype == np.float32 else "f64", *a.shape,
             kind, components if kind not in {"none", "mle"} else 0, solver, int(whiten), int(copy),
             "score" if score else "skip", -1 if power == "auto" else power, 10, normalizer, 42, mode, *a.ravel()]
     process = subprocess.run(list(map(str, args)), text=True, capture_output=True)
@@ -76,7 +80,7 @@ def native(a, components, solver, whiten, copy=True, score=True, power="auto", n
     result = {}
     for line in process.stdout.splitlines():
         name, value = line.split()
-        if name == "solver" or name.endswith("_dtype"): result[name] = value
+        if name == "solver" or name.endswith("_dtype") or "_name_" in name: result[name] = value
         else: result.setdefault(name, []).append(float(value))
     return {k: np.array(v) if isinstance(v, list) else v for k, v in result.items()}
 
@@ -90,16 +94,23 @@ def compare(a, components, solver="full", whiten=False, copy=True, score=True, p
     reference = PCA(components, svd_solver=solver, whiten=whiten, copy=copy,
                     random_state=42, iterated_power=power, power_iteration_normalizer=normalizer)
     original = a.copy()
+    named = mode.startswith("named_")
+    reference_input = pd.DataFrame(a, columns=[f"feature{j}" for j in range(a.shape[1])]) if named else a
+    reference_original = reference_input.copy() if named else original
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        if mode == "fit":
-            reference.fit(a)
+        if mode in ("fit", "named_fit"):
+            reference.fit(reference_input)
             expected_fit = None
         else:
-            expected_fit = reference.fit_transform(a)
-        expected_transform = reference.transform(original)
+            expected_fit = reference.fit_transform(reference_input)
+        expected_transform = reference.transform(reference_original)
         expected_cov = reference.get_covariance()
     got = native(original, components, solver, whiten, copy, score, power, normalizer, mode)
+    if named:
+        output_names = named_mixin.get_feature_names_out(reference, reference.feature_names_in_)
+        assert [got[f"input_name_{j}"] for j in range(a.shape[1])] == list(reference.feature_names_in_)
+        assert [got[f"output_name_{j}"] for j in range(len(output_names))] == list(output_names)
     tol = 6e-4 if a.dtype == np.float32 else 3e-9
     spectral_floor = reference.singular_values_.max(initial=0) * np.sqrt(np.finfo(a.dtype).eps) * 4 if reference._fit_svd_solver == "covariance_eigh" else 0
     assert int(got["k"][0]) == reference.n_components_
@@ -123,7 +134,7 @@ def compare(a, components, solver="full", whiten=False, copy=True, score=True, p
             np.testing.assert_allclose(got.get(key, []), expected.ravel(), atol=tol, rtol=tol, equal_nan=True, err_msg=key)
     np.testing.assert_allclose(got["inverse"], reference.inverse_transform(expected_transform).ravel(), atol=tol, rtol=tol, equal_nan=True)
     if score:
-        for key, expected in [("precision", reference.get_precision()), ("score_samples", reference.score_samples(original)), ("score", reference.score(original))]:
+        for key, expected in [("precision", reference.get_precision()), ("score_samples", reference.score_samples(reference_original)), ("score", reference.score(reference_original))]:
             np.testing.assert_allclose(got[key], np.asarray(expected).ravel(), atol=tol * 10, rtol=tol * 10, err_msg=key)
     dtype_keys = ["input", "components", "mean", "variance", "ratio", "singular",
                   "transform", "inverse", "covariance"]
@@ -197,4 +208,16 @@ for dtype in (np.float64, np.float32):
 # Exercise auto -> randomized without a large feature-space factorization.
 if "--numax" not in sys.argv:
     compare(rng.normal(size=(20, 501)), 2, "auto", score=False)
+    import narwhals.stable.v2 as nw
+    import pandas as pd
+
+    namespace["nw"] = nw
+    load("sklearn/utils/validation.py", ("_get_feature_names", "_check_feature_names", "_check_feature_names_in", "_generate_get_feature_names_out"))
+    load("sklearn/base.py", classes=("ClassNamePrefixFeaturesOutMixin",))
+    named_mixin = namespace["ClassNamePrefixFeaturesOutMixin"]
+    for dtype in (np.float32, np.float64):
+        x = rng.normal(size=(24, 5)).astype(dtype)
+        for mode in ("named_fit", "named_fit_transform"):
+            for solver in ("full", "covariance_eigh"):
+                compare(x, 2, solver, mode=mode)
 print(f"PASS: {count} dense PCA cases against local sklearn {REVISION}")

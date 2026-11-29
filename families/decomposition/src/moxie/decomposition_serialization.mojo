@@ -937,14 +937,24 @@ def _read_ica_warnings(flags: UInt64, state: _ComponentState, centered: Bool) ra
 
 
 struct FastICASchema[dtype: DType = DType.float64](ModelSchema):
-    """Version 2 of dense FastICA state, including unmixing and fit warnings."""
+    """Dense FastICA state. Version 3 includes learned input names."""
 
     comptime Model = FastICA[Self.dtype]
     comptime _type_id = "moxie.decomposition.FastICA"
 
     @staticmethod
+    def _validate_names(state: _ComponentState, names: List[String]) raises:
+        if not state.fitted or len(names) != state.features:
+            raise Error("ModelSchemaError: invalid FastICA feature name count")
+        var seen = Dict[String, Bool]()
+        for name in names:
+            if name in seen:
+                raise Error("ModelSchemaError: FastICA feature names must be unique")
+            seen[name] = True
+
+    @staticmethod
     def encode(model: Self.Model) raises -> ModelArchive:
-        var archive = ModelArchive(Self._type_id, 2)
+        var archive = ModelArchive(Self._type_id, 3 if model.feature_names_in_ else 2)
         var writer = BinaryWriter()
         writer.uint(UInt64(dtype_code[Self.dtype]()))
         _write_optional_int(writer, model.n_components)
@@ -971,6 +981,12 @@ struct FastICASchema[dtype: DType = DType.float64](ModelSchema):
         writer.integer(model.n_iter_)
         writer.boolean(centered)
         writer.uint(_ica_warning_flags(model.fit_warnings, state, centered))
+        if model.feature_names_in_:
+            ref names = model.feature_names_in_.value()
+            Self._validate_names(state, names)
+            writer.uint(UInt64(len(names)))
+            for name in names:
+                writer.string(name)
         archive.manifest = writer^.finish()
         _write_array(archive, "components_", model.components_, state.fitted, [state.rank, state.features])
         _write_array(archive, "mixing_", model.mixing_, state.fitted, [state.features, state.rank])
@@ -981,7 +997,8 @@ struct FastICASchema[dtype: DType = DType.float64](ModelSchema):
 
     @staticmethod
     def decode(archive: ModelArchive) raises -> Self.Model:
-        archive.expect(Self._type_id, 1 if archive.schema_version == 1 else 2)
+        var named = archive.schema_version == 3
+        archive.expect(Self._type_id, 3 if named else (1 if archive.schema_version == 1 else 2))
         archive.validate()
         var reader = BinaryReader(archive.manifest)
         _check_dtype[Self.dtype](reader)
@@ -1004,8 +1021,17 @@ struct FastICASchema[dtype: DType = DType.float64](ModelSchema):
         model.n_iter_ = reader.integer()
         var centered = reader.boolean()
         _check_ica_state(state, model.n_iter_, centered)
-        if archive.schema_version == 2:
+        if archive.schema_version >= 2:
             model.fit_warnings = _read_ica_warnings(reader.uint(), state, centered)
+        if named:
+            var count = reader.count(reader.remaining() // 8)
+            if not state.fitted or count != state.features:
+                raise Error("ModelSchemaError: invalid FastICA feature name count")
+            var names = List[String](capacity=count)
+            for _ in range(count):
+                names.append(reader.string())
+            Self._validate_names(state, names)
+            model.feature_names_in_ = names^
         reader.finish()
         if len(archive.payloads) != Int(has_init) + 3 * Int(state.fitted) + 2 * Int(centered):
             raise Error("ModelSchemaError: unexpected FastICA array count")

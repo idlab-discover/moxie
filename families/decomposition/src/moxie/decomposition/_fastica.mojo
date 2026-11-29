@@ -13,6 +13,7 @@ from moxie.base import UnsupervisedEstimator
 from moxie.warnings import FitWarning
 from moxie._feature_metadata import FeatureNamesOut, InputFeatureCount
 from moxie._random import RandomState
+from moxie.compose._table import ColumnTable
 from ._base import InvertibleDecomposition
 from ._contracts import validate_matrix
 from ._matrix import libm_exp as exp
@@ -254,6 +255,7 @@ struct FastICA[dtype: DType = DType.float64](
     var whitening_: Optional[NDArray[Self.dtype]]
     var n_iter_: Int
     var n_features_in_: Int
+    var feature_names_in_: Optional[List[String]]
     var fit_warnings: List[FitWarning]
     var _unmixing: Optional[NDArray[Self.dtype]]
 
@@ -281,6 +283,7 @@ struct FastICA[dtype: DType = DType.float64](
         self.whitening_ = None
         self.n_iter_ = 0
         self.n_features_in_ = 0
+        self.feature_names_in_ = None
         self.fit_warnings = []
         self._unmixing = None
 
@@ -356,7 +359,10 @@ struct FastICA[dtype: DType = DType.float64](
         if self.whiten_solver != "svd" and self.whiten_solver != "eigh":
             raise Error("ValueError: FastICA whiten_solver must be 'svd' or 'eigh', got '" + self.whiten_solver + "'")
 
-    def _fit_transform(mut self, X: Self.Input, compute_sources: Bool) raises -> Optional[NDArray[Self.dtype]]:
+    def _fit_transform(
+        mut self, X: Self.Input, compute_sources: Bool,
+        var names: Optional[List[String]] = None,
+    ) raises -> Optional[NDArray[Self.dtype]]:
         self._validate_params()
         validate_matrix(X, min_samples=2)
         var alpha = self._alpha()
@@ -471,6 +477,7 @@ struct FastICA[dtype: DType = DType.float64](
         self._unmixing = w^
         self.n_iter_ = solved[1]
         self.n_features_in_ = p
+        self.feature_names_in_ = names^
         self.fit_warnings = warnings^
         # sklearn computes S for unit-variance scaling even when compute_sources=False
         # and returns it, so fastica(..., compute_sources=False) still carries S there.
@@ -482,9 +489,21 @@ struct FastICA[dtype: DType = DType.float64](
         _ = self._fit_transform(X, False)
         return self
 
+    def fit[origin: MutOrigin, x_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: ColumnTable[Self.dtype],
+        y: Optional[Self.Target] = None,
+    ) raises -> ref[self] Self:
+        _ = self._fit_transform(X._numeric_input(), False, X.schema().names.copy())
+        return self
+
     def fit_transform(mut self, X: Self.Input, y: Optional[Self.Target] = None) raises -> Self.Transformed:
         """Fit and return the estimated sources S, shape (n_samples, n_components)."""
         return self._fit_transform(X, True).value().copy()
+
+    def fit_transform(
+        mut self, X: ColumnTable[Self.dtype], y: Optional[Self.Target] = None,
+    ) raises -> Self.Transformed:
+        return self._fit_transform(X._numeric_input(), True, X.schema().names.copy()).value().copy()
 
     def _check(self) raises:
         if not self.components_:
@@ -507,6 +526,13 @@ struct FastICA[dtype: DType = DType.float64](
     def transform(self, X: Self.Input, copy: Bool) raises -> Self.Transformed:
         """Project a borrowed input. Use transform_inplace to allow centering X."""
         return self.transform(X)
+
+    def transform(self, X: ColumnTable[Self.dtype], copy: Bool = True) raises -> Self.Transformed:
+        """Project numeric columns in schema order without mutating the table."""
+        self._check()
+        if self.feature_names_in_ and X.schema().names != self.feature_names_in_.value():
+            raise Error("ValueError: The feature names should match those that were passed during fit.")
+        return self.transform(X._numeric_input())
 
     def transform_inplace(self, mut X: Self.Input) raises -> Self.Transformed:
         """Return owned sources and center mutable X when fitted with whitening.
@@ -545,6 +571,9 @@ struct FastICA[dtype: DType = DType.float64](
 
     def get_feature_names_out(self, input_features: Optional[List[String]] = None) raises -> List[String]:
         self._check()
+        if Bool(input_features) and Bool(self.feature_names_in_):
+            if input_features.value() != self.feature_names_in_.value():
+                raise Error("ValueError: input_features is not equal to feature_names_in_")
         return feature_names("fastica", self.components_.value().shape[0], input_features, self.n_features_in_)
 
     def set_output(mut self, *, transform: Optional[String] = None) raises:

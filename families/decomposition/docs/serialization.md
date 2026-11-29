@@ -91,8 +91,10 @@ Undefined variance ratios on constant data and undefined explained variance
 after a single sample retain their NaNs. TruncatedSVD preserves positive
 infinity in variance ratios from division by zero. TruncatedSVD saves positional
 models in state version 1 and models with learned column names in version 2.
-The loader accepts both versions. FactorAnalysis preserves
-positive infinity in likelihood history when a singular value is zero.
+The loader accepts both versions. FastICA saves learned column names and fit
+warnings in version 3 and reads versions 1 and 2 for earlier positional models.
+FactorAnalysis preserves positive infinity in likelihood history when a
+singular value is zero.
 
 From the Moxie root, run the focused check:
 

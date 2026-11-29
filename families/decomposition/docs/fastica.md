@@ -27,11 +27,20 @@ other keys are ignored), `max_iter=200`, `tol=1e-4`,
 accepted). With Float32 input and an explicit `w_init`, sklearn's learned
 arrays come out Float64; Moxie keeps the input dtype.
 Learned: `components_ (k, p)`, `mixing_ (p, k)`, `mean_`, `whitening_ (k, p)`
-(absent when `whiten=False`), `n_iter_`, `n_features_in_`.
+(absent when `whiten=False`), `n_iter_`, `n_features_in_`, and
+`feature_names_in_: Optional[List[String]]`.
 Methods: `fit`, `fit_transform` (sources), `transform`, `inverse_transform`
 (the last two accept a `copy` keyword and borrow their input),
 `get_feature_names_out` (`fastica0`, ...), typed `get_params`/`set_params`
 (`FastICAParams`), `__sklearn_clone__`.
+
+`fit`, `fit_transform` and `transform` accept a numeric
+`ColumnTable[dtype]`. A successful table fit stores the schema's column names
+in order, and a successful array fit clears them. After a named fit, named
+projection requires matching names and order. Explicit names supplied to
+`get_feature_names_out` must also match. Switching between tables and arrays
+at inference uses positional matching without scikit-learn's warning.
+Table projection borrows its input for either value of `copy`.
 
 Use `transform_inplace(X)` for scikit-learn's mutable `transform(X, copy=False)`
 behavior. It returns owned sources and, after successful projection, subtracts
@@ -58,8 +67,9 @@ messages for ignored or clipped `n_components`, small eigenvalues during
 `eigh` whitening, and an exhausted parallel iteration budget. Convergence
 on the final allowed iteration leaves no convergence warning. Successful
 refits replace the list, and clones start with an empty list.
-`FastICASchema` version 2 preserves warnings. Version 1 archives load
-with an empty list.
+`FastICASchema` writes version 3 for named fits and version 2 for positional
+or unfitted models. Both versions preserve warnings. Version 1 archives load
+with an empty warning list, and versions 1 and 2 load with no input names.
 
 Behavior matches the reference, including: `n_components` clipped to
 `min(n_samples, n_features)` and ignored for `whiten=False`; whitening by
@@ -96,3 +106,9 @@ Float32 may differ by two sweeps because its stopping test compares a
 rounding-level change with `tol`. Data use four non-Gaussian sources so the
 problem is identifiable. Warning categories, messages, and occurrence order
 are compared exactly.
+
+From the family directory, run `python tests/fastica/parity.py --named` after
+compiling the driver. This adds eight cases against pandas DataFrame inputs in
+the pinned scikit-learn implementation. The cases compare training sources
+at the same numerical tolerances and check held-out projections and exact
+input and output names after a native archive round trip.

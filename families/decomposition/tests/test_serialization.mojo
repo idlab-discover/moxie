@@ -361,12 +361,14 @@ def test_fastica[dtype: DType](path: String) raises:
     assert_equal(len(restored_warnings.fit_warnings), 2)
     assert_equal(restored_warnings.fit_warnings[0].message, "n_components is too large: it will be set to 3")
     assert_equal(restored_warnings.fit_warnings[1].category, "ConvergenceWarning")
+    assert_true(not restored_warnings.feature_names_in_)
     var legacy = Schema.encode(warned)
     legacy.schema_version = 1
     for _ in range(8):
         _ = legacy.manifest.pop()
     var restored_legacy = Schema.decode(legacy)
     assert_equal(len(restored_legacy.fit_warnings), 0)
+    assert_true(not restored_legacy.feature_names_in_)
     same_array(restored_legacy.transform(X), warned.transform(X))
     var invalid_warnings = Schema.encode(warned)
     invalid_warnings.manifest[len(invalid_warnings.manifest) - 8] = 8
@@ -377,7 +379,7 @@ def test_fastica[dtype: DType](path: String) raises:
         _ = Schema.encode(warned)
 
     var archive = Schema.encode(restored)
-    archive.schema_version = 3
+    archive.schema_version = 4
     with assert_raises(contains="unsupported estimator type or state schema"):
         _ = Schema.decode(archive)
     archive.schema_version = 2
@@ -387,6 +389,32 @@ def test_fastica[dtype: DType](path: String) raises:
     restored.whitening_ = None
     with assert_raises(contains="missing whitening_"):
         _ = Schema.encode(restored)
+
+    var names: List[String] = ["first", "second", "third"]
+    var table = ColumnTable(X, names)
+    var named = FastICA[dtype](4, max_iter=1, tol=0, random_state=37)
+    _ = named.fit(table)
+    save_model[Schema](named, path)
+    var loaded = load_model[Schema](path)
+    assert_equal(loaded.feature_names_in_.value(), names)
+    assert_equal(len(loaded.fit_warnings), 2)
+    assert_equal(loaded.fit_warnings[0].message, named.fit_warnings[0].message)
+    assert_equal(loaded.fit_warnings[1].message, named.fit_warnings[1].message)
+    same_array(loaded.transform(table), named.transform(table))
+    with assert_raises(contains="feature names should match"):
+        _ = loaded.transform(ColumnTable(X, ["second", "first", "third"]))
+    var named_archive = Schema.encode(loaded)
+    assert_equal(named_archive.schema_version, 3)
+    assert_equal(dumps(named_archive), dumps(Schema.encode(named)))
+    _ = named_archive.manifest.pop()
+    with assert_raises(contains="truncated"):
+        _ = Schema.decode(named_archive)
+    loaded.feature_names_in_ = List[String](length=3, fill="duplicate")
+    with assert_raises(contains="feature names must be unique"):
+        _ = Schema.encode(loaded)
+    loaded.feature_names_in_ = List[String](length=1, fill="short")
+    with assert_raises(contains="invalid FastICA feature name count"):
+        _ = Schema.encode(loaded)
 
 
 def test_kernel_pca[dtype: DType](path: String) raises:

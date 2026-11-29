@@ -98,6 +98,27 @@ def main() raises:
         _ = nested.fit(X, y, groups_metadata=missing)
     _ = nested.fit(X, y, groups_metadata=grouped_metadata)
     emit("nested_float", nested.predict_proba(X))
+    var weighted_nested = clone(nested)
+    _ = weighted_nested.estimator.transformer.set_fit_request(sample_weight="scaler_weight")
+    var weights: Dict[String, Array] = {
+        "scaler_weight": weight.copy(),
+        "calibration_weight": weight.copy(),
+        "training_weight": train_weight.copy(),
+    }
+    var unexpected_weights = weights.copy()
+    unexpected_weights["unused"] = weight.copy()
+    with assert_raises(contains="Pipeline.fit got unexpected metadata keys"):
+        _ = weighted_nested.fit(X, y, groups_metadata=grouped_metadata, metadata=unexpected_weights)
+    with assert_raises(contains="Pipeline.fit got unexpected metadata keys"):
+        _ = weighted_nested.fit(X, y, groups_metadata=unexpected, metadata=weights)
+    assert_false(weighted_nested.transformer.__sklearn_is_fitted__())
+    assert_false(weighted_nested.estimator.transformer.__sklearn_is_fitted__())
+    _ = weighted_nested.fit(X, y, groups_metadata=grouped_metadata, metadata=weights)
+    var weighted_probabilities = weighted_nested.predict_proba(X)
+    assert_true(weighted_probabilities.tolist() != nested.predict_proba(X).tolist())
+    _ = weighted_nested.fit(X, y, groups_metadata=grouped_metadata, metadata=weights)
+    assert_equal(weighted_nested.predict_proba(X).tolist(), weighted_probabilities.tolist())
+    emit("weighted_nested_float", weighted_probabilities)
     var changed_cv = clone(nested)
     _ = changed_cv.estimator.estimator.set_params(cv=CalibrationCV(3))
     with assert_raises(contains="Pipeline.fit got unexpected metadata keys"):
@@ -128,8 +149,10 @@ def main() raises:
     assert_equal(model.predict_proba(X).item(0, 1), p.item(0, 1))
 
     var stratified = StratifiedGroupKFold(3)
+    var numeric_base = GaussianNB[NumericDomain[DType.int64]]()
+    _ = numeric_base.set_fit_request(sample_weight=False)
     var numeric_model = CalibratedNumericClassifierCV(
-        GaussianNB[NumericDomain[DType.int64]](), cv=stratified^,
+        numeric_base^, cv=stratified^,
         method="isotonic", ensemble=False,
     )
     var table = ColumnTable(X.astype[DType.float32](), ["first", "second"])
@@ -152,8 +175,10 @@ def main() raises:
     var string_groups = List[String]()
     for i in range(24):
         string_groups.append(String(i // 4))
+    var string_base = GaussianNB[StringDomain]()
+    _ = string_base.set_fit_request(sample_weight=True)
     var string_model = CalibratedStringClassifierCV(
-        GaussianNB[StringDomain](), cv=GroupKFold(3), method="temperature",
+        string_base^, cv=GroupKFold(3), method="temperature",
     )
     var strings = StringTarget(labels, 24, 1)
     var x32 = X.astype[DType.float32]()
@@ -167,3 +192,18 @@ def main() raises:
     _ = string_pipeline.fit(X, strings, groups_metadata={"groups": SplitLabels(string_groups)})
     assert_equal(string_pipeline.estimator.get_classes().get(0), "ant")
     emit("pipeline_string", string_pipeline.predict_proba(X))
+
+    _ = numeric_pipeline.transformer.set_fit_request(sample_weight=False)
+    _ = numeric_pipeline.estimator.set_fit_request(sample_weight=True)
+    _ = numeric_pipeline.fit(X, numeric, groups_metadata=grouped_metadata, metadata={"sample_weight": weight.copy()})
+    assert_equal(numeric_pipeline.estimator.get_classes().item(1), Wide + 1)
+    emit("weighted_pipeline_numeric", numeric_pipeline.predict_proba(X))
+
+    _ = string_pipeline.transformer.set_fit_request(sample_weight=False)
+    _ = string_pipeline.estimator.set_fit_request(sample_weight=True)
+    _ = string_pipeline.fit(
+        X, strings, groups_metadata={"groups": SplitLabels(string_groups)},
+        metadata={"sample_weight": weight.copy()},
+    )
+    assert_equal(string_pipeline.estimator.get_classes().get(0), "ant")
+    emit("weighted_pipeline_string", string_pipeline.predict_proba(X))

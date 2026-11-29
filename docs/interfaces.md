@@ -247,6 +247,14 @@ pipelines. The parent and its group consumers agree on a single metadata value
 type. Calibration uses `SplitLabels` and derives its request from its current
 CV splitter.
 
+A terminal that consumes groups and routed weights together implements
+`FitGroupsWeightRouter`. This combines the `FitGroupsRequestProvider` and
+`FitWeightRouter` contracts. The parent resolves the optional groups and
+forwards them alongside the validated weight dictionary. Supervised Pipeline
+exposes this route as `fit(X, y, groups_metadata=..., metadata=...)` and
+validates both dictionaries before fitting. It routes through nested final
+pipelines whose prefixes each expose at most one of the two routing capabilities.
+
 ## Transform copy requests
 
 `TransformCopyRequestProvider` extends `TransformerMixin` with an owned

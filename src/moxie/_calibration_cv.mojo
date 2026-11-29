@@ -37,10 +37,9 @@ from .base import (
 )
 from .compose._table import ColumnTable
 from .metadata_routing import (
-    FitGroupsRequestProvider,
+    FitGroupsWeightRouter,
     FitScoreMetadataRequest,
     FitScoreMetadataRequestProvider,
-    FitWeightRouter,
     GroupsRequest,
     SampleWeightRequest,
     SampleWeightUpdate,
@@ -379,7 +378,7 @@ def _table_features[dtype: DType](X: ColumnTable[dtype]) raises -> Array:
 struct CalibratedClassifierCV[E: CalibrationEstimator = _DefaultCalibrationEstimator](
     CalibratedClassifier, NumericClassifierClasses, WeightedSupervisedEstimator,
     CalibrationDisplayEstimator, EstimatorTagsProvider,
-    FitScoreMetadataRequestProvider, FitWeightRouter, FitGroupsRequestProvider, Copyable, Movable,
+    FitScoreMetadataRequestProvider, FitGroupsWeightRouter, Copyable, Movable,
 ):
     comptime Input = Array
     comptime Target = Array
@@ -574,8 +573,15 @@ struct CalibratedClassifierCV[E: CalibrationEstimator = _DefaultCalibrationEstim
         mut self, X: Self.Input, y: Self.Target,
         metadata: Dict[String, Self.FitMetadataWeight],
     ) raises:
+        self.fit_with_routed_groups_and_weights(X, y, metadata, groups=None)
+
+    def fit_with_routed_groups_and_weights(
+        mut self, X: Self.Input, y: Self.Target,
+        metadata: Dict[String, Self.FitMetadataWeight],
+        *, var groups: Optional[Self.FitGroups],
+    ) raises:
         var routed = self._resolve_fit_metadata(metadata, y.size, self._fit_request)
-        self._fit(X, y, routed)
+        self._fit(X, y, routed, groups^)
 
     def set_score_request[origin: MutOrigin](
         ref[origin] self,
@@ -940,7 +946,7 @@ struct CalibratedClassifierCV[E: CalibrationEstimator = _DefaultCalibrationEstim
 
 struct CalibratedStringClassifierCV[E: ClassifierClasses & Deinitable](
     CalibratedClassifier, ClassifierClasses, EstimatorTagsProvider, WeightedSupervisedEstimator,
-    FitScoreMetadataRequestProvider, FitWeightRouter, FitGroupsRequestProvider, Copyable, Movable,
+    FitScoreMetadataRequestProvider, FitGroupsWeightRouter, Copyable, Movable,
 ):
     """Calibrate a dense classifier with StringTarget or List[String] targets."""
 
@@ -1007,8 +1013,15 @@ struct CalibratedStringClassifierCV[E: ClassifierClasses & Deinitable](
         mut self, X: Self.Input, y: Self.Target,
         metadata: Dict[String, Self.FitMetadataWeight],
     ) raises:
+        self.fit_with_routed_groups_and_weights(X, y, metadata, groups=None)
+
+    def fit_with_routed_groups_and_weights(
+        mut self, X: Self.Input, y: Self.Target,
+        metadata: Dict[String, Self.FitMetadataWeight],
+        *, var groups: Optional[Self.FitGroups],
+    ) raises:
         var routed = self._model._resolve_fit_metadata(metadata, y.rows(), self._model._fit_request)
-        self._fit(X, y, routed)
+        self._fit(X, y, routed, groups^)
 
     def set_score_request[origin: MutOrigin](
         ref[origin] self,
@@ -1248,7 +1261,7 @@ struct CalibratedNumericClassifierCV[
     TargetStorage: Copyable & Deinitable = downcast[E.Target, Copyable & Deinitable],
 ](
     CalibratedClassifier, NumericClassifierClasses, EstimatorTagsProvider, WeightedSupervisedEstimator,
-    FitScoreMetadataRequestProvider, FitWeightRouter, FitGroupsRequestProvider, Copyable, Movable,
+    FitScoreMetadataRequestProvider, FitGroupsWeightRouter, Copyable, Movable,
 ):
     """Calibrate a classifier with native numeric lists, vectors or column arrays.
 
@@ -1325,8 +1338,15 @@ struct CalibratedNumericClassifierCV[
         mut self, X: Self.Input, y: Self.Target,
         metadata: Dict[String, Self.FitMetadataWeight],
     ) raises:
+        self.fit_with_routed_groups_and_weights(X, y, metadata, groups=None)
+
+    def fit_with_routed_groups_and_weights(
+        mut self, X: Self.Input, y: Self.Target,
+        metadata: Dict[String, Self.FitMetadataWeight],
+        *, var groups: Optional[Self.FitGroups],
+    ) raises:
         var routed = self._model._resolve_fit_metadata(metadata, Self._sample_count(y), self._model._fit_request)
-        self._fit(X, y, routed)
+        self._fit(X, y, routed, groups^)
 
     def set_score_request[origin: MutOrigin](
         ref[origin] self,

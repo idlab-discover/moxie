@@ -117,8 +117,21 @@ When a calibrator is the final step of a supervised Pipeline, pass
 `groups_metadata={"groups": SplitLabels(group_ids)}` to `pipeline.fit(X, y, ...)`.
 This typed dictionary carries groups through nested final pipelines as well.
 The calibrator requests the standard key when its current splitter is grouped.
-Pipeline rejects unused keys before fitting its steps. Use the calibrator's
-direct fit overloads to supply group metadata together with fit weights.
+Pipeline rejects unused keys before fitting its steps. To request fit weights
+in the same call, pass both typed dictionaries.
+
+```mojo
+_ = pipeline.fit(X, y,
+    groups_metadata={"groups": SplitLabels(group_ids)},
+    metadata={"scaler_weight": scaler_weights, "calibration_weight": calibration_weights},
+)
+```
+
+Here the scaler requests `scaler_weight` and the calibrator requests
+`calibration_weight` through `set_fit_request`. The base estimator may also
+request its own weight key. A shared key can supply the same weights to
+several consumers. The combined overload supports nested final pipelines
+with prefixes that expose at most one of the two routing capabilities.
 
 `cv` also accepts `List[CalibrationSplit]`, where each split owns `train` and
 `test` index lists. Use this representation for externally generated folds.

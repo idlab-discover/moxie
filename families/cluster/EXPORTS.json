@@ -34,6 +34,9 @@
       "SpectralClustering": "moxie.cluster._spectral",
       "SpectralClusteringParams": "moxie.cluster._spectral",
       "spectral_clustering": "moxie.cluster._spectral",
+      "BiclusterCount": "moxie.cluster._spectral_biclustering",
+      "SpectralBiclustering": "moxie.cluster._spectral_biclustering",
+      "SpectralBiclusteringParams": "moxie.cluster._spectral_biclustering",
       "SpectralCoclustering": "moxie.cluster._spectral_coclustering",
       "SpectralCoclusteringParams": "moxie.cluster._spectral_coclustering"
     }

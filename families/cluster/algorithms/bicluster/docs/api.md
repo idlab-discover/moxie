@@ -1,4 +1,6 @@
-# Dense SpectralCoclustering
+# Dense spectral biclustering
+
+## SpectralCoclustering
 
 `SpectralCoclustering[dtype = DType.float64]` implements Dhillon's bipartite
 spectral co-clustering for dense Float32 and Float64 NuMojo arrays. It shifts
@@ -46,11 +48,59 @@ var selected = model.get_submatrix(0, X)
   shifting. Bicluster queries raise before fitting. Sparse
   input follows the cluster family's existing sparsity scope.
 
-Run `python -B families/cluster/tools/check.py spectral-coclustering` from the
-repository root with the locked Mojo executables on `PATH` and the compiled
-pinned sklearn on `PYTHONPATH`. It compiles the public driver in the integrated
-namespace and both isolated consumers. The parity driver compares paired
-partitions after one shared permutation of label IDs and checks masks,
-indices and selection shapes exactly. Selected values are compared with a
-relative tolerance of 2e-15 for text transport. The checks include the
-reference gallery's shuffled 300-by-300 dataset.
+## SpectralBiclustering
+
+`SpectralBiclustering[dtype = DType.float64]` finds independent row and column
+partitions and returns their Cartesian product. It implements the `"bistochastic"`
+(default), `"scale"` and `"log"` normalizations, ranks singular vectors by
+how well KMeans or MiniBatchKMeans approximates them with piecewise constant
+vectors, and fits each partition on a projection of the original data.
+See [Kluger et al.](https://pmc.ncbi.nlm.nih.gov/articles/PMC430175/).
+
+```mojo
+from moxie.cluster import SpectralBiclustering
+
+var model = SpectralBiclustering(n_clusters=(4, 3), method="log", random_state=0)
+_ = model.fit(X)
+var memberships = model.biclusters_()
+var selected = model.get_submatrix(-1, X)
+```
+
+- `n_clusters` accepts an integer for a square checkerboard or a tuple
+  `(n_row_clusters, n_column_clusters)` via `BiclusterCount`. Read it from
+  `SpectralBiclusteringParams` with variant indexing such as `params.n_clusters[Int]`.
+  Pass a `BiclusterCount` to the named setter, for example
+  `model.set_params(n_clusters=BiclusterCount((2, 3)))`.
+- `rows_` and `columns_` hold Boolean membership masks with one entry per
+  row/column cluster pair in row-major order. Labels are independent Int64
+  vectors. Query indexing, ownership, input dtypes, ignored target, and fitted
+  state follow `SpectralCoclustering`.
+- `n_components` (default 6) bounds the singular vectors considered on each axis.
+  The two scale methods request one extra vector and discard the first vector
+  in the solver's order. `n_best` (default 3) selects at most that many vectors
+  for each projection. The randomized solver can return fewer vectors for small
+  matrices, so fit uses the vectors actually available. Fit requires a retained
+  component and finite data. Scale and bistochastic methods also require finite,
+  positive row and column sums after shifting.
+- The same `KMeansInit[.float64]` is passed to each fit. Explicit centers must
+  match each of the one-dimensional piecewise fits and both final projected
+  fits, which requires identical partition counts and one selected vector per
+  axis. A seed restarts each fit and randomized SVD. The shared or explicitly
+  borrowed RNG advances through SVD and the subsequent fits in order.
+- Both SVD modes use the same native solvers as `SpectralCoclustering`, including
+  the dense Golub–Kahan implementation and workspace behavior for `"arpack"`.
+  Choices of basis, sign and roundoff can affect results for tied singular vectors
+  or small margins in the piecewise fit.
+
+## Validation
+
+Run `python -B families/cluster/tools/check.py spectral-biclustering` from
+the repository root with the locked Mojo executables on `PATH` and the
+compiled pinned sklearn on `PYTHONPATH`. It compiles both public estimators
+in the integrated namespace and both isolated consumers. The parity runner
+checks exact labels up to independent row/column permutations for biclustering
+and a common permutation for co-clustering. It checks masks, selected indices,
+and submatrix shapes exactly. Selected values use a relative tolerance of
+2e-15 for text transport. Both 300-by-300 reference gallery fixtures are
+checked against pinned sklearn and their known memberships using sklearn's
+`consensus_score` in the Python oracle.

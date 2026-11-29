@@ -23,9 +23,9 @@ Dense [HDBSCAN](../algorithms/hdbscan/docs/api.md) supports feature and precompu
 inputs, nonfinite row labels, weighted centers and DBSCAN* cuts.
 Dense [spectral clustering](../algorithms/spectral/docs/api.md) supports
 named kernels, callable affinities and precomputed graphs and all three assignment strategies.
-Dense [spectral co-clustering](../algorithms/bicluster/docs/api.md) supports
-paired row and column partitions. `SpectralBiclustering` remains outside the
-public exports. The centroid engine is in `shared/centroid_engine`.
+Dense [spectral biclustering and co-clustering](../algorithms/bicluster/docs/api.md)
+support checkerboard and paired row and column partitions. The centroid
+engine is in `shared/centroid_engine`.
 All child exports and their owners are listed in [plumbing.md](plumbing.md).
 
 Sparse inputs/outputs, CSR/CSC/COO storage and conversions, sparse precomputed
@@ -48,11 +48,12 @@ Validation commands: `PIXI_CACHE_DIR=$PWD/.pixi/pixi-cache pixi run build` and
 assembled package and two isolated consumers. Test covers Float32/Float64,
 rank/feature/empty errors, label noise policies, malformed trees/graphs,
 copy isolation, shared views, shared RNG, existing lifecycle/capability tests,
-negative import of SpectralBiclustering, absence of DBSCAN.predict and OPTICS.predict, and
+bicluster membership queries, absence of DBSCAN.predict and OPTICS.predict, and
 missing-source/ownership/export conflicts. Native checks use exact equality on small representable values.
 `pixi run parity` builds the family package and compares AffinityPropagation,
 KMeans, MiniBatchKMeans, BisectingKMeans, DBSCAN, HDBSCAN, MeanShift, OPTICS,
-spectral clustering and agglomerative clustering against the local
+spectral clustering, spectral biclustering, spectral co-clustering and
+agglomerative clustering against the local
 scikit-learn source in both dtypes, recording
 results in `builds/parity.json`, `builds/kmeans-parity.json`,
 `builds/minibatch-parity.json`, `builds/bisecting-parity.json`, `builds/dbscan-parity.json`, `builds/mean_shift-parity.json`, `builds/optics-parity.json`, `builds/spectral-parity.json`, and

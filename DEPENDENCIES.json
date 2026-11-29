@@ -2532,12 +2532,6 @@
         },
         "moxie.cluster._contracts": {
           "file": "src/moxie/cluster/_contracts.mojo"
-        },
-        "moxie.cluster._api": {
-          "file": "src/moxie/cluster/_api.mojo"
-        },
-        "moxie.cluster._api_types": {
-          "file": "src/moxie/cluster/_api_types.mojo"
         }
       },
       "path": "families/cluster"
@@ -3328,6 +3322,12 @@
       "id": "bicluster",
       "path": "families/cluster/algorithms/bicluster",
       "modules": {
+        "moxie.cluster._spectral_bicluster_common": {
+          "file": "src/moxie/cluster/_spectral_bicluster_common.mojo"
+        },
+        "moxie.cluster._spectral_biclustering": {
+          "file": "src/moxie/cluster/_spectral_biclustering.mojo"
+        },
         "moxie.cluster._spectral_coclustering": {
           "file": "src/moxie/cluster/_spectral_coclustering.mojo"
         }
@@ -3339,6 +3339,9 @@
         "schema": 1,
         "packages": {
           "moxie.cluster": {
+            "BiclusterCount": "moxie.cluster._spectral_biclustering",
+            "SpectralBiclustering": "moxie.cluster._spectral_biclustering",
+            "SpectralBiclusteringParams": "moxie.cluster._spectral_biclustering",
             "SpectralCoclustering": "moxie.cluster._spectral_coclustering",
             "SpectralCoclusteringParams": "moxie.cluster._spectral_coclustering"
           }

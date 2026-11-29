@@ -37,6 +37,7 @@ from moxie.cross_decomposition._base import (
     PairedTableScores,
     PLSPredictor,
     _as_table_scores,
+    _mutable_table_workspace,
 )
 from moxie.cross_decomposition._contracts import (
     Matrix,
@@ -1365,6 +1366,16 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
                     write_back_float64(y, yk)
         return self
 
+    def fit_inplace[origin: MutOrigin](
+        ref[origin] self, mut X: ColumnTable[Self.dtype], mut y: Self.Target
+    ) raises -> ref[self] Self:
+        """Fit a named table, honoring copy with writable matrix storage."""
+        var names = X.schema().names.copy()
+        var values = _mutable_table_workspace(X)
+        _ = self.fit_inplace(values, y)
+        self.feature_names_in_ = names^
+        return self
+
     def _validate_fit_inputs(self, X: Self.Input, y: Self.Target) raises:
         self._validate_params()
         check_consistent_length(X.shape[0], y.shape[0])
@@ -1434,10 +1445,7 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
     def _named_workspace(self, mut X: ColumnTable[Self.dtype]) raises -> Self.Input:
         """Share writable matrix storage, or gather individually stored columns."""
         self._check_named_input(X)
-        try:
-            return X.values().view()
-        except:
-            return X._numeric_input()
+        return _mutable_table_workspace(X)
 
     def as_table_transformer(var self) -> TableProjection[Self]:
         """Move this estimator into a pipeline step with labeled X output."""
@@ -1491,6 +1499,11 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
         mut self, mut X: Self.Input, mut y: Self.Target
     ) raises -> PairedTableScores:
         """Honor the configured copy flag during fit and label the resulting X scores."""
+        return _as_table_scores(self.fit_transform_inplace(X, y), self.get_feature_names_out())
+
+    def fit_transform_table_inplace(
+        mut self, mut X: ColumnTable[Self.dtype], mut y: Self.Target
+    ) raises -> PairedTableScores:
         return _as_table_scores(self.fit_transform_inplace(X, y), self.get_feature_names_out())
 
     def fit_transform_table(
@@ -1592,6 +1605,12 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
         mut self, mut X: Self.Input, mut y: Self.Target
     ) raises -> Self.PairedTransform:
         """Honor copy during fit, then project the resulting X and y."""
+        _ = self.fit_inplace(X, y)
+        return self.transform(X, y)
+
+    def fit_transform_inplace(
+        mut self, mut X: ColumnTable[Self.dtype], mut y: Self.Target
+    ) raises -> Self.PairedTransform:
         _ = self.fit_inplace(X, y)
         return self.transform(X, y)
 

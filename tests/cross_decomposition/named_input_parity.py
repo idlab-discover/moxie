@@ -45,10 +45,64 @@ def check_copy_false(reference, name, record, x, y, kwargs, tol):
         )
 
 
+def check_named_fits(reference, lines):
+    cases = set()
+    for line in lines:
+        if not line.startswith("named_fit|"):
+            continue
+        _, name, dtype, mixed, copy, components, *record = line.split("|")
+        mixed, copy = mixed == "True", copy == "True"
+        case = name, dtype, mixed, copy
+        assert case not in cases, case
+        cases.add(case)
+
+        i = np.arange(18)
+        x = ((i * i + 3 * i) % 19 - 9).reshape(6, 3).astype(dtype)
+        columns = ["mass", "âge", "taux"]
+        if mixed:
+            x = pd.DataFrame({
+                columns[0]: x[:, 0].astype(np.int64),
+                columns[1]: x[:, 1],
+                columns[2]: x[:, 2].astype(np.float64),
+            })
+        i = np.arange(6 if name == "PLSRegression" else 12)
+        y = ((i * i + 2 * i) % 13 - 6).astype(dtype)
+        if name != "PLSRegression":
+            y = y.reshape(6, 2)
+        kwargs = {"algorithm": "svd"} if name == "PLSCanonical" else {}
+        model = getattr(reference, name)(n_components=2, copy=copy, **kwargs)
+        x_scores, y_scores = model.fit_transform(x, y)
+        assert components.split(",") == model.get_feature_names_out().tolist(), case
+        if mixed:
+            assert model.feature_names_in_.tolist() == columns, case
+
+        # Mixed pandas input may promote Float32 columns before inference.
+        tol = 1e-7 if mixed and dtype == "float32" else 1e-10
+        for values, expected in zip(record, (x_scores, y_scores, np.asarray(x), y), strict=True):
+            np.testing.assert_allclose(
+                np.fromstring(values, sep=",").reshape(expected.shape), expected,
+                atol=tol, rtol=tol, err_msg=str(case),
+            )
+    assert cases == {
+        (name, dtype, mixed, copy)
+        for name, dtypes in {
+            "PLSRegression": ("float32", "float64"),
+            "PLSCanonical": ("float64",),
+            "CCA": ("float64",),
+            "PLSSVD": ("float32", "float64"),
+        }.items()
+        for dtype in dtypes
+        for mixed in (False, True)
+        for copy in (False, True)
+    }, cases
+    print(f"PASS: {len(cases)} named mutable fit cases against pinned scikit-learn")
+
+
 def main(runner):
     verify_reference()
     reference = load_reference_with_output()
     completed = subprocess.run([runner], stdout=subprocess.PIPE, text=True, check=True)
+    check_named_fits(reference, completed.stdout.splitlines())
     inverses = {}
     copy_records = {}
     for line in completed.stdout.splitlines():

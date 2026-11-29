@@ -77,9 +77,17 @@ design entry using the pinned reference tolerances.
 Import `enet_path` and `lasso_path` from `moxie.linear_model`, or call
 `ElasticNet[dtype].path` and `Lasso[dtype].path`. The path takes a dense
 Float32 or Float64 feature matrix and a same-dtype vector or matrix target.
-It uses the data as supplied. Center the inputs first when a fit with an intercept is
-required. Each solver starts an alpha from the preceding solution.
-The default selection is cyclic. For random selection, the path uses one
+Center the inputs first when a fit with an intercept is required, using
+weighted means if applicable. Pass `sample_weight=weights.view()` for a
+same-dtype vector of finite, nonnegative sample weights with positive mass.
+Both target ranks use the weighted average-loss objective. Moxie normalizes
+the weights to sum to `n_samples` and scales the rows of both inputs by
+their square roots before computing the grid and solving. The pinned
+scikit-learn path delegates dense vector rescaling to its caller and accepts
+internal matrix weights with different scaling semantics.
+
+Each solver starts an alpha from the preceding solution. The default
+selection is cyclic. For random selection, the path uses one
 MT19937 stream and takes a fresh solver seed at each alpha, including points
 that converge without a sweep. Vector targets take a same-dtype `coef_init`
 vector with one entry per feature. Pass a view (for example, `coef_init=initial.view()`)
@@ -96,7 +104,8 @@ Pass `gram=G.view()` to use a same-dtype, symmetric
 finiteness and one design entry. With a Gram solve, pass `Xy=cross.view()`
 to reuse a same-dtype `X.T @ y` vector of length `n_features`. When supplied,
 `Xy` is checked for shape and finiteness. The residual solver computes
-correlations from the input data.
+correlations from the input data. With sample weights, supply Gram matrices
+and cross products from the rescaled design and target.
 
 Use `n_alphas` for the automatic grid count (default 100). Its first point
 is the maximum absolute feature–target correlation divided by

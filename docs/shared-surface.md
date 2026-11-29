@@ -37,7 +37,7 @@ not implemented. Estimator families document their own modules.
 [Dense classification metrics](metrics/classification.md) are available from
 `moxie.metrics`. The module exports agreement scores, confusion matrices,
 balanced accuracy, Matthews correlation, class likelihood ratios, precision,
-recall, F1, F-beta, Jaccard similarity, per-label precision/recall/F-score/support,
+recall, F1, F-beta, Jaccard similarity, hinge loss, per-label precision/recall/F-score/support,
 and text and typed classification reports.
 These functions support sample weights. [Dense regression metrics](metrics/regression.md)
 include R², explained variance, mean and median absolute error, mean squared
@@ -68,7 +68,7 @@ contingency and pair confusion matrices, Rand and adjusted Rand scores, and
 Fowlkes–Mallows, mutual information and its normalized and adjusted variants,
 homogeneity, completeness, V-measure, Calinski–Harabasz, Davies–Bouldin,
 and silhouette coefficients. Remaining work includes more silhouette distance
-options, pairwise kernels and distances, additional scorer names, and display
+options, pairwise kernels and distances, and display
 objects.
 
 ## `sklearn.datasets`

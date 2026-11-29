@@ -7,6 +7,7 @@ from moxie.metrics import (
     check_scoring,
     d2_log_loss_score,
     fbeta_score,
+    hinge_loss,
     log_loss,
     make_scorer,
 )
@@ -33,6 +34,14 @@ def weighted_fbeta(
 
 def probabilities(estimator: Estimator, X: Dense) raises -> Dense:
     return estimator.predict_proba(X)
+
+
+def decisions(estimator: Estimator, X: Dense) raises -> Dense:
+    return estimator.decision_function(X)
+
+
+def weighted_hinge(y: Labels, decision: Dense, weights: Weights) raises -> Float64:
+    return hinge_loss(y, decision, sample_weight=weights)
 
 
 def probability_loss(
@@ -91,6 +100,9 @@ def main() raises:
     )
     var model = Estimator()
     var scorer = make_scorer[Estimator](weighted_fbeta)
+    var margin_loss = make_scorer[Estimator](
+        weighted_hinge, response_method=decisions, greater_is_better=False,
+    )
     var loss = make_scorer[Estimator](
         probability_loss,
         response_method=probabilities,
@@ -108,6 +120,7 @@ def main() raises:
         folds.append(fold.take())
 
     cv_scores("cv_fbeta", model, X, y, weights, scorer, folds)
+    cv_scores("cv_hinge", model, X, y, weights, margin_loss, folds)
     cv_scores("cv_log_loss", model, X, y, weights, loss, folds)
     cv_scores(
         "cv_d2_log_loss", model, X, y, weights,
@@ -115,6 +128,8 @@ def main() raises:
     )
     with assert_raises(contains="NotFittedError"):
         _ = loss.score(model, X, y, None)
+    with assert_raises(contains="NotFittedError"):
+        _ = margin_loss.score(model, X, y, None)
 
     var checked = check_scoring(model, scoring=scorer.copy())
     var named = check_scoring(model, scoring="balanced_accuracy")
@@ -123,6 +138,7 @@ def main() raises:
     with assert_raises(contains="unknown scorer"):
         _ = check_scoring(model, scoring="missing")
     _ = model.fit(X, y)
+    print("checked_hinge", margin_loss.score(model, X, y, weights.view()))
     print("checked_custom", checked.score(model, X, y, weights.view()))
     print("checked_name", named.score(model, X, y, None))
     print("checked_default", default_scorer.score(model, X, y, weights.view()))

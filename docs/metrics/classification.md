@@ -41,6 +41,33 @@ normalizing accuracy, zero-one loss, or single-label Hamming loss. Multilabel
 Hamming loss follows the reference's IEEE infinity or NaN result for zero
 total weight. It does so without a Python runtime warning.
 
+## Hinge loss
+
+`hinge_loss(y_true, pred_decision, labels=None, sample_weight=None)` returns
+the mean hinge loss as a `Float64`. Pass Float32, Float64, or Int64 decisions
+in a NuMojo array. With two observed classes, use a vector or a one-column
+matrix with positive decisions for the greater class. A single observed
+class uses the reference's negative encoding. Multiclass decisions have one
+column per class in sorted order. The margin subtracts the strongest competing
+decision from the decision for the true class.
+
+Pass a typed `List` as `labels` when a multiclass split omits classes. The
+column order follows the sorted distinct labels. Binary sign depends on the
+observed classes. An explicit list with at most two labels and more than two
+observed classes raises an error. Targets accept the single-label
+representations described above. Numeric targets use the shared finite
+integer label contract. Decisions and weights must be finite. Inputs may have
+strided layouts. All-zero weights raise `ValueError:` under the shared
+weight contract. Signed weights that cancel raise `ZeroDivisionError:`.
+Multiclass margins use the decision dtype, and the mean
+accumulates in Float64, so unweighted Float32 results can differ from NumPy
+in the final rounding step.
+
+For cross-validation, use [a custom scorer](#custom-scorers-and-scoring-checks)
+with a response callback that calls `decision_function`. Pass the scorer's
+metadata through as `sample_weight` and set `greater_is_better=False` to
+rank lower losses higher.
+
 ## Confusion matrices and balanced accuracy
 
 `confusion_matrix` puts true labels on rows and predicted labels on columns.

@@ -2,7 +2,7 @@
 from std.math import isnan, abs
 from numojo import NDArray, Shape, zeros
 from std.testing import assert_equal, assert_true, assert_false, assert_raises, assert_almost_equal
-from moxie.base import LabeledTransformer, clone
+from moxie.base import ConfigurableTransformOutput, LabeledTransformer, clone
 from moxie.compose import ColumnTable
 from moxie.preprocessing import Preprocessor, PolynomialFeatures, SplineTransformer
 
@@ -128,8 +128,8 @@ def test_polynomial_lifecycle() raises:
         _ = named.get_feature_names_out(other^)
     _ = named.fit(arange[DType.float64](2, 2))
     assert_false(Bool(named.feature_names_in_))
-    with assert_raises(contains="only 'default'"):
-        named.set_output(transform=String("pandas"))
+    with assert_raises(contains="output must be"):
+        _ = named.set_output(transform=String("pandas"))
 
 
 def test_spline_values() raises:
@@ -262,6 +262,70 @@ def labeled_transform[T: LabeledTransformer](model: T, X: T.Input) raises -> T.L
     return model.transform_table(X)
 
 
+def fit_selected[T: ConfigurableTransformOutput](
+    mut model: T, X: T.Input, y: Optional[T.Target],
+) raises -> T.TransformOutput:
+    return model.fit_transform_output(X, y)
+
+
+def test_selected_output() raises:
+    comptime Array = NDArray[DType.float64]
+    comptime Table = ColumnTable[DType.float64]
+    var X = arange[DType.float64](3, 2)
+    var named = Table(X, ["mass", "height"])
+    var reordered = Table(X, ["height", "mass"])
+    var poly = PolynomialFeatures(order="F")
+    var spline = SplineTransformer(n_knots=3, degree=1, order="F")
+    with assert_raises(contains="NotFittedError"):
+        _ = poly.transform_output(named)
+    with assert_raises(contains="NotFittedError"):
+        _ = spline.transform_output(named)
+    var default_poly = fit_selected(poly, X, None)
+    var default_spline = fit_selected(spline, X, None)
+    assert_true(default_poly[Array].flags.F_CONTIGUOUS)
+    assert_true(default_spline[Array].flags.F_CONTIGUOUS)
+    var poly_table = poly.set_output(transform="table").set_output().fit_transform_output(named)
+    var spline_table = spline.set_output(transform="table").set_output().fit_transform_output(named)
+    assert_equal(poly_table[Table].schema().names[4], "mass height")
+    assert_equal(spline_table[Table].schema().names[3], "height_sp_0")
+    assert_true(poly_table[Table].values().flags.F_CONTIGUOUS)
+    assert_true(spline_table[Table].values().flags.F_CONTIGUOUS)
+    with assert_raises(contains="output must be"):
+        _ = spline.set_output(transform="pandas")
+    assert_true(spline.transform_output(named).isa[Table]())
+    var fresh_poly = clone(poly)
+    var fresh_spline = clone(spline)
+    assert_false(fresh_poly.__sklearn_is_fitted__())
+    assert_false(fresh_spline.__sklearn_is_fitted__())
+    assert_true(fresh_poly.fit_transform_output(X).isa[Table]())
+    assert_true(fresh_spline.fit_transform_output(X).isa[Table]())
+    _ = poly.set_output(transform="default")
+    _ = spline.set_output(transform="default")
+    with assert_raises(contains="feature names must match"):
+        _ = poly.transform_output(reordered)
+    with assert_raises(contains="feature names must match"):
+        _ = spline.transform_output(reordered)
+    assert_equal(poly.transform_output(named)[Array].item(1, 4), default_poly[Array].item(1, 4))
+    assert_equal(spline.fit_transform_output(named)[Array].item(1, 3), default_spline[Array].item(1, 3))
+
+    var duplicate = Table(X, ["mass", "mass^2"])
+    assert_true(poly.fit_transform_output(duplicate).isa[Array]())
+    with assert_raises(contains="native column names must be unique"):
+        _ = poly.set_output(transform="table").fit_transform_output(duplicate)
+
+    var weights = zeros[DType.float64](Shape(3))
+    with assert_raises(contains="at least one non-zero"):
+        _ = fresh_spline.fit_transform_output(named, sample_weight=weights)
+    assert_equal(fresh_spline.get_feature_names_out()[3], "x1_sp_0")
+    weights.unsafe_set(0, 1)
+    weights.unsafe_set(1, 1)
+    var weighted = fresh_spline.fit_transform_output(named, sample_weight=weights)
+    assert_equal(weighted[Table].schema().names[3], "height_sp_0")
+    assert_equal(fresh_spline.bsplines_[0].t.unsafe_get(3), 2)
+    X.unsafe_set(2, 10)
+    assert_equal(poly_table[Table].values().item(1, 4), 6)
+
+
 def test_labeled_features() raises:
     var X = arange[DType.float64](3, 2)
     var named = ColumnTable(X, ["mass", "height"])
@@ -317,4 +381,5 @@ def main() raises:
     test_spline_values()
     test_spline_lifecycle()
     test_labeled_features()
+    test_selected_output()
     print("PASS polynomial and spline lifecycle contracts")

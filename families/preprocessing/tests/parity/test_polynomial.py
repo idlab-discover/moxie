@@ -386,6 +386,7 @@ for dt in (np.float32, np.float64):
         kwargs = {'sample_weight': weights} if weighted else {}
         mojo_weight = ', sample_weight=weights' if weighted else ''
         weight_input = f'var weights = {d.input(weights)}' if weighted else ''
+        table_type = f'ColumnTable[{MOJO[dt]}]'
         if pd is not None:
             ref.set_output(transform='pandas')
             dense_fit = ref.fit_transform(X, **kwargs)
@@ -407,6 +408,9 @@ for dt in (np.float32, np.float64):
         ):
             record(tag, key, np.asarray(output))
             record(tag, key + '_names', output_names)
+            record(tag, 'selected_' + key, np.asarray(output))
+            record(tag, 'selected_' + key + '_names', output_names)
+        record(tag, 'reset_test', np.asarray(named_out))
         record(tag, 'reordered', ('raises', 'feature names must match'))
         record(tag, 'mixed', ('raises', 'mixed ColumnTable'))
         record(tag, 'after_failed_fit_names', named_names)
@@ -438,6 +442,24 @@ try:
 except error:
     emit_error("mixed", error)
 emit_names("after_failed_fit_names", model.get_feature_names_out())
+comptime Table = {table_type}
+comptime Array = NDArray[{MOJO[dt]}]
+var selected_dense_fit = model.set_output(transform="table").fit_transform_output(X{mojo_weight})
+var selected_dense_test = model.transform_output(test)
+var train = ColumnTable(X, ["mass", "height"])
+var selected_named_fit = model.fit_transform_output(train{mojo_weight})
+var named_input = ColumnTable(test, ["mass", "height"])
+var selected_named_test = model.transform_output(named_input)
+emit("selected_dense_fit", selected_dense_fit[Table].values())
+emit("selected_dense_test", selected_dense_test[Table].values())
+emit("selected_named_fit", selected_named_fit[Table].values())
+emit("selected_named_test", selected_named_test[Table].values())
+emit_names("selected_dense_fit_names", selected_dense_fit[Table].schema().names)
+emit_names("selected_dense_test_names", selected_dense_test[Table].schema().names)
+emit_names("selected_named_fit_names", selected_named_fit[Table].schema().names)
+emit_names("selected_named_test_names", selected_named_test[Table].schema().names)
+var reset_test = model.set_output(transform="default").transform_output(named_input)
+emit("reset_test", reset_test[Array])
 """)
 
 out = d.run(imports='from numojo import NDArrayStrides\n'

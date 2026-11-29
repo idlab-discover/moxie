@@ -15,14 +15,16 @@ bounds and verified tolerances.
 from moxie._feature_metadata import FeatureNamesOut as NativeFeatureNamesOut
 from std.math import isnan, isfinite, floor, nan
 from std.memory import bitcast
+from std.utils import Variant
 from numojo import NDArray, Shape, full
-from moxie.base import LabeledTransformer
+from moxie.base import ConfigurableTransformOutput, LabeledTransformer
 from moxie.compose._table import ColumnTable
 from moxie.preprocessing._base import Preprocessor
 from moxie.preprocessing._common import (
-    at, at1, put, matrix, vector, check_fitted, check_n_features, check_set_output,
+    at, at1, put, matrix, vector, check_fitted, check_n_features,
     check_names_length, feature_names_in, dtype_name,
 )
+from moxie.preprocessing._scalers import _check_table_names, _table_output_mode
 from moxie.preprocessing._validation import require_dense_output
 from moxie.preprocessing._percentiles import (
     linspace as _linspace, weighted_percentile_column as _weighted_percentile_column,
@@ -31,13 +33,6 @@ from moxie.preprocessing._percentiles import (
 
 # ---------------------------------------------------------------------------
 # Shared helpers
-
-
-def _check_table_names[dtype: DType](
-    X: ColumnTable[dtype], fitted_names: Optional[List[String]],
-) raises:
-    if fitted_names and X.schema().names != fitted_names.value():
-        raise Error("ValueError: feature names must match feature_names_in_ in order")
 
 
 def _check_order(order: String, owner: String) raises:
@@ -304,7 +299,7 @@ struct PolynomialFeaturesParams(Copyable, Movable):
 
 
 struct PolynomialFeatures[dtype: DType = DType.float64](
-    Preprocessor, Copyable, NativeFeatureNamesOut, LabeledTransformer,
+    Preprocessor, Copyable, NativeFeatureNamesOut, LabeledTransformer, ConfigurableTransformOutput,
 ):
     """Generate polynomial and interaction features of a dense matrix.
 
@@ -318,6 +313,8 @@ struct PolynomialFeatures[dtype: DType = DType.float64](
     comptime Target = NDArray[Self.dtype]
     comptime Transformed = NDArray[Self.dtype]
     comptime LabeledOutput = ColumnTable[Self.dtype]
+    comptime TransformOutput = Variant[Self.Transformed, Self.LabeledOutput]
+    var _table_output: Bool
     var degree: Int
     var degree_range: Optional[Tuple[Int, Int]]
     var interaction_only: Bool
@@ -337,6 +334,7 @@ struct PolynomialFeatures[dtype: DType = DType.float64](
 
     def __init__(out self, degree: Int = 2, *, interaction_only: Bool = False, include_bias: Bool = True, order: String = "C"):
         comptime assert Self.dtype == DType.float32 or Self.dtype == DType.float64, "Float32/Float64 only"
+        self._table_output = False
         self.degree = degree
         self.degree_range = None
         self.interaction_only = interaction_only
@@ -413,13 +411,17 @@ struct PolynomialFeatures[dtype: DType = DType.float64](
     def __sklearn_clone__(self) raises -> Self:
         var result = Self()
         _ = result.set_params(self.get_params())
+        result._table_output = self._table_output
         return result^
 
     def __sklearn_is_fitted__(self) -> Bool:
         return self._fitted
 
-    def set_output(mut self, *, transform: Optional[String] = None) raises:
-        check_set_output(transform)
+    def set_output[origin: MutOrigin](
+        ref[origin] self, *, transform: Optional[String] = None,
+    ) raises -> ref[self] Self:
+        self._table_output = _table_output_mode(transform, self._table_output, "PolynomialFeatures")
+        return self
 
     # -- fitting ------------------------------------------------------------
 
@@ -519,9 +521,34 @@ struct PolynomialFeatures[dtype: DType = DType.float64](
         return Self.LabeledOutput(self.transform(X), self.get_feature_names_out())
 
     def transform_table(self, X: Self.LabeledOutput) raises -> Self.LabeledOutput:
+        return Self.LabeledOutput(self._transform_named(X), self.get_feature_names_out())
+
+    def _transform_named(self, X: Self.LabeledOutput) raises -> Self.Transformed:
         check_fitted(self._fitted, "PolynomialFeatures")
         _check_table_names(X, self.feature_names_in_)
-        return self.transform_table(X.values())
+        return self.transform(X.values())
+
+    def transform_output(self, X: Self.Input) raises -> Self.TransformOutput:
+        return self._selected_output(self.transform(X))
+
+    def transform_output(self, X: Self.LabeledOutput) raises -> Self.TransformOutput:
+        return self._selected_output(self._transform_named(X))
+
+    def fit_transform_output(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> Self.TransformOutput:
+        return self._selected_output(self.fit_transform(X, y))
+
+    def fit_transform_output(
+        mut self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+    ) raises -> Self.TransformOutput:
+        _ = self.fit(X, y)
+        return self.transform_output(X.values())
+
+    def _selected_output(self, var values: Self.Transformed) raises -> Self.TransformOutput:
+        if self._table_output:
+            return Self.TransformOutput(Self.LabeledOutput(values, self.get_feature_names_out()))
+        return Self.TransformOutput(values^)
 
     # -- transformation -------------------------------------------------------
 
@@ -947,7 +974,7 @@ struct SplineTransformerParams(Copyable, Movable):
 
 
 struct SplineTransformer[dtype: DType = DType.float64](
-    Preprocessor, Copyable, NativeFeatureNamesOut, LabeledTransformer,
+    Preprocessor, Copyable, NativeFeatureNamesOut, LabeledTransformer, ConfigurableTransformOutput,
 ):
     """Univariate B-spline bases for each feature (dense output only).
 
@@ -961,6 +988,8 @@ struct SplineTransformer[dtype: DType = DType.float64](
     comptime Target = NDArray[Self.dtype]
     comptime Transformed = NDArray[Self.dtype]
     comptime LabeledOutput = ColumnTable[Self.dtype]
+    comptime TransformOutput = Variant[Self.Transformed, Self.LabeledOutput]
+    var _table_output: Bool
     var n_knots: Int
     var degree: Int
     var knots: String
@@ -982,6 +1011,7 @@ struct SplineTransformer[dtype: DType = DType.float64](
 
     def __init__(out self, n_knots: Int = 5, degree: Int = 3, *, knots: String = "uniform", extrapolation: String = "constant", include_bias: Bool = True, order: String = "C", handle_missing: String = "error", sparse_output: Bool = False):
         comptime assert Self.dtype == DType.float32 or Self.dtype == DType.float64, "Float32/Float64 only"
+        self._table_output = False
         self.n_knots = n_knots
         self.degree = degree
         self.knots = knots
@@ -1075,13 +1105,17 @@ struct SplineTransformer[dtype: DType = DType.float64](
     def __sklearn_clone__(self) raises -> Self:
         var result = Self()
         _ = result.set_params(self.get_params())
+        result._table_output = self._table_output
         return result^
 
     def __sklearn_is_fitted__(self) -> Bool:
         return self._fitted
 
-    def set_output(mut self, *, transform: Optional[String] = None) raises:
-        check_set_output(transform)
+    def set_output[origin: MutOrigin](
+        ref[origin] self, *, transform: Optional[String] = None,
+    ) raises -> ref[self] Self:
+        self._table_output = _table_output_mode(transform, self._table_output, "SplineTransformer")
+        return self
 
     # -- fitting ------------------------------------------------------------
 
@@ -1372,19 +1406,58 @@ struct SplineTransformer[dtype: DType = DType.float64](
     def fit_transform_table(
         mut self, X: Self.LabeledOutput, *, sample_weight: NDArray[Self.dtype],
     ) raises -> Self.LabeledOutput:
-        ref values = X.values()
-        var names = X.schema().names.copy()
-        _ = self.fit(values, sample_weight=sample_weight)
-        self.feature_names_in_ = names^
-        return self.transform_table(values)
+        self._fit_weighted_table(X, sample_weight)
+        return self.transform_table(X.values())
+
+    def _fit_weighted_table(
+        mut self, X: Self.LabeledOutput, sample_weight: NDArray[Self.dtype],
+    ) raises:
+        _ = self.fit(X.values(), sample_weight=sample_weight)
+        self.feature_names_in_ = X.schema().names.copy()
 
     def transform_table(self, X: Self.Input) raises -> Self.LabeledOutput:
         return Self.LabeledOutput(self.transform(X), self.get_feature_names_out())
 
     def transform_table(self, X: Self.LabeledOutput) raises -> Self.LabeledOutput:
+        return Self.LabeledOutput(self._transform_named(X), self.get_feature_names_out())
+
+    def _transform_named(self, X: Self.LabeledOutput) raises -> Self.Transformed:
         check_fitted(self._fitted, "SplineTransformer")
         _check_table_names(X, self.feature_names_in_)
-        return self.transform_table(X.values())
+        return self.transform(X.values())
+
+    def transform_output(self, X: Self.Input) raises -> Self.TransformOutput:
+        return self._selected_output(self.transform(X))
+
+    def transform_output(self, X: Self.LabeledOutput) raises -> Self.TransformOutput:
+        return self._selected_output(self._transform_named(X))
+
+    def fit_transform_output(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> Self.TransformOutput:
+        return self._selected_output(self.fit_transform(X, y))
+
+    def fit_transform_output(
+        mut self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+    ) raises -> Self.TransformOutput:
+        _ = self.fit(X, y)
+        return self.transform_output(X.values())
+
+    def fit_transform_output(
+        mut self, X: Self.Input, *, sample_weight: NDArray[Self.dtype],
+    ) raises -> Self.TransformOutput:
+        return self._selected_output(self.fit_transform(X, sample_weight=sample_weight))
+
+    def fit_transform_output(
+        mut self, X: Self.LabeledOutput, *, sample_weight: NDArray[Self.dtype],
+    ) raises -> Self.TransformOutput:
+        self._fit_weighted_table(X, sample_weight)
+        return self.transform_output(X.values())
+
+    def _selected_output(self, var values: Self.Transformed) raises -> Self.TransformOutput:
+        if self._table_output:
+            return Self.TransformOutput(Self.LabeledOutput(values, self.get_feature_names_out()))
+        return Self.TransformOutput(values^)
 
     # -- transformation -------------------------------------------------------
 

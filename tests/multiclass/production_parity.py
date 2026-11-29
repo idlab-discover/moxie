@@ -131,6 +131,9 @@ DISCRETE_NB_TYPE = {
 GAUSSIAN_NB_DOMAIN = {
     "gaussian-nb": "IntListDomain",
     "gaussian-nb-string": "StringDomain",
+    "gaussian-nb-int8-labels": "NumericDomain[DType.int8]",
+    "gaussian-nb-int16-labels": "NumericDomain[DType.int16]",
+    "gaussian-nb-int64-labels": "NumericDomain[DType.int64]",
     "gaussian-nb-float32-labels": "NumericDomain[DType.float32]",
     "gaussian-nb-float64-labels": "NumericDomain[DType.float64]",
 }

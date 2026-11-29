@@ -72,7 +72,10 @@ struct BinaryAdapter[E: ClassifierMixin & Copyable & Deinitable](
     comptime _uses_string_target = Self.E.Target == StringTarget
     comptime _uses_string_labels = Self._uses_string_target or Self.E.Target == List[String]
     comptime _array_dtype = (
+        DType.int8 if Self.E.Target == nm.NDArray[DType.int8] else
+        DType.int16 if Self.E.Target == nm.NDArray[DType.int16] else
         DType.int32 if Self.E.Target == nm.NDArray[DType.int32] else
+        DType.int64 if Self.E.Target == nm.NDArray[DType.int64] else
         DType.float32 if Self.E.Target == nm.NDArray[DType.float32] else DType.float64
     )
     comptime _uses_numeric_array = Self.E.Target == nm.NDArray[Self._array_dtype]
@@ -96,7 +99,7 @@ struct BinaryAdapter[E: ClassifierMixin & Copyable & Deinitable](
         ), (
             "BinaryAdapter requires List[Int], List[Int32], List[Int64], List[Float32], "
             "List[Float64], List[String], List[moxie.dummy.Label], StringTarget, "
-            "NDArray[DType.int32], NDArray[DType.float32], or NDArray[DType.float64] targets"
+            "or NDArray targets with signed integer, Float32, or Float64 labels"
         )
         comptime assert Self.E.Prediction == Self.E.Target, (
             "BinaryAdapter requires prediction and target types to match"

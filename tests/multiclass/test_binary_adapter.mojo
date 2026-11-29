@@ -276,7 +276,7 @@ def check_qda[dtype: DType]() raises:
     assert_equal(fitted_copy.predict(X).item(0), 0)
 
 
-def check_gaussian_nb[Domain: ClassDomain]() raises:
+def check_gaussian_nb[Domain: ClassDomain, label_dtype: DType = DType.float64]() raises:
     comptime Adapter = BinaryAdapter[GaussianNB[Domain]]
     comptime assert conforms_to(Adapter, IncrementalClassifier)
     comptime assert conforms_to(Adapter, WeightedIncrementalClassifier)
@@ -322,7 +322,6 @@ def check_gaussian_nb[Domain: ClassDomain]() raises:
         assert_equal(native_classes, [-1, 1])
     else:
         var native_classes = model.estimator.get_classes()
-        comptime label_dtype = DType.float32 if Domain == NumericDomain[DType.float32] else DType.float64
         comptime assert Domain.Target == nm.NDArray[label_dtype]
         ref values = rebind[nm.NDArray[label_dtype]](native_classes)
         assert_equal(values.shape, nm.Shape(2))
@@ -449,6 +448,9 @@ def main() raises:
     check_qda[DType.float64]()
     check_gaussian_nb[IntListDomain]()
     check_gaussian_nb[StringDomain]()
-    check_gaussian_nb[NumericDomain[DType.float32]]()
+    check_gaussian_nb[NumericDomain[DType.int8], DType.int8]()
+    check_gaussian_nb[NumericDomain[DType.int16], DType.int16]()
+    check_gaussian_nb[NumericDomain[DType.int64], DType.int64]()
+    check_gaussian_nb[NumericDomain[DType.float32], DType.float32]()
     check_gaussian_nb[NumericDomain[DType.float64]]()
     check_dummy()

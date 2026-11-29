@@ -1,9 +1,12 @@
 # Dense LogisticRegressionCV
 
 `LogisticRegressionCV[dtype, label_dtype]` fits binary and multinomial
-logistic regression with Float32 or Float64 features, sorted integer-valued
-numeric labels, array or scalar sample weights, and the same `ClassWeight`
-configuration as LogisticRegression. L-BFGS is the default solver.
+logistic regression with Float32 or Float64 features, sorted Boolean or
+integer-valued numeric labels, and array or scalar sample weights.
+Use `label_dtype=DType.bool` for Boolean targets. Classes and predictions
+retain the target dtype, and explicit `ClassWeight` uses integer keys 0
+for false and 1 for true, as in the native LogisticRegression API.
+L-BFGS is the default solver.
 L-BFGS, `newton-cg`, `newton-cholesky`, and `sag` support L2 regularization.
 `saga` supports L2, L1, and elastic net for binary and multinomial fits.
 `newton-cd` supports binary fits with L2, L1, or elastic net, and
@@ -218,9 +221,9 @@ Call `model.legacy_attributes()` after fitting to get an owned
 `LogisticRegressionCVLegacyAttributes[dtype, label_dtype]` snapshot of the
 pinned legacy layout. A method gives both layouts fixed types in Mojo.
 In the snapshot, `coefs_paths_` and `scores_` are dictionaries keyed by the
-original numeric labels. Binary fits use the second sorted label as the only
-key. For each key, paths have shape `(folds, Cs, ratios, parameters)` and
-scores have shape `(folds, Cs, ratios)`. The Int32 iteration array has shape
+original labels in their label dtype. Binary fits use the second sorted label
+as the only key. For each key, paths have shape `(folds, Cs, ratios, parameters)`
+and scores have shape `(folds, Cs, ratios)`. The Int32 iteration array has shape
 `(1, folds, Cs, ratios)`. These shapes include the ratio axis when a grid was
 supplied at fit, even for a single candidate. An omitted grid removes that
 axis. The snapshot allocates its arrays on demand and raises `NotFittedError`
@@ -272,13 +275,19 @@ MOXIE_MOJO_FLAGS='-O1 --fp-mode=contract=off' python families/linear_model/tools
 python families/linear_model/tools/check.py logistic_cv-parity-only
 ```
 
+The [Boolean composition test](../tests/boolean_composition.mojo) runs both
+logistic estimators after StandardScaler with Float32 and Float64 features.
+Compile it against the assembled public namespace.
+
 The differential check loads the estimator, loss, Newton solvers, and stratified splitter
 from scikit-learn revision `4358542a1bd39af2e7e1cbace8b9fed067473c5b`. It
 compares paths, selected strength, held-out scores and final predictions on
 binary and multinomial fixtures. It covers ordered grids, a fold that lacks a
 global class, weighted fits, tied scores, one-iteration budgets, and refit
-versus averaging. Confusion-based scorer cases cover weighted and unweighted
-folds, including a test fold with one class, and weighted public scores.
+versus averaging. Boolean fixtures cover a default-solver refit and weighted
+fold averaging with negative log loss. Confusion-based scorer cases cover
+weighted and unweighted folds, including a test fold with one class, and
+weighted public scores.
 Legacy penalty cases cover fixed and mixed ratios, omitted
 ratios, solver compatibility, and both refit modes.
 

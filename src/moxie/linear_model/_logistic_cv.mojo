@@ -416,7 +416,10 @@ struct LogisticRegressionCV[
 
     def __init__(out self, var params: Self.Params) raises:
         comptime assert Self.dtype == DType.float32 or Self.dtype == DType.float64
-        comptime assert Self.label_dtype.is_integral() or Self.label_dtype.is_floating_point()
+        comptime assert (
+            Self.label_dtype == DType.bool or Self.label_dtype.is_integral()
+            or Self.label_dtype.is_floating_point()
+        ), "LogisticRegressionCV requires Boolean or integer-valued numeric labels"
         self._params = params^
         self._encoding = None
         self._fitted_with_ratio_grid = False

@@ -208,6 +208,14 @@ def fixtures():
             X = (rng.normal(size=(y.size, 4)) + .35 * indices[:, None]).astype(dtype)
             Z = rng.normal(size=(22, X.shape[1])).astype(dtype)
             sw = rng.choice([0, .2, 1, 1.3, 2.5], y.size).astype(dtype)
+            if classes == 2:
+                defaults = dict(Cs=[.1, 1., 10.], cv=3, refit=True, fit_intercept=True,
+                                max_iter=100, tol=1e-4)
+                yield (f"{bits}-2-bool-defaults", bits, defaults, X, indices == 1, Z, None)
+                yield (f"{bits}-2-bool-scoring-neg_log_loss", bits,
+                       scoring_grid | {"scoring": "neg_log_loss", "refit": False,
+                                       "class_weight": "balanced"},
+                       X, (indices == 1)[:, None], Z, sw)
             for scoring in ("accuracy", "warn", "balanced_accuracy", "matthews_corrcoef",
                             *PROBABILITY_SCORERS):
                 yield (f"{bits}-{classes}-scoring-{scoring}", bits,
@@ -599,6 +607,7 @@ def main(binaries):
     estimator, stratified_folds, get_scorer = oracle(sag_folder)
     lines = {32: [], 64: []}
     custom_lines = {32: [], 64: []}
+    boolean_lines = {32: [], 64: []}
     expected = {}
     solver_options, widened, legacy_cases = {}, {}, {}
     with warnings.catch_warnings(), patch.object(_liblinear, "train_wrap", load_pinned_liblinear(build)):
@@ -633,6 +642,8 @@ def main(binaries):
                     arrays[f"train_{suffix}"] = train
                     arrays[f"test_{suffix}"] = test
             destination = custom_lines if params.get("scoring") is class_probability else lines
+            if y.dtype == np.bool_:
+                destination = boolean_lines
             destination[bits].append(case_line(ident, bits, native_params, arrays))
             fit_params = params
             if params.get("scoring") in QUALIFIED_LABEL_SCORERS and np.unique(y).size == 2:
@@ -657,6 +668,8 @@ def main(binaries):
                 _, test = list(stratified_folds(5).split(X, y))[2]
                 boundary = (X, y, test)
             ratios = model.l1_ratios_
+            if y.dtype == np.bool_:
+                assert model.classes_.dtype == model.predict(Z).dtype == y.dtype
             if ratios[0] is None:
                 ratios = np.array([float(params.get("penalty") == "l1")])
             expected[ident] = dict(
@@ -683,7 +696,9 @@ def main(binaries):
         rejected = rejections(estimator, lines[64])
 
     actual = {}
-    for program, cases in zip(binaries, (*lines.values(), *custom_lines.values()), strict=True):
+    for program, cases in zip(
+        binaries, (*lines.values(), *custom_lines.values(), *boolean_lines.values()), strict=True,
+    ):
         fixtures_file = program.with_suffix(".txt")
         fixtures_file.write_text("\n".join(cases) + "\n")
         results = parse_results(subprocess.check_output([program, fixtures_file], text=True))

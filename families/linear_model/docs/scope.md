@@ -47,7 +47,8 @@ Classifier column-vector targets are ordinary class labels, not multilabel
 indicators. Invalid score weights and nonfinite regression score targets raise.
 Single-target intercepts remain length-one arrays. Ridge ravels single-column
 coefficients and predictions, as does this pinned reference; LinearRegression
-preserves the target rank. Integer-valued numeric classifier labels only.
+preserves the target rank. Classifiers accept integer-valued numeric labels.
+LogisticRegression and LogisticRegressionCV also accept Boolean label arrays.
 
 [RidgeCV](../algorithms/ridge_cv/docs/api.md) supports dense leave-one-out
 selection and explicit folds with named or callable regression scorers.

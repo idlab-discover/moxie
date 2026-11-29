@@ -4,7 +4,7 @@ from moxie.linear_model import ClassWeight, LogisticRegression
 from parity_io import Fixture, ResultLine, fixture_lines, report_error
 
 
-def run[dtype: DType](fx: Fixture) raises:
+def run[dtype: DType, label_dtype: DType = DType.int64](fx: Fixture) raises:
     var C = inf[DType.float64]() if fx.flag("unpenalized") else fx.number("C")
     var class_weight = Optional[ClassWeight](None)
     if fx.text("weight") == "balanced":
@@ -19,7 +19,7 @@ def run[dtype: DType](fx: Fixture) raises:
     var ratio = fx.number("ratio") if fx.has("ratio") else 0
     var scale = fx.number("intercept_scaling") if fx.has("intercept_scaling") else 1
     var seed = Optional(fx.integer("seed")) if fx.has("seed") else Optional[Int](None)
-    var model = LogisticRegression[dtype](
+    var model = LogisticRegression[dtype, label_dtype](
         penalty^, C=C, class_weight=class_weight^, fit_intercept=fx.flag("intercept"),
         l1_ratio=ratio, dual=fx.has("dual") and fx.flag("dual"), intercept_scaling=scale, random_state=seed,
         max_iter=fx.integer("max_iter"), tol=fx.number("tol"), warm_start=fx.has("refit_C"),
@@ -27,7 +27,7 @@ def run[dtype: DType](fx: Fixture) raises:
     if fx.has("solver"):
         _ = model.set_params(solver=fx.text("solver"))
     var X = fx.array[dtype]("X")
-    var y = fx.array[DType.int64]("y")
+    var y = fx.array[label_dtype]("y")
     var sw = Optional[NDArray[dtype]](None)
     if fx.has("sw"):
         sw = fx.array[dtype]("sw")
@@ -56,7 +56,12 @@ def main() raises:
     for line in fixture_lines():
         var case_data = Fixture(line)
         try:
-            if case_data.bits == 32:
+            if case_data.has("boolean"):
+                if case_data.bits == 32:
+                    run[DType.float32, DType.bool](case_data)
+                else:
+                    run[DType.float64, DType.bool](case_data)
+            elif case_data.bits == 32:
                 run[DType.float32](case_data)
             else:
                 run[DType.float64](case_data)

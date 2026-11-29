@@ -39,7 +39,8 @@ from the assembled package.
 
 The [multinomial notebook](../../../notebooks/linear_model/plot_logistic_multinomial.ipynb)
 compares default L-BFGS and one-vs-rest classification against the pinned
-reference. The [calibration curve notebook](../../../notebooks/naive_bayes/plot_calibration_curve.ipynb)
+reference. Both logistic estimators accept Boolean label arrays with Float32
+and Float64 features. The [calibration curve notebook](../../../notebooks/naive_bayes/plot_calibration_curve.ipynb)
 uses LogisticRegression as a baseline. The [digits pipeline notebook](../../../notebooks/cross_family/plot_digits_pipe.ipynb)
 uses LogisticRegression in a stratified grid search over PCA components and
 regularization strength. The

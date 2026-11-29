@@ -123,7 +123,7 @@ struct LogisticRegression[dtype: DType = DType.float64, label_dtype: DType = DTy
     Copyable, InputFeatureCount, NumericClassifierClasses,
     ProbabilisticLinearClassifier, WeightedSupervisedEstimator,
 ):
-    """Dense logistic regression with sorted integer-valued numeric labels."""
+    """Dense logistic regression with sorted Boolean or integer-valued numeric labels."""
 
     comptime Input = NDArray[Self.dtype]
     comptime ClassLabelDType = Self.label_dtype
@@ -164,7 +164,10 @@ struct LogisticRegression[dtype: DType = DType.float64, label_dtype: DType = DTy
         warm_start: Bool = False, n_jobs: Optional[Int] = None,
     ) raises:
         comptime assert Self.dtype == DType.float32 or Self.dtype == DType.float64
-        comptime assert Self.label_dtype.is_integral() or Self.label_dtype.is_floating_point()
+        comptime assert (
+            Self.label_dtype == DType.bool or Self.label_dtype.is_integral()
+            or Self.label_dtype.is_floating_point()
+        ), "LogisticRegression requires Boolean or integer-valued numeric labels"
         self.penalty = penalty^
         self.C = C
         self.l1_ratio = l1_ratio

@@ -223,6 +223,29 @@ def test_jaccard_scorer_with_string_labels() raises:
         _ = single.fit(X, y_single)
 
 
+def test_matthews_scorer_with_string_labels() raises:
+    var X = NDArray[DType.float64](Shape(6, 1))
+    var weights = NDArray[DType.float64](Shape(6))
+    for i in range(6):
+        X.unsafe_set(i, Float64(i))
+        weights.unsafe_set(i, Float64(i + 1))
+    var y = StringTarget(["owl", "owl", "owl", "ant", "ant", "ant"])
+    var reversed_labels = StringTarget(["ant", "ant", "ant", "owl", "owl", "owl"])
+    var model = HistGradientBoostingClassifier[string_labels=True](
+        learning_rate=1.0, max_iter=1, min_samples_leaf=1, random_state=2,
+        early_stopping=True,
+        scoring=String("matthews_corrcoef"),
+    )
+    _ = model.fit(
+        X, y, weights.view(), X_val=X.view(), y_val=reversed_labels^,
+        sample_weight_val=weights.view(),
+    )
+    assert_equal(model.train_score_.unsafe_get(0), 0.0)
+    assert_equal(model.train_score_.unsafe_get(1), 1.0)
+    assert_equal(model.validation_score_.unsafe_get(0), 0.0)
+    assert_equal(model.validation_score_.unsafe_get(1), -1.0)
+
+
 def test_invalid_targets_parameters_and_holdout() raises:
     var X = full[DType.float64](Shape(4, 1), 0.0)
     var y = NDArray[DType.float64](Shape(4))

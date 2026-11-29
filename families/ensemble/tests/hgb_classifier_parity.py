@@ -23,8 +23,10 @@ SCORERS = (
     "roc_auc", "roc_auc_ovr", "roc_auc_ovr_weighted", "roc_auc_ovo",
     "roc_auc_ovo_weighted", "average_precision", "top_k_accuracy",
     "jaccard", "jaccard_macro", "jaccard_micro", "jaccard_weighted",
+    "matthews_corrcoef",
 )
 JACCARD, JACCARD_MACRO, JACCARD_MICRO, JACCARD_WEIGHTED = range(25, 29)
+MATTHEWS = SCORERS.index("matthews_corrcoef")
 BINARY_LABEL_SCORERS = (6, 10, 14, JACCARD)
 AVERAGED_LABEL_SCORERS = (
     *range(7, 10), *range(11, 14), *range(15, 18),
@@ -158,7 +160,7 @@ def cases():
 
     X = np.arange(25, dtype=np.float64).reshape(-1, 1)
     yield Case(X, X, np.full(len(X), -7), 1, None, 0, 0, 0, False, 7)
-    for scoring in (1, 2, 3, 5):
+    for scoring in (1, 2, 3, 5, MATTHEWS):
         yield Case(X, X, np.full(len(X), -7), 1, None, 0, 1, 0, False, 7, scoring=scoring)
     yield Case(X, X, np.zeros(len(X)), 1, None, 0, 1, 0, False, 7, scoring=5)
     X = np.zeros((10_001, 1))
@@ -227,6 +229,10 @@ def cases():
         for mode, class_weight, initial in ((1, 0, 0), (2, 1, 0), (3, 2, 2), (4, 0, 0)):
             yield Case(X, X[:25], y, classes, weights, class_weight, mode, 0, True, 17,
                        initial=initial, scoring=TOP_K)
+            yield Case(X, X[:25], y, classes, weights, class_weight, mode, 0, True, 17,
+                       initial=initial, scoring=MATTHEWS)
+        yield Case(X, X[:25], y, classes, None, 0, 3, 0, False, 17,
+                   scoring=MATTHEWS, validation_class=0)
     tied = np.zeros((40, 1))
     y = np.tile([-7, 4, 15, 26], 10)
     yield Case(tied, tied[:8], y, 4, None, 0, 3, 0, False, 17, scoring=TOP_K)
@@ -238,7 +244,7 @@ def cases():
         y = np.empty(rows)
         y[order] = np.repeat(np.arange(classes) * 11 - 7, rows // classes)
         weights = rng.integers(1, 17, rows) / 8
-        for scoring in (1, 2, 3, 4, 5, 7, ROC_OVR_WEIGHTED, JACCARD_WEIGHTED):
+        for scoring in (1, 2, 3, 4, 5, 7, ROC_OVR_WEIGHTED, JACCARD_WEIGHTED, MATTHEWS):
             yield Case(X, X[:17], y, classes, weights, 0, mode, 0, False,
                        21, initial=2, scoring=scoring)
         if classes == 3:
@@ -254,11 +260,13 @@ def main():
     completed = subprocess.run(
         [BUILDS / "hgb_classifier_driver", fixtures], check=True, capture_output=True, text=True,
     )
+    assert "UserWarning: a single label was found in y_true and y_pred" in completed.stderr
     records = iter(completed.stdout.splitlines())
     exact_count = float_count = 0
     with threadpool_limits(limits=1), warnings.catch_warnings():
         warnings.filterwarnings("ignore", message=r"'k' \(2\) greater", category=UndefinedMetricWarning)
         warnings.filterwarnings("ignore", message="Jaccard is ill-defined", category=UndefinedMetricWarning)
+        warnings.filterwarnings("ignore", message="A single label was found", category=UserWarning)
         for index, case in enumerate(all_cases):
             attrs, expected = case.reference()
             context = (

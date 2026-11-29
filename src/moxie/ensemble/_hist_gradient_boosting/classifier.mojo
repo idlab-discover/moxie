@@ -19,6 +19,7 @@ from moxie.metrics import (
     balanced_accuracy_score,
     f1_score,
     jaccard_score,
+    matthews_corrcoef,
     precision_score,
     recall_score,
     roc_auc_score,
@@ -60,7 +61,10 @@ comptime _ScoringSampleSize = 10_000
 
 
 def _stopping_metric(scoring: String) raises -> Tuple[String, String]:
-    if scoring in ("loss", "accuracy", "balanced_accuracy", "neg_log_loss", "neg_brier_score"):
+    if scoring in (
+        "loss", "accuracy", "balanced_accuracy", "matthews_corrcoef",
+        "neg_log_loss", "neg_brier_score",
+    ):
         return (scoring.copy(), "")
     if scoring in ("roc_auc", "average_precision", "top_k_accuracy"):
         return (scoring.copy(), "")
@@ -1046,6 +1050,10 @@ struct HistGradientBoostingClassifier[
             )
         if scoring == "accuracy":
             return accuracy_score(
+                sample.targets, prediction, sample_weight=sample.weights
+            )
+        if scoring == "matthews_corrcoef":
+            return matthews_corrcoef(
                 sample.targets, prediction, sample_weight=sample.weights
             )
 

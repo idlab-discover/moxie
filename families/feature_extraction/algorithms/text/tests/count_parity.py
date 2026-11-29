@@ -348,12 +348,11 @@ def wide_decoding() raises:"""]
     return "\n".join(forms), comparisons
 
 
-def cp1252_decode_cases(reference):
-    forms = ["def cp1252_decoding() raises:"]
+def windows_decode_cases(reference, codepage, invalid):
+    forms = [f"def cp{codepage}_decoding() raises:"]
     all_bytes = bytes(range(256))
-    invalid = b"\x81\x8d\x8f\x90\x9d"
     defined = all_bytes.translate(None, invalid)
-    for encoding in ("cp1252", "WINDOWS_1252", "1252"):
+    for encoding in (f"cp{codepage}", f"WINDOWS_{codepage}", str(codepage)):
         for errors in ("strict", "ignore", "replace"):
             decoder = reference(encoding=encoding, decode_error=errors)
             data = defined if errors == "strict" else all_bytes
@@ -373,6 +372,30 @@ def cp1252_decode_cases(reference):
             else:
                 raise AssertionError(f"{encoding} accepted undefined byte 0x{byte:02x}")
     return "\n".join(forms), len(forms) - 1
+
+
+WINDOWS1251_DOCS = (
+    "ЧАЙ ҐАНОК 10 €".encode("cp1251"),
+    "чай кава".encode("cp1251") + b"\x98" + "їжак".encode("cp1251"),
+    "КАВА їжак — чай".encode("cp1251"),
+)
+
+
+def windows1251_count_cases(reference, start):
+    train = list(WINDOWS1251_DOCS[:2])
+    query = list(WINDOWS1251_DOCS[2:])
+    paths = []
+    for index, data in enumerate(WINDOWS1251_DOCS):
+        path = BUILD / f"count-windows-1251-{index}.txt"
+        path.write_bytes(data)
+        paths.append(str(path))
+    return [
+        mojo_case(start, reference, train, query, inspect=train + query,
+                  encoding="1251", decode_error="ignore"),
+        mojo_case(start + 1, reference, paths[:2], paths[2:], inspect=paths,
+                  input="filename", encoding="WINDOWS_1251", decode_error="replace",
+                  analyzer="char", ngram_range=(1, 2)),
+    ]
 
 
 def main():
@@ -571,13 +594,16 @@ def main():
         encoding="utf-32", analyzer="char", ngram_range=(1, 2),
     ))
     wide_cases, comparisons = wide_decode_cases(reference)
-    cp1252_cases, cp1252_comparisons = cp1252_decode_cases(reference)
+    cases.extend(windows1251_count_cases(reference, len(cases)))
+    cp1251_cases, cp1251_comparisons = windows_decode_cases(reference, 1251, b"\x98")
+    cp1252_cases, cp1252_comparisons = windows_decode_cases(reference, 1252, b"\x81\x8d\x8f\x90\x9d")
     tags = ["a<a>é</a>ß", "<> <<x> <a", "<a\nλ>text", "α>", "<\nab> b <x<<>"]
     extra = [
         unicode_case(reference),
         accent_case(definitions),
         latin1_byte_range(reference),
         wide_cases,
+        cp1251_cases,
         cp1252_cases,
         "def tags() raises:\n" + "\n".join(
             f"    assert_equal(strip_tags({literal(s)}), {literal(definitions['strip_tags'](s))})"
@@ -597,7 +623,7 @@ def main():
             forms.extend(extra)
             calls.extend(f"    {name}()" for name in (
                 "unicode_edges", "accent_stripping", "latin1_bytes",
-                "wide_decoding", "cp1252_decoding", "tags",
+                "wide_decoding", "cp1251_decoding", "cp1252_decoding", "tags",
             ))
         forms.append("def main() raises:\n" + "\n".join(calls) + "\n")
         source = BUILD / f"count_parity_{start}.mojo"
@@ -613,8 +639,8 @@ def main():
             print(result.stderr, end="")
             result.check_returncode()
     print(f"PASS: {len(cases)} dense CountVectorizer differential cases, Latin-1 byte sweep, "
-          f"{comparisons[16]} UTF-16, {comparisons[32]} UTF-32 and "
-          f"{cp1252_comparisons} Windows-1252 decode comparisons, Unicode/tag fixtures "
+          f"{comparisons[16]} UTF-16, {comparisons[32]} UTF-32, {cp1251_comparisons} Windows-1251 "
+          f"and {cp1252_comparisons} Windows-1252 decode comparisons, Unicode/tag fixtures "
           f"and both accent helpers over all Unicode scalar values against sklearn {REVISION}")
 
 

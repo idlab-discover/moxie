@@ -251,9 +251,52 @@ def compare_float32_probabilities(reference, actual):
     print("PASS Float32 binary, multilabel and multiclass probabilities and logs with all three solvers against pinned sklearn")
 
 
+def compare_routed_weights(reference, binary):
+    from sklearn import config_context
+    from sklearn.base import clone
+    from sklearn.exceptions import ConvergenceWarning
+    from sklearn.preprocessing import StandardScaler
+    from sklearn.utils.metadata_routing import process_routing
+
+    assert not subprocess.check_output(
+        ["git", "-C", ORACLE, "status", "--porcelain", "--", "sklearn/pipeline.py"],
+        text=True,
+    ).strip()
+    pipeline_type = runpy.run_path(str(ORACLE / "sklearn/pipeline.py"))["Pipeline"]
+    actual = [
+        [float(value) for value in line.split()[1:]]
+        for line in subprocess.check_output([binary], text=True).splitlines()
+        if line.startswith("routed-result ")
+    ]
+    X = np.arange(24, dtype=np.float64).reshape(12, 2)
+    weights = np.ones(12)
+    weights[0] = 8
+    expected = []
+    with config_context(enable_metadata_routing=True), warnings.catch_warnings():
+        warnings.simplefilter("ignore", ConvergenceWarning)
+        for estimator, y in (
+            (reference.MLPClassifier, np.arange(12) % 3),
+            (reference.MLPRegressor, np.arange(12, dtype=np.float64)),
+        ):
+            model = estimator(hidden_layer_sizes=(3,), solver="sgd", random_state=0, max_iter=2)
+            model.set_fit_request(sample_weight="training_weight")
+            model.set_score_request(sample_weight="evaluation_weight")
+            pipeline = pipeline_type([("scale", StandardScaler()), ("mlp", clone(model))])
+            pipeline.fit(X, y, training_weight=weights)
+            routed = process_routing(pipeline, "score", evaluation_weight=weights)
+            # Pinned Pipeline.score inserts the unrequested standard key even for an alias.
+            # Resolve the alias through its router and pass the result to the fitted MLP.
+            fitted = pipeline[-1]
+            score = fitted.score(pipeline[0].transform(X), y, **routed.mlp.score)
+            expected.append([fitted.loss_, score])
+    np.testing.assert_allclose(actual, expected, rtol=2e-12, atol=2e-12)
+    print("PASS routed StandardScaler and MLP fit and score against pinned sklearn")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path, default=FAMILY / "builds/mlp_dump")
+    parser.add_argument("--composition-binary", type=Path)
     args = parser.parse_args()
     actual = iter(subprocess.check_output([args.binary], text=True).splitlines())
     reference = load_reference()
@@ -279,6 +322,8 @@ def main():
     compare_weighted_lbfgs_warm_start(reference, actual)
     compare_float32_probabilities(reference, actual)
     assert next(actual, None) is None
+    if args.composition_binary is not None:
+        compare_routed_weights(reference, args.composition_binary)
 
 
 if __name__ == "__main__":

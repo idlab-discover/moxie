@@ -57,7 +57,8 @@ def test_public_mlp():
 
 
 def parity_public_mlp():
-    run(sys.executable, FAMILY / 'tests/mlp_parity.py')
+    run(sys.executable, FAMILY / 'tests/mlp_parity.py',
+        '--composition-binary', FAMILY / 'builds/test_mlp_composition')
 
 
 def build_rbm():

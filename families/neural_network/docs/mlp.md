@@ -201,3 +201,20 @@ and output activation. Start a fresh ordinary fit to change these boundaries.
 
 Ordinary supervised, weighted and probability traits remain available for
 typed pipelines and dense CV.
+
+## Sample-weight routing
+
+Both estimators expose independent fit and score requests. Use
+`set_fit_request(sample_weight="training_weight")` and
+`set_score_request(sample_weight="evaluation_weight")` on the estimator.
+Pass each key in the pipeline's `metadata` dictionary for the corresponding
+call. Use `True` to request the standard `sample_weight` key or `False` to
+decline it. The default is `None`, which rejects supplied standard weights
+in routed calls. Direct estimator calls accept `sample_weight` independently
+of the requests.
+
+`get_metadata_routing()` returns an owned `FitScoreMetadataRequest` with
+`fit` and `score` fields. Cloning preserves these requests and starts with
+unfitted state. Native pipelines accept an explicit typed metadata dictionary
+in place of scikit-learn's metadata-routing configuration context and
+extra keyword arguments.

@@ -207,6 +207,25 @@ def main():
         cases.append((f"inferred_{metric}", groups, {
             "metric": metric, "algorithm": "brute", "store_centers": "both",
         }))
+    # Nonzero feature values differ inside each group. Boolean conversion
+    # would collapse the distances and change the resulting hierarchy.
+    categorical = np.array([
+        [2, 3, 4], [2, 3, 5], [2, 3, 6],
+        [7, 8, 9], [7, 8, 10], [7, 8, 11],
+    ])
+    for backend, jobs in itertools.product(("auto", "brute"), (1, 2)):
+        cases.append(("matching", categorical, {
+            "metric": "matching", "algorithm": backend, "n_jobs": jobs,
+            "min_cluster_size": 2, "store_centers": "both", "alpha": 1.25,
+        }))
+    for backend in ("auto", "kd_tree", "ball_tree"):
+        cases.append(("infinity_alias", groups, {
+            "metric": "infinity", "algorithm": backend, "store_centers": "centroid",
+        }))
+    cases.append(("sokalmichener_tree", np.eye(6), {
+        "metric": "sokalmichener", "algorithm": "ball_tree", "min_cluster_size": 2,
+        "allow_single_cluster": True, "store_centers": "centroid",
+    }))
     cases.extend([
         ("minkowski_alias", groups, {"metric": "p", "metric_params": {"p": 3.}}),
         ("minkowski_quasimetric", groups, {
@@ -282,6 +301,19 @@ def main():
          TypeError, "brute Mahalanobis accepts VI"),
         ({"metric": "mahalanobis", "metric_params": {"V": covariance}, "store_centers": "medoid"},
          TypeError, "Mahalanobis medoids accept VI"),
+    ) + tuple(
+        ({"metric": "matching", "algorithm": backend}, ValueError, "requires algorithm")
+        for backend in ("kd_tree", "ball_tree")
+    ) + tuple(
+        ({"metric": metric, "algorithm": "brute"}, ValueError, "pairwise distances")
+        for metric in ("p", "infinity", "sokalmichener")
+    ) + tuple(
+        ({"metric": metric, "store_centers": "medoid", "allow_single_cluster": True},
+         ValueError, "pairwise distances")
+        for metric in ("infinity", "sokalmichener")
+    ) + (
+        ({"metric": "p", "metric_params": {"p": 3.}, "store_centers": "medoid"},
+         ValueError, "pairwise distances"),
     )
     for (options, reference_error, message), dtype in itertools.product(
         metric_errors, float32_and_float64

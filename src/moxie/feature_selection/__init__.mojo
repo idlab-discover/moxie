@@ -36,4 +36,4 @@ from ._omp_importance import (
 from ._svc_importance import NuSVCImportance, NuSVRImportance, SVCImportance, SVRImportance
 from ._logistic_importance import LogisticRegressionImportance
 from ._logistic_cv_importance import LogisticRegressionCVImportance
-from ._ridge_classifier_importance import RidgeClassifierImportance
+from ._ridge_classifier_importance import RidgeClassifierCVImportance, RidgeClassifierImportance

@@ -3,7 +3,7 @@
 `SelectFromModel` fits a cloned estimator or reads a prefitted one, then selects
 features by their importances. It delegates optimization to the wrapped model.
 The family supplies adapters for the live dense Lasso, ElasticNet, LinearRegression,
-BayesianRidge, Ridge, RidgeClassifier, MultiTaskLasso, MultiTaskElasticNet,
+BayesianRidge, Ridge, RidgeClassifier, RidgeClassifierCV, MultiTaskLasso, MultiTaskElasticNet,
 Lars, LarsCV, LassoLars, LassoLarsCV, LassoLarsIC, OrthogonalMatchingPursuit,
 OrthogonalMatchingPursuitCV, LinearSVC, LinearSVR, LogisticRegression,
 LogisticRegressionCV, DecisionTreeClassifier, RandomForest and ExtraTrees

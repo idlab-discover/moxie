@@ -357,7 +357,7 @@ unfitted. Copy support does not impose a requirement on move-only components.
 
 ### Component-specific fit parameters
 
-For independent regression and classification, a component can implement
+For independent estimators and chains, a component can implement
 `MultiOutputFitParameters` from `moxie.multioutput`. It declares a
 `FitParams` type and implements `fit_with_params(mut self, X, y, fit_params)`
 alongside its ordinary `fit(X, y)`. Pass the component's record as
@@ -367,7 +367,12 @@ vector and a Boolean flag, and can be move-only.
 
 Each fresh clone receives its own target column and borrows the same record
 for the duration of its fit. Components validate their record and must allow
-concurrent reads when `n_jobs` enables multiple workers. This corresponds to
-scikit-learn's direct forwarding of component fit keywords with metadata
-routing disabled. Put all component arguments for that call, including any
-component-specific weights, in the record.
+concurrent reads when `n_jobs` enables multiple workers. Put all component
+arguments for that call, including any component-specific weights, in the
+record. Scikit-learn accepts component fit keywords, and its
+`ClassifierChain` requires metadata routing to be enabled for those keywords.
+
+Chains also accept the record with a configured `cv`. Each full-data link
+receives it during fit. Out-of-fold clones call the component's ordinary
+`fit(X, y)`, matching scikit-learn's chain behavior. Set the splitter on the
+chain constructor or through `set_params` when using `fit_params=`.

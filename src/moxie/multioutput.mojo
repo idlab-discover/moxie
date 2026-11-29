@@ -308,6 +308,11 @@ comptime _FitMetadataWeight[E: SupervisedEstimator] = (
 )
 
 
+comptime _DirectFitParams[E: SupervisedEstimator] = (
+    E.FitParams if conforms_to(E, MultiOutputFitParameters) else NoneType
+)
+
+
 def _validate_nested_fit_weights[W: Copyable & Deinitable](
     requests: List[SampleWeightRequest], metadata: Dict[String, W],
 ) raises:
@@ -357,15 +362,21 @@ def _route_partial_fit_weights[E: PartialFitMetadataRequestProvider](
     raise Error("TypeError: " + method + " got unexpected metadata keys")
 
 
-def _fit_component[E: SupervisedEstimator, dtype: DType, label: DType](
+def _fit_component[
+    E: SupervisedEstimator, dtype: DType, label: DType,
+    params_origin: ImmOrigin = ImmStaticOrigin,
+](
     mut model: E, X: NDArray[dtype], target: NDArray[label],
     weights: Optional[NDArray[DType.float64]] = None,
     *, metadata: Dict[String, downcast[_FitMetadataWeight[E], Copyable & Deinitable]] = {},
+    fit_params: Optional[Pointer[_DirectFitParams[E], params_origin]] = (
+        Optional[Pointer[_DirectFitParams[E], params_origin]]()
+    ),
 ) raises:
     comptime if E.Target == NDArray[label]:
         _fit_native_component(
             model, rebind[E.Input](X), rebind[E.Target](target), weights,
-            X.shape[0], metadata=metadata,
+            X.shape[0], metadata=metadata, fit_params=fit_params,
         )
     else:
         comptime NativeLabel = (
@@ -374,15 +385,25 @@ def _fit_component[E: SupervisedEstimator, dtype: DType, label: DType](
         var native_target = _list_target[NativeLabel, label](target)
         _fit_native_component(
             model, rebind[E.Input](X), rebind[E.Target](native_target), weights,
-            X.shape[0], metadata=metadata,
+            X.shape[0], metadata=metadata, fit_params=fit_params,
         )
 
 
-def _fit_native_component[E: SupervisedEstimator](
+def _fit_native_component[
+    E: SupervisedEstimator, params_origin: ImmOrigin = ImmStaticOrigin,
+](
     mut model: E, X: E.Input, target: E.Target,
     weights: Optional[NDArray[DType.float64]], rows: Int,
     *, metadata: Dict[String, downcast[_FitMetadataWeight[E], Copyable & Deinitable]] = {},
+    fit_params: Optional[Pointer[_DirectFitParams[E], params_origin]] = (
+        Optional[Pointer[_DirectFitParams[E], params_origin]]()
+    ),
 ) raises:
+    comptime if conforms_to(E, MultiOutputFitParameters):
+        if fit_params:
+            var params = fit_params.value()
+            model.fit_with_params(X, target, rebind[E.FitParams](params[]))
+            return
     comptime if conforms_to(E, FitWeightRouter):
         if len(metadata):
             model.fit_with_routed_weights(
@@ -1730,6 +1751,7 @@ struct RegressorChain[
     comptime Prediction = Self.Target
     comptime SampleWeight = NDArray[DType.float64]
     comptime FitMetadataWeight = downcast[_FitMetadataWeight[Self.E], Copyable & Deinitable]
+    comptime FitParams where conforms_to(Self.E, MultiOutputFitParameters) = Self.E.FitParams
     comptime Params = ChainParams[Self.E.Params, Self.Splitter]
     var estimator: Self.E
     var n_jobs: Optional[Int]
@@ -1922,9 +1944,41 @@ struct RegressorChain[
         self.feature_names_in_ = names^
         return self
 
-    def _fit_native_cv[C: Copyable & Deinitable, rng_origin: MutOrigin = MutUntrackedOrigin](
+    def fit[
+        origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin, params_origin: ImmOrigin,
+    ](
+        ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
+        *, ref[params_origin] fit_params: Self.FitParams[],
+    ) raises -> ref[self] Self where conforms_to(Self.E, MultiOutputFitParameters):
+        """Fit each full-data link with the component's typed fit arguments."""
+        self._fit_native_cv(
+            X, y, None, self.cv.copy(),
+            fit_params=Optional(rebind[Pointer[_DirectFitParams[Self.E], params_origin]](
+                Pointer(to=fit_params),
+            )),
+        )
+        return self
+
+    def fit[
+        origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin, params_origin: ImmOrigin,
+    ](
+        ref[origin] self, ref[x_origin] X: ColumnTable[Self.dtype], ref[y_origin] y: Self.Target,
+        *, ref[params_origin] fit_params: Self.FitParams[],
+    ) raises -> ref[self] Self where conforms_to(Self.E, MultiOutputFitParameters):
+        var names = X.schema().names.copy()
+        _ = self.fit(X._numeric_input(), y, fit_params=fit_params)
+        self.feature_names_in_ = names^
+        return self
+
+    def _fit_native_cv[
+        C: Copyable & Deinitable, rng_origin: MutOrigin = MutUntrackedOrigin,
+        params_origin: ImmOrigin = ImmStaticOrigin,
+    ](
         mut self, X: Self.Input, y: Self.Target, sample_weight: Optional[Self.SampleWeight], var cv: C,
         *, metadata: Dict[String, Self.FitMetadataWeight] = {},
+        fit_params: Optional[Pointer[_DirectFitParams[Self.E], params_origin]] = (
+            Optional[Pointer[_DirectFitParams[Self.E], params_origin]]()
+        ),
         stream: Optional[Pointer[RandomState, rng_origin]] = Optional[Pointer[RandomState, rng_origin]](),
     ) raises:
         var use_cv = True
@@ -1932,13 +1986,20 @@ struct RegressorChain[
             use_cv = not rebind[ChainCV](cv).isa[type_of(None)]()
         var provider = _SplitterResponses[Self.E, Self.feature_dtype, Self.label, C](cv^)
         self._fit[type_of(provider), rng_origin](
-            X, y, sample_weight, provider, use_cv=use_cv, metadata=metadata, stream=stream,
+            X, y, sample_weight, provider, use_cv=use_cv, metadata=metadata,
+            fit_params=fit_params, stream=stream,
         )
 
-    def _fit[CV: ChainResponses, rng_origin: MutOrigin = MutUntrackedOrigin](
+    def _fit[
+        CV: ChainResponses, rng_origin: MutOrigin = MutUntrackedOrigin,
+        params_origin: ImmOrigin = ImmStaticOrigin,
+    ](
         mut self, X: Self.Input, y: Self.Target, sample_weight: Optional[Self.SampleWeight], cv: CV,
         *, use_cv: Bool = True,
         metadata: Dict[String, Self.FitMetadataWeight] = {},
+        fit_params: Optional[Pointer[_DirectFitParams[Self.E], params_origin]] = (
+            Optional[Pointer[_DirectFitParams[Self.E], params_origin]]()
+        ),
         stream: Optional[Pointer[RandomState, rng_origin]] = Optional[Pointer[RandomState, rng_origin]](),
     ) raises:
         comptime assert CV.Estimator == Self.E, "CV provider estimator type mismatch"
@@ -1966,7 +2027,7 @@ struct RegressorChain[
             var started = perf_counter_ns()
             _fit_native_component(
                 models[j], rebind[Self.E.Input](input), rebind[Self.E.Target](target),
-                sample_weight, X.shape[0], metadata=metadata,
+                sample_weight, X.shape[0], metadata=metadata, fit_params=fit_params,
             )
             if self.verbose:
                 print(_chain_message(j + 1, y.shape[1], order[j], perf_counter_ns() - started))
@@ -2066,6 +2127,7 @@ struct ClassifierChain[
     comptime Probabilities = NDArray[DType.float64]
     comptime SampleWeight = NDArray[DType.float64]
     comptime FitMetadataWeight = downcast[_FitMetadataWeight[Self.E], Copyable & Deinitable]
+    comptime FitParams where conforms_to(Self.E, MultiOutputFitParameters) = Self.E.FitParams
     comptime Params = ChainParams[Self.E.Params, Self.Splitter, ChainMethod]
     var estimator: Self.E
     var n_jobs: Optional[Int]
@@ -2281,9 +2343,41 @@ struct ClassifierChain[
         self.feature_names_in_ = names^
         return self
 
-    def _fit_native_cv[C: Copyable & Deinitable, rng_origin: MutOrigin = MutUntrackedOrigin](
+    def fit[
+        origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin, params_origin: ImmOrigin,
+    ](
+        ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
+        *, ref[params_origin] fit_params: Self.FitParams[],
+    ) raises -> ref[self] Self where conforms_to(Self.E, MultiOutputFitParameters):
+        """Fit each full-data link with the component's typed fit arguments."""
+        self._fit_native_cv(
+            X, y, None, self.cv.copy(),
+            fit_params=Optional(rebind[Pointer[_DirectFitParams[Self.E], params_origin]](
+                Pointer(to=fit_params),
+            )),
+        )
+        return self
+
+    def fit[
+        origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin, params_origin: ImmOrigin,
+    ](
+        ref[origin] self, ref[x_origin] X: ColumnTable[Self.dtype], ref[y_origin] y: Self.Target,
+        *, ref[params_origin] fit_params: Self.FitParams[],
+    ) raises -> ref[self] Self where conforms_to(Self.E, MultiOutputFitParameters):
+        var names = X.schema().names.copy()
+        _ = self.fit(X._numeric_input(), y, fit_params=fit_params)
+        self.feature_names_in_ = names^
+        return self
+
+    def _fit_native_cv[
+        C: Copyable & Deinitable, rng_origin: MutOrigin = MutUntrackedOrigin,
+        params_origin: ImmOrigin = ImmStaticOrigin,
+    ](
         mut self, X: Self.Input, y: Self.Target, sample_weight: Optional[Self.SampleWeight], var cv: C,
         *, metadata: Dict[String, Self.FitMetadataWeight] = {},
+        fit_params: Optional[Pointer[_DirectFitParams[Self.E], params_origin]] = (
+            Optional[Pointer[_DirectFitParams[Self.E], params_origin]]()
+        ),
         stream: Optional[Pointer[RandomState, rng_origin]] = Optional[Pointer[RandomState, rng_origin]](),
     ) raises:
         var use_cv = True
@@ -2291,7 +2385,8 @@ struct ClassifierChain[
             use_cv = not rebind[ChainCV](cv).isa[type_of(None)]()
         var provider = _SplitterResponses[Self.E, Self.feature_dtype, Self.label, C](cv^)
         self._fit[type_of(provider), rng_origin](
-            X, y, sample_weight, provider, use_cv=use_cv, metadata=metadata, stream=stream,
+            X, y, sample_weight, provider, use_cv=use_cv, metadata=metadata,
+            fit_params=fit_params, stream=stream,
         )
 
     @staticmethod
@@ -2314,10 +2409,16 @@ struct ClassifierChain[
         else:
             return domain^
 
-    def _fit[CV: ChainResponses, rng_origin: MutOrigin = MutUntrackedOrigin](
+    def _fit[
+        CV: ChainResponses, rng_origin: MutOrigin = MutUntrackedOrigin,
+        params_origin: ImmOrigin = ImmStaticOrigin,
+    ](
         mut self, X: Self.Input, y: Self.Target, sample_weight: Optional[Self.SampleWeight], cv: CV,
         *, use_cv: Bool = True,
         metadata: Dict[String, Self.FitMetadataWeight] = {},
+        fit_params: Optional[Pointer[_DirectFitParams[Self.E], params_origin]] = (
+            Optional[Pointer[_DirectFitParams[Self.E], params_origin]]()
+        ),
         stream: Optional[Pointer[RandomState, rng_origin]] = Optional[Pointer[RandomState, rng_origin]](),
     ) raises:
         comptime assert CV.Estimator == Self.E, "CV provider estimator type mismatch"
@@ -2356,7 +2457,9 @@ struct ClassifierChain[
                 class_domain = rebind_var[Self.ClassVector](_classes(target))
             var input = augment_features(X, responses, j)
             var started = perf_counter_ns()
-            _fit_component(models[j], input, target, sample_weight, metadata=metadata)
+            _fit_component(
+                models[j], input, target, sample_weight, metadata=metadata, fit_params=fit_params,
+            )
             if self.verbose:
                 print(_chain_message(j + 1, outputs, order[j], perf_counter_ns() - started))
             classes.append(Self._ordered_classes(models[j], class_domain^))

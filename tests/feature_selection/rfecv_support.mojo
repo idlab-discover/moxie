@@ -28,6 +28,10 @@ struct TestScore[E: SelectionEstimator & SupervisedScorer](TypedScorer, Copyable
             return inf[DType.float64]()
         if self.mode == 6:
             return -inf[DType.float64]()
+        if self.mode == 7:
+            if X.unsafe_get(0) == 2:
+                raise Error("first fold scoring failure")
+            raise Error("later fold scoring failure")
         return estimator.score(rebind[Self.E.Input](X), y, rebind[Optional[Self.E.SampleWeight]](metadata))
 
 # Bind the scorer view separately: both estimator traits declare Target, and

@@ -20,7 +20,11 @@ def oracle():
     from sklearn.model_selection import KFold
     from sklearn.metrics import get_scorer
     from scipy.linalg import hadamard
-    assert sklearn.__version__ == '1.9.1'
+    if sklearn.__version__ != '1.9.1':
+        oracle_root = ROOT / 'families/ensemble/builds/oracle-env'
+        receipt = ROOT / 'families/ensemble/docs/private/forest_engine/oracle-build.json'
+        assert oracle_root in Path(sklearn.__file__).resolve().parents
+        assert json.loads(receipt.read_text())['revision'] == REVISION
     assert subprocess.check_output(['git', '-C', REFERENCE, 'rev-parse', 'HEAD'], text=True).strip() == REVISION
     source = REFERENCE / 'sklearn/feature_selection/_rfe.py'
     assert not subprocess.check_output(['git', '-C', REFERENCE, 'diff', 'HEAD', '--', source], text=True)
@@ -85,21 +89,20 @@ def oracle():
     (OUTPUT / 'oracle.json').write_text(json.dumps(dict(revision=REVISION, infrastructure=sklearn.__version__, cases=cases), indent=2))
 
 
-def main():
+def compare_cases(cases, dtype):
     import numpy as np
-    sys.path.insert(0, str(ROOT / 'tools'))
     import feature_selection_checks as check
-    python = os.environ.get('MOXIE_REFERENCE_PYTHON', sys.executable)
-    subprocess.run([python, str(Path(__file__).resolve()), '--oracle'], check=True)
-    cases = json.loads((OUTPUT / 'oracle.json').read_text())['cases']
-    source = ['import numojo as nm', 'from moxie.linear_model import Lasso, ElasticNet',
+
+    output = OUTPUT / dtype
+    output.mkdir(exist_ok=True)
+    source = ['import numojo as nm', 'from std.sys import argv', 'from moxie.linear_model import Lasso, ElasticNet',
               'from moxie.feature_selection import RFECV, LassoImportance, ElasticNetImportance, FeatureCount, SequentialCV',
               'from moxie.model_selection._indices import IndexSplit',
               'from rfecv_support import TestCV, TestScore']
     expected, tolerances, labels = [], [], []
     for number, case in enumerate(cases):
         dt, model = case['dtype'], case['model']
-        source.append(f'@no_inline\ndef case_{number}() raises:')
+        source.append(f'@no_inline\ndef case_{number}(jobs: Int) raises:')
         def array(name, values, dtype=dt):
             a = np.asarray(values)
             source.append(f'    var {name} = nm.zeros[DType.{dtype}](nm.Shape({", ".join(map(str,a.shape))}))')
@@ -127,7 +130,7 @@ def main():
         step = f'Float64({case["step"]})' if isinstance(case['step'], float) else repr(case['step'])
         source += [f'    comptime E = {model}Importance[DType.{dt}]',
                    f'    var estimator = E({model}[DType.{dt}](alpha=0.08, fit_intercept=False, max_iter=5000, tol=1e-9))',
-                   f'    var selector = RFECV[TestCV[E]](estimator.copy(), step=FeatureCount({step}), min_features_to_select={case["minimum"]}, cv=cv.copy(), scoring=TestScore[E]({case["mode"]}))']
+                   f'    var selector = RFECV[TestCV[E]](estimator.copy(), step=FeatureCount({step}), min_features_to_select={case["minimum"]}, cv=cv.copy(), scoring=TestScore[E]({case["mode"]}), n_jobs=jobs)']
         for key in ['weights', 'score_weights']:
             source.append(f'    var {key}: Optional[nm.NDArray[DType.{dt}]]' + (' = None' if case[key] is None else ''))
             if case[key] is not None:
@@ -156,12 +159,17 @@ def main():
                    '    var fitted = selector.estimator_()', '    for j in range(fitted.model.coef_.size):', '        print(fitted.model.coef_.unsafe_get(j))',
                    '    print(selector.score(x, y, score_weights.copy()))']
         expect(case['predictions'], 'predictions'); expect(case['coef'], 'coefficients'); expect(case['final_score'], 'score')
-    source.append('def main() raises:\n' + '\n'.join(f'    case_{i}()' for i in range(len(cases))))
-    path = OUTPUT / 'main.mojo'
+    source += ['def main() raises:', '    var jobs = 2 if argv()[1] == "parallel" else 1']
+    source.extend(f'    case_{i}(jobs)' for i in range(len(cases)))
+    path = output / 'main.mojo'
     path.write_text('\n'.join(source)+'\n')
-    check.run('mojo', 'build', '-O3', '-I', ROOT/'builds/deps', '-I', ROOT/'tests/feature_selection', path, '-o', ROOT/'builds/rfecv-parity-run')
-    result = check.run(ROOT / 'builds/rfecv-parity-run', capture=True)
-    (OUTPUT / 'native.txt').write_text(result.stdout)
+    binary = output / 'run'
+    check.run('mojo', 'build', '-O3', '--fp-mode=contract=off', '-I', ROOT/'builds/deps', '-I', ROOT/'tests/feature_selection', path, '-o', binary)
+    result = check.run(binary, 'serial', capture=True)
+    parallel = check.run(binary, 'parallel', capture=True)
+    (output / 'native.txt').write_text(result.stdout)
+    (output / 'parallel.txt').write_text(parallel.stdout)
+    assert parallel.stdout == result.stdout, 'Serial and parallel RFECV results differ'
     actual = [float(v) for v in result.stdout.splitlines()]
     assert len(actual) == len(expected), (len(actual), len(expected))
     for got, want, tol, label in zip(actual, expected, tolerances, labels):
@@ -169,11 +177,23 @@ def main():
             assert got == want, (label, got, want)
         else:
             np.testing.assert_allclose(got, want, rtol=tol, atol=tol/10, equal_nan=True, err_msg=label)
-    (OUTPUT / 'report.json').write_text(json.dumps(dict(cases=len(cases), comparisons=len(expected), revision=REVISION, seed=905,
+    return len(expected)
+
+
+def main():
+    sys.path.insert(0, str(ROOT / 'tools'))
+    import feature_selection_checks as check
+    python = os.environ.get('MOXIE_REFERENCE_PYTHON', sys.executable)
+    subprocess.run([python, str(Path(__file__).resolve()), '--oracle'], check=True)
+    cases = json.loads((OUTPUT / 'oracle.json').read_text())['cases']
+    comparisons = 0
+    for dtype in ('float32', 'float64'):
+        comparisons += compare_cases([case for case in cases if case['dtype'] == dtype], dtype)
+    (OUTPUT / 'report.json').write_text(json.dumps(dict(cases=len(cases), comparisons=comparisons, revision=REVISION, seed=905,
         tolerances={'float32': {'rtol': 5e-5, 'atol': 5e-6}, 'float64': {'rtol': 3e-8, 'atol': 3e-9}},
         score_scope='Default score matches wrapper; custom score uses documented fitted-adapter/selected-input adaptation. Raw wrapper scores retained.',
         command='pixi run python tests/feature_selection/parity_rfecv.py', compiler=check.run('mojo', '--version', capture=True).stdout.strip()), indent=2))
-    print(f'PASS RFECV parity: {len(cases)} real-model cases, {len(expected)} comparisons')
+    print(f'PASS RFECV parity: {len(cases)} real-model cases, {comparisons} comparisons, identical native serial and parallel output')
 
 
 if __name__ == '__main__':

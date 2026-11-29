@@ -51,10 +51,9 @@ There is no new fold algorithm or stateful splitter-object interface here.
 Each fold fits one descending RFE path with fresh estimator clones at every
 step. Scores are summed across folds; the smallest feature count wins a tie.
 NaN sums follow NumPy argmax: the first NaN in ascending feature-count order
-wins. Exceptions from fitting or scoring propagate immediately. Full-data RFE
-then selects the chosen count, and a further fresh estimator is fitted on those
-columns, matching sklearn's final-refit lifecycle. No fold-fitted estimator is
-published as `estimator_`.
+wins. Full-data RFE then selects the chosen count. A further fresh estimator
+fitted on those columns becomes `estimator_`, matching sklearn's final-refit
+lifecycle.
 
 `scoring` is an optional typed scorer instance. `None` asks the adapter for its
 default scorer. The pinned sklearn implementation chooses accuracy for
@@ -76,10 +75,20 @@ test rows. The final estimator receives full training weights. Python routing
 configuration and arbitrary keyword metadata are not exposed; custom adapter
 metadata must also be optional input-dtype arrays.
 
-Nonzero `n_jobs` values are accepted, but execution is serial, consistent with
-the current native CV implementation. Sparse inputs/importances, Python string
-scorer lookup, attribute-path reflection, implicit dtype coercion, container
-output settings and warning transport remain outside this dense implementation.
+RFECV runs independent fold paths on native MAX CPU threads. `n_jobs=None`
+and `1` run serially. Positive values request that many workers, capped by
+the fold count. Negative values offset the detected logical CPU count
+(`-1` uses all logical CPUs, `-2` leaves one free), with a minimum of one
+worker. Zero raises an error. Fold results and errors are consumed in split
+order, and the final full-data refit runs after the folds succeed. Parallel
+fits finish the dispatched folds before reporting the first error in split
+order. Verbose messages from workers may interleave. Custom adapters, scorers
+and estimators must support concurrent calls on their read-only configuration
+and independently fitted clones when using multiple workers.
+
+Sparse inputs/importances, Python string scorer lookup, attribute-path
+reflection, implicit dtype coercion, container output settings and warning
+transport remain outside this dense implementation.
 
 ## Learned state and result columns
 
@@ -123,9 +132,11 @@ inputs. Classifier routing also has production DecisionTreeClassifier coverage w
 strings and exact Int64 labels; see [classifier selection](classifier-selection.md).
 
 `tests/feature_selection/parity_rfecv.py` loads the actual RFECV/RFE classes from local sklearn
-revision `4358542a1bd39af2e7e1cbace8b9fed067473c5b`, using installed sklearn
-1.9.1 infrastructure and real Lasso/ElasticNet. Set `MOXIE_REFERENCE_PYTHON`
-to that environment if the existing workspace oracle interpreter is unavailable.
+revision `4358542a1bd39af2e7e1cbace8b9fed067473c5b` with real Lasso/ElasticNet.
+Use the [pinned oracle environment](classifier-selection.md) or set
+`MOXIE_REFERENCE_PYTHON` to an interpreter with sklearn 1.9.1 infrastructure.
+The script also compares native runs with one and two workers, requiring identical
+output for all fixtures.
 The 68 real-model fixtures cover both dtypes, step/count grids, default and materialized CV,
 negative strides, multi-output targets, distinct fit/scoring weights, custom
 scoring and nonfinite scores. Masks, counts and all per-fold rankings compare

@@ -28,6 +28,7 @@ from ._self_training import (
     LogProbabilityEstimatorAdapter,
     PredictingEstimatorAdapter,
     _LogProbabilityAvailability,
+    _SelfTrainingProbability,
 )
 
 
@@ -144,6 +145,17 @@ struct ClassifierAdapter[
         self = Self(estimator^, Self._ordered_classes)
 
     def __init__(
+        out self, var estimator: Self.E
+    ) where Self.probability_dtype == DType.float64 and (
+        conforms_to(Self.E, _SelfTrainingProbability)
+        and not conforms_to(Self.E, ClassifierClasses & ProbabilityPredictor)
+    ):
+        self = Self(
+            estimator^, Self._self_training_classes, Self._self_training_probabilities,
+            has_predict_proba=Self._native_probability_check,
+        )
+
+    def __init__(
         out self, var estimator: Self.E, read_classes: _ClassReader[Self.E]
     ) where Self.probability_dtype == DType.float64 and conforms_to(
         Self.E, ProbabilityPredictor
@@ -186,6 +198,12 @@ struct ClassifierAdapter[
     def _ordered_classes(
         model: Self.E
     ) raises -> Self.E.Target where conforms_to(Self.E, ClassifierClasses):
+        return model.get_classes()
+
+    @staticmethod
+    def _self_training_classes(
+        model: Self.E
+    ) raises -> Self.E.Target where conforms_to(Self.E, _SelfTrainingProbability):
         return model.get_classes()
 
     def clone_unfitted(self) raises -> Self:
@@ -304,6 +322,8 @@ struct ClassifierAdapter[
 
     @staticmethod
     def _native_probability_check(model: Self.E) raises -> Bool:
+        comptime if conforms_to(Self.E, _SelfTrainingProbability):
+            return model.has_predict_proba()
         comptime if conforms_to(Self.E, ProbabilityAvailability):
             return model.has_predict_proba()
         return True
@@ -330,6 +350,15 @@ struct ClassifierAdapter[
         var values = Self._probability_response(model.predict_proba(X))
         # The locked compiler does not refine the return type from the where clause.
         return rebind_var[NDArray[Self.probability_dtype]](values^)
+
+    @staticmethod
+    def _self_training_probabilities(
+        model: Self.E, X: Self.Input
+    ) raises -> NDArray[Self.probability_dtype] where (
+        Self.probability_dtype == DType.float64 and conforms_to(Self.E, _SelfTrainingProbability)
+    ):
+        # The locked compiler does not refine the return type from the where clause.
+        return rebind_var[NDArray[Self.probability_dtype]](model.predict_proba(X))
 
     def has_predict_log_proba(self) raises -> Bool where conforms_to(
         Self.E, LogProbabilityPredictor

@@ -109,6 +109,10 @@ and a non-capturing reader returning its owned probability matrix. Its
 compile-time `probability_dtype` defaults to Float64 and also accepts
 Float32. Float32 readers use the same stride-aware widening as shared-trait
 probability responses.
+For an inner `SelfTrainingClassifier`, the adapter can also obtain ordered
+classes, Float64 probabilities, and probability availability directly from
+the wrapper through a family-local contract. This supports nested fitting
+even when the inner wrapper has no `predict` method.
 The explicit probability reader can also take a keyword-only
 `has_predict_proba` function. This non-capturing function borrows the base
 estimator, may raise, and returns whether the reader is currently available.

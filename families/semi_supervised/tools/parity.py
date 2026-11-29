@@ -193,9 +193,6 @@ def unscored_proba_disabled(base: UnscoredClassifier[]) -> Bool:
 
 comptime UnscoredSelfTraining = SelfTrainingClassifier[NumericClassifierAdapter[UnscoredClassifier[]]]
 
-def unscored_training_classes(base: UnscoredSelfTraining) raises -> UnscoredSelfTraining.Target:
-    return base.get_classes()
-
 comptime ProbabilityOnlyClassifier = UnscoredClassifier[False]
 
 def probability_only_classes(base: ProbabilityOnlyClassifier) raises -> ProbabilityOnlyClassifier.Target:
@@ -225,13 +222,8 @@ def float32_probabilities(
         padded.unsafe_set(2 * i + 1, probabilities.unsafe_get(i).cast[DType.float32]())
     return padded.view_with_layout(Shape(rows, columns), Strides(columns * 2, 2), 1)
 
-def float32_training_classes(base: Float32ProbabilityTraining) raises -> Float32ProbabilityTraining.Target:
-    return base.get_classes()
-
-def float32_training_proba(
-    base: Float32ProbabilityTraining, X: Float32ProbabilityTraining.Input,
-) raises -> Float32ProbabilityTraining.Probabilities:
-    return base.predict_proba(X)
+def float32_available(base: Float32ProbabilityBase) -> Bool:
+    return base.expose_probabilities and base.__sklearn_is_fitted__()
 '''
 
 
@@ -360,7 +352,7 @@ def unscored_classifier_cases(training, graph):
     yield nested_unscored_classifier_case(training, UnscoredClassifier, X, query, targets)
     yield nested_log_only_case(training, LogOnlyClassifier, X, query, targets)
     yield probability_only_classifier_case(training, ConditionalProbabilityOnlyClassifier, X, query, targets)
-    yield nested_float32_probability_case(training, ProbabilityOnlyClassifier, X, query, targets, refit_targets)
+    yield nested_float32_probability_case(training, ConditionalProbabilityOnlyClassifier, X, query, targets, refit_targets)
     yield float64_score_weight_case(training, graph, X, query, targets)
 
 
@@ -393,7 +385,10 @@ def float64_score_weight_case(training, graph, X, query, targets):
 
 
 def nested_float32_probability_case(training, base, X, query, targets, refit_targets):
+    from sklearn.utils.metaestimators import available_if
+
     class Float32ProbabilityBase(base):
+        @available_if(lambda self: self.expose_probabilities and hasattr(self, 'model_'))
         def predict_proba(self, X):
             return super().predict_proba(X).astype(np.float32)
 
@@ -402,18 +397,31 @@ def nested_float32_probability_case(training, base, X, query, targets, refit_tar
     model = training.SelfTrainingClassifier(inner).fit(X, targets)
     assert not hasattr(model, 'predict')
     assert model.termination_condition_ == 'all_labeled'
+    disabled_inner = training.SelfTrainingClassifier(
+        Float32ProbabilityBase(expose_probabilities=False), max_iter=0,
+    )
+    disabled = training.SelfTrainingClassifier(disabled_inner)
+    with np.testing.assert_raises(AttributeError):
+        disabled.fit(X, targets)
+    disabled.set_params(max_iter=0).fit(X, targets)
+    assert not hasattr(disabled, 'predict_proba')
     name = 'nested_self_training_with_float32_probability_reader'
     lines = [f'@no_inline\ndef {name}() raises:'] + array('X', X, 'float32') + array('query', query, 'float32')
     lines += [
         '    var estimator = Float32ProbabilityBase(LabelPropagation[DType.float32](gamma=2.0), True)',
-        '    var base = Float32ProbabilityAdapter(estimator^, float32_classes, float32_probabilities)',
+        '    var base = Float32ProbabilityAdapter(',
+        '        estimator^, float32_classes, float32_probabilities,',
+        '        has_predict_proba=float32_available,',
+        '    )',
         '    var inner = Float32ProbabilityTraining(base^, max_iter=0)',
-        '    var nested = NumericClassifierAdapter(inner^, float32_training_classes, float32_training_proba)',
+        '    var nested = NumericClassifierAdapter(inner^)',
         '    var model = SelfTrainingClassifier(nested^)',
         '    comptime assert not conforms_to(type_of(model), Predictor)',
+        '    assert_equal(model.has_predict_proba(), False)',
         '    with assert_raises(contains="NotFittedError"):',
         '        _ = model.predict_proba(query)',
         f'    _ = model.fit(X, {ints(targets)})',
+        '    assert_true(model.has_predict_proba())',
         f'    assert_equal(model.get_classes(), {ints(model.classes_)})',
         f'    assert_equal(model.n_iter_, {model.n_iter_})',
         f'    assert_equal(model.labeled_iter_, {ints(model.labeled_iter_)})',
@@ -426,6 +434,7 @@ def nested_float32_probability_case(training, base, X, query, targets, refit_tar
     lines += check_array('model.predict_proba(query)', model.predict_proba(query), 1e-7)
     lines += [
         '    var cloned = model.__sklearn_clone__()',
+        '    assert_equal(cloned.has_predict_proba(), False)',
         '    with assert_raises(contains="NotFittedError"):',
         '        _ = cloned.get_classes()',
         f'    _ = cloned.fit(X, {ints(refit_targets)})',
@@ -434,6 +443,21 @@ def nested_float32_probability_case(training, base, X, query, targets, refit_tar
     model.fit(X, refit_targets)
     lines += [f'    assert_equal(cloned.get_classes(), {ints(model.classes_)})']
     lines += check_array('cloned.predict_proba(query)', model.predict_proba(query), 1e-7)
+    lines += [
+        '    var disabled_base = Float32ProbabilityAdapter(',
+        '        Float32ProbabilityBase(LabelPropagation[DType.float32](gamma=2.0), False),',
+        '        float32_classes, float32_probabilities, has_predict_proba=float32_available,',
+        '    )',
+        '    var disabled_inner = Float32ProbabilityTraining(disabled_base^, max_iter=0)',
+        '    var disabled = SelfTrainingClassifier(NumericClassifierAdapter(disabled_inner^))',
+        '    with assert_raises(contains="fitted estimator does not expose predict_proba"):',
+        f'        _ = disabled.fit(X, {ints(targets)})',
+        f'    _ = disabled.set_params(max_iter=Optional(Optional(0))).fit(X, {ints(targets)})',
+        f'    assert_equal(disabled.get_classes(), {ints(disabled.classes_)})',
+        f'    assert_equal(disabled.labeled_iter_, {ints(disabled.labeled_iter_)})',
+        f'    assert_equal(disabled.termination_condition_, "{disabled.termination_condition_}")',
+        '    assert_equal(disabled.has_predict_proba(), False)',
+    ]
     return name, '\n'.join(lines)
 
 
@@ -521,7 +545,7 @@ def nested_unscored_classifier_case(training, base, X, query, targets):
         '    var inner = UnscoredSelfTraining(base^, max_iter=0)',
         '    with assert_raises(contains="NotFittedError"):',
         '        _ = inner.get_classes()',
-        '    var nested = NumericClassifierAdapter(inner^, unscored_training_classes)',
+        '    var nested = NumericClassifierAdapter(inner^)',
         '    var pipe = make_pipeline(StandardScaler(), SelfTrainingClassifier(nested^))',
         '    comptime assert conforms_to(type_of(pipe), ProbabilityPredictor)',
         '    comptime assert not conforms_to(type_of(pipe), SupervisedScorer)',
@@ -560,7 +584,7 @@ def nested_log_only_case(training, base, X, query, targets):
         '        has_predict_proba=unscored_proba_disabled,',
         '    )',
         '    var inner = UnscoredSelfTraining(base^, max_iter=0)',
-        '    var nested = NumericClassifierAdapter(inner^, unscored_training_classes)',
+        '    var nested = NumericClassifierAdapter(inner^)',
         '    var model = SelfTrainingClassifier(nested^, max_iter=0)',
         '    assert_equal(model.has_predict_log_proba(), False)',
         '    with assert_raises(contains="NotFittedError"):',

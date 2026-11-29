@@ -50,6 +50,18 @@ trait _LogProbabilityAvailability(LogProbabilityPredictor):
     def has_predict_log_proba(self) raises -> Bool:
         ...
 
+trait _SelfTrainingProbability(SupervisedEstimator):
+    """Provide ordered classes and probabilities to a nesting adapter."""
+
+    def get_classes(self) raises -> Self.Target:
+        ...
+
+    def has_predict_proba(self) raises -> Bool:
+        ...
+
+    def predict_proba(self, X: Self.Input) raises -> NDArray[DType.float64]:
+        ...
+
 trait DecisionEstimatorAdapter(ProbabilisticEstimatorAdapter):
     def decision_function(self, X: Self.Input) raises -> NDArray[DType.float64]:
         ...
@@ -119,7 +131,7 @@ struct SelfTrainingClassifier[
     ),
     integer_sentinel: Bool = E.uses_integer_sentinel,
 ](
-    Copyable, Movable, SupervisedEstimator,
+    Copyable, Movable, _SelfTrainingProbability,
     Predictor where conforms_to(E, PredictingEstimatorAdapter),
     SupervisedScorer where conforms_to(E, ScoringEstimatorAdapter),
     FitScoreMetadataRequestProvider where conforms_to(E, ScoreWeightEstimatorAdapter),

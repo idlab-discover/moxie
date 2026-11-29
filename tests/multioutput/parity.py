@@ -12,7 +12,7 @@ REFERENCE = ROOT.parent / 'scikit-learn'
 REVISION = '4358542a1bd39af2e7e1cbace8b9fed067473c5b'
 
 def oracle(named=False, persistence=False, string_labels=False, chain_string_labels=False,
-           nested_fit_metadata=False, fit_params=False):
+           nested_fit_metadata=False, fit_params=False, partial_fit_params=False):
     import numpy as np
     import sklearn.multioutput
     from sklearn import config_context
@@ -59,6 +59,57 @@ def oracle(named=False, persistence=False, string_labels=False, chain_string_lab
     y = np.column_stack([np.arange(4)*10, 3-np.arange(4)]).astype(float)
     labels = np.column_stack([np.arange(4)%2, (np.arange(4)//2)%2])
     query = np.array([[0.4], [1.7], [2.6]])
+    if partial_fit_params:
+        from sklearn.base import BaseEstimator, ClassifierMixin, RegressorMixin
+
+        class BatchRecorder(BaseEstimator):
+            def fit(self, X, y):
+                return self.partial_fit(X, y)
+
+            def partial_fit(self, X, y, *, rows=(0,), last=False):
+                self.selected_ = y[rows[-1 if last else 0]]
+                self.updates_ = getattr(self, 'updates_', 0) + 1
+                return self
+
+            def predict(self, X):
+                return np.full(len(X), self.selected_)
+
+        class Regressor(RegressorMixin, BatchRecorder):
+            pass
+
+        class Classifier(ClassifierMixin, BatchRecorder):
+            def partial_fit(self, X, y, classes=None, *, rows=(0,), last=False):
+                if classes is not None:
+                    self.classes_ = classes.copy()
+                return super().partial_fit(X, y, rows=rows, last=last)
+
+        i = np.arange(3)
+        X = i.reshape(-1, 1).astype(float)
+        labels = np.column_stack([10 + i, 20 + i])
+        y = labels.astype(float)
+        classes = [np.array([12, 11, 10, 13]), np.array([22, 21, 20, 23])]
+        result = {}
+        with config_context(enable_metadata_routing=True):
+            regressor = module.MultiOutputRegressor(
+                Regressor().set_partial_fit_request(rows=True, last=True),
+            )
+            classifier = module.MultiOutputClassifier(
+                Classifier().set_partial_fit_request(rows=True, last=True),
+            )
+            regressor.partial_fit(X, y, rows=[1, 2], last=True)
+            result['reg_first'] = regressor.predict(X).ravel().tolist()
+            regressor.partial_fit(X, y, rows=[1, 2], last=False)
+            result['reg_next'] = regressor.predict(X).ravel().tolist()
+            regressor.partial_fit(X, y)
+            result['reg_plain'] = regressor.predict(X).ravel().tolist()
+            classifier.partial_fit(X, labels, classes=classes, rows=[1, 2], last=True)
+            result['clf_first'] = classifier.predict(X).ravel().tolist()
+            classifier.partial_fit(X, labels, rows=[1, 2], last=False)
+            result['clf_next'] = classifier.predict(X).ravel().tolist()
+            result['clf_classes_0'] = classifier.estimators_[0].classes_.tolist()
+            result['clf_classes_1'] = classifier.estimators_[1].classes_.tolist()
+        print(json.dumps(result))
+        return
     if fit_params:
         from sklearn.base import BaseEstimator, ClassifierMixin, RegressorMixin
 
@@ -922,25 +973,31 @@ if __name__ == '__main__':
             chain_string_labels='--chain-string-labels' in sys.argv,
             nested_fit_metadata='--nested-fit-metadata' in sys.argv,
             fit_params='--fit-params' in sys.argv,
+            partial_fit_params='--partial-fit-params' in sys.argv,
         )
     else:
         # The oracle runtime is validation-only and can be supplied explicitly.
         python = os.environ.get('MOXIE_REFERENCE_PYTHON', sys.executable)
         env = dict(os.environ, PYTHONDONTWRITEBYTECODE='1', OMP_NUM_THREADS='1', OPENBLAS_NUM_THREADS='1')
         command = [python, __file__, '--oracle']
-        if '--fit-params' in sys.argv:
+        for flag, binary, method in [
+            ('--fit-params', 'test_fit_params', 'fit'),
+            ('--partial-fit-params', 'test_partial_fit_params', 'partial_fit'),
+        ]:
+            if flag not in sys.argv:
+                continue
             reference = json.loads(subprocess.check_output(
-                command + ['--fit-params'], env=env, text=True,
+                command + [flag], env=env, text=True,
             ))
             output = subprocess.check_output(
-                [str(ROOT / 'builds/tests/multioutput/test_fit_params')], env=env, text=True,
+                [str(ROOT / 'builds/tests/multioutput' / binary)], env=env, text=True,
             )
             actual = {}
             for line in output.splitlines():
                 key, value = line.split()
                 actual.setdefault(key, []).append(float(value))
             assert actual == reference, (actual, reference)
-            print(f'PASS: {len(reference)} exact sklearn comparisons for multioutput fit parameters')
+            print(f'PASS: {len(reference)} exact sklearn comparisons for multioutput {method} parameters')
             sys.exit(0)
         if '--nested-fit-metadata' in sys.argv:
             reference = json.loads(subprocess.check_output(

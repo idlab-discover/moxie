@@ -376,3 +376,23 @@ Chains also accept the record with a configured `cv`. Each full-data link
 receives it during fit. Out-of-fold clones call the component's ordinary
 `fit(X, y)`, matching scikit-learn's chain behavior. Set the splitter on the
 chain constructor or through `set_params` when using `fit_params=`.
+
+### Component-specific incremental parameters
+
+Both independent wrappers also accept
+`partial_fit(X, Y, partial_fit_params=options)` for dense matrices and
+`ColumnTable` inputs. Components opt in with
+`MultiOutputRegressorPartialFitParameters` or
+`MultiOutputClassifierPartialFitParameters` from `moxie.multioutput`.
+Each component defines a movable `PartialFitParams` record and implements
+`partial_fit_with_params(mut self, X, y, partial_fit_params)`. Classifier
+components take an additional `classes: Optional[Self.Classes]` argument
+before the record. Pass `classes=` to the wrapper on its first classifier
+update as usual.
+
+The wrapper borrows the same read-only record for every component and gives
+each component its own target column and, when supplied, class vector. This
+keyword is the Mojo adaptation of sklearn's incremental keyword arguments.
+It selects direct forwarding without request lookup. To use weights in this
+overload, include them in the component's record and validate them in the
+component. The standalone weight and metadata overloads remain available.

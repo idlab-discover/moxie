@@ -23,7 +23,9 @@ from moxie.metadata_routing import (
     PartialFitMetadataRequestProvider, SampleWeightRequest,
 )
 from moxie._multioutput_contracts import (
-    MultiOutputClassifierAPI, MultiOutputFitParameters, MultiOutputProbability, MultiOutputRegressorAPI,
+    MultiOutputClassifierAPI, MultiOutputClassifierPartialFitParameters,
+    MultiOutputFitParameters, MultiOutputProbability, MultiOutputRegressorAPI,
+    MultiOutputRegressorPartialFitParameters,
 )
 from moxie._multioutput import (
     validate_targets, clone_outputs, target_column, stack_predictions,
@@ -780,6 +782,9 @@ struct MultiOutputRegressor[E: SupervisedEstimator & Predictor & Deinitable, dty
     comptime FitMetadataWeight = downcast[_FitMetadataWeight[Self.E], Copyable & Deinitable]
     comptime PartialFitWeight = Self.SampleWeight
     comptime FitParams where conforms_to(Self.E, MultiOutputFitParameters) = Self.E.FitParams
+    comptime PartialFitParams where conforms_to(
+        Self.E, MultiOutputRegressorPartialFitParameters,
+    ) = Self.E.PartialFitParams
     comptime Params = IndependentParams[Self.E.Params]
     var estimator: Self.E
     var n_jobs: Optional[Int]
@@ -1018,6 +1023,35 @@ struct MultiOutputRegressor[E: SupervisedEstimator & Predictor & Deinitable, dty
     def _partial_fit[W: Movable, //, weighted: Bool](
         mut self, X: Self.Input, y: Self.Target, weights: W,
     ) raises where conforms_to(Self.E, IncrementalRegressor):
+        def update(mut model: Self.E, column: Self.E.Target) raises {imm X, imm weights}:
+            comptime if weighted and conforms_to(Self.E, WeightedIncrementalRegressor):
+                _ = model.partial_fit(
+                    rebind[Self.E.Input](X), column,
+                    sample_weight=rebind[Self.E.PartialFitWeight](weights),
+                )
+            else:
+                _ = model.partial_fit(rebind[Self.E.Input](X), column)
+
+        self._update_columns(X, y, update)
+
+    def partial_fit[
+        origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin, params_origin: ImmOrigin,
+    ](
+        ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
+        *, ref[params_origin] partial_fit_params: Self.PartialFitParams[],
+    ) raises -> ref[self] Self where conforms_to(Self.E, MultiOutputRegressorPartialFitParameters):
+        """Update each output with the component's typed incremental arguments."""
+        _features(X, self.n_features_in_)
+
+        def update(mut model: Self.E, column: Self.E.Target) raises {imm X, imm partial_fit_params}:
+            model.partial_fit_with_params(rebind[Self.E.Input](X), column, partial_fit_params)
+
+        self._update_columns(X, y, update)
+        return self
+
+    def _update_columns[F: def(mut Self.E, Self.E.Target) raises -> None](
+        mut self, X: Self.Input, y: Self.Target, update: F,
+    ) raises:
         validate_targets(y, X.shape[0])
         _finite(y)
         var workers = output_workers(self.n_jobs, y.shape[1])
@@ -1025,15 +1059,9 @@ struct MultiOutputRegressor[E: SupervisedEstimator & Predictor & Deinitable, dty
         if not first_fit and y.shape[1] != len(self.estimators_):
             raise Error("ValueError: partial_fit output count differs from fit")
 
-        def fit_one(mut model: Self.E, j: Int) raises {X, y, weights}:
+        def fit_one(mut model: Self.E, j: Int) raises {imm y, imm update}:
             var column = target_column(y, j)
-            comptime if weighted and conforms_to(Self.E, WeightedIncrementalRegressor):
-                _ = model.partial_fit(
-                    rebind[Self.E.Input](X), rebind[Self.E.Target](column),
-                    sample_weight=rebind[Self.E.PartialFitWeight](weights),
-                )
-            else:
-                _ = model.partial_fit(rebind[Self.E.Input](X), rebind[Self.E.Target](column))
+            update(model, rebind[Self.E.Target](column))
 
         partial_fit_outputs(
             self.estimators_, self.estimator, first_fit, y.shape[1], fit_one, workers,
@@ -1095,6 +1123,20 @@ struct MultiOutputRegressor[E: SupervisedEstimator & Predictor & Deinitable, dty
             self.feature_names_in_ = names^
         return self
 
+    def partial_fit[
+        origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin, params_origin: ImmOrigin,
+    ](
+        ref[origin] self, ref[x_origin] X: ColumnTable[Self.dtype], ref[y_origin] y: Self.Target,
+        *, ref[params_origin] partial_fit_params: Self.PartialFitParams[],
+    ) raises -> ref[self] Self where conforms_to(Self.E, MultiOutputRegressorPartialFitParameters):
+        _check_column_names(X, self.feature_names_in_)
+        var first_fit = not self.__sklearn_is_fitted__()
+        var names = X.schema().names.copy() if first_fit else List[String]()
+        _ = self.partial_fit(X._numeric_input(), y, partial_fit_params=partial_fit_params)
+        if first_fit:
+            self.feature_names_in_ = names^
+        return self
+
     def predict(self, X: ColumnTable[Self.dtype]) raises -> Self.Prediction:
         _check_column_names(X, self.feature_names_in_)
         return self.predict(X._numeric_input())
@@ -1146,6 +1188,9 @@ struct MultiOutputClassifier[
     comptime FitMetadataWeight = downcast[_FitMetadataWeight[Self.E], Copyable & Deinitable]
     comptime PartialFitWeight = Self.SampleWeight
     comptime FitParams where conforms_to(Self.E, MultiOutputFitParameters) = Self.E.FitParams
+    comptime PartialFitParams where conforms_to(
+        Self.E, MultiOutputClassifierPartialFitParameters,
+    ) = Self.E.PartialFitParams
     comptime Params = IndependentParams[Self.E.Params]
     var estimator: Self.E
     var n_jobs: Optional[Int]
@@ -1545,6 +1590,41 @@ struct MultiOutputClassifier[
     def _partial_fit[W: Movable, //, weighted: Bool](
         mut self, X: Self.Input, y: Self.Target, classes: Optional[Self.Classes], weights: W,
     ) raises where conforms_to(Self.E, IncrementalClassifier):
+        def update(
+            mut model: Self.E, target: Self._NativeTarget, known: Optional[Self._NativeTarget],
+        ) raises {imm X, imm weights}:
+            _partial_fit_classifier_link[weighted=weighted](
+                model, rebind[Self.E.Input](X), target, known, weights,
+            )
+
+        self._update_columns(X, y, classes, update)
+
+    def partial_fit[
+        origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin, params_origin: ImmOrigin,
+    ](
+        ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
+        classes: Optional[Self.Classes] = None,
+        *, ref[params_origin] partial_fit_params: Self.PartialFitParams[],
+    ) raises -> ref[self] Self where conforms_to(Self.E, MultiOutputClassifierPartialFitParameters):
+        """Update each output with its class vector and the typed incremental arguments."""
+        _features(X, self.n_features_in_)
+
+        def update(
+            mut model: Self.E, target: Self._NativeTarget, known: Optional[Self._NativeTarget],
+        ) raises {imm X, imm partial_fit_params}:
+            model.partial_fit_with_params(
+                rebind[Self.E.Input](X), rebind[Self.E.Target](target),
+                rebind[Optional[Self.E.Classes]](known), partial_fit_params,
+            )
+
+        self._update_columns(X, y, classes, update)
+        return self
+
+    def _update_columns[
+        F: def(mut Self.E, Self._NativeTarget, Optional[Self._NativeTarget]) raises -> None,
+    ](
+        mut self, X: Self.Input, y: Self.Target, classes: Optional[Self.Classes], update: F,
+    ) raises where conforms_to(Self.E, IncrementalClassifier):
         comptime assert Self.E.Classes == Self.E.Target, "component classes and target types must match"
         var outputs = Self._output_count(y, X.shape[0])
         var workers = output_workers(self.n_jobs, outputs)
@@ -1567,14 +1647,12 @@ struct MultiOutputClassifier[
             class_slots = List[Optional[Self.ClassVector]](length=outputs, fill=None)
         var class_ptr = class_slots.unsafe_ptr()
 
-        def fit_one(mut model: Self.E, j: Int) raises {X, y, classes, weights, class_ptr}:
+        def fit_one(mut model: Self.E, j: Int) raises {imm y, imm classes, imm update, class_ptr}:
             var target = Self._component_target(Self._target_column(y, j))
             var known: Optional[Self._NativeTarget] = None
             if classes:
                 known = Self._component_target(classes.value()[j].copy())
-            _partial_fit_classifier_link[weighted=weighted](
-                model, rebind[Self.E.Input](X), target, known, weights,
-            )
+            update(model, target, known)
 
             comptime if conforms_to(Self.E, ClassifierClasses):
                 class_ptr[unsafe_offset=j] = Self._fitted_classes(model)
@@ -1685,6 +1763,21 @@ struct MultiOutputClassifier[
         _ = self.partial_fit(
             X._numeric_input(), y, classes_metadata=classes_metadata, metadata=metadata,
         )
+        if first_fit:
+            self.feature_names_in_ = names^
+        return self
+
+    def partial_fit[
+        origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin, params_origin: ImmOrigin,
+    ](
+        ref[origin] self, ref[x_origin] X: ColumnTable[Self.dtype], ref[y_origin] y: Self.Target,
+        classes: Optional[Self.Classes] = None,
+        *, ref[params_origin] partial_fit_params: Self.PartialFitParams[],
+    ) raises -> ref[self] Self where conforms_to(Self.E, MultiOutputClassifierPartialFitParameters):
+        _check_column_names(X, self.feature_names_in_)
+        var first_fit = not self.__sklearn_is_fitted__()
+        var names = X.schema().names.copy() if first_fit else List[String]()
+        _ = self.partial_fit(X._numeric_input(), y, classes, partial_fit_params=partial_fit_params)
         if first_fit:
             self.feature_names_in_ = names^
         return self

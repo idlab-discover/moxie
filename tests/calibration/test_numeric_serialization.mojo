@@ -3,7 +3,7 @@
 import numojo as nm
 from std.testing import assert_equal, assert_false, assert_raises
 from moxie.base import ClassifierClasses, clone
-from moxie.calibration import CalibratedNumericClassifierCV
+from moxie.calibration import CalibratedNumericClassifierCV, make_numeric_calibrator
 from moxie.calibration_serialization import (
     CalibratedFrozenNumericBernoulliNBSchema,
     CalibratedFrozenNumericCategoricalNBSchema,
@@ -103,7 +103,7 @@ def main() raises:
     assert_equal(frozen_restored.score(x, y), 1.0)
 
     comptime FloatSchema = CalibratedNumericGaussianNBSchema[DType.float32, DType.float32]
-    var float_model = CalibratedNumericClassifierCV[label_dtype=DType.float32](
+    var float_model = make_numeric_calibrator(
         GaussianNB[NumericDomain[DType.float32], DType.float32](), cv=2,
     )
     var x32 = x.astype[DType.float32]()

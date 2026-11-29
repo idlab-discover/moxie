@@ -321,6 +321,13 @@ to the same estimator, following the [shared native contract](../interfaces.md).
   with `adapt_classifier(FrozenEstimator(pipeline^))` through its forwarded
   class metadata.
   See [the calibration contract](../calibration/family.md#classifier-adapter).
+- Pass a numeric Naive Bayes classifier or a Pipeline ending in one to
+  `moxie.calibration.make_numeric_calibrator` to keep its native label
+  container and dtype. For example, a Pipeline ending in
+  `MultinomialNB[NumericDomain[DType.float32], DType.float32]()` accepts
+  Float32 label arrays and returns Float32 classes and predictions. Its
+  calibrator returns Float64 probabilities. Use the typed metadata dictionary
+  to route independent classifier and calibration weights.
 - For a `StringDomain` classifier, construct
   `CalibratedStringClassifierCV(GaussianNB[StringDomain](), cv=2)` from
   `moxie.calibration`. The same constructor accepts the other four classifiers

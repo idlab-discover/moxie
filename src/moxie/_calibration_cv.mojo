@@ -1083,7 +1083,7 @@ struct CalibratedNumericClassifierCV[
     """Calibrate a classifier with native numeric list or rank-one array labels.
 
     The compiler infers the label storage from the base estimator's target.
-    Callers specify label_dtype for Float32 or Float64 labels.
+    Use make_numeric_calibrator to infer dtype from numeric class metadata.
     """
 
     comptime _Adapter = ClassifierCalibrationAdapter[Self.E]
@@ -1396,3 +1396,17 @@ struct CalibratedNumericClassifierCV[
         sample_weight: Optional[Self.SampleWeight] = None,
     ) raises -> Float64:
         return self.score(_widen_features(X), y, sample_weight)
+
+
+def make_numeric_calibrator[E: NumericClassifierClasses & Deinitable](
+    var estimator: E,
+    *,
+    var method: String = "sigmoid",
+    var cv: CalibrationCV = None,
+    n_jobs: Optional[Int] = None,
+    var ensemble: Variant[Bool, String] = "auto",
+) raises -> CalibratedNumericClassifierCV[E, E.ClassLabelDType]:
+    """Construct a calibrator using the classifier's declared label dtype."""
+    return CalibratedNumericClassifierCV[E, E.ClassLabelDType](
+        estimator^, method=method^, cv=cv^, n_jobs=n_jobs, ensemble=ensemble^,
+    )

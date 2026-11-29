@@ -6,6 +6,7 @@ from ._calibration_cv import (
     CalibratedStringClassifierCV,
     CalibrationEstimator,
     CalibratedClassifierParams,
+    make_numeric_calibrator,
 )
 from ._calibration_curve import calibration_curve
 from ._calibration_display import (

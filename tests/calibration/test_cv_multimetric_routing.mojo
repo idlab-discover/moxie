@@ -154,10 +154,35 @@ def main() raises:
     )
     var random = RandomizedSearchCV[Adapter](
         model, grid, adapter, scoring=scorers.copy(), metric_names=names.copy(), n_iter=1,
-        random_state=17, refit=String("first"), return_train_score=True, error_score=error,
+        random_state=17, refit=String("second"), return_train_score=True, error_score=error,
     )
+    var first_weights = {"first_weight": metadata["first_weight"].copy()}
+    var second_weights = {"training_weight": metadata["training_weight"].copy()}
+    var fit_only_weights = {"sample_weight": metadata["sample_weight"].copy()}
+    var short_first = {"first_weight": Array(Shape(1))}
+    var short_second = {"training_weight": Array(Shape(1))}
+    with assert_raises(contains="NotFittedError"):
+        _ = search.score(X64, y, metadata=first_weights)
+    with assert_raises(contains="NotFittedError"):
+        _ = random.score(X64, y, metadata=second_weights)
     _ = search.fit(X64, y, metadata=metadata)
     _ = random.fit(X64, y, metadata=metadata)
+    with assert_raises(contains="unexpected metadata"):
+        _ = search.score(X64, y, metadata=second_weights)
+    with assert_raises(contains="unexpected metadata"):
+        _ = random.score(X64, y, metadata=first_weights)
+    with assert_raises(contains="unexpected metadata"):
+        _ = search.score(X64, y, metadata=fit_only_weights)
+    with assert_raises(contains="inconsistent cross-validation sample weights"):
+        _ = search.score(X64, y, metadata=short_first)
+    with assert_raises(contains="inconsistent cross-validation sample weights"):
+        _ = random.score(X64, y, metadata=short_second)
+    var first_score = search.score(X64, y, metadata=first_weights)
+    var second_score = random.score(X64, y, metadata=second_weights)
+    assert_equal(search.score(X64, y), search.score(X64, y, metadata=Weights()))
+    assert_equal(random.score(X64, y), random.score(X64, y, metadata=Weights()))
+    assert_true(first_score != second_score)
+    print(first_score, second_score)
     var cv = cross_validate[Adapter](
         model, X64, y, adapter, scorers, names, metadata=metadata,
         return_train_score=True, error_score=error,

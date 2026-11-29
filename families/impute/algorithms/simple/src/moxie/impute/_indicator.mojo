@@ -69,6 +69,7 @@ struct MissingIndicator[dtype: DType = DType.float64](
 ):
     comptime Params = IndicatorParams[Self.dtype]
     comptime Input = nm.NDArray[Self.dtype]
+    comptime _DenseTable = ColumnTable[Self.dtype]
     comptime Target = nm.NDArray[Self.dtype]
     comptime Transformed = nm.NDArray[DType.bool]
     comptime LabeledOutput = ColumnTable[DType.float64]
@@ -164,6 +165,23 @@ struct MissingIndicator[dtype: DType = DType.float64](
         var mask = _indicator_mask(X, self._params.missing_values)
         self.fit_mask(mask)
 
+    def fit[origin: MutOrigin, x_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self._DenseTable,
+        y: Optional[Self.Target] = None,
+    ) raises -> ref[self] Self where Self._floating:
+        """Fit from numeric table columns and retain their names."""
+        _ = self._fit_table_mask(X)
+        return self
+
+    def _fit_table_mask(
+        mut self, X: Self._DenseTable,
+    ) raises -> Self.Transformed where Self._floating:
+        var names = X.schema().names.copy()
+        var mask = _indicator_mask(X._numeric_input(), self._params.missing_values)
+        self.fit_mask(mask)
+        self.feature_names_in_ = names^
+        return mask^
+
     def fit_named(mut self, X: Self.Input, feature_names: List[String], y: Optional[Self.Target] = None) raises:
         if X.ndim != 2 or len(feature_names) != X.shape[1]:
             raise Error("ValueError: feature_names length mismatch")
@@ -175,9 +193,23 @@ struct MissingIndicator[dtype: DType = DType.float64](
         var mask = _indicator_mask(X, self._params.missing_values)
         return self._layout.indicator(mask)
 
+    def transform(
+        self, X: Self._DenseTable,
+    ) raises -> Self.Transformed where Self._floating:
+        self._layout.state.check_features(self.n_features_in_)
+        if self.feature_names_in_ and X.schema().names != self.feature_names_in_.value():
+            raise Error("ValueError: input_features differ from fitted names")
+        return self.transform(X._numeric_input())
+
     def fit_transform(mut self, X: Self.Input, y: Optional[Self.Target] = None) raises -> Self.Transformed:
         _ = self.fit(X, y)
         return self.transform(X)
+
+    def fit_transform(
+        mut self, X: Self._DenseTable, y: Optional[Self.Target] = None,
+    ) raises -> Self.Transformed where Self._floating:
+        var mask = self._fit_table_mask(X)
+        return self._layout.indicator(mask)
 
     def set_output[origin: MutOrigin](
         ref[origin] self, *, transform: Optional[String] = None,
@@ -213,36 +245,24 @@ struct MissingIndicator[dtype: DType = DType.float64](
         return _indicator_table(self.fit_transform(X, y), self.get_feature_names_out())
 
     def transform_table(
-        self, X: ColumnTable[Self.dtype],
+        self, X: Self._DenseTable,
     ) raises -> Self.LabeledOutput where Self._floating:
-        return _indicator_table(self._transform_named(X), self.get_feature_names_out())
-
-    def _transform_named(
-        self, X: ColumnTable[Self.dtype],
-    ) raises -> Self.Transformed where Self._floating:
-        self._layout.state.check_features(self.n_features_in_)
-        if self.feature_names_in_ and X.schema().names != self.feature_names_in_.value():
-            raise Error("ValueError: input_features differ from fitted names")
-        return self.transform(X.values())
+        return _indicator_table(self.transform(X), self.get_feature_names_out())
 
     def transform_output(
-        self, X: ColumnTable[Self.dtype],
+        self, X: Self._DenseTable,
     ) raises -> Self.TransformOutput where Self._floating:
-        return self._selected_output(self._transform_named(X))
+        return self._selected_output(self.transform(X))
 
     def fit_transform_output(
-        mut self, X: ColumnTable[Self.dtype], y: Optional[Self.Target] = None,
+        mut self, X: Self._DenseTable, y: Optional[Self.Target] = None,
     ) raises -> Self.TransformOutput where Self._floating:
-        ref values = X.values()
-        self.fit_named(values, X.schema().names, y)
-        return self.transform_output(values)
+        return self._selected_output(self.fit_transform(X, y))
 
     def fit_transform_table(
-        mut self, X: ColumnTable[Self.dtype], y: Optional[Self.Target] = None,
+        mut self, X: Self._DenseTable, y: Optional[Self.Target] = None,
     ) raises -> Self.LabeledOutput where Self._floating:
-        ref values = X.values()
-        self.fit_named(values, X.schema().names, y)
-        return self.transform_table(values)
+        return _indicator_table(self.fit_transform(X, y), self.get_feature_names_out())
 
     def _categorical_mask[Domain: CategoryDomain](
         self, X: List[CategoricalColumn[Domain]],

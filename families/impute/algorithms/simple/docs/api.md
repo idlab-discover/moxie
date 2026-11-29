@@ -188,12 +188,18 @@ Float64 block has zero columns and records the row count, including when
 there are no indicators. Rows are positional and output names must be unique.
 Use `fit_transform` or `transform` when you need the Boolean matrix directly.
 
-For Float32 and Float64 `MissingIndicator`, passing a same-dtype dense
-`ColumnTable` to `fit_transform_table` records the input column names.
-When fitted names exist, table inputs to `transform_table` must match their
-order. Arrays, `StringMatrix`, and lists of typed categorical columns use
-generated names on `fit_transform_table`. To keep custom names for those
-inputs, use `fit_named` followed by `transform_table`.
+Float32 and Float64 `MissingIndicator` accept a same-dtype `ColumnTable`
+in `fit`, `transform`, `fit_transform`, and the labeled and runtime output
+methods. The table can contain separately stored Float32, Float64, Int64,
+and Boolean columns. Like floating `SimpleImputer`, the indicator converts
+these columns to the estimator's selected dtype before comparing with the
+missing marker. This can round wide integers when the table uses a floating
+dtype. Use an integer `MissingIndicator` on an integer array when exact
+integer marker comparisons are needed. Fits on a table record its column
+names in order. Table transforms check any fitted names against that order.
+Arrays, `StringMatrix`, and lists of typed categorical columns use generated
+names on `fit_transform_table`. To keep custom names for those inputs, use
+`fit_named` followed by `transform_table`.
 
 Both indicators implement `ConfigurableTransformOutput`. Use
 `set_output(transform="table")` or `set_output(transform="default")` to
@@ -201,9 +207,8 @@ select the result of `fit_transform_output(X)` and `transform_output(X)`.
 These methods return an owned `Variant[NDArray[DType.bool], ColumnTable[DType.float64]]`.
 The default mode selects the Boolean array. Table mode preserves the Boolean
 column dtype and positional rows, including when there are zero columns.
-Matching dense tables and typed categorical input lists are accepted by the
-numeric indicator's runtime methods. In both modes, a dense table must match
-the fitted names when they exist. Refit, clone, parameter updates, and a call
+Numeric tables and typed categorical input lists are accepted by the numeric
+indicator's runtime methods. Refit, clone, parameter updates, and a call
 to `set_output()` preserve the selected mode. Unsupported mode names raise
 `ValueError`. Typed `fit_transform` and `transform` still return Boolean
 arrays in either mode.

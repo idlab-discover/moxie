@@ -108,9 +108,78 @@ def dense[dtype: DType]() raises where dtype == DType.float32 or dtype == DType.
         _ = model.transform_table(query_values)
 
 
+def numeric_table[dtype: DType](
+    query: Bool,
+) raises -> ColumnTable[dtype] where dtype == DType.float32 or dtype == DType.float64:
+    var table = ColumnTable(nm.zeros[dtype](nm.Shape(3, 0)), [])
+    var counts = nm.ones[DType.int64](nm.Shape(6))
+    counts.unsafe_set(4 if query else 2, 0)
+    var strided = counts.view_with_layout(nm.Shape(3), nm.NDArrayStrides(2), counts.offset)
+    table.add_numeric("count", strided)
+    var rates = nm.ones[DType.float32](nm.Shape(3))
+    rates.unsafe_set(1 if query else 0, 0)
+    table.add_numeric("rate", rates)
+    var flags = nm.ones[DType.bool](nm.Shape(3))
+    flags.unsafe_set(2 if query else 1, False)
+    table.add_numeric("active", flags)
+    var prices = nm.ones[DType.float64](nm.Shape(3))
+    if query:
+        prices.unsafe_set(0, 0)
+    table.add_numeric("price", prices)
+    return table^
+
+
+def mixed_numeric[dtype: DType]() raises where dtype == DType.float32 or dtype == DType.float64:
+    var train = numeric_table[dtype](False)
+    var query = numeric_table[dtype](True)
+    var model = MissingIndicator[dtype](missing_values=MissingValue[dtype](0), error_on_new=False)
+    with assert_raises(contains="NotFittedError"):
+        _ = model.transform(query)
+    emit(model.fit(train).transform(query))
+    assert_equal(model.features_, [0, 1, 2])
+    assert_equal(model.n_features_in_, 4)
+    emit(model.fit_transform(train))
+    emit(model.fit_transform_table(train))
+    emit(model.transform_table(query))
+    var default_output = model.fit_transform_output(train)
+    emit(default_output[Mask])
+    var labeled_fit = model.set_output(transform="table").fit_transform_output(train)
+    emit(labeled_fit[Table])
+    var labeled = model.transform_output(query)
+    emit(labeled[Table])
+
+    var renamed = ColumnTable(nm.ones[dtype](nm.Shape(3, 4)), ["rate", "count", "active", "price"])
+    with assert_raises(contains="differ from fitted names"):
+        _ = model.transform(renamed)
+    var unsupported = ColumnTable(nm.ones[dtype](nm.Shape(3, 3)), ["count", "rate", "active"])
+    unsupported.add_strings("price", ["one", "one", "one"])
+    with assert_raises(contains="requires numeric storage"):
+        _ = model.fit(unsupported)
+    assert_equal(
+        model.get_feature_names_out(),
+        ["missingindicator_count", "missingindicator_rate", "missingindicator_active"],
+    )
+    assert_equal(model.transform(query).shape, nm.Shape(3, 3))
+    _ = model.fit(nm.ones[dtype](nm.Shape(3, 4)))
+    assert_true(not model.feature_names_in_)
+
+
+def table_cast[dtype: DType]() raises where dtype == DType.float32 or dtype == DType.float64:
+    var table = ColumnTable(nm.zeros[dtype](nm.Shape(1, 0)), [])
+    var count = nm.ones[DType.int64](nm.Shape(1))
+    count.unsafe_set(0, 16777217)
+    table.add_numeric("count", count)
+    var model = MissingIndicator[dtype](missing_values=MissingValue[dtype](16777216), features="all")
+    assert_equal(model.fit_transform(table).unsafe_get(0), dtype == DType.float32)
+
+
 def main() raises:
     dense[DType.float32]()
     dense[DType.float64]()
+    mixed_numeric[DType.float32]()
+    mixed_numeric[DType.float64]()
+    table_cast[DType.float32]()
+    table_cast[DType.float64]()
     var X = nm.zeros[DType.int64](nm.Shape(2, 2))
     X.unsafe_set(0, 9007199254740992)
     X.unsafe_set(1, 9007199254740993)

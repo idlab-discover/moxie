@@ -12,6 +12,18 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from oracle import load
 
 
+def numeric_frame(*, query):
+    return pd.DataFrame(
+        {
+            "count": np.array([1, 1, 0] if query else [1, 0, 1], dtype=np.int64),
+            "rate": np.array([1, 0, 1] if query else [0, 1, 1], dtype=np.float32),
+            "active": [True, True, False] if query else [True, False, True],
+            "price": np.array([0, 1, 1] if query else [1, 1, 1], dtype=np.float64),
+        },
+        index=[8, 3, 5] if query else [6, 2, 9],
+    )
+
+
 def compare(records, expected, *, labeled=True):
     rows, columns = map(int, next(records).split())
     assert (rows, columns) == expected.shape
@@ -50,6 +62,21 @@ def main(binary):
         compare(records, model.fit_transform(X))
         compare(records, model.fit_transform(np.zeros_like(X)))
 
+    train = numeric_frame(query=False)
+    query = numeric_frame(query=True)
+    for _ in (np.float32, np.float64):
+        model = reference(missing_values=0, error_on_new=False)
+        compare(records, model.fit(train).transform(query), labeled=False)
+        compare(records, model.fit_transform(train), labeled=False)
+        model.set_output(transform="pandas")
+        compare(records, model.fit_transform(train))
+        compare(records, model.transform(query))
+        model.set_output(transform="default")
+        compare(records, model.fit_transform(train), labeled=False)
+        model.set_output(transform="pandas")
+        compare(records, model.fit_transform(train))
+        compare(records, model.transform(query))
+
     integer = np.array([[2**53, 2**53 + 1], [0, 0]], dtype=np.int64)
     model = reference(missing_values=2**53 + 1, features="all").set_output(transform="pandas")
     compare(records, model.fit_transform(integer))
@@ -74,7 +101,7 @@ def main(binary):
     compare(records, model.transform(frame))
 
     assert next(records, None) is None
-    print("PASS: 28 indicator output comparisons with exact Boolean values, names and shapes")
+    print("PASS: 42 indicator output comparisons with exact Boolean values, names and shapes")
 
 
 if __name__ == "__main__":

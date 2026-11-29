@@ -112,6 +112,9 @@ TypeError), `get_feature_names_out(input_features)`, `fit`, `fit_transform`,
   receives its requested weights in the original row order. Both methods
   accept arrays and tables on `ColumnTransformer` and tables on
   `TableColumnTransformer`.
+  When either transformer is a prefix of a
+  [supervised Pipeline](../../pipeline/sequential.md#fit-sample-weight-requests),
+  pass the aliases to the pipeline's training call.
 - Pass `metadata=Dict[String, Bool]` to `transform`, `transform_table`, or
   `transform_output` to route copy requests to component estimators and
   nested transformer pipelines. For example,

@@ -260,6 +260,15 @@ var training = pipe.set_output(transform="table").fit_transform_output(
 Pass all fit-weight keys to the outermost call for nested pipelines. Distinct
 aliases let each scaler receive its own weight array.
 
+A [ColumnTransformer](../compose/columns/api.md) prefix can request fit
+weights for individual column branches before LDA. Use
+`Dict[String, NDArray[dtype]]` with the column transformer's dtype and pass
+each requested alias to the outermost supervised pipeline's `fit`,
+`fit_transform`, `fit_transform_table`, or `fit_transform_output`. For
+native table input, use `columns.as_table_transformer()` as the prefix.
+The pipeline passes the class labels to LDA. An unsupervised column prefix
+whose target type differs from the label type receives an empty optional target.
+
 ## Native model persistence
 
 Use the experimental [Moxie archive format](../serialization.md) to save fitted

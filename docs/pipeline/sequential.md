@@ -323,13 +323,19 @@ validation of keys before any prefix is fitted.
 ## Fit sample-weight requests
 
 `Pipeline.fit(X, y, metadata=...)` routes sample weights requested by the
-prefix, the final estimator, or both. The prefix needs
+prefix, the final estimator, or both. A prefix with a single request needs
 `FitMetadataRequestProvider` and either `WeightedFitTransformer` or
 `WeightedUnsupervisedEstimator`. A final estimator with a single request
 needs `WeightedSupervisedEstimator` and either fit request provider trait.
 For example, StandardScaler and IsotonicRegression can request different
 weights. Final estimators implementing `FitWeightRouter` can route multiple
 requests, as in [calibration](../calibration/family.md#pipeline-fit-metadata).
+
+A [ColumnTransformer prefix](../compose/columns/api.md) can route the
+requests of its configured branches and remainder. Pass their aliases to
+the enclosing supervised pipeline along with any later steps' aliases.
+Use the column transformer's dtype for the weight arrays. With native
+table input, first convert the prefix with `as_table_transformer()`.
 
 ```mojo
 _ = pipe.transformer.set_fit_request(sample_weight=String("scale_weights"))

@@ -75,6 +75,7 @@ also rejected. This is deliberately stricter than Python's mutable
 | `FeatureNamesOut` (`moxie._feature_metadata`) | `get_feature_names_out(input_features=None)`, so `Pipeline.get_feature_names_out` works through a frozen step |
 | `InputFeatureCount` | `get_n_features_in()`, the native counterpart of delegated `n_features_in_` |
 | `EstimatorTagsProvider` | `get_tags(frozen)` from `moxie.base` returns the child's native tags with `_skip_test=True` |
+| `FitMetadataRequestProvider` | `get_metadata_routing()` returns the child's fit-only sample-weight request |
 | `FitScoreMetadataRequestProvider` | `get_metadata_routing()` returns the child's fit and score sample-weight requests |
 | `PartialFitMetadataRequestProvider`, `PartialFitClassesRequestProvider` | `get_partial_fit_request()` and `get_partial_fit_classes_request()` return the child's incremental requests |
 | `TransformCopyRequestProvider` | `get_transform_request()` and `transform(X, copy=...)` forward the child's copy request and transform overload |
@@ -181,7 +182,12 @@ can resolve each method's request with `route(metadata)` and pass the resolved
 `sample_weight` by keyword. Weighted fit checks fitted state and ignores the
 weight. Score forwards the resolved weight to the child.
 
-The native snapshot has fixed fit and score fields. Each unconfigured request
+For a fit-only provider such as StandardScaler, `get_metadata_routing()`
+returns a single `SampleWeightRequest`. Call `route(metadata)` directly on
+that owned snapshot. The getter works before fitting and through clones and
+nested wrappers.
+
+The combined snapshot has fixed fit and score fields. Each unconfigured request
 is unset. The Python wrapper initially reports an empty routing record until
 its child stores explicit requests. Native request setters are called on the
 child before wrapping, since the wrapper exposes the child by immutable borrow.
@@ -364,8 +370,9 @@ pixi run python tests/frozen/compare_frozen_updates.py --sklearn-root ../scikit-
 pixi run python tests/frozen/compare_metadata_routing.py --sklearn-root ../scikit-learn
 ```
 
-The metadata comparison checks both weight aliases, a frozen prediction after
-weighted fit, the score using the resolved score weight, and the transform
+The metadata comparison checks the fit-only scaler alias and resolved weights,
+both isotonic weight aliases, a frozen prediction after weighted fit,
+the score using the resolved score weight, and the transform
 alias and predictions of a pipeline with a frozen scaler prefix. The fixtures use
 exactly representable values. The frozen PLS checks compare the predict alias,
 input centering with `copy=False`, input preservation with `copy=True`, and

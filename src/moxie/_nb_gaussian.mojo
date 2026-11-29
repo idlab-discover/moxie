@@ -70,7 +70,7 @@ struct GaussianMoments(GaussianUpdater):
                 if not self.first:
                     # The reference subtracts the NEW batch epsilon, not the old.
                     old_variance -= statistics.epsilon
-                if n_new > 1e-8 or (not self.weighted and n_new > 0):
+                if abs(n_new) > 1e-8 or (not self.weighted and n_new > 0):
                     var mean = T(0)
                     for i in range(X.shape[0]):
                         if Int(batch.targets.item(i)) == c:
@@ -129,6 +129,7 @@ struct GaussianNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float64](
     var n_features_in_: Int
     var feature_names_in_: Optional[List[String]]
     var _domain: Optional[Self.D]
+    var _signed_weights: Bool
     var _metadata: _NaiveBayesMetadata
 
     def __init__(out self, *, var priors: Optional[List[Float64]] = None,
@@ -145,6 +146,7 @@ struct GaussianNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float64](
         self.n_features_in_ = 0
         self.feature_names_in_ = None
         self._domain = None
+        self._signed_weights = False
         self._metadata = _NaiveBayesMetadata()
 
     def get_params(self, deep: Bool = True) raises -> Self.Params:
@@ -431,14 +433,15 @@ struct GaussianNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float64](
             X, y, self._domain, classes, sample_weight, self.n_features_in_, False
         )
         ref batch = prepared.batch
+        self._signed_weights = self._signed_weights or batch.has_negative_weights()
         comptime if Self.dtype == DType.float32:
-            var weight_total = Float32(0)
+            var has_nonzero_weight = False
             for weight in batch.weights:
                 if not isfinite(Float32(weight)):
                     raise Error("ValueError: sample_weight is not finite in Float32")
-                weight_total += Float32(weight)
-            if not isfinite(weight_total) or weight_total <= 0:
-                raise Error("ValueError: sample_weight must have positive finite Float32 total")
+                has_nonzero_weight = has_nonzero_weight or Float32(weight) != 0
+            if not has_nonzero_weight:
+                raise Error("ValueError: sample_weight must contain a nonzero Float32 value")
         var n_classes = batch.n_classes
         _check_prior(self.priors, n_classes, normalized=True)
         if not isfinite(self.var_smoothing) or self.var_smoothing < 0:

@@ -110,6 +110,7 @@ struct BernoulliNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float64]
     var binarize: Optional[Float64]
     var classes_: Self.Target
     var _domain: Optional[Self.D]
+    var _signed_weights: Bool
     var _metadata: _NaiveBayesMetadata
     var class_count_: DenseMatrix
     var class_log_prior_: DenseMatrix
@@ -137,6 +138,7 @@ struct BernoulliNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float64]
         self.binarize = binarize
         self.classes_ = Self.D.empty_target()
         self._domain = None
+        self._signed_weights = False
         self._metadata = _NaiveBayesMetadata()
         self.class_count_ = nm.zeros[DType.float64](Shape(0))
         self.fit_warnings = []
@@ -421,6 +423,7 @@ struct BernoulliNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float64]
         var prepared = _prepare[input_dtype, Self.D, discrete=True](X, y, self._domain, classes, sample_weight,
                                      self.n_features_in_, False)
         ref batch = prepared.batch
+        self._signed_weights = self._signed_weights or batch.has_negative_weights()
         var alpha = FeatureAlpha(self.alpha, self.alpha_values.copy())
         alpha.validate(batch.n_features)
         _check_binarize(self.binarize)

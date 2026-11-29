@@ -241,6 +241,12 @@ struct BatchContract(Copyable, Movable):
     var weights: List[Float64]
     var n_features: Int
 
+    def has_negative_weights(self) -> Bool:
+        for weight in self.weights:
+            if weight < 0:
+                return True
+        return False
+
 
 @fieldwise_init
 struct LabeledBatch[D: ClassDomain](Copyable, Movable):
@@ -474,6 +480,8 @@ def weighted_accuracy[D: ClassDomain](
         total += weights[i]
         if D.equal_at(y_true, y_pred, i):
             correct += weights[i]
+    if total == 0:
+        raise Error("ZeroDivisionError: sample weights sum to zero")
     return correct / total
 
 

@@ -23,8 +23,8 @@ MultinomialNB/ComplementNB `_count`/`_joint_log_likelihood`. No sparse input is
 silently densified. No estimator is wholly deferred and no default requires
 an explicit dense setting.
 
-Restrictions: single-output targets, finite nonnegative
-weights with positive finite total, finite priors, and no Python
+Restrictions include single-output targets, finite weights with at least
+one nonzero value per batch, finite priors, and no Python
 reflection, pandas or metadata routing. Methods mutate in place and errors
 use Mojo Error. Probability results use Float64 NDArrays for NDArray inputs
 and nested Float64 Lists for List inputs. Training widens to Float64 and uses

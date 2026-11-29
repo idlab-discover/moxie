@@ -259,6 +259,15 @@ for dtype in ('float32', 'float64'):
         case([[-1], [1], [-1], [1]], [0, 0, 1, 1], [[0], [1e-5]],
              dtype=dtype, weights=[1, 1, 1, 1 + delta],
              chunks=[slice(0, 2), slice(2, 4)])
+# Float32 training with signed class mass and a zero-total incremental batch.
+signed_X = [[0, 1], [2, 1], [1, 0], [1, 2]] * 2
+signed_y = [0, 0, 1, 1] * 2
+with np.errstate(all='ignore'):
+    case(signed_X[:4], signed_y[:4], signed_X[:4], dtype='float32',
+         weights=[-2., 1., 1., 0.])
+    case(signed_X, signed_y, signed_X[:4], dtype='float32',
+         weights=[-2., 3., 1., 1., -1., 0., 1., 0.],
+         chunks=[slice(0, 4), slice(4, 8)])
 text = '\n'.join(lines) + '\n'
 starts = list(re.finditer(r'@no_inline\ndef case_\d+\(\) raises:', text))
 assert len(starts) == len(names)

@@ -3,7 +3,7 @@ from moxie.base import (
     ClusterIdentity, ClusterMixin, FitPredictor, Predictor, TransformerMixin,
     clone, is_clusterer,
 )
-from moxie.cluster import DBSCAN, KMeans
+from moxie.cluster import DBSCAN, KMeans, MiniBatchKMeans
 from moxie.frozen import FrozenEstimator
 from moxie.pipeline import Passthrough, UnsupervisedPipeline, make_pipeline
 from moxie.preprocessing import StandardScaler
@@ -263,6 +263,51 @@ def check_weighted_kmeans[dtype: DType]() raises:
     line.emit()
 
 
+def check_weighted_minibatch[dtype: DType]() raises:
+    var X = training_data[dtype]()
+    var initial = full[dtype](Shape(2, 2), -1)
+    initial.unsafe_set(2, 1)
+    initial.unsafe_set(3, 1)
+    var backing = full[dtype](Shape(2 * X.shape[0]), -99)
+    for row in range(X.shape[0]):
+        backing.unsafe_set(2 * row + 1, 1)
+    backing.unsafe_set(17, 30)
+    var weights = backing.view_with_layout(Shape(X.shape[0]), NDArrayStrides(2), 1)
+    var direct = make_pipeline(
+        Passthrough[NDArray[dtype]](),
+        MiniBatchKMeans[dtype](2, init=initial, n_init=1, max_iter=10, random_state=42),
+    )
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = direct.fit_predict(X, metadata={"sample_weight": weights.copy()})
+    assert_false(direct.__sklearn_is_fitted__())
+
+    _ = direct.estimator.set_fit_request(sample_weight=True)
+    var labels = direct.fit_predict(X, metadata={"sample_weight": weights.copy()})
+    var line = ResultLine("weighted_minibatch_f32" if dtype == DType.float32 else "weighted_minibatch_f64")
+    line.add("direct_labels", labels)
+    line.add("direct_centers", direct.estimator.cluster_centers_)
+    labels.unsafe_set(0, -1)
+    assert_true(direct.estimator.labels_.item(0) >= 0)
+
+    var tail = clone(direct)
+    _ = tail.estimator.set_fit_request(sample_weight="cluster_weight")
+    var nested = make_pipeline(StandardScaler[dtype](), tail^)
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = nested.fit_predict(X, metadata={"unknown": weights.copy()})
+    assert_false(nested.transformer.__sklearn_is_fitted__())
+
+    var fresh = clone(nested)
+    assert_false(fresh.__sklearn_is_fitted__())
+    _ = fresh.fit(X, metadata={"cluster_weight": weights.copy()})
+    line.add("fit_centers", fresh.estimator.estimator.cluster_centers_)
+    line.add("nested_labels", nested.fit_predict(X, metadata={"cluster_weight": weights.copy()}))
+    line.add("nested_centers", nested.estimator.estimator.cluster_centers_)
+    line.add("training_distances", nested.fit_transform(X, metadata={"cluster_weight": weights^}))
+    line.add("refit_labels", nested.fit_predict(X))
+    line.add("refit_centers", nested.estimator.estimator.cluster_centers_)
+    line.emit()
+
+
 def main() raises:
     check_dbscan()
     check_kmeans()
@@ -274,3 +319,5 @@ def main() raises:
     check_copy_dbscan[DType.float64]()
     check_weighted_kmeans[DType.float32]()
     check_weighted_kmeans[DType.float64]()
+    check_weighted_minibatch[DType.float32]()
+    check_weighted_minibatch[DType.float64]()

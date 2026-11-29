@@ -1042,9 +1042,9 @@ also applies here, including when only the prefixes request weights.
 estimator's training labels directly. Use `metadata` to pass sample weights
 to requesting training prefixes and finals, including steps inside nested
 pipelines. A final implementing `FitPredictWeightRequestProvider` uses its
-`set_fit_request` setting for both `fit` and `fit_predict`. DBSCAN and KMeans
-implement this capability. KMeans also consumes its fit request in
-`fit_transform`.
+`set_fit_request` setting for both `fit` and `fit_predict`. DBSCAN, KMeans,
+and MiniBatchKMeans implement this capability. KMeans and MiniBatchKMeans
+also consume their fit requests in `fit_transform`.
 
 ```mojo
 var scaler = StandardScaler()
@@ -1159,6 +1159,9 @@ refit labels exactly and allows absolute errors of `2e-7` and `1e-12` in
 the learned scaler means to account for rounding in the prefix transforms.
 It also compares DBSCAN labels exactly with both copy flags routed to a
 frozen scaler in Float32 and Float64.
+The same check compares routed KMeans and MiniBatchKMeans training in both
+dtypes. It checks labels exactly and allows absolute errors of `2e-6` and
+`1e-12` for centers and distances to account for floating-point rounding.
 Run the script with Python from an environment where scikit-learn is built
 from the pinned checkout, after building `test_pipeline_cluster.mojo` and
 `test_pipeline_density.mojo` into `builds/tests/pipeline/`.

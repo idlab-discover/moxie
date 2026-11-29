@@ -26,9 +26,11 @@ def round_trip[dtype: DType]() raises:
         n_init=KMeansNInit(3), reassignment_ratio=0.2,
     )
     var path = "builds/minibatch-" + String(dtype_code[dtype]()) + ".moxie"
+    _ = model.set_fit_request(sample_weight="training_weight")
     save_model[Schema](model, path)
     var restored = load_model[Schema](path)
     assert_true(not restored.__sklearn_is_fitted__())
+    assert_true(restored.get_metadata_routing().value().isa[NoneType]())
     with assert_raises():
         _ = restored.predict(x)
     assert_equal(dumps(Schema.encode(restored)), dumps(Schema.encode(model)))
@@ -43,6 +45,7 @@ def round_trip[dtype: DType]() raises:
     )
     save_model[Schema](model, path)
     restored = load_model[Schema](path)
+    assert_true(restored.get_metadata_routing().value().isa[NoneType]())
     assert_equal(dumps(Schema.encode(restored)), dumps(Schema.encode(model)))
     assert_equal(restored.params.n_clusters, 3)
     assert_equal(restored._batch_size, 3)

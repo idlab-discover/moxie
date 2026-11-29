@@ -25,6 +25,7 @@ from moxie.metadata_routing import (
     FitMetadataRequestProvider, FitScoreMetadataRequestProvider, FitWeightRouter, MetadataRequest,
     InverseTransformCopyRequestProvider, MutableTransformCopyRequestProvider,
     MutableTransformOutputCopyRequestProvider,
+    MutableTransformTableCopyRequestProvider,
     PredictCopyRequestProvider,
     SampleWeightRequest, TransformCopyRequestProvider,
 )
@@ -440,7 +441,8 @@ struct Pipeline[
       or conforms_to(E, MutableTransformOutputCopyRequestProvider)
   ),
   _LabeledProjectionCopyRoutingPipeline where conforms_to(E, LabeledTransformer) and (
-      conforms_to(E, _LabeledProjectionCopyRoutingPipeline) or (
+      conforms_to(E, _LabeledProjectionCopyRoutingPipeline)
+      or conforms_to(E, MutableTransformTableCopyRequestProvider) or (
           (conforms_to(P, TransformCopyRequestProvider) or conforms_to(P, _ProjectionCopyRoutingPipeline)
            or conforms_to(P, MutableTransformCopyRequestProvider))
           and not conforms_to(E, TransformCopyRequestProvider)
@@ -1280,15 +1282,19 @@ struct Pipeline[
         self, metadata: Dict[String, Bool], mut accepted: Set[String],
         mut requests: List[Optional[Bool]],
     ) raises -> Bool where conforms_to(Self, _LabeledProjectionCopyRoutingPipeline):
-        var unset = _resolve_projection_step[mutable_input](
+        var prefix_unset = _resolve_projection_step[mutable_input](
             self.transformer, metadata, accepted, requests,
         )
+        var final_unset = False
         comptime if conforms_to(Self.E, _LabeledProjectionCopyRoutingPipeline):
-            var nested_unset = self.estimator._resolve_labeled_projection_copy[True](
+            final_unset = self.estimator._resolve_labeled_projection_copy[True](
                 metadata, accepted, requests,
             )
-            return unset or nested_unset
-        return unset
+        elif conforms_to(Self.E, MutableTransformTableCopyRequestProvider):
+            final_unset = _resolve_copy_request(
+                self.estimator.get_transform_request(), metadata, accepted, requests,
+            )
+        return prefix_unset or final_unset
 
     def _project_table_with_copy(
         self, X: Self.Input, requests: List[Optional[Bool]], mut index: Int,
@@ -1316,6 +1322,11 @@ struct Pipeline[
         comptime if conforms_to(Self.E, _LabeledProjectionCopyRoutingPipeline):
             check_is_fitted(self.estimator)
             return self.estimator._project_mutable_table_with_copy(final_input, requests, index)
+        elif conforms_to(Self.E, MutableTransformTableCopyRequestProvider):
+            var copy = requests[index]
+            index += 1
+            if copy:
+                return self.estimator.transform_table(final_input, copy=copy)
         return self.estimator.transform_table(final_input)
 
     def fit_transform_table(

@@ -191,6 +191,11 @@ still borrows X immutably. PLSRegression, PLSCanonical, CCA and their
 and uses the same request and mutable-input semantics as `transform`.
 PLSRegression, PLSCanonical and CCA implement this capability.
 
+`MutableTransformTableCopyRequestProvider` exposes the same request through
+`transform_table(X, copy=...)` for estimators implementing `LabeledTransformer`.
+The overload borrows X mutably and returns the estimator's labeled output.
+PLSRegression, PLSCanonical and CCA implement this capability.
+
 ## Inverse transform copy requests
 
 `InverseTransformCopyRequestProvider` extends `InverseTransformer` with

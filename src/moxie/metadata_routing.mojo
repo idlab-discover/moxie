@@ -6,6 +6,7 @@ from moxie.base import (
     BaseEstimator,
     ConfigurableTransformOutput,
     InverseTransformer,
+    LabeledTransformer,
     Predictor,
     SupervisedEstimator,
     TransformerMixin,
@@ -189,6 +190,18 @@ trait MutableTransformOutputCopyRequestProvider(
         self, mut X: Self.Input, *, copy: Optional[Bool],
     ) raises -> Self.TransformOutput:
         """Return the selected output, allowing mutation when copy is false."""
+        ...
+
+
+trait MutableTransformTableCopyRequestProvider(
+    MutableTransformCopyRequestProvider, LabeledTransformer,
+):
+    """Use the same copy request for the statically labeled transform result."""
+
+    def transform_table(
+        self, mut X: Self.Input, *, copy: Optional[Bool],
+    ) raises -> Self.LabeledOutput:
+        """Return labeled output, allowing mutation when copy is false."""
         ...
 
 

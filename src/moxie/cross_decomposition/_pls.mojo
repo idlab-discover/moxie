@@ -26,6 +26,7 @@ from moxie.metadata_routing import (
     MetadataRequest,
     MetadataRequestUpdate,
     MutableTransformOutputCopyRequestProvider,
+    MutableTransformTableCopyRequestProvider,
     PredictCopyRequestProvider,
     SampleWeightRequest,
     SampleWeightUpdate,
@@ -1029,6 +1030,7 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
     LabeledTransformer,
     Movable,
     MutableTransformOutputCopyRequestProvider,
+    MutableTransformTableCopyRequestProvider,
     PLSPredictor,
     PredictCopyRequestProvider,
 ):

@@ -88,9 +88,11 @@ place for `transform` and centers X in place for `predict`. Named tables
 follow the [same overloads with table storage rules](../README.md#named-dense-inputs).
 `True` and `None` leave the inputs untouched. Omit the keyword to borrow inputs
 immutably.
-Supervised Pipeline uses `MutableTransformOutputCopyRequestProvider` to route
-the terminal estimator's request through `transform_output`, including
-nested final steps. PLSSVD's transform takes no `copy` argument in scikit-learn.
+Supervised Pipeline routes the terminal estimator's request through
+`transform_output` and `transform_table`, including nested final steps.
+The two methods use `MutableTransformOutputCopyRequestProvider` and
+`MutableTransformTableCopyRequestProvider`, respectively. PLSSVD's transform
+takes no `copy` argument in scikit-learn.
 
 ## Numerical and output behavior
 

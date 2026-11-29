@@ -115,10 +115,11 @@ def check_routed_projections(records):
             query = x.copy()
             table = reference.transform(query, inner_copy=True, pls_copy=False)
             assert table.columns.tolist() == ["plsregression0", "plsregression1"]
-            np.testing.assert_allclose(
-                records[f"RoutedPLSOutput_{x.dtype}"], table.to_numpy().ravel(),
-                rtol=tolerance, atol=tolerance,
-            )
+            for method in ("Output", "Labeled"):
+                key = f"RoutedPLS{method}_{x.dtype}"
+                np.testing.assert_allclose(
+                    records[key], table.to_numpy().ravel(), rtol=tolerance, atol=tolerance, err_msg=key,
+                )
             np.testing.assert_array_equal(query, x)
 
         x, y = fixture(np.float64, 0)
@@ -131,7 +132,7 @@ def check_routed_projections(records):
             records["RoutedPLSTable"], table.to_numpy().ravel(), rtol=1e-10, atol=1e-10,
         )
 
-    print(f"PASS pinned routed PLS projection parity with {REVISION} (seven projections)")
+    print(f"PASS pinned routed PLS projection parity with {REVISION} (nine projections)")
 
 
 def check_mutable_projection_prefix(records):
@@ -151,15 +152,15 @@ def check_mutable_projection_prefix(records):
         first = scaler().set_transform_request(copy="scaler_copy")
         reference = pipeline.make_pipeline(first, pipeline.make_pipeline(prefix, last)).fit(x, y)
         for copy in (False, True):
-            for method, terminal in (("Table", {}), ("Output", {"final_copy": not copy})):
-                query = x.copy()
-                table = reference.transform(query, scaler_copy=True, prefix_copy=copy, **terminal)
-                assert table.columns.tolist() == ["plsregression0"]
+            query = x.copy()
+            table = reference.transform(query, scaler_copy=True, prefix_copy=copy, final_copy=not copy)
+            assert table.columns.tolist() == ["plsregression0"]
+            for method in ("Table", "Output"):
                 key = f"MutablePrefix{method}_{copy}"
                 np.testing.assert_allclose(
                     records[key], table.to_numpy().ravel(), rtol=1e-10, atol=1e-10, err_msg=key,
                 )
-                np.testing.assert_array_equal(query, x)
+            np.testing.assert_array_equal(query, x)
     print(f"PASS pinned mutable PLS prefix parity with {REVISION} (four projections)")
 
 

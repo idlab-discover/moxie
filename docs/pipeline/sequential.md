@@ -712,13 +712,14 @@ set a transform request on the PLS model before freezing it and pass its
 alias to either projection method. Pass all copy keys to the outermost call.
 Distinct aliases allow different flags, and a shared key reaches every step
 that requests it. The pipeline validates all keys before applying any
-transform. `transform_output` returns the configured array or table from the
-terminal estimator and also routes the terminal copy request
-when the estimator implements `MutableTransformOutputCopyRequestProvider`.
-For example, set `pipe.estimator.set_transform_request(copy=String("pls_copy"))`
-on a pipeline ending in PLSRegression, then call
-`pipe.transform_output(X_query, metadata={"pls_copy": False})`. The final
-step may normalize the mutable intermediate in place.
+transform. To route a terminal copy request, `transform_output` uses
+`MutableTransformOutputCopyRequestProvider` and `transform_table` uses
+`MutableTransformTableCopyRequestProvider`. PLSRegression, PLSCanonical and
+CCA implement both. Set
+`pipe.estimator.set_transform_request(copy=String("pls_copy"))` on a pipeline
+ending in PLSRegression, then call either projection method with
+`metadata={"pls_copy": False}`. The final step may normalize the mutable
+intermediate in place.
 
 The [PLS composition parity check](../../tests/cross_decomposition/composition_parity.py)
 covers both copy flags in nested supervised pipelines with Float32 and Float64

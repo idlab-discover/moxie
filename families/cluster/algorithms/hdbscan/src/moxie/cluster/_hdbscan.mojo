@@ -193,7 +193,10 @@ def _weighted_centers[dtype: DType](
                 ref named_metric = metric.value()
                 if named_metric.name == "mahalanobis" and named_metric.V:
                     raise Error("ValueError: Mahalanobis medoids accept VI, not covariance V")
-                prepared = BruteFeatureMetric(data, named_metric, correlation_centered)
+                prepared = BruteFeatureMetric(
+                    data, named_metric, correlation_centered,
+                    pairwise_euclidean=metric_name != "minkowski",
+                )
                 if named_metric.name == "cosine":
                     NormalizedCosine.normalize_rows(data)
             var best = Float64("inf")
@@ -410,12 +413,14 @@ struct HDBSCAN[dtype: DType = DType.float64](Clusterer, Copyable, Movable):
                     X, min_samples, metric.value(), alpha=config.alpha,
                     algorithm=backend, leaf_size=config.leaf_size, n_jobs=n_jobs,
                     correlation_centered=config.correlation_centered,
+                    pairwise_euclidean=metric_name != "minkowski",
                 )
             else:
                 tree = dense_feature_hierarchy(
                     _row_subset(X, finite_rows), min_samples, metric.value(), alpha=config.alpha,
                     algorithm=backend, leaf_size=config.leaf_size, n_jobs=n_jobs,
                     correlation_centered=config.correlation_centered,
+                    pairwise_euclidean=metric_name != "minkowski",
                 )
 
         var flat = tree_to_labels(

@@ -28,7 +28,8 @@ time and agglomerative union-find assigns the merge IDs.
 ## Finite feature inputs
 
 The private `dense_feature_hierarchy(X, min_samples, metric, *, alpha=1,
-algorithm="auto", leaf_size=40, n_jobs=1, correlation_centered=True)` takes
+algorithm="auto", leaf_size=40, n_jobs=1, correlation_centered=True,
+pairwise_euclidean=True)` takes
 the neighbors family's typed `Metric[DType.float64]` and a finite Float32 or
 Float64 NuMojo feature matrix.
 The kernel borrows contiguous Float64 data when the metric can use it directly,
@@ -38,9 +39,10 @@ NaN and infinite feature rows raise at this kernel boundary. The [estimator](api
 
 - `brute` computes pairwise distances on demand. Both the core distances and
   pair distances use the same alpha scaling. By default the diagonal contributes
-  zero to each row's neighborhood. Cosine, weighted correlation, weighted
-  Boolean metrics, and unweighted Dice and Sokal–Sneath use the computed
-  self-distance when the effective job count exceeds one. Unweighted Dice
+  zero to each row's neighborhood. Cosine, nan-Euclidean with the default
+  missing marker, weighted correlation, weighted Boolean metrics, and
+  unweighted Dice and Sokal–Sneath use the computed self-distance when the
+  effective job count exceeds one. Unweighted Dice
   and Sokal–Sneath reuse the neighbors metric. The core-distance pass skips
   undefined pairs using the existing row scratch and raises if too few
   distances are defined. Prim uses the larger core distance for an
@@ -73,6 +75,21 @@ weighted pair distances, and elementwise NuMojo operations would allocate
 per pair. Weighted Chebyshev reuses the neighbor metric's weighted Minkowski
 distance at infinite order. See the SciPy 1.18.1
 [pairwise formulas](https://github.com/scipy/scipy/blob/e4e854eaa8f18d807cd3496028e257e36caa93cc/scipy/spatial/src/distance_metrics.h).
+
+Brute Euclidean (`"euclidean"` and `"l2"`) and nan-Euclidean with the default
+missing marker use the reference's squared norm and dot product formula.
+HDBSCAN has already excluded nonfinite rows, so every coordinate participates
+in the default nan-Euclidean distance. Brute linkage and medoid selection
+store one Float64 squared norm per row and evaluate dots on demand with
+explicit fused multiply-adds. The norms follow the two-lane reduction used
+by the locked NumPy baseline. The shared `row_squared_norms` uses a scalar
+accumulator, and NuMojo matrix multiplication rounds multiplication and
+addition separately under the cluster compiler flags. BLAS reduction order
+can vary with the NumPy build and matrix shape, which can affect near-ties
+and distances between large, nearly equal vectors.
+The estimator passes `pairwise_euclidean=False`
+for a declared Minkowski metric because canonicalizing unweighted
+`p=2` to Euclidean still selects the direct-distance SciPy path in sklearn.
 
 Weighted correlation uses Float64 products over contributing coordinates.
 With `correlation_centered=True` it first computes weighted means.
@@ -113,9 +130,9 @@ dtypes, strided input, ties, coincident samples, infinite distances, and invalid
 shape and parameters. The case list and source hashes are recorded in
 `families/cluster/builds/hdbscan-hierarchy-parity.json`.
 
-Feature parity runs the original `_hdbscan_brute` and `_hdbscan_prims`
-orchestration using the private linkage oracle and locked sklearn neighbor
-and metric extensions. The feature driver also passes the hierarchy
+Feature parity runs the original `_hdbscan_brute`, `_hdbscan_prims` and
+`pairwise_distances` from the pinned checkout with the locked sklearn
+neighbor and metric extensions. The feature driver also passes the hierarchy
 through EOM or leaf extraction and compares labels and probabilities with
 the pinned Cython tree oracle. Comparisons check exact merge children,
 merge order, and labels. Heights and probabilities use 2e-12 relative

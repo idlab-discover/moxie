@@ -39,6 +39,7 @@ def pinned_estimator():
     namespace.update(
         _hdbscan_brute=brute,
         _hdbscan_prims=prims,
+        pairwise_distances=brute.__globals__["pairwise_distances"],
         labelling_at_cut=tree.labelling_at_cut,
         tree_to_labels=tree.tree_to_labels,
     )
@@ -170,6 +171,25 @@ def main():
         (1, 2), (np.nextafter(1., np.inf), 2), (2, 1), (2, 3), (np.inf, 2),
     )
     cases = []
+    # At this offset the brute norm/dot identity and direct distances give
+    # different reachability weights. Steps of eight survive Float32 promotion.
+    offset_rows = np.random.default_rng(1).integers(0, 10, (21, 5))
+    for metric, jobs, step in itertools.product(
+        ("euclidean", "l2", "nan_euclidean"), (1, 2), (1, 8),
+    ):
+        cases.append(("large_offset_euclidean", 1e8 + step * offset_rows, {
+            "metric": metric, "algorithm": "brute", "n_jobs": jobs,
+            "min_cluster_size": 2, "min_samples": 3, "store_centers": "both",
+        }))
+    cases.append(("large_offset_minkowski", 1e8 + 8 * offset_rows, {
+        "metric": "minkowski", "metric_params": {"p": 2.0}, "algorithm": "brute",
+        "min_cluster_size": 2, "min_samples": 3, "store_centers": "both",
+    }))
+    wide_offset_rows = np.random.default_rng(1).integers(0, 10, (21, 9))
+    cases.append(("large_offset_euclidean_wide", 1e8 + 8 * wide_offset_rows, {
+        "algorithm": "brute", "min_cluster_size": 2, "min_samples": 3,
+        "store_centers": "both",
+    }))
     for method, backend, store in itertools.product(
         ("eom", "leaf"), ("auto", "brute", "kd_tree", "ball_tree"),
         (None, "centroid", "medoid", "both"),

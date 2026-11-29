@@ -18,6 +18,7 @@ transformer, which forwards the callable's output unchanged.
 import warnings
 
 import numpy as np
+import pandas as pd
 
 from harness import Driver, oracle
 
@@ -397,6 +398,61 @@ unvalidated = P.FunctionTransformer(validate=False, feature_names_out='one-to-on
 unvalidated.fit_transform(X)
 expect('names', 'unvalidated', list(unvalidated.get_feature_names_out(['x', 'y', 'z'])), 'names')
 
+# ---- labeled output ---------------------------------------------------------
+X_named = pd.DataFrame(X, columns=['a', 'b', 'c'])
+X_new = X_named * 2
+d.case('labeled', f'''var X = {d.input(X)}
+var X_new = {d.input(X_new.to_numpy())}
+var names: List[String] = ["a", "b", "c"]
+var named = ColumnTable(X, names)
+var incoming = ColumnTable(X_new, names)
+var expand = FunctionTransformer(ArrayFn[add_ones](), validate=True, feature_names_out=NamesFn[suffix_out]())
+var training = expand.fit_transform_table(named)
+var inference = expand.transform_table(incoming)
+emit("training", training.values())
+emit("inference", inference.values())
+emit_names("training_names", training.schema().names)
+emit_names("inference_names", inference.schema().names)
+var cast = FunctionTransformer(Elementwise[to_f32](), feature_names_out="one-to-one")
+var positional = cast.fit_transform_table(X)
+emit("positional", positional.values())
+emit_names("positional_names", positional.schema().names)''')
+expand = P.FunctionTransformer(
+    lambda X: np.column_stack((X, np.ones(len(X)))),
+    validate=True,
+    feature_names_out=lambda self, names: [f'{name}_out' for name in names] + ['extra'],
+).set_output(transform='pandas')
+cast = P.FunctionTransformer(
+    lambda X: X.astype(np.float32), feature_names_out='one-to-one',
+).set_output(transform='pandas')
+for name, frame in [
+    ('training', expand.fit_transform(X_named)),
+    ('inference', expand.transform(X_new)),
+    ('positional', cast.fit_transform(X)),
+]:
+    expect('labeled', name, frame.to_numpy())
+    expect('labeled', f'{name}_names', list(frame.columns), 'names')
+
+d.case('typed_labeled', f'''var Xi = {d.input(Xi)}
+var Xb = {d.input(Xb)}
+var integer = FunctionTransformer(Elementwise[double_int](), feature_names_out="one-to-one")
+var boolean = FunctionTransformer(Elementwise[negate_bool](), feature_names_out="one-to-one")
+var integers = integer.fit_transform_table(Xi)
+var booleans = boolean.fit_transform_table(Xb)
+emit_names("integer_names", integers.schema().names)
+emit_names("integer_dtypes", integers.schema().dtypes)
+emit_names("boolean_names", booleans.schema().names)
+emit_names("boolean_dtypes", booleans.schema().dtypes)
+emit_int("integer_value", Int(integers._numeric_categories[DType.int64]([1])[0].get(2).value()))
+emit_int("boolean_value", Int(booleans._numeric_categories[DType.bool]([1])[0].get(2).value()))''')
+for name, func, data in [('integer', lambda X: 2 * X, Xi), ('boolean', np.logical_not, Xb)]:
+    frame = P.FunctionTransformer(func, feature_names_out='one-to-one').set_output(
+        transform='pandas'
+    ).fit_transform(data)
+    expect('typed_labeled', f'{name}_names', list(frame.columns), 'names')
+    expect('typed_labeled', f'{name}_dtypes', list(map(str, frame.dtypes)), 'names')
+    expect('typed_labeled', f'{name}_value', int(frame.iat[2, 1]), 'int')
+
 # ---- validation errors -------------------------------------------------------
 Xn = np.array([[1.0, np.nan], [2.0, 3.0]])
 Xinf = np.array([[1.0, np.inf], [2.0, 3.0]])
@@ -426,7 +482,7 @@ for name, (code, fn) in error_cases.items():
     expect('errors', name, sk(fn)[0], 'error')
 d.case('errors', '\n'.join(body))
 
-out = d.run(imports='from moxie.preprocessing import FunctionTransformer')
+out = d.run(imports='from moxie.preprocessing import FunctionTransformer\nfrom moxie.compose import ColumnTable')
 TOLS = {'exact': dict(rtol=0.0), 'log64': dict(rtol=1e-9), 'log32': dict(rtol=2e-6)}
 for case, name, expected, kind in checks:
     got_case = out.get(case, {})

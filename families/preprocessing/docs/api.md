@@ -122,6 +122,8 @@ same steps give by hand.
   labeled output for typed categorical inputs in all supported dense dtypes.
   [TargetEncoder](api/encoders.md#targetencoder-labeled-output) exposes
   Float64 labeled output for cross-fitted training and inference.
+  [FunctionTransformer](api/function.md#labeled-output) exposes labeled
+  output using its configured names rule and the callable's output dtype.
 * A dense `Pipeline(StandardScaler(), Ridge())` supports `cross_val_score` and
   `GridSearchCV` through a `DenseSupervisedAdapter[type_of(pipe)]`. The adapter
   slices dense arrays and applies grid values through the typed pipeline

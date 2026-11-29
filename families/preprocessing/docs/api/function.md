@@ -110,6 +110,27 @@ Behavior follows sklearn:
   exist by type (see [scope](../scope.md)). `set_output` accepts only None and
   "default".
 
+## Labeled output
+
+Use `fit_transform_table(X)` for training output and `transform_table(X)` for
+inference. Configure `feature_names_out="one-to-one"` or give a names callable
+that returns one unique name per output column. The callable's output must be
+rank 2. Array fits generate input names such as `x0`; fitting a homogeneous
+Float32 or Float64 `ColumnTable` records its names. Table transforms supply their
+column names to the names rule and check them against a named fit in order.
+A stateless transformer can also use the names supplied by a table before fit.
+
+```mojo
+var transformer = FunctionTransformer(feature_names_out="one-to-one")
+var labeled = transformer.fit_transform_table(X)
+```
+
+The native methods return an owned `ColumnTable` with positional rows.
+Float32 and Float64 outputs use the table's dense matrix. Int64 and Bool
+outputs use typed columns in a table with an empty Float64 matrix block,
+preserving their values and dtypes. Pass Int64 and Bool inputs as NDArrays.
+Other callable output dtypes can still use the array-returning methods.
+
 ## Native adaptations
 
 * **Typed callables.** A function's dtypes and keyword-argument record are part
@@ -140,8 +161,7 @@ Behavior follows sklearn:
   `get_params()` record to `set_params(record)`.
 * Callables must be copyable. Capturing closures are not copyable in Mojo 1.0,
   so they cannot be stored. Use a struct that implements `ArrayFunction` with
-  fields instead. `get_metadata_routing` and pandas/polars output are
-  unsupported.
+  fields instead. See [labeled output](#labeled-output) for the native table API.
 
 ## Memory
 

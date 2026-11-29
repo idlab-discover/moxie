@@ -66,13 +66,13 @@ Use `scoring=` to supply a typed scorer of the adapter's associated scorer type.
 The [dense adapter](../../search/docs/search.md) supplies five unshuffled
 folds with classifier-aware stratification.
 
-With a dense adapter specialized on `moxie.metrics.ClassificationScorer`,
-`cross_validate` and `cross_val_score` accept a registered classification
-name directly.
+With a dense adapter specialized on `moxie.metrics.NamedScorer`,
+`cross_validate` and `cross_val_score` accept a registered scorer name
+directly.
 This example uses `List[Float64]` targets and Float64 array weights.
 
 ```mojo
-comptime Adapter = DenseSupervisedAdapter[Model, List[Float64], S=ClassificationScorer[Model]]
+comptime Adapter = DenseSupervisedAdapter[Model, List[Float64], S=NamedScorer[Model]]
 var scores = cross_val_score[Adapter](model, X, y, Adapter(), scoring="precision_macro")
 var result = cross_validate[Adapter](
     model, X, y, Adapter(), scoring="precision_macro", return_train_score=True,

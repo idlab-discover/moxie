@@ -43,6 +43,29 @@ can also produce different rounding.
 
 ## Model selection
 
+Use `get_scorer[E](name)` or `check_scoring(estimator, name)` to select
+`r2`, `explained_variance`, `neg_mean_absolute_error`,
+`neg_median_absolute_error`, `neg_mean_squared_error`,
+`neg_root_mean_squared_error`, or `neg_max_error`. These names call
+`predict`, use the metrics' default uniform aggregation, and negate losses.
+`neg_max_error` accepts one output and raises if score weights are supplied.
+The other names accept fold-local sample weights.
+
+Use `NamedScorer[E, weight_dtype]` as the scorer type on a dense CV or
+search adapter. It binds the target to the estimator's prediction type.
+Named regression scoring expects Float32, Float64 or Int64 NDArrays.
+Weight dtype defaults to Float64. Float32 score weights are widened in logical
+order before evaluation. Pass the scoring name explicitly for regression.
+The original `ClassificationScorer` type is an alias of `NamedScorer`.
+
+```mojo
+comptime Adapter = DenseSupervisedAdapter[Model, Dense, S=NamedScorer[Model]]
+var scores = cross_val_score[Adapter](
+    model, X, y, Adapter(), scoring="neg_root_mean_squared_error",
+    fit_metadata=None, score_metadata=weights.view(),
+)
+```
+
 A `TypedScorer` can pass fold-local sample weights to a metric and return
 its scalar result directly. Use a negative sign for a loss so
 model_selection can maximize the score.
@@ -82,6 +105,13 @@ mkdir -p builds/metrics
 mojo build -I builds/deps tests/metrics/regression.mojo -o builds/metrics/regression
 mojo build -I builds/deps tests/metrics/regression_scorer.mojo -o builds/metrics/regression_scorer
 "$SKLEARN_PYTHON" tests/metrics/parity.py --regression builds/metrics/regression --regression-scorer builds/metrics/regression_scorer
+```
+
+To check the named scorers, build and compare the direct, CV and search runner.
+
+```sh
+mojo build -O3 --fp-mode=contract=off -I builds/deps tests/metrics/regression_named_scorers.mojo -o builds/metrics/regression_named_scorers
+"$SKLEARN_PYTHON" tests/metrics/regression_named_scorers_parity.py builds/metrics/regression_named_scorers
 ```
 
 The comparison checks the reference source bytes, metrics, error cases,

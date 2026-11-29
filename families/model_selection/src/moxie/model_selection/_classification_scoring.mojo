@@ -1,4 +1,4 @@
-"""Typed adapters for classification metrics."""
+"""Typed adapters for named metrics and fixed classification scores."""
 from std.builtin.sort import sort
 from std.iter import downcast
 
@@ -18,6 +18,10 @@ from moxie.metrics._log_loss import d2_log_loss_score, log_loss
 from moxie.metrics._precision_recall import f1_score, jaccard_score, precision_score, recall_score
 from moxie.metrics._ranking import (
     _binary_classes, average_precision_score, roc_auc_score, top_k_accuracy_score,
+)
+from moxie.metrics._regression import (
+    explained_variance_score, max_error, mean_absolute_error, mean_squared_error,
+    median_absolute_error, r2_score, root_mean_squared_error,
 )
 from moxie.model_selection._evaluation import TypedScorer, _NamedScorer
 from numojo import Item, NDArray, Shape, array
@@ -219,7 +223,38 @@ def _score_response_metric[
     return -log_loss(y, scores, sample_weight=weights)
 
 
-struct _ClassificationScorer[
+def _regression_metrics() -> List[String]:
+    return [
+        "explained_variance", "neg_max_error", "neg_mean_absolute_error",
+        "neg_mean_squared_error", "neg_median_absolute_error",
+        "neg_root_mean_squared_error", "r2",
+    ]
+
+
+def _score_regression[dtype: DType](
+    metric: String, y: NDArray[dtype], predicted: NDArray[dtype],
+    weights: Optional[NDArray[DType.float64]],
+) raises -> Float64:
+    if metric == "explained_variance":
+        return explained_variance_score(y, predicted, sample_weight=weights)
+    if metric == "neg_max_error":
+        if weights:
+            raise Error("TypeError: scorer 'neg_max_error' does not accept sample_weight")
+        return -max_error(y, predicted)
+    if metric == "neg_mean_absolute_error":
+        return -mean_absolute_error(y, predicted, sample_weight=weights)
+    if metric == "neg_mean_squared_error":
+        return -mean_squared_error(y, predicted, sample_weight=weights)
+    if metric == "neg_median_absolute_error":
+        return -median_absolute_error(y, predicted, sample_weight=weights)
+    if metric == "neg_root_mean_squared_error":
+        return -root_mean_squared_error(y, predicted, sample_weight=weights)
+    if metric == "r2":
+        return r2_score(y, predicted, sample_weight=weights)
+    raise Error(t"ValueError: unknown regression scorer '{metric}'")
+
+
+struct _MetricScorer[
     fixed_metric: StaticString,
     E: Predictor & Deinitable,
     XType: Movable & Deinitable,
@@ -334,6 +369,15 @@ struct _ClassificationScorer[
                 return self._score_metric["precision"](y, predicted, weights)
             if self._metric == "recall":
                 return self._score_metric["recall"](y, predicted, weights)
+            if self._metric in _regression_metrics():
+                comptime for i in range(3):
+                    comptime dtype = DType.float32 if i == 0 else DType.float64 if i == 1 else DType.int64
+                    comptime if Self.Target == NDArray[dtype]:
+                        return _score_regression(
+                            self._metric, rebind[NDArray[dtype]](y),
+                            rebind[NDArray[dtype]](predicted), weights,
+                        )
+                raise Error("ValueError: expected Float32, Float64 or Int64 dense regression targets")
             if weights:
                 raise Error(t"TypeError: scorer '{self._metric}' does not accept sample_weight")
             return _score_partition(y, predicted, self._metric)
@@ -472,25 +516,25 @@ struct _ClassificationScorer[
 comptime Accuracy[
     E: Predictor & Deinitable, X: Movable & Deinitable, Y: Movable & Deinitable,
     weight_dtype: DType = DType.float64,
-] = _ClassificationScorer["accuracy", E, X, Y, weight_dtype]
+] = _MetricScorer["accuracy", E, X, Y, weight_dtype]
 
 
 comptime PrecisionMacro[
     E: Predictor & Deinitable, X: Movable & Deinitable, Y: Movable & Deinitable,
     weight_dtype: DType = DType.float64,
-] = _ClassificationScorer["precision", E, X, Y, weight_dtype]
+] = _MetricScorer["precision", E, X, Y, weight_dtype]
 
 
 comptime RecallMacro[
     E: Predictor & Deinitable, X: Movable & Deinitable, Y: Movable & Deinitable,
     weight_dtype: DType = DType.float64,
-] = _ClassificationScorer["recall", E, X, Y, weight_dtype]
+] = _MetricScorer["recall", E, X, Y, weight_dtype]
 
 
 comptime F1Macro[
     E: Predictor & Deinitable, X: Movable & Deinitable, Y: Movable & Deinitable,
     weight_dtype: DType = DType.float64,
-] = _ClassificationScorer["f1", E, X, Y, weight_dtype]
+] = _MetricScorer["f1", E, X, Y, weight_dtype]
 
 
 def _averaged_metrics() -> List[String]:
@@ -524,7 +568,7 @@ def _prefers_decision(metric: String) -> Bool:
 
 
 def _lookup(name: String) raises -> Tuple[String, String]:
-    if name in _unaveraged_metrics():
+    if name in _unaveraged_metrics() or name in _regression_metrics():
         return (name.copy(), "")
     var parts = name.split("_")
     if len(parts) == 1 and String(parts[0]) in _averaged_metrics():
@@ -537,24 +581,32 @@ def _lookup(name: String) raises -> Tuple[String, String]:
     raise Error(t"ValueError: unknown scorer '{name}'. See get_scorer_names().")
 
 
-comptime ClassificationScorer[E: Predictor & Deinitable, weight_dtype: DType = DType.float64] = (
-    _ClassificationScorer[
+comptime NamedScorer[E: Predictor & Deinitable, weight_dtype: DType = DType.float64] = (
+    _MetricScorer[
         "", E, downcast[E.Input, Movable & Deinitable],
         downcast[E.Prediction, Movable & Deinitable], weight_dtype, runtime_name=True,
     ]
 )
 
 
+# Keep the original type name usable by existing CV adapters.
+comptime ClassificationScorer[
+    E: Predictor & Deinitable, weight_dtype: DType = DType.float64,
+] = NamedScorer[E, weight_dtype]
+
+
 def get_scorer[E: Predictor & Deinitable, weight_dtype: DType = DType.float64](
     name: String,
-) raises -> ClassificationScorer[E, weight_dtype]:
-    """Look up a named scorer for labels, dense decisions or probabilities."""
-    return ClassificationScorer[E, weight_dtype](name)
+) raises -> NamedScorer[E, weight_dtype]:
+    """Look up a named scorer for predictions, decisions or probabilities."""
+    return NamedScorer[E, weight_dtype](name)
 
 
 def get_scorer_names() -> List[String]:
     """Return the supported dense scorer names in alphabetical order."""
     var names = _unaveraged_metrics()
+    for metric in _regression_metrics():
+        names.append(metric.copy())
     var suffixes = _average_suffixes()
     for metric in _averaged_metrics():
         names.append(metric.copy())

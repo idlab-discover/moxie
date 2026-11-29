@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 import numpy as np
 from sklearn.base import RegressorMixin
-from sklearn.exceptions import UndefinedMetricWarning
+from sklearn.exceptions import NotFittedError, UndefinedMetricWarning
 
 from parity import REFERENCE, load_reference, verify_reference
 
@@ -42,7 +42,24 @@ def main(runner):
     y = 4 * X[:, 0]
     constant_query = np.zeros_like(X)
     large_target = np.array([1e200, -1.0, 1.0])
+    invalid_target = np.array([np.nan, 0.0, 4.0])
+    short_target = np.array([np.nan, 0.0])
+    two_outputs = np.zeros((3, 2))
     cases = [
+        ("invalid_target", X, invalid_target, None),
+        ("short_target", X, short_target, None),
+        ("short_weights", X, invalid_target, short_target.reshape(2, 1)),
+        ("both_short", X, short_target, short_target.reshape(2, 1)),
+        ("column_weights", X, y, y.reshape(3, 1)),
+        ("nonfinite_column_weights", X, y, invalid_target.reshape(3, 1)),
+        ("rank_three_weights", X, y, y.reshape(3, 1, 1)),
+        ("rank_three_target", X, y.reshape(3, 1, 1), None),
+        ("empty_target_features", X, np.empty((3, 0)), None),
+        ("empty_weight_features", X, y, np.empty((3, 0))),
+        ("scalar_target", X, np.array(0.0), None),
+        ("scalar_weights", X, y, np.array(0.0)),
+        ("wrong_outputs", X, two_outputs, None),
+        ("wrong_outputs_zero_weights", X, two_outputs, [0.0] * 3),
         ("all_zero", X, y, [0.0, -0.0, 0.0]),
         ("cancelling", X, y, [-1.0, 0.0, 1.0]),
         ("signed", X, y + [1.0, -1.0, 0.0], [-1.0, 2.0, 1.0]),
@@ -58,20 +75,34 @@ def main(runner):
     with (
         patch("sklearn.metrics.r2_score", metrics.r2_score),
         patch.object(metrics, "check_array", validation.check_array),
+        patch.object(metrics, "check_consistent_length", validation.check_consistent_length),
         patch.object(metrics, "_check_sample_weight", validation._check_sample_weight),
         np.errstate(over="ignore", under="ignore", invalid="ignore"),
         warnings.catch_warnings(),
     ):
         warnings.simplefilter("ignore", UndefinedMetricWarning)
         for name in ("PLSRegression", "PLSCanonical", "CCA"):
-            model = getattr(estimators, name)(n_components=1).fit(X, y)
+            model = getattr(estimators, name)(n_components=1)
+            try:
+                model.score(X, invalid_target)
+            except NotFittedError as error:
+                actual = records.pop((name, "unfitted_invalid_target"))
+                assert actual == f"NotFittedError: {error}", (name, actual)
+            else:
+                raise AssertionError(f"{name}.score unexpectedly succeeded before fit")
+            model.fit(X, y)
             assert model.score.__func__ is RegressorMixin.score
             for case, features, target, weights in cases:
                 actual = records.pop((name, case))
                 try:
                     expected = model.score(features, target, sample_weight=weights)
-                except (ValueError, ZeroDivisionError) as error:
-                    assert actual == f"{type(error).__name__}: {error}", (name, case, actual)
+                except (TypeError, ValueError, ZeroDivisionError) as error:
+                    expected_error = f"{type(error).__name__}: {error}"
+                    if case in {"scalar_target", "scalar_weights"}:
+                        prefix, suffix = expected_error.split(", got scalar ", 1)
+                        assert suffix.endswith("instead.")
+                        expected_error = prefix + "."
+                    assert actual == expected_error, (name, case, actual)
                 else:
                     np.testing.assert_allclose(float(actual), expected, rtol=1e-12, atol=1e-12)
     assert not records, records

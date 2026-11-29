@@ -42,6 +42,9 @@ Learned arrays `eigenvalues_`, `eigenvectors_`, `X_fit_`, and (when inverse fitt
 is enabled) `X_transformed_fit_` and `dual_coef_` are Optional owned NuMojo arrays.
 `gamma_` and `n_features_in_` record training metadata. Fit replaces state only
 on success; clone retains constructor configuration and has no learned buffers.
+Use `model.copy()` for an independent fitted snapshot, including the training
+matrix and any learned inverse map. KernelPCA can be used directly as a typed
+pipeline step.
 Strided inputs are accepted and copied. Inputs and prior fitted snapshots are
 not mutated. Typed parameter records and named set_params updates are supported.
 

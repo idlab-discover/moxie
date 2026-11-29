@@ -37,7 +37,10 @@ struct KernelPCAParams(Copyable, Movable):
     var copy_X: Bool
     var n_jobs: Optional[Int]
 
-struct KernelPCA[dtype: DType = DType.float64](InvertibleDecomposition, UnsupervisedEstimator, FeatureNamesOut, InputFeatureCount):
+struct KernelPCA[dtype: DType = DType.float64](
+    InvertibleDecomposition, UnsupervisedEstimator, FeatureNamesOut,
+    InputFeatureCount, Copyable,
+):
     """Centered kernel eigenspace; optional learned kernel pre-image map."""
     comptime Params = KernelPCAParams
     comptime Input = NDArray[Self.dtype]

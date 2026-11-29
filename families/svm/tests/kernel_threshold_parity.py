@@ -1,0 +1,62 @@
+"""Compare native fixed thresholds for SVC and NuSVC with pinned sklearn."""
+
+import ast
+from pathlib import Path
+import subprocess
+
+import numpy as np
+from sklearn.model_selection import FixedThresholdClassifier, _classification_threshold
+from sklearn.svm import NuSVC, SVC, _base, _classes
+
+ROOT = Path(__file__).resolve().parents[1]
+REFERENCE = ROOT.parents[2] / "scikit-learn"
+REVISION = "4358542a1bd39af2e7e1cbace8b9fed067473c5b"
+
+
+def main():
+    assert subprocess.check_output(
+        ["git", "-C", REFERENCE, "rev-parse", "HEAD"], text=True
+    ).strip() == REVISION
+    for module in (_classification_threshold, _base, _classes):
+        source = Path(*module.__name__.split(".")).with_suffix(".py")
+        expected = subprocess.check_output(["git", "-C", REFERENCE, "show", f"{REVISION}:{source}"])
+        assert Path(module.__file__).read_bytes() == expected, module.__file__
+
+    X = np.array([-4, -3, -2, -0.25, 0.25, 2, 3, 4]).reshape(-1, 1)
+    query = np.array([-3, -1, 0, 1, 3]).reshape(-1, 1)
+    y = np.repeat([-3, 7], 4)
+    truth = np.array([-3, -3, -3, 7, 7])
+    weights = np.array([1, 3, 2, 5, 1])
+    names = {"svc", "nu-svc"}
+    output = subprocess.check_output([ROOT / "builds/test_kernel_threshold"], text=True)
+    actual = {}
+    for line in output.splitlines():
+        key, _, value = line.partition(" ")
+        if any(key.startswith(name + "-") for name in names):
+            actual[key] = ast.literal_eval(value)
+
+    cases = [
+        ("svc", FixedThresholdClassifier(
+            SVC(kernel="linear", tol=1e-9), threshold=0.6,
+            pos_label=-3, response_method="decision_function",
+        ), y.astype(np.float64)),
+        ("nu-svc", FixedThresholdClassifier(
+            NuSVC(kernel="linear", nu=0.5, probability=True, random_state=23, tol=1e-9),
+            threshold=0.8,
+        ), y),
+    ]
+    for name, model, labels in cases:
+        model.fit(X, labels)
+        prediction = model.predict(query)
+        assert np.any(prediction != model.estimator_.predict(query)), name
+        np.testing.assert_array_equal(actual[f"{name}-classes"], model.classes_)
+        np.testing.assert_array_equal(actual[f"{name}-labels"], prediction)
+        np.testing.assert_allclose(
+            actual[f"{name}-score"], model.score(query, truth, sample_weight=weights),
+            rtol=0, atol=1e-15,
+        )
+    print("PASS pinned sklearn fixed-threshold parity for SVC and NuSVC")
+
+
+if __name__ == "__main__":
+    main()

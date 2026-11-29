@@ -1,6 +1,8 @@
 # Adapted from scikit-learn; authors: scikit-learn developers.
 # SPDX-License-Identifier: BSD-3-Clause
-"""Fixed binary thresholds for native dense classifiers."""
+"""Binary threshold predictions and cross-validation curve reduction."""
+
+from std.math import abs, inf, isfinite, isnan
 
 from moxie._feature_metadata import InputFeatureCount
 from moxie._labels import StringTarget, type_of_target
@@ -10,7 +12,99 @@ from moxie.base import (
 )
 from moxie.metrics._classification import accuracy_score
 from moxie.utils.validation import check_is_fitted
-from numojo import Item, NDArray, Shape, array
+from numojo import Item, NDArray, Shape, array, linspace, zeros
+
+
+def _threshold_grid[dtype: DType](
+    lower: Scalar[dtype], upper: Scalar[dtype], count: Int,
+) raises -> NDArray[dtype] where dtype.is_floating_point():
+    """Generate a response-dtype grid with both endpoints represented exactly."""
+    if count < 1:
+        raise Error("ValueError: thresholds must be positive")
+    if not isfinite(lower) or not isfinite(upper) or lower > upper:
+        raise Error("ValueError: invalid threshold bounds")
+    if count == 1:
+        return array[dtype]([lower], [1])
+    if not isfinite(upper - lower):
+        raise Error("ValueError: threshold range is too wide for the response dtype")
+    var thresholds = linspace[dtype](lower, upper, count)
+    thresholds[Item(count - 1)] = upper
+    return thresholds^
+
+
+@fieldwise_init
+struct _ThresholdCurve[dtype: DType](Movable):
+    var thresholds: NDArray[Self.dtype]
+    var scores: NDArray[DType.float64]
+
+
+@fieldwise_init
+struct _ThresholdSelection[dtype: DType](Movable):
+    var curve: _ThresholdCurve[Self.dtype]
+    var best_index: Int
+
+
+def _select_threshold[dtype: DType](
+    folds: List[_ThresholdCurve[dtype]], count: Int,
+) raises -> _ThresholdSelection[dtype] where dtype.is_floating_point():
+    """Interpolate onto one grid and select the first maximum of the fold means."""
+    if len(folds) == 0:
+        raise Error("ValueError: threshold tuning requires at least one fold")
+    var lower = inf[dtype]()
+    var upper = -inf[dtype]()
+    for fold in range(len(folds)):
+        ref curve = folds[fold]
+        ref knots = curve.thresholds
+        if knots.ndim != 1 or knots.size == 0 or curve.scores.shape != knots.shape:
+            raise Error("ValueError: threshold fold requires aligned nonempty vectors")
+        var first = knots[Item(0)]
+        var last = knots[Item(knots.size - 1)]
+        for index in range(knots.size):
+            var knot = knots[Item(index)]
+            if not isfinite(knot) or (index > 0 and knot < knots[Item(index - 1)]):
+                raise Error("ValueError: fold thresholds must be finite and ascending")
+        if abs(Float64(first) - Float64(last)) <= 1e-8 + 1e-5 * abs(Float64(last)):
+            raise Error("ValueError: the estimator makes constant predictions on a fold")
+        lower = min(lower, first)
+        upper = max(upper, last)
+
+    var thresholds = _threshold_grid(lower, upper, count)
+    var means = zeros[DType.float64](Shape(count))
+    for fold in range(len(folds)):
+        ref curve = folds[fold]
+        ref knots = curve.thresholds
+        ref scores = curve.scores
+        var right = 0
+        for point in range(count):
+            var threshold = thresholds[Item(point)]
+            # Both grids ascend. Advance once through the knots, retaining
+            # the last score at repeated knots as NumPy interpolation does.
+            while right < knots.size and knots[Item(right)] <= threshold:
+                right += 1
+            var closest = max(0, right - 1)
+            var score = scores[Item(closest)]
+            if right > 0 and right < knots.size and threshold != knots[Item(closest)]:
+                var left_knot = Float64(knots[Item(closest)])
+                var right_knot = Float64(knots[Item(right)])
+                var right_score = scores[Item(right)]
+                var slope = (right_score - score) / (right_knot - left_knot)
+                var interpolated = slope * (Float64(threshold) - left_knot) + score
+                # The opposite endpoint can preserve a signed infinite score.
+                if isnan(interpolated):
+                    interpolated = slope * (Float64(threshold) - right_knot) + right_score
+                    if isnan(interpolated) and score == right_score:
+                        interpolated = score
+                score = interpolated
+            means[Item(point)] = means[Item(point)] + score
+
+    var best = 0
+    for point in range(count):
+        var current = means[Item(point)] / Float64(len(folds))
+        means[Item(point)] = current
+        var incumbent = means[Item(best)]
+        if not isnan(incumbent) and (isnan(current) or current > incumbent):
+            best = point
+    return _ThresholdSelection(_ThresholdCurve(thresholds^, means^), best)
 
 
 comptime _NumericLabelDType[E: ClassifierClasses] = (

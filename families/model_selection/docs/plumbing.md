@@ -124,6 +124,14 @@ input data. Failed or repeated fits must not expose stale learned results.
 Halving extends results with iteration/resource columns; thresholds preserve
 binary class order, response method and positive-label semantics.
 
+The private automatic threshold reducer accepts aligned one-dimensional
+fold curves. Each curve stores thresholds in the response dtype and scores
+in Float64. The reducer builds a common grid over the fold extrema, linearly
+interpolates each fold with endpoint clamping, and selects the first maximum
+of the unweighted fold means. Curve producers supply ascending thresholds.
+The reducer reports fold ranges that are effectively constant using
+scikit-learn's endpoint comparison.
+
 Ordinary CV and curves clone before each independent fit. The reference
 permutation-test lifecycle instead clones once per original/permuted target and
 refits that instance across its folds, including observable warm-start behavior.

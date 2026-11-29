@@ -7,9 +7,10 @@ keeps O(features) state and never materializes masks, casts or residual
 tables. Affine application uses `_dense_transforms`. See docs/api/scalers.md.
 """
 from moxie._feature_metadata import FeatureNamesOut as NativeFeatureNamesOut, InputFeatureCount
-from moxie.base import WeightedFitTransformer
 from std.math import sqrt, log, isnan, abs, inf, nan
 from numojo import NDArray, Shape, NDArrayStrides
+from moxie.base import LabeledTransformer, WeightedFitTransformer
+from moxie.compose._table import ColumnTable
 from moxie.metadata_routing import (
     FitMetadataRequestProvider,
     PartialFitMetadataRequestProvider,
@@ -194,6 +195,7 @@ struct StandardScaler[dtype: DType = DType.float64](
     InputFeatureCount,
     FitMetadataRequestProvider,
     PartialFitMetadataRequestProvider,
+    LabeledTransformer,
     WeightedFitTransformer,
 ):
     """Standardize features by removing the mean and scaling to unit variance.
@@ -205,6 +207,7 @@ struct StandardScaler[dtype: DType = DType.float64](
     comptime Input = NDArray[Self.dtype]
     comptime Target = NDArray[Self.dtype]
     comptime Transformed = NDArray[Self.dtype]
+    comptime LabeledOutput = ColumnTable[Self.dtype]
     comptime FitTransformWeight = NDArray[Self.dtype]
     var copy_input: Bool
     var with_mean: Bool
@@ -463,6 +466,13 @@ struct StandardScaler[dtype: DType = DType.float64](
         self.feature_names_in_ = feature_names.copy()
         return self
 
+    def fit[origin: MutOrigin](
+        ref[origin] self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+    ) raises -> ref[self] Self:
+        """Fit a dense numeric table and record its column names."""
+        _ = self.fit_named(X.values(), X.schema().names, y)
+        return self
+
     def partial_fit[
         origin: MutOrigin,
         x_origin: ImmOrigin,
@@ -535,6 +545,29 @@ struct StandardScaler[dtype: DType = DType.float64](
     def transform(self, X: Self.Input, copy: Optional[Bool]) raises -> Self.Transformed:
         """`copy` is accepted for API parity; borrowed input is never modified."""
         return self.transform(X)
+
+    def transform_table(self, X: Self.Input) raises -> Self.LabeledOutput:
+        """Return scaled values with the fitted or generated feature names."""
+        return Self.LabeledOutput(self.transform(X), self.get_feature_names_out())
+
+    def transform_table(self, X: Self.LabeledOutput) raises -> Self.LabeledOutput:
+        """Check fitted feature names before scaling a dense numeric table."""
+        check_fitted(self.__sklearn_is_fitted__(), "StandardScaler")
+        if self.feature_names_in_ and X.schema().names != self.feature_names_in_.value():
+            raise Error("ValueError: feature names must match feature_names_in_ in order")
+        return self.transform_table(X.values())
+
+    def fit_transform_table(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> Self.LabeledOutput:
+        _ = self.fit(X, y)
+        return self.transform_table(X)
+
+    def fit_transform_table(
+        mut self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+    ) raises -> Self.LabeledOutput:
+        _ = self.fit(X, y)
+        return self.transform_table(X.values())
 
     def transform_inplace(self, mut X: Self.Input) raises:
         self._check(X)

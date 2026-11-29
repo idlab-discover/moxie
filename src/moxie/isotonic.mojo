@@ -582,8 +582,14 @@ struct IsotonicRegression[dtype: DType = DType.float64](
     def __sklearn_is_fitted__(self) -> Bool:
         return self._fitted
 
-    def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Self.Vector, ref[y_origin] y: Self.Vector) raises -> ref[self] Self:
-        self._fit(X, y, None)
+    def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
+        ref[origin] self,
+        ref[x_origin] X: Self.Vector,
+        ref[y_origin] y: Self.Vector,
+        *,
+        sample_weight: Optional[Self.Vector] = None,
+    ) raises -> ref[self] Self:
+        self._fit(X, y, sample_weight)
         return self
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin, weight_origin: ImmOrigin](
@@ -605,6 +611,15 @@ struct IsotonicRegression[dtype: DType = DType.float64](
     ) raises -> ref[self] Self:
         self._fit(_column(X), y, sample_weight)
         return self
+
+    def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin, weight_origin: ImmOrigin](
+        ref[origin] self,
+        ref[x_origin] X: List[Self.Vector],
+        ref[y_origin] y: Self.Vector,
+        *,
+        ref[weight_origin] sample_weight: Self.Vector,
+    ) raises -> ref[self] Self:
+        return self.fit(_column(X), y, sample_weight=sample_weight)
 
     def _fit(
         mut self,
@@ -769,7 +784,19 @@ struct IsotonicRegression[dtype: DType = DType.float64](
     ) raises -> Self.Vector:
         if not y:
             raise Error("ValueError: IsotonicRegression requires y")
-        _ = self.fit(X, y.value())
+        return self.fit_transform(X, y.value())
+
+    def fit_transform(mut self, X: Self.Vector, y: Self.Vector) raises -> Self.Vector:
+        return self.fit_transform(X, y, sample_weight=None)
+
+    def fit_transform(
+        mut self,
+        X: Self.Vector,
+        y: Self.Vector,
+        *,
+        sample_weight: Optional[Self.Vector],
+    ) raises -> Self.Vector:
+        _ = self.fit(X, y, sample_weight=sample_weight)
         return self.transform(X)
 
     def fit_transform(
@@ -789,7 +816,17 @@ struct IsotonicRegression[dtype: DType = DType.float64](
         *,
         sample_weight: Optional[Self.Vector] = None,
     ) raises -> Self.Vector:
-        self._fit(_column(X), y, sample_weight)
+        _ = self.fit(X, y, sample_weight=sample_weight)
+        return self.transform(X)
+
+    def fit_transform(
+        mut self,
+        X: List[Self.Vector],
+        y: Self.Vector,
+        *,
+        sample_weight: Self.Vector,
+    ) raises -> Self.Vector:
+        _ = self.fit(X, y, sample_weight=sample_weight)
         return self.transform(X)
 
     def score(

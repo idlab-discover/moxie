@@ -892,9 +892,11 @@ def run_cases[dtype: DType]() raises:
             var y = vector[dtype](String(fields[2]))
             var target = array(y, [len(y)])
             var weights: Optional[NDArray[dtype]] = None
+            var list_weights: Optional[List[Scalar[dtype]]] = None
             if String(fields[3]) != "-":
                 var values = vector[dtype](String(fields[3]))
                 weights = array(values, [len(values)])
+                list_weights = values^
             var model = IsotonicRegression[dtype]()
             var expected = vector[dtype](String(fields[4]))
             var fitted = model.fit_transform(X, target, sample_weight=weights)
@@ -902,6 +904,21 @@ def run_cases[dtype: DType]() raises:
             compare(fitted.tolist(), expected, context + " fit_transform")
             var predicted = model.fit(X, target, sample_weight=weights).predict(X)
             compare(predicted.tolist(), expected, context + " fit")
+            var rows = column_list(x)
+            compare(model.fit(x, y, sample_weight=list_weights).predict(x),
+                    expected, context + " List fit")
+            compare(model.fit(rows, y, sample_weight=list_weights).predict(rows),
+                    expected, context + " column List fit")
+            compare(model.fit_transform(x, y, sample_weight=list_weights),
+                    expected, context + " List fit_transform")
+            compare(model.fit_transform(rows, y, sample_weight=list_weights),
+                    expected, context + " column List fit_transform")
+            if list_weights:
+                ref borrowed = list_weights.value()
+                compare(model.fit(rows, y, sample_weight=borrowed).predict(rows),
+                        expected, context + " borrowed column List fit")
+                compare(model.fit_transform(rows, y, sample_weight=borrowed),
+                        expected, context + " borrowed column List fit_transform")
         elif kind == "labeled_output":
             var x = vector[dtype](String(fields[1]))
             var y = vector[dtype](String(fields[2]))

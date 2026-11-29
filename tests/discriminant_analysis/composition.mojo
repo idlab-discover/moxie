@@ -325,13 +325,18 @@ def scaled_lda_projection[dtype: DType](emit: Bool) raises:
         _ = pipe.transform_table(query, metadata={"copy": True})
     _ = pipe.transformer.set_transform_request(copy=True)
     same(pipe.transform(query, metadata={"copy": False}), project(pipe, query))
+    var dense_output = pipe.transform_output(query, metadata={"copy": False})
+    same(dense_output[NDArray[dtype]], project(pipe, query))
     _ = pipe.transformer.set_transform_request(copy=String("scaler_copy"))
     with assert_raises(contains="unexpected metadata"):
         _ = pipe.transform(query, metadata={"copy": True})
     with assert_raises(contains="unexpected metadata"):
         _ = pipe.transform_table(query, metadata={"scaler_copy": True, "extra": False})
-    var validation = pipe.transform_table(query, metadata={"scaler_copy": False})
+    _ = pipe.set_output(transform="table")
+    var table_output = pipe.transform_output(query, metadata={"scaler_copy": False})
+    ref validation = table_output[ColumnTable[dtype]]
     same(query, original_query)
+    same(validation.values(), pipe.transform_table(query, metadata={"scaler_copy": False}).values())
     var default_table = pipe.transform_table(query, metadata=Dict[String, Bool]())
     same(validation.values(), default_table.values())
     ref transformed = training.values()
@@ -492,15 +497,28 @@ def nested_copy_projection[dtype: DType](emit: Bool) raises:
         StandardScaler[dtype](), StandardScaler[dtype](),
         LinearDiscriminantAnalysis[dtype](n_components=2),
     )
+    with assert_raises(contains="NotFittedError"):
+        _ = pipe.transform_output(query, metadata={"copy": False})
     _ = pipe.fit(x, labels(45))
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = pipe.transform_output(query, metadata={"copy": False})
     _ = pipe.transformer.set_transform_request(copy=String("outer_copy"))
     _ = pipe.estimator.transformer.set_transform_request(copy=String("inner_copy"))
     var wrong_width = blobs[dtype](7, 3, offset=45)
     with assert_raises(contains="TypeError: Pipeline.transform_table"):
         _ = pipe.transform_table(wrong_width, metadata={"inner_copy": False, "unknown": True})
+    with assert_raises(contains="TypeError: Pipeline.transform_output"):
+        _ = pipe.transform_output(wrong_width, metadata={"inner_copy": False, "unknown": True})
     var copy_metadata = {"outer_copy": True, "inner_copy": False}
     var projected = pipe.transform(query, metadata=copy_metadata)
-    var table = pipe.transform_table(query, metadata=copy_metadata)
+    var dense_output = pipe.transform_output(query, metadata=copy_metadata)
+    same(dense_output[NDArray[dtype]], projected)
+    _ = pipe.set_output(transform="table")
+    var table_output = pipe.transform_output(query, metadata=copy_metadata)
+    ref table = table_output[ColumnTable[dtype]]
+    var default_output = pipe.transform_output(query, metadata=Dict[String, Bool]())
+    same(default_output[ColumnTable[dtype]].values(), projected)
+    same(pipe.transform_table(query, metadata=copy_metadata).values(), projected)
     assert_equal(table.values().shape[0], 7)
     assert_equal(table.values().shape[1], 2)
     same(table.values(), projected)
@@ -511,8 +529,16 @@ def nested_copy_projection[dtype: DType](emit: Bool) raises:
     _ = nested_prefix.transformer.transformer.set_transform_request(copy="outer_copy")
     _ = nested_prefix.transformer.estimator.set_transform_request(copy="inner_copy")
     same(nested_prefix.transform(query, metadata=copy_metadata), projected)
+    _ = nested_prefix.set_output(transform="table")
+    var prefix_output = nested_prefix.transform_output(query, metadata=copy_metadata)
+    same(prefix_output[ColumnTable[dtype]].values(), projected)
+    assert_equal(prefix_output[ColumnTable[dtype]].schema().names, table.schema().names)
     assert_equal(table.schema().names, pipe.get_feature_names_out())
     assert_equal(table.schema().dtypes, [String(dtype), String(dtype)])
+    _ = pipe.transformer.set_transform_request(copy=True)
+    _ = pipe.estimator.transformer.set_transform_request(copy=True)
+    var shared_output = pipe.transform_output(query, metadata={"copy": False})
+    same(shared_output[ColumnTable[dtype]].values(), projected)
     same(query, before)
     if emit:
         var train = pipe.transform_table(x)

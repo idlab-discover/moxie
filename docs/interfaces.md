@@ -191,6 +191,14 @@ can also implement `UnsupervisedFitWeightRouter`. When it is the terminal
 step, `TransformerPipeline.fit` forwards the validated dictionary to
 `fit_with_routed_weights`. IterativeImputer implements this capability.
 
+A training transformer that supports both native labeled and runtime-selected
+outputs can expose `FitTransformProjectionWeightRouter`. Its projection
+methods accept the same parent-validated weights as
+`fit_transform_with_routed_weights` and wrap the result of that training call.
+TransformerPipeline uses this capability for its terminal projection, including
+inside nested pipelines. IterativeImputer implements it so posterior sampling
+advances once for the training result.
+
 ## Transform copy requests
 
 `TransformCopyRequestProvider` extends `TransformerMixin` with an owned

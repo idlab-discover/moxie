@@ -20,6 +20,7 @@ from moxie.compose._table import ColumnTable
 from moxie.metadata_routing import (
     FitMetadataRequestProvider,
     FitScoreMetadataRequestProvider,
+    FitTransformProjectionWeightRouter,
     FitWeightRouter,
     SampleWeightRequest,
     UnsupervisedFitWeightRouter,
@@ -271,19 +272,25 @@ comptime _RegressorFitWeight[R: IterativeRegressor] = (
 )
 
 
+comptime _RoutesRegressorFitWeight[R: IterativeRegressor] = (
+    conforms_to(_RegressorFitWeight[R], Copyable & Deinitable)
+    and (conforms_to(R, FitWeightRouter) or (
+        conforms_to(R, WeightedSupervisedEstimator) and (
+            conforms_to(R, FitMetadataRequestProvider)
+            or conforms_to(R, FitScoreMetadataRequestProvider)
+        )
+    ))
+)
+
+
 struct IterativeImputer[
     dtype: DType = DType.float64,
     R: IterativeRegressor = BayesianRidge[dtype],
 ](
     Imputer, FeatureNamesOut, LabeledTransformer, ConfigurableTransformOutput,
     Copyable, Movable,
-    UnsupervisedFitWeightRouter where conforms_to(_RegressorFitWeight[R], Copyable & Deinitable)
-        and (conforms_to(R, FitWeightRouter) or (
-            conforms_to(R, WeightedSupervisedEstimator) and (
-                conforms_to(R, FitMetadataRequestProvider)
-                or conforms_to(R, FitScoreMetadataRequestProvider)
-            )
-        )),
+    UnsupervisedFitWeightRouter where _RoutesRegressorFitWeight[R],
+    FitTransformProjectionWeightRouter where _RoutesRegressorFitWeight[R],
 ):
     """Impute missing cells from regressions on the other features."""
 
@@ -756,6 +763,18 @@ struct IterativeImputer[
             )
         else:
             comptime assert False, "IterativeImputer requires copyable sample weights"
+
+    def fit_transform_output_with_routed_weights[W: Copyable & Deinitable](
+        mut self, X: Self.Input, y: Optional[Self.Target], metadata: Dict[String, W],
+    ) raises -> Self.TransformOutput:
+        var values = self.fit_transform_with_routed_weights(X, y, metadata)
+        return self._selected_output(values^)
+
+    def fit_transform_table_with_routed_weights[W: Copyable & Deinitable](
+        mut self, X: Self.Input, y: Optional[Self.Target], metadata: Dict[String, W],
+    ) raises -> Self.LabeledOutput:
+        var values = self.fit_transform_with_routed_weights(X, y, metadata)
+        return ColumnTable(values, self.get_feature_names_out())
 
     def _fit_transform_routed(
         mut self, X: Self.Input, names: Optional[List[String]],

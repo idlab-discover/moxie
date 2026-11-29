@@ -923,8 +923,12 @@ transformer implementing `UnsupervisedFitWeightRouter`, such as IterativeImputer
 with a routing-capable regressor, can receive multiple requested aliases in
 the same call. This also works when the terminal transformer is inside a
 nested TransformerPipeline.
-The labeled and selected training methods can also use weighted terminal
-`fit`, followed by the corresponding projection method.
+The labeled and selected training methods route the same aliases to a terminal
+IterativeImputer through `FitTransformProjectionWeightRouter`. Both return the
+weighted training result, including when the imputer samples from a posterior.
+`fit_transform_table` returns an owned native table. `fit_transform_output`
+uses the configured output mode. Steps that only support weighted terminal fit
+still use weighted `fit` followed by the corresponding projection.
 An empty dictionary uses the ordinary training path.
 
 Optional-target `fit` and `fit_transform` also accept a

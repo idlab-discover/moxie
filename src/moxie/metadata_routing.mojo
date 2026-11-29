@@ -182,6 +182,22 @@ trait UnsupervisedFitWeightRouter(FitTransformWeightRouter, UnsupervisedEstimato
         ...
 
 
+trait FitTransformProjectionWeightRouter(
+    FitTransformWeightRouter, ConfigurableTransformOutput, LabeledTransformer,
+):
+    """Project weighted training results into labeled and selected output containers."""
+
+    def fit_transform_output_with_routed_weights[W: Copyable & Deinitable](
+        mut self, X: Self.Input, y: Optional[Self.Target], metadata: Dict[String, W],
+    ) raises -> Self.TransformOutput:
+        ...
+
+    def fit_transform_table_with_routed_weights[W: Copyable & Deinitable](
+        mut self, X: Self.Input, y: Optional[Self.Target], metadata: Dict[String, W],
+    ) raises -> Self.LabeledOutput:
+        ...
+
+
 trait PartialFitMetadataRequestProvider(BaseEstimator):
     """Expose an incremental sample-weight request to generic parents."""
 

@@ -29,7 +29,8 @@ from moxie._pipeline_contracts import (
 from moxie._pipeline_union import UnionFeatureNames, UnionInputFeatures
 from moxie.metadata_routing import (
     FitMetadataRequestProvider, FitPredictWeightRequestProvider,
-    FitScoreMetadataRequestProvider, FitTransformWeightRouter,
+    FitScoreMetadataRequestProvider, FitTransformProjectionWeightRouter,
+    FitTransformWeightRouter,
     FitWeightRouter, MetadataRequest,
     InverseTransformCopyRequestProvider, MutableTransformCopyRequestProvider,
     MutableTransformOutputCopyRequestProvider,
@@ -2187,6 +2188,7 @@ trait _OptionalRoutedTrainingLabeledOutput(LabeledTransformer):
 
 comptime _RoutesOptionalStepRouter[E: BaseEstimator, projection: Bool, terminal_fit: Bool] = (
     (terminal_fit and conforms_to(E, UnsupervisedFitWeightRouter))
+    or (projection and not terminal_fit and conforms_to(E, FitTransformProjectionWeightRouter))
     or (not projection and conforms_to(E, FitTransformWeightRouter & UnsupervisedEstimator))
 )
 
@@ -2251,9 +2253,12 @@ def _resolve_optional_step_weights[
             if key:
                 requested = key^
         # The router consumes the validated dictionary and takes one slot in the caller's plan.
-        comptime if terminal_fit and W != E.FitMetadataWeight:
+        comptime if projection and W != E.FitMetadataWeight:
             if requested:
-                raise Error("TypeError: Pipeline.fit requires matching sample-weight types")
+                comptime if terminal_fit:
+                    raise Error("TypeError: Pipeline.fit requires matching sample-weight types")
+                else:
+                    raise Error("TypeError: Pipeline training metadata requires matching sample-weight types")
         keys.append(requested^)
         return unset
     elif _RoutesOptionalFitWeight[E, projection] and conforms_to(E, FitMetadataRequestProvider):
@@ -3173,6 +3178,12 @@ struct TransformerPipeline[
                     final_input, rebind[Optional[Self.E.Target]](y), metadata, keys, index,
                 ))
             else:
+                comptime if conforms_to(Self.E, FitTransformProjectionWeightRouter):
+                    comptime if W == Self.E.FitMetadataWeight:
+                        if keys[index]:
+                            return self.estimator.fit_transform_output_with_routed_weights(
+                                final_input, rebind[Optional[Self.E.Target]](y), metadata,
+                            )
                 if _fit_optional_weighted_step(self.estimator, final_input, metadata, keys[index]):
                     return self.estimator.transform_output(final_input)
                 return self.estimator.fit_transform_output(final_input, rebind[Optional[Self.E.Target]](y))
@@ -3324,6 +3335,12 @@ struct TransformerPipeline[
                     final_input, rebind[Optional[Self.E.Target]](y), metadata, keys, index,
                 ))
             else:
+                comptime if conforms_to(Self.E, FitTransformProjectionWeightRouter):
+                    comptime if W == Self.E.FitMetadataWeight:
+                        if keys[index]:
+                            return self.estimator.fit_transform_table_with_routed_weights(
+                                final_input, rebind[Optional[Self.E.Target]](y), metadata,
+                            )
                 if _fit_optional_weighted_step(self.estimator, final_input, metadata, keys[index]):
                     return self.estimator.transform_table(final_input)
                 return self.estimator.fit_transform_table(final_input, rebind[Optional[Self.E.Target]](y))

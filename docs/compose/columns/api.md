@@ -176,6 +176,12 @@ encoding. It checks labeled Float64 output and feature names such as
 comparison checks feature names, output spans and one-hot values exactly
 and allows `1e-12` absolute and relative error for hidden probabilities.
 
+The [mixed TruncatedSVD contract](../../../tests/compose/columns/mixed_truncated_svd.mojo)
+combines median imputation and seeded `TruncatedSVD` with dense one-hot
+encoding. The pinned comparison checks labeled Float64 output, exact feature
+names such as `num__truncatedsvd0`, exact spans and one-hot values, and
+`1e-12` absolute and relative tolerance for the projected component.
+
 Parallel workers borrow immutable input and own disjoint fitted entries and
 result slots. They join before state publication; errors are rethrown in
 declaration order. Negative `n_jobs` uses logical CPUs, not joblib affinity/quota

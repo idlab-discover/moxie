@@ -25,7 +25,10 @@ struct TruncatedSVDParams(Copyable, Movable):
     var tol: Float64
 
 
-struct TruncatedSVD[dtype: DType = DType.float64](InvertibleDecomposition, UnsupervisedEstimator, FeatureNamesOut, InputFeatureCount):
+struct TruncatedSVD[dtype: DType = DType.float64](
+    InvertibleDecomposition, UnsupervisedEstimator, FeatureNamesOut,
+    InputFeatureCount, Copyable,
+):
     """Dimensionality reduction by truncated SVD of the uncentered data.
 
     `algorithm="randomized"` (default) uses the shared Halko range finder with

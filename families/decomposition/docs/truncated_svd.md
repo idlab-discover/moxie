@@ -28,6 +28,11 @@ Methods: `fit`, `fit_transform`, `transform` (`X @ components_.T`),
 `TruncatedSVDParams` record or named partial updates), `__sklearn_clone__`,
 `set_output(transform="default")`.
 
+`copy()` preserves the configuration and takes independent copies of the
+learned arrays. `clone(model)` copies the configuration into an unfitted
+estimator. Copyability lets TruncatedSVD serve as a stage in a
+transformer-only pipeline inside a typed `ColumnTransformer` entry.
+
 - `randomized` runs the shared Halko randomized SVD with sklearn's
   integer-seeded RandomState draws; fitted values agree with sklearn to
   rounding for the same seed. `n_components` must not exceed `n_features`.

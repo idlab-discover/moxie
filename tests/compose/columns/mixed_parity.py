@@ -534,6 +534,44 @@ def check_mixed_rbm():
     )
 
 
+def check_mixed_truncated_svd():
+    source = "sklearn/decomposition/_truncated_svd.py"
+    base_source = "sklearn/base.py"
+    reference = io.verify_reference([source, base_source])
+    svd = io.load_pinned(source).TruncatedSVD
+    base = io.load_pinned(base_source)
+    svd.get_feature_names_out = base.ClassNamePrefixFeaturesOutMixin.get_feature_names_out
+    for method, path in [
+        (svd.fit_transform, source),
+        (svd.transform, source),
+        (svd.get_feature_names_out, base_source),
+    ]:
+        io.pinned_code(method, path)
+
+    train = pd.DataFrame({
+        "left": [2.0, np.nan, 8.0, 5.0, 1.0],
+        "color": pd.Categorical(["red", "blue", "red", "amber", "blue"]),
+        "right": [1.0, 4.0, 3.0, 7.0, np.nan],
+    })
+    test = pd.DataFrame({
+        "color": pd.Categorical(["green", None, "red"]),
+        "right": [1.0, np.nan, 3.0],
+        "left": [5.0, np.nan, 2.0],
+    })
+    numeric = pipeline.make_pipeline(
+        impute.SimpleImputer(strategy="median"), svd(n_components=1, random_state=17),
+    )
+    model = compose.ColumnTransformer([
+        ("num", numeric, compose.make_column_selector(dtype_include="number")),
+        ("cat", encoders.OneHotEncoder(sparse_output=False, handle_unknown="ignore"),
+         compose.make_column_selector(dtype_include="category")),
+    ])
+    check_composition(
+        "mixed_truncated_svd", model, train, test, ("cloned_transform",),
+        extra_sources=reference, labeled=True,
+    )
+
+
 if __name__ == "__main__":
     check_mixed("mixed", "color", ["red", "blue", "red", "amber", "blue"], ["green", None, "red"])
     check_mixed_numeric_categories()
@@ -550,3 +588,4 @@ if __name__ == "__main__":
     check_mixed_additive_chi2()
     check_mixed_kernel_maps()
     check_mixed_rbm()
+    check_mixed_truncated_svd()

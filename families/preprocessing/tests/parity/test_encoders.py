@@ -8,6 +8,7 @@ Inverse cells compare as text, with sklearn's None/NaN mapped to <missing>.
 Error cases check that both sides raise, plus a message fragment.
 """
 import math
+import warnings
 
 import numpy as np
 import pandas as pd
@@ -440,6 +441,45 @@ emit("restored_inference", model.transform_output(x_test)[Array])
         expect(tag, name, frame.to_numpy(), 'array')
         expect(tag, name + '_names', frame.columns.tolist(), 'names')
         expect(tag, name + '_dtypes', frame.dtypes.astype(str).tolist(), 'names')
+
+
+warning_train = np.array([['a', 'x'], ['a', 'x'], ['b', 'x'], ['b', 'y']], dtype=object)
+for tag, options, test in (
+    ('warn_mixed', dict(handle_unknown='warn', min_frequency=2), [[None, 'z'], ['a', 'z']]),
+    ('warn_grouped', dict(handle_unknown='warn', min_frequency=2), [['a', 'z']]),
+    ('warn_zeros', dict(handle_unknown='warn'), [['c', 'z']]),
+    ('warn_known', dict(handle_unknown='warn', min_frequency=2), [['a', 'y']]),
+    ('ignore_no_drop', dict(handle_unknown='ignore', min_frequency=2), [['c', 'z']]),
+    ('ignore_drop', dict(handle_unknown='ignore', min_frequency=2, drop='first'), [['c', 'z']]),
+    ('infrequent_no_drop', dict(handle_unknown='infrequent_if_exist', min_frequency=2), [['c', 'z']]),
+    ('infrequent_drop', dict(handle_unknown='infrequent_if_exist', min_frequency=2, drop='first'), [['c', 'z']]),
+    ('infrequent_explicit_drop', dict(handle_unknown='infrequent_if_exist', min_frequency=2,
+                                     drop=['a', 'x']), [['c', 'z']]),
+):
+    test = np.array(test, dtype=object)
+    model = P.OneHotEncoder(sparse_output=False, **options).fit(warning_train)
+    with warnings.catch_warnings(record=True) as captured:
+        warnings.simplefilter('always')
+        expected = model.transform(test)
+    assert len(captured) <= 1 and all(item.category is UserWarning for item in captured)
+    drop_declaration = 'var drop_values: List[Optional[String]] = ["a", "x"]' if isinstance(options.get('drop'), list) else ''
+    d.case(tag, f"""
+var train: List[CategoricalColumn[StringCategories]] = {string_columns(warning_train)}
+var test: List[CategoricalColumn[StringCategories]] = {string_columns(test)}
+{drop_declaration}
+var model = OneHotEncoder[StringKind](sparse_output=False, {native_args('s', options)})
+_ = model.fit(train)
+var result = model.transform_with_warning(test)
+emit("values", result[0])
+emit("ordinary", model.transform(test))
+var messages = List[String]()
+if result[1]:
+    messages.append(result[1].value())
+emit_names("warnings", messages)
+""")
+    expect(tag, 'values', expected, 'array')
+    expect(tag, 'ordinary', expected, 'array')
+    expect(tag, 'warnings', [str(item.message) for item in captured], 'names')
 
 
 out = d.run(imports='from moxie.preprocessing import OneHotEncoder, OrdinalEncoder\nfrom std.math import nan')

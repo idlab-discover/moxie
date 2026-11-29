@@ -113,8 +113,16 @@ table methods.
   `encoded_missing_value` are Float64 (an integer value or NaN).
 * `feature_name_combiner` accepts only `"concat"`; a callable combiner is not
   implemented yet (typed struct callables, as used by
-  [FunctionTransformer](function.md), would allow it). `handle_unknown="warn"` encodes like `"infrequent_if_exist"` but
-  emits no warning, because Moxie has no warning channel.
+  [FunctionTransformer](function.md), would allow it).
+* OneHotEncoder's `transform_with_warning(X)` returns a tuple containing the
+  dense array and an `Optional[String]` with sklearn's `UserWarning` text.
+  It accepts categorical columns or a named `ColumnTable`. The warning is
+  present for unknown categories with `handle_unknown="warn"`, or with
+  `"ignore"` or `"infrequent_if_exist"` and a configured `drop`. The
+  message distinguishes columns routed to the infrequent category from
+  columns encoded as zeros. `"warn"` encodes like `"infrequent_if_exist"`.
+  The diagnostic belongs to the returned result, so callers can use
+  immutable fitted encoders and handle each transform independently.
 * Inverse transforms return categorical columns; unknown cells are missing
   (sklearn's None). A decoded `infrequent_sklearn` is appended to a string
   column's dictionary. A numeric column cannot hold it, so that inverse raises.

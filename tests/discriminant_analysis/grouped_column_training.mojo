@@ -8,7 +8,7 @@ from moxie.base import clone
 from moxie.compose import ColumnEntry, ColumnTable, ColumnTransformer
 from moxie.discriminant_analysis import LinearDiscriminantAnalysis
 from moxie.model_selection import GroupKFold, SplitLabels
-from moxie.pipeline import make_pipeline
+from moxie.pipeline import Pipeline, make_pipeline
 from moxie.preprocessing import StandardScaler, TargetEncoder
 
 from composition import same
@@ -62,8 +62,10 @@ def main() raises:
 
     var signal: List[String] = ["signal"]
     var category: List[String] = ["category"]
+    var signal_scaler = StandardScaler()
+    _ = signal_scaler.set_fit_request(sample_weight="signal_weight")
     var columns = ColumnTransformer(
-        ColumnEntry("scaled", StandardScaler(), signal^),
+        ColumnEntry("scaled", signal_scaler^, signal^),
         ColumnEntry("encoded", TargetEncoder(cv=GroupKFold(3), smooth=1.0), category^),
         n_jobs=2,
     )
@@ -124,3 +126,49 @@ def main() raises:
     var refitted = fresh.fit_transform_output(train, y.copy(), groups_metadata=metadata)
     same(refitted[Table].values(), expected)
     print("PASS: grouped mixed ColumnTable training before LDA")
+
+    var weights = zeros[DType.float64](Shape(len(y)))
+    var signal_weights = zeros[DType.float64](Shape(len(y)))
+    for row in range(len(y)):
+        weights.unsafe_set(row, Float64(1 + row % 7))
+        signal_weights.unsafe_set(row, Float64(1 + row % 5))
+    var weight_metadata = {"signal_weight": signal_weights.copy(), "training_weight": weights.copy()}
+    var scaler = StandardScaler()
+    _ = scaler.set_fit_request(sample_weight="training_weight")
+    var weighted = Pipeline(
+        clone(pipe.transformer), Pipeline(scaler.copy(), clone(pipe.estimator)),
+    )
+    with assert_raises(contains="Pipeline.fit got unexpected metadata keys"):
+        _ = weighted.fit(train, y, groups_metadata=unexpected, metadata=weight_metadata)
+    with assert_raises(contains="Pipeline.fit_transform got unexpected metadata keys"):
+        _ = weighted.fit_transform(
+            train, y.copy(), groups_metadata=metadata, metadata={"unused": weights.copy()},
+        )
+    with assert_raises(contains="supervised pipeline fit_transform requires y"):
+        _ = weighted.fit_transform(train, groups_metadata=metadata, metadata=weight_metadata)
+    assert_false(weighted.transformer.__sklearn_is_fitted__())
+    assert_false(weighted.estimator.transformer.__sklearn_is_fitted__())
+    assert_false(weighted.estimator.estimator.__sklearn_is_fitted__())
+
+    var weighted_reference = clone(pipe.estimator)
+    var weighted_columns = columns.fit_transform(
+        train, binary_target(y), groups_metadata=metadata, metadata={"signal_weight": signal_weights.copy()},
+    )
+    var scaled = scaler.fit_transform(weighted_columns, sample_weight=weights)
+    var expected_weighted = weighted_reference.fit_transform(scaled, y.copy())
+    var expected_weighted_query = weighted_reference.transform(scaler.transform(columns.transform(query)))
+    _ = weighted.fit(train, y, groups_metadata=metadata, metadata=weight_metadata)
+    same(weighted.estimator.transformer.mean_.value(), scaler.mean_.value())
+    same(weighted.transform(query), expected_weighted_query)
+    emit("weighted_fit_query", weighted.transform(query))
+
+    var weighted_projection = weighted.fit_transform(
+        train, y.copy(), groups_metadata=metadata, metadata=weight_metadata,
+    )
+    same(weighted_projection, expected_weighted)
+    ref trained_scaler = weighted.estimator.transformer
+    same(trained_scaler.mean_.value(), scaler.mean_.value())
+    emit("weighted_training", weighted_projection)
+    for feature in range(trained_scaler.mean_.value().size):
+        print("weighted_mean", trained_scaler.mean_.value().item(feature))
+    print("PASS: groups and aliased weights route jointly before LDA")

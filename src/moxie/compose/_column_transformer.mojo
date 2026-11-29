@@ -36,6 +36,7 @@ from moxie._pipeline_sequential import (
     _resolve_training_step_copy,
     _resolve_optional_step_weights,
     _TrainingGroupsRoutingPipeline, _LabeledTrainingGroupsRouter, _OutputTrainingGroupsRouter,
+    _TrainingGroupsWeightRouter,
 )
 from moxie.base import (
     BaseEstimator,
@@ -2767,6 +2768,7 @@ struct TableColumnTransformer[
     _LabeledProjectionCopyRoutingPipeline, _OutputProjectionCopyRoutingPipeline,
     _LabeledTrainingCopyRouter, _OutputTrainingCopyRouter, _TrainingProjectionCopyWeightRouter,
     _TrainingGroupsRoutingPipeline, _LabeledTrainingGroupsRouter, _OutputTrainingGroupsRouter,
+    _TrainingGroupsWeightRouter,
 ):
     """Expose a ColumnTransformer's native table input to generic composition."""
 
@@ -2850,11 +2852,23 @@ struct TableColumnTransformer[
 
     def _fit_grouped_projection[labeled: Bool, G: Copyable & Deinitable](
         mut self, X: Self.Input, y: Optional[Self.Target], metadata: Dict[String, G],
+        weights: Dict[String, Self.FitMetadataWeight] = Dict[String, Self.FitMetadataWeight](),
     ) raises -> (Self.LabeledOutput if labeled else Self.Transformed):
         var schema = X.schema()
         return self.columns._fit_transform[labeled, G](
             _ColumnSource(Pointer(to=X)), len(schema.names), self._column_target(y), schema^,
-            parent_validated=True, groups_metadata=metadata,
+            metadata=weights, parent_validated=True, groups_metadata=metadata,
+        )
+
+    def _fit_transform_with_routed_groups_and_weights[
+        G: Copyable & Deinitable, W: Copyable & Deinitable,
+    ](
+        mut self, X: Self.Input, y: Optional[Self.Target],
+        groups_metadata: Dict[String, G], metadata: Dict[String, W],
+    ) raises -> Self.Transformed:
+        comptime assert W == Self.FitMetadataWeight, "ColumnTransformer requires matching sample-weight types"
+        return self._fit_grouped_projection[False](
+            X, y, groups_metadata, rebind[Dict[String, Self.FitMetadataWeight]](metadata),
         )
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin, G: Copyable & Deinitable](

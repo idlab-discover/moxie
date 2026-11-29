@@ -401,6 +401,16 @@ labels. All four supervised training methods accept the same group dictionary.
 Inference uses the fitted column transformer and keeps LDA's selected
 projection container.
 
+To fit a weighted scaler after the grouped column transformer, nest
+`Pipeline(scaler, lda)` as the final step. Set
+`scaler.set_fit_request(sample_weight="training_weight")` before constructing
+the pipeline. Pass both `groups_metadata={"groups": SplitLabels(groups)}` and
+`metadata={"training_weight": weights}` to `fit` or dense `fit_transform`.
+The scaler learns from the cross-fitted features with the supplied weights.
+LDA receives the scaled training features and the original class labels.
+If a numeric column branch also requests fit weights, include its alias and
+weights in the same `metadata` dictionary.
+
 ## Native model persistence
 
 Use the experimental [Moxie archive format](../serialization.md) to save fitted

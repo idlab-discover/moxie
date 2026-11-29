@@ -313,6 +313,24 @@ def test_runtime_output_selection() raises:
         _ = fresh_hot.transform_output(duplicate_names)
 
 
+def test_raw_named_domain_validation() raises:
+    var train = ColumnTable(zeros[DType.float64](Shape(2, 0)), [])
+    train.add_strings("color", ["blue", "red"])
+    var model = OneHotEncoder(sparse_output=False)
+    _ = model.fit(train)
+    assert_equal(model.get_feature_names_out(), ["color_blue", "color_red"])
+
+    var wrong_domain = ColumnTable(zeros[DType.float64](Shape(2, 1)), ["color"])
+    with assert_raises(contains="requires string storage"):
+        _ = model.fit(wrong_domain)
+    assert_equal(model.transform(train).item(1, 1), 1)
+
+    var ordinal = OrdinalEncoder[NumericKind[DType.float32]]()
+    with assert_raises(contains="requires float32 storage"):
+        _ = ordinal.fit(wrong_domain)
+    assert_false(ordinal.__sklearn_is_fitted__())
+
+
 def main() raises:
     test_one_hot()
     test_infrequent_and_explicit()
@@ -321,4 +339,5 @@ def main() raises:
     test_numeric()
     test_labeled_output()
     test_runtime_output_selection()
+    test_raw_named_domain_validation()
     print("PASS encoder lifecycle contracts")

@@ -114,6 +114,11 @@ the Python warnings. The fitted estimator owns its
 clears it, a failed fit preserves it, and an unfitted clone starts with
 `None`.
 
+LinearSVR accepts the same rank-one numeric array targets for named `fit`
+and `score`, including Float32 and Int64. Targets convert to Float64 in
+logical order, so strided target views work. Score accepts optional Float64
+sample weights and returns Float64 R².
+
 Pass a [`ColumnTable`](../../../../../docs/compose/named-columns.md) to the
 same methods to read the feature names from the table. The table requires
 unique names. Float32 and Float64 constructor matrices are read directly,

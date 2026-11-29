@@ -998,8 +998,8 @@ struct NuSVR(
     def decision_function[dtype: DType](self, X: ColumnTable[dtype]) raises -> Dense:
         return self.decision_function(X._numeric_input(), feature_names=X.schema().names)
 
-    def score[dtype: DType](
-        self, X: ColumnTable[dtype], y: Self.Target, sample_weight: Optional[Dense] = None,
+    def score[dtype: DType, target_dtype: DType](
+        self, X: ColumnTable[dtype], y: nm.NDArray[target_dtype], sample_weight: Optional[Dense] = None,
     ) raises -> Float64:
         return self.score(
             X._numeric_input(), y, feature_names=X.schema().names, sample_weight=sample_weight
@@ -1029,18 +1029,23 @@ struct NuSVR(
             comptime assert dtype == DType.float32, "SVM requires Float32 or Float64 features"
             return self.decision_function(_kernel_float64(X))
 
-    def score[dtype: DType](
-        self, X: nm.NDArray[dtype], y: Self.Target, *, feature_names: List[String],
+    def score[dtype: DType, target_dtype: DType](
+        self, X: nm.NDArray[dtype], y: nm.NDArray[target_dtype], *, feature_names: List[String],
         sample_weight: Optional[Dense] = None,
     ) raises -> Float64:
-        _check_feature_names(
-            X, feature_names, self.feature_names_in_, self.__sklearn_is_fitted__()
-        )
-        comptime if dtype == DType.float64:
-            return self.score(rebind[Dense](X), y, sample_weight)
+        comptime if target_dtype != DType.float64:
+            return self.score(
+                X, _kernel_float64(y), feature_names=feature_names, sample_weight=sample_weight
+            )
         else:
-            comptime assert dtype == DType.float32, "SVM requires Float32 or Float64 features"
-            return self.score(_kernel_float64(X), y, sample_weight)
+            _check_feature_names(
+                X, feature_names, self.feature_names_in_, self.__sklearn_is_fitted__()
+            )
+            comptime if dtype == DType.float64:
+                return self.score(rebind[Dense](X), rebind[Dense](y), sample_weight)
+            else:
+                comptime assert dtype == DType.float32, "SVM requires Float32 or Float64 features"
+                return self.score(_kernel_float64(X), rebind[Dense](y), sample_weight)
 
     def decision_function(self, X: Dense) raises -> Dense:
         var result = self._raw_decisions(X)

@@ -57,6 +57,11 @@ structural settings such as covariance type, refit with `warm_start=False`
 or restore the fitted settings before inference. Caller-owned RNG streams
 remain with the caller.
 
+Saving and loading check that learned covariances, precisions and precision
+factors agree. Both also check Bayesian weights against the fitted
+concentrations. A failed consistency check raises before opening the destination
+file for writing.
+
 ## Validation
 
 From Moxie, run `pixi run mixture-build`, `pixi run mixture-test`, and

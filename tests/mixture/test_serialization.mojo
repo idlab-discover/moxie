@@ -177,6 +177,22 @@ def invalid_archives() raises:
     wrong.add_array[DType.float64]("precisions_", shape, precisions)
     with assert_raises(contains="precisions differ"):
         _ = Schema.decode(loads(dumps(wrong)))
+
+    var backing = zeros[DType.float64](Shape(3))
+    backing.unsafe_set(2, model.covariances_.unsafe_get(0))
+    backing.unsafe_set(0, model.covariances_.unsafe_get(1))
+    model.covariances_ = backing.view_with_layout(Shape(2), NDArrayStrides(-2), 2)
+    assert_equal(dumps(Schema.encode(model)), dumps(archive))
+
+    var path = "builds/mixture-gaussian-rejected-save.moxie"
+    save_model[Schema](model, path)
+    var precision = model.precisions_.unsafe_get(0)
+    model.precisions_.unsafe_set(0, precision * 2)
+    with assert_raises(contains="precisions differ"):
+        save_model[Schema](model, path)
+    assert_equal(dumps(Schema.encode(load_model[Schema](path))), dumps(archive))
+    model.precisions_.unsafe_set(0, precision)
+
     model.lower_bounds_.append(0.0)
     with assert_raises(contains="history length"):
         _ = Schema.encode(model)

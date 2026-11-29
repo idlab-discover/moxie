@@ -137,12 +137,26 @@ def _check_gaussian_state[dtype: DType](model: GaussianMixture[dtype]) raises:
     var warning = String(CONVERGENCE_WARNING) if model.n_iter_ > 0 and not model.converged_ else String("")
     if model.convergence_warning_ != warning:
         raise Error("ModelSchemaError: invalid GaussianMixture convergence warning")
+    _check_precision_matrices(
+        kind, features, model.covariances_, model.precisions_, model.precisions_cholesky_,
+    )
+
+
+def _c_order[dtype: DType](array: NDArray[dtype]) raises -> NDArray[dtype]:
+    # The precision and mixture-weight kernels index compact arrays. Validate
+    # logical values, just as the archive writer does, for strided fields.
+    if array.is_c_contiguous():
+        return array.view_with_layout(array.shape, array.strides, array.offset)
+    return array.contiguous()
 
 
 def _check_precision_matrices[dtype: DType](
-    kind: String, features: Int, covariances: NDArray[dtype],
-    precisions: NDArray[dtype], factor: NDArray[dtype],
+    kind: String, features: Int, stored_covariances: NDArray[dtype],
+    stored_precisions: NDArray[dtype], stored_factor: NDArray[dtype],
 ) raises:
+    var covariances = _c_order(stored_covariances)
+    var precisions = _c_order(stored_precisions)
+    var factor = _c_order(stored_factor)
     # Use the same covariance triangle as fitting. In the full/tied paths
     # the two triangles can differ because of intermediate rounding.
     var epsilon = 1e-6 if dtype == DType.float32 else 1e-12
@@ -273,10 +287,6 @@ struct GaussianMixtureSchema[dtype: DType = DType.float64](ModelSchema):
             model.precisions_cholesky_ = _read_array[Self.dtype](archive, "precisions_cholesky_")
             model._fitted = True
             _check_gaussian_state(model)
-            _check_precision_matrices(
-                model._fitted_covariance_type, model.n_features_in_,
-                model.covariances_, model.precisions_, model.precisions_cholesky_,
-            )
         reader.finish()
         return model^
 
@@ -384,19 +394,23 @@ def _check_bayesian_state[dtype: DType](model: BayesianGaussianMixture[dtype]) r
     var warning = String(CONVERGENCE_WARNING) if model.n_iter_ > 0 and not model.converged_ else String("")
     if model.convergence_warning_ != warning:
         raise Error("ModelSchemaError: invalid BayesianGaussianMixture convergence warning")
+    _check_bayesian_weights(model)
+    _check_precision_matrices(
+        kind, features, model.covariances_, model.precisions_, model.precisions_cholesky_,
+    )
 
 
 def _check_bayesian_weights[dtype: DType](model: BayesianGaussianMixture[dtype]) raises:
     var concentration_count = len(model.weight_concentration_)
     var expected = mixture_weights(
-        model.weight_concentration_[0],
-        model.weight_concentration_[concentration_count - 1],
+        _c_order(model.weight_concentration_[0]),
+        _c_order(model.weight_concentration_[concentration_count - 1]),
         concentration_count == 2,
     )
     var epsilon = 1e-6 if dtype == DType.float32 else 1e-12
     var total = 0.0
     for index in range(expected.size):
-        var stored = Float64(model.weights_.unsafe_get(index))
+        var stored = Float64(_logical_value(model.weights_, index))
         var weight = Float64(expected.unsafe_get(index))
         if not isfinite(stored) or not isfinite(weight) or stored < 0 or abs(weight - stored) > epsilon:
             raise Error("ModelSchemaError: BayesianGaussianMixture weights differ from their concentration")
@@ -535,11 +549,6 @@ struct BayesianGaussianMixtureSchema[dtype: DType = DType.float64](ModelSchema):
                 model.weight_concentration_.append(_read_array[Self.dtype](archive, "weight_concentration_b"))
             model._fitted = True
             _check_bayesian_state(model)
-            _check_bayesian_weights(model)
-            _check_precision_matrices(
-                model._fitted_covariance_type, model.n_features_in_,
-                model.covariances_, model.precisions_, model.precisions_cholesky_,
-            )
         elif len(archive.payloads) != expected_arrays:
             raise Error("ModelSchemaError: unexpected BayesianGaussianMixture arrays")
         reader.finish()

@@ -623,6 +623,7 @@ struct LinearSVRParams(Copyable, Movable):
 
 struct LinearSVR(
     SupportVectorRegressor, Copyable, FitScoreMetadataRequestProvider, WeightedSupervisedEstimator,
+    InputFeatureCount,
 ):
     comptime Params = LinearSVRParams
     comptime Input = Dense
@@ -717,6 +718,11 @@ struct LinearSVR(
 
     def __sklearn_is_fitted__(self) -> Bool:
         return self.n_features_in_ > 0
+
+    def get_n_features_in(self) raises -> Int:
+        if not self.__sklearn_is_fitted__():
+            raise Error("AttributeError: LinearSVR has no n_features_in_ before fit")
+        return self.n_features_in_
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Dense, ref[y_origin] y: Self.Target) raises -> ref[self] Self:
         _ = self.fit(X, y, None)

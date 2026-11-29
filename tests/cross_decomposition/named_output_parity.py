@@ -8,6 +8,8 @@ import numpy as np
 import pandas as pd
 
 sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
+import compose_parity_io as io
 from named_input_parity import load_reference_with_output, verify_reference
 
 
@@ -42,6 +44,7 @@ def main(runner):
         np.testing.assert_allclose(actual, expected, atol=tolerance, rtol=tolerance, err_msg=name)
         print(f"PASS: {name} named X-only training output")
     check_column_transformer(reference, records)
+    check_plssvd_pipeline(reference, records)
     assert next(records, None) is None
 
 
@@ -73,6 +76,30 @@ def check_column_transformer(reference, records):
             np.fromstring(values, sep=",").reshape(expected.shape), expected, atol=1e-10, rtol=1e-10,
         )
     print("PASS: ColumnTransformer PLS training, reordered inference and copy routing")
+
+
+def check_plssvd_pipeline(reference, records):
+    pipeline_path = "sklearn/pipeline.py"
+    scaler_path = "sklearn/preprocessing/_data.py"
+    io.verify_reference([pipeline_path, scaler_path])
+    pipeline = io.load_pinned(pipeline_path)
+    scaler = io.load_pinned(scaler_path).StandardScaler
+
+    i = np.arange(18)
+    x = ((i * i + 3 * i) % 19 - 9).reshape(6, 3).astype(np.float64)
+    i = np.arange(12)
+    y = ((i * i + 2 * i) % 13 - 6).reshape(6, 2).astype(np.float64)
+    model = reference.PLSSVD(n_components=2).set_output(transform="pandas")
+    pipe = pipeline.make_pipeline(scaler(), model)
+    expected, _ = pipe.fit_transform(x, y)
+    np.testing.assert_array_equal(pipe.transform(x), expected)
+    tag, names, values = next(records).split("|")
+    assert tag == "plssvd_pipeline"
+    assert names.split(",") == expected.columns.tolist()
+    np.testing.assert_allclose(
+        np.fromstring(values, sep=",").reshape(expected.shape), expected, atol=1e-10, rtol=1e-10,
+    )
+    print("PASS: direct PLSSVD Pipeline training, inference and component names")
 
 
 if __name__ == "__main__":

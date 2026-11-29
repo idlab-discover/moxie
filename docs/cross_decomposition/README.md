@@ -182,6 +182,21 @@ preserves the caller's input when it forwards `copy=False`.
 Float64 `FeatureUnion` branches also use the X-only training overload.
 A PLS branch's copy request applies to the union's `transform` call.
 
+PLSSVD can also be a Pipeline step directly. Use the pipeline's optional
+target argument to supply y. PLSSVD still requires a target for fitting.
+The pipeline returns X scores from its dense, labeled and runtime-selected
+projection methods.
+
+```mojo
+from moxie.cross_decomposition import PLSSVD
+from moxie.pipeline import make_pipeline
+from moxie.preprocessing import StandardScaler
+
+var pipeline = make_pipeline(StandardScaler(), PLSSVD(n_components=2))
+var training = pipeline.fit_transform_table(X, Optional(y.copy()))
+var validation = pipeline.transform_table(X_validation)
+```
+
 ## Labeled projections
 
 All four estimators accept an NDArray or a same-dtype named input in
@@ -402,7 +417,10 @@ pinned estimators. It checks both runtime output modes and the statically typed
 dense and table paths for matrix-backed and individually stored columns.
 It also checks ColumnTransformer training with a PLSRegression branch,
 reordered inference columns, and transform copy metadata. A FeatureUnion
-contract checks training and inference with the same estimator.
+contract checks training and inference with the same estimator. The direct
+PLSSVD Pipeline check compares its X scores and component names with pinned
+scikit-learn's X block from the paired training result. It checks dense,
+labeled and runtime-selected projections, target validation and cloning.
 
 ```sh
 mojo build -O1 --fp-mode=contract=off -I builds/deps tests/cross_decomposition/named_output.mojo -o builds/cross_decomposition_named_output

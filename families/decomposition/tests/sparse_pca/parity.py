@@ -28,13 +28,13 @@ def compare(reference, dtype, name, x, held, *, online=False, count=3, alpha=0.4
     options = dict(alpha=alpha, ridge_alpha=ridge_alpha, method=method,
                    max_iter=max_iter, tol=tol, random_state=12)
     if online:
-        model = reference.MiniBatchSparsePCA(
-            count, batch_size=batch_size, shuffle=shuffle, callback=report,
+        model = reference.MiniBatchSparsePCA(1).set_params(
+            n_components=count, batch_size=batch_size, shuffle=shuffle, callback=report,
             max_no_improvement=patience, **options,
         )
     else:
-        model = reference.SparsePCA(
-            count, **options, **(dict(U_init=warm[0].astype(dtype),
+        model = reference.SparsePCA(1).set_params(
+            n_components=count, **options, **(dict(U_init=warm[0].astype(dtype),
                                     V_init=warm[1].astype(dtype)) if warm else {}),
         )
     train_code = model.fit_transform(x)

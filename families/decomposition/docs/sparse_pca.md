@@ -52,10 +52,18 @@ nearly rank-deficient projections can differ. Numax's static Cholesky and
 solve require compile-time extents for the public multi-target solve. The existing
 Numax PCA adapter runs on Mojo 1.1 and the locked runtime here uses Mojo 1.0.
 
-Use `get_params()`, edit the typed record, and pass it to fluent
-`set_params(params)`. Fit replaces learned state on success and clone retains
-configuration only. Fixed integer seeds are reproducible. `n_jobs` follows
-the serial dictionary engines, and `verbose` is an integer. The native
+Use `model.set_params(alpha=0.5, max_iter=100)` to update named parameters, or
+call `get_params()`, edit the typed record, and pass it to
+`set_params(params)`. Both overloads return a mutable borrow for chaining.
+Omitted keywords preserve their settings. For optional parameters, wrap the
+new value in `Optional`, as in `model.set_params(n_components=Optional(3))`.
+To clear an optional setting, pass an empty inner optional, as in
+`model.set_params(n_components=Optional(Optional[Int]()))`. For a callback
+update, assign the function to a variable with the same type as
+`model.callback` before wrapping it in `Optional`. Named warm-start updates
+copy the supplied arrays. Fit replaces learned state on success and clone
+retains configuration only. Fixed integer seeds are reproducible. `n_jobs`
+follows the serial dictionary engines, and `verbose` is an integer. The native
 Float32 API preserves Float32 when batch SVD initialization pads
 overcomplete factors. The pinned reference promotes those arrays to Float64
 with default-dtype zero padding. Output configuration supports `None` and

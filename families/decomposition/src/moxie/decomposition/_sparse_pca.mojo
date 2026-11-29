@@ -184,6 +184,44 @@ struct SparsePCA[dtype: DType = DType.float64](
         self.random_state = params.random_state
         return self
 
+    def set_params[origin: MutOrigin](
+        ref[origin] self, *,
+        n_components: Optional[Optional[Int]] = None,
+        alpha: Optional[Float64] = None,
+        ridge_alpha: Optional[Float64] = None,
+        max_iter: Optional[Int] = None,
+        tol: Optional[Float64] = None,
+        method: Optional[String] = None,
+        n_jobs: Optional[Optional[Int]] = None,
+        U_init: Optional[Optional[NDArray[Self.dtype]]] = None,
+        V_init: Optional[Optional[NDArray[Self.dtype]]] = None,
+        verbose: Optional[Int] = None,
+        random_state: Optional[Optional[Int]] = None,
+    ) raises -> ref[self] Self:
+        if n_components:
+            self.n_components = n_components.value()
+        if alpha:
+            self.alpha = alpha.value()
+        if ridge_alpha:
+            self.ridge_alpha = ridge_alpha.value()
+        if max_iter:
+            self.max_iter = max_iter.value()
+        if tol:
+            self.tol = tol.value()
+        if method:
+            self.method = method.value().copy()
+        if n_jobs:
+            self.n_jobs = n_jobs.value()
+        if U_init:
+            self.U_init = U_init.value().copy()
+        if V_init:
+            self.V_init = V_init.value().copy()
+        if verbose:
+            self.verbose = verbose.value()
+        if random_state:
+            self.random_state = random_state.value()
+        return self
+
     def __sklearn_clone__(self) raises -> Self:
         return Self(
             self.n_components,
@@ -371,6 +409,50 @@ struct MiniBatchSparsePCA[dtype: DType = DType.float64](
         self.random_state = params.random_state
         self.tol = params.tol
         self.max_no_improvement = params.max_no_improvement
+        return self
+
+    def set_params[origin: MutOrigin](
+        ref[origin] self, *,
+        n_components: Optional[Optional[Int]] = None,
+        alpha: Optional[Float64] = None,
+        ridge_alpha: Optional[Float64] = None,
+        max_iter: Optional[Int] = None,
+        callback: Optional[Optional[_OnlineDictionaryCallback[Self.dtype]]] = None,
+        batch_size: Optional[Int] = None,
+        verbose: Optional[Int] = None,
+        shuffle: Optional[Bool] = None,
+        n_jobs: Optional[Optional[Int]] = None,
+        method: Optional[String] = None,
+        random_state: Optional[Optional[Int]] = None,
+        tol: Optional[Float64] = None,
+        max_no_improvement: Optional[Optional[Int]] = None,
+    ) raises -> ref[self] Self:
+        if n_components:
+            self.n_components = n_components.value()
+        if alpha:
+            self.alpha = alpha.value()
+        if ridge_alpha:
+            self.ridge_alpha = ridge_alpha.value()
+        if max_iter:
+            self.max_iter = max_iter.value()
+        if callback:
+            self.callback = callback.value()
+        if batch_size:
+            self.batch_size = batch_size.value()
+        if verbose:
+            self.verbose = verbose.value()
+        if shuffle:
+            self.shuffle = shuffle.value()
+        if n_jobs:
+            self.n_jobs = n_jobs.value()
+        if method:
+            self.method = method.value().copy()
+        if random_state:
+            self.random_state = random_state.value()
+        if tol:
+            self.tol = tol.value()
+        if max_no_improvement:
+            self.max_no_improvement = max_no_improvement.value()
         return self
 
     def __sklearn_clone__(self) raises -> Self:

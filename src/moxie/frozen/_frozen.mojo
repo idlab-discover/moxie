@@ -40,6 +40,7 @@ from moxie.metadata_routing import (
     FitScoreMetadataRequestProvider,
     InverseTransformCopyRequestProvider,
     MetadataRequest,
+    MutableTransformCopyRequestProvider,
     PartialFitClassesRequestProvider,
     PartialFitMetadataRequestProvider,
     PredictCopyRequestProvider,
@@ -151,6 +152,11 @@ struct FrozenEstimator[E: BaseEstimator & Deinitable](
     InverseTransformCopyRequestProvider where conforms_to(E, InverseTransformCopyRequestProvider),
     InverseTransformer where conforms_to(E, InverseTransformer),
     LogProbabilityPredictor where conforms_to(E, LogProbabilityPredictor),
+    # Mojo considers the borrowed overload a candidate for the mutable witness.
+    MutableTransformCopyRequestProvider where (
+        conforms_to(E, MutableTransformCopyRequestProvider)
+        and not conforms_to(E, TransformCopyRequestProvider)
+    ),
     NamedColumnTransformers where conforms_to(E, NamedColumnTransformers),
     NumericClassifierClasses where conforms_to(E, NumericClassifierClasses),
     OutlierMixin where conforms_to(E, OutlierMixin),
@@ -537,6 +543,22 @@ struct FrozenEstimator[E: BaseEstimator & Deinitable](
     ):
         """Return the child's transform copy request."""
         return self._estimator[].get_transform_request()
+
+    def get_transform_request(self) -> MetadataRequest["copy"] where (
+        conforms_to(Self.E, MutableTransformCopyRequestProvider)
+        and not conforms_to(Self.E, TransformCopyRequestProvider)
+    ):
+        """Return the child's mutable transform copy request."""
+        return self._estimator[].get_transform_request()
+
+    def transform(
+        self, mut X: Self.Input, *, copy: Optional[Bool]
+    ) raises -> Self.Transformed where (
+        conforms_to(Self.E, MutableTransformCopyRequestProvider)
+        and not conforms_to(Self.E, TransformCopyRequestProvider)
+    ):
+        """Forward the resolved copy argument with a mutable input borrow."""
+        return self._estimator[].transform(X, copy=copy)
 
     def transform(
         self, X: Self.Input, copy: Optional[Bool]

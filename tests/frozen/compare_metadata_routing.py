@@ -133,6 +133,37 @@ def main():
 
         features = np.array([[1.0], [3.0], [5.0], [7.0]])
         targets = np.array([5.0, 11.0, 17.0, 23.0])
+        projection = PLSRegression(n_components=1, scale=False)
+        projection.set_transform_request(copy="projection_copy")
+        frozen_projection = Frozen(projection)
+        query = np.array([[2.0], [6.0]])
+        try:
+            frozen_projection.transform(query, copy=False)
+        except NotFittedError:
+            pass
+        else:
+            raise AssertionError("Unfitted frozen PLS accepted transform")
+        np.testing.assert_array_equal(query.ravel(), [2.0, 6.0])
+        projection.fit(features, targets)
+        nested_projection = Frozen(clone(frozen_projection))
+        projection_alias = nested_projection.get_metadata_routing().transform.requests["copy"]
+        expected["mutable_transform_copy_alias"] = projection_alias
+        projection_pipeline = reference_pipeline.make_pipeline(nested_projection)
+        ordinary = projection_pipeline.transform(query)
+        np.testing.assert_array_equal(
+            projection_pipeline.transform(query, **{projection_alias: True}), ordinary
+        )
+        unchanged_projection_input = query.ravel().copy()
+        np.testing.assert_array_equal(unchanged_projection_input, [2.0, 6.0])
+        scores = projection_pipeline.transform(query, **{projection_alias: False})
+        np.testing.assert_array_equal(scores, ordinary)
+        assert scores.shape == (2, 1)
+        projection_copy_observations = {
+            "mutable_transform_copy_unchanged": unchanged_projection_input,
+            "mutable_transform_copy_centered": query.ravel().copy(),
+            "mutable_transform_copy_scores": scores.ravel(),
+        }
+
         model = PLSRegression(n_components=1).set_predict_request(copy="predict_copy")
         model.fit(features, targets)
         nested = Frozen(clone(Frozen(model)))
@@ -196,10 +227,11 @@ def main():
     observations = [line.split(maxsplit=1) for line in output.splitlines()]
     actual = dict(observations)
     assert len(actual) == len(observations)
-    for key, reference in predict_copy_observations.items():
+    copy_observations = predict_copy_observations | projection_copy_observations
+    for key, reference in copy_observations.items():
         # PLS matmul may differ from NumPy in its final rounding. Centering
         # and the untouched input use exactly representable fixture values.
-        tol = 1e-12 if key.endswith("_predictions") else 0
+        tol = 1e-12 if key.endswith(("_predictions", "_scores")) else 0
         np.testing.assert_allclose(
             np.fromstring(actual.pop(key), sep=" "), reference,
             rtol=tol, atol=tol, err_msg=key,
@@ -211,7 +243,7 @@ def main():
         actual[key] = " ".join(str(float(value)) for value in actual[key].split())
     assert actual == expected, (actual, expected)
     print(f"Passed {len(expected)} exact routing comparisons and "
-          f"{len(predict_copy_observations)} PLS copy observations at sklearn {revision}")
+          f"{len(copy_observations)} PLS copy observations at sklearn {revision}")
 
 
 if __name__ == "__main__":

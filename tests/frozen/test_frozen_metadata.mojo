@@ -15,6 +15,7 @@ from moxie.metadata_routing import (
     FitScoreMetadataRequestProvider,
     InverseTransformCopyRequestProvider,
     MetadataRequest,
+    MutableTransformCopyRequestProvider,
     PartialFitClassesRequestProvider,
     PartialFitMetadataRequestProvider,
     PredictCopyRequestProvider,
@@ -138,6 +139,58 @@ def check_transform_request() raises:
         _ = pipe.predict(query, metadata={"unknown": False})
     print("transform_alias", alias_name)
     print("routed_predictions", predictions[0], predictions[1])
+
+
+def transform_with_copy[M: MutableTransformCopyRequestProvider](
+    model: M, mut X: M.Input, metadata: Dict[String, Bool],
+) raises -> M.Transformed:
+    var copy = model.get_transform_request().route(metadata)
+    return model.transform(X, copy=copy)
+
+
+def check_mutable_transform_request() raises:
+    comptime assert not conforms_to(
+        FrozenEstimator[StandardScaler[]], MutableTransformCopyRequestProvider
+    )
+    comptime assert not conforms_to(
+        FrozenEstimator[PLSRegression[]], TransformCopyRequestProvider
+    )
+    var X = array[DType.float64]([1.0, 3.0, 5.0, 7.0], [4, 1])
+    var y = array[DType.float64]([5.0, 11.0, 17.0, 23.0], [4])
+    var query = array[DType.float64]([2.0, 6.0], [2, 1])
+    var model = PLSRegression(1, scale=False)
+    _ = model.set_transform_request(copy="projection_copy")
+    var unfitted = FrozenEstimator(clone(model))
+    with assert_raises(contains="NotFittedError"):
+        _ = transform_with_copy(unfitted, query, {"projection_copy": False})
+    assert_equal(query.tolist(), [2.0, 6.0])
+
+    _ = model.fit(X, y)
+    var frozen = FrozenEstimator(model^)
+    var nested = FrozenEstimator(clone(frozen))
+    var snapshot = nested.get_transform_request()
+    assert_equal(snapshot.requested_name().or_else(""), "projection_copy")
+    snapshot.set(False)
+    var alias_name = nested.get_transform_request().requested_name().or_else("")
+    assert_equal(alias_name, "projection_copy")
+
+    var ordinary = nested.transform(query).tolist()
+    assert_equal(nested.transform(query, copy=True).tolist(), ordinary)
+    assert_equal(query.tolist(), [2.0, 6.0])
+    assert_equal(transform_with_copy(nested, query, Dict[String, Bool]()).tolist(), ordinary)
+    var unchanged = query.tolist()
+    assert_equal(unchanged, [2.0, 6.0])
+    var in_place = transform_with_copy(nested, query, {alias_name: False})
+    assert_equal(in_place.ndim, 2)
+    assert_equal(in_place.shape[0], 2)
+    assert_equal(in_place.shape[1], 1)
+    assert_equal(in_place.tolist(), ordinary)
+    var centered = query.tolist()
+    assert_equal(centered, [-2.0, 2.0])
+    print("mutable_transform_copy_alias", alias_name)
+    print("mutable_transform_copy_unchanged", unchanged[0], unchanged[1])
+    print("mutable_transform_copy_centered", centered[0], centered[1])
+    print("mutable_transform_copy_scores", ordinary[0], ordinary[1])
 
 
 def check_inverse_transform_request() raises:
@@ -397,6 +450,7 @@ def main() raises:
     check_fit_only_request()
     check_routed_fit_weight()
     check_transform_request()
+    check_mutable_transform_request()
     check_inverse_transform_request()
     check_predict_request()
     check_pipeline_predict_request()

@@ -80,6 +80,7 @@ also rejected. This is deliberately stricter than Python's mutable
 | `WeightedUnsupervisedEstimator` | `fit(X, sample_weight=...)` checks fitted state |
 | `PartialFitMetadataRequestProvider`, `PartialFitClassesRequestProvider` | `get_partial_fit_request()` and `get_partial_fit_classes_request()` return the child's incremental requests |
 | `TransformCopyRequestProvider` | `get_transform_request()` and `transform(X, copy=...)` forward the child's copy request and transform overload |
+| `MutableTransformCopyRequestProvider` | The same request getter and a keyword-only `transform(X, copy=...)` overload that borrows `X` mutably |
 | `InverseTransformCopyRequestProvider` | `get_inverse_transform_request()` and `inverse_transform(X, copy=...)` forward the child's inverse transform request and overload |
 | `PredictCopyRequestProvider` | `get_predict_request()` and `predict(X, copy=...)` forward the child's copy request and prediction overload |
 
@@ -215,6 +216,16 @@ A supervised pipeline can then route the Boolean alias through
 [supported inference methods](../pipeline/sequential.md). The request
 is also available through clones and nested frozen wrappers. The scaler
 retains its borrowed-input contract and leaves the input unchanged.
+
+For `PLSRegression`, `PLSCanonical` and `CCA`, set the child's transform
+request before freezing. Resolve the request with
+`frozen.get_transform_request().route(metadata)` and pass the optional Boolean
+to `frozen.transform(X, copy=...)`. This keyword overload requires mutable
+`X`. An explicit `False` normalizes `X` in place, while `True` or an absent
+key preserves it. Use `transform(X)` with immutable inputs. The request
+and overload are available through clones and nested wrappers. The two copy
+providers are selected by the child's trait. The borrowed provider takes
+precedence because Mojo treats its overload as a candidate for both traits.
 
 Configure `scaler.set_inverse_transform_request(copy="inverse_copy")` before
 freezing to request copy metadata independently for the inverse method. Pass

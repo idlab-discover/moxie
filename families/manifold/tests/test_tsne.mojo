@@ -1111,6 +1111,43 @@ def barnes_hut_correlation_strided_contract() raises:
                 assert_equal(actual[i][2], expected[i][2])
 
 
+def weighted_callable_distance(
+    X: NDArray[DType.float32], i: Int, Y: NDArray[DType.float32], j: Int,
+) raises -> Float64:
+    var distance: Float64 = 0
+    for feature in range(X.shape[1]):
+        distance += Float64(feature + 1) * abs(at(X, i, feature) - at(Y, j, feature))
+    return distance
+
+
+def barnes_hut_callable_strided_contract() raises:
+    comptime rows = 24
+    comptime width = 5
+    var packed = zeros[DType.float32](Shape(rows, width))
+    var backing = zeros[DType.float32](Shape(rows, 2 * width))
+    var view = backing.view_with_layout(
+        packed.shape, NDArrayStrides(-2 * width, 2), (rows - 1) * 2 * width + 1,
+    )
+    for i in range(rows):
+        for j in range(width):
+            var value = Float32((i * i + i * j * j + 3 * j) % 31) / 13
+            packed.unsafe_set(i * width + j, value)
+            view.unsafe_set(-i * 2 * width + j * 2, value)
+    var options = Optional(TSNEMetricParams[DType.float32](distance=weighted_callable_distance))
+    # The smaller neighborhood uses BallTree precision. The larger one
+    # uses brute-force precision at the same input width.
+    var perplexities: List[Float64] = [2, 5]
+    for perplexity in perplexities:
+        for jobs in [1, 2]:
+            var expected = _neighbor_probabilities(packed, "callable", options, perplexity, n_jobs=jobs)
+            var actual = _neighbor_probabilities(view, "callable", options, perplexity, n_jobs=jobs)
+            assert_equal(len(actual), len(expected))
+            for i in range(len(expected)):
+                assert_equal(actual[i][0], expected[i][0])
+                assert_equal(actual[i][1], expected[i][1])
+                assert_equal(actual[i][2], expected[i][2])
+
+
 def barnes_hut_discrete_strided_contract() raises:
     comptime rows = 12
     comptime width = 5
@@ -1358,6 +1395,7 @@ def main() raises:
     barnes_hut_haversine_contract()
     barnes_hut_correlation_strided_contract()
     barnes_hut_discrete_strided_contract()
+    barnes_hut_callable_strided_contract()
     barnes_hut_chebyshev_order_contract()
     barnes_hut_minkowski_order_contract()
     weighted_boolean_contract[DType.float32]()

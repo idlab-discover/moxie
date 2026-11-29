@@ -327,10 +327,19 @@ Supply a pure callback that returns finite nonnegative values. Exact t-SNE
 evaluates the diagonal. With one worker it mirrors the upper triangle.
 With multiple workers it evaluates both directions, matching sklearn's
 parallel cross-queries. Use a symmetric distance for results independent of
-the worker count. Barnes–Hut expects a symmetric distance, queries only
-distinct rows through the bounded neighbor search and stores the
-selected distances in the input dtype before squaring. Native callbacks have
-a fixed signature and use the typed parameter record in place of Python
+the worker count. Barnes–Hut expects a symmetric distance and queries only
+distinct rows through the bounded neighbor search. Use a zero self-distance.
+When sklearn's auto policy selects BallTree (at most 15 features and fewer than
+`n_samples // 2` neighbors), Moxie ranks and squares the callback's Float64
+distance. For Float32 input it reevaluates the selected neighbors to retain
+that precision through squaring. Otherwise it rounds to the input dtype
+first, following sklearn's brute-force pairwise adapter. Both paths apply
+the same precision policy on packed and strided input and break cutoff ties
+by sample index.
+The callback receives arrays in their original dtype for both paths. Sklearn
+passes Float64 rows to BallTree callables, so a callback that performs
+input-dtype arithmetic can give different results. Native callbacks have a
+fixed signature and use the typed parameter record in place of Python
 callables and keyword dictionaries.
 
 Fitting records `embedding_`, `kl_divergence_`, `n_iter_`,
@@ -450,6 +459,12 @@ Exact callable checks compare squared distance matrices bit for bit for
 an asymmetric callback with a nonzero diagonal, for both dtypes and one
 or two workers. Fits allow absolute errors of `1e-6` in KL and `2e-5` in
 coordinates for optimizer rounding.
+Barnes–Hut callable checks compare fixed-k probabilities and angle-zero fits
+for both dtypes and one or two workers. They cover BallTree selection and
+both brute-force triggers. Probability tolerances are `5e-12` absolute and
+`5e-10` relative. Fits allow absolute errors of `5e-6` in KL and `5e-5` in
+coordinates for optimizer rounding. Native contracts compare a negative
+row stride, a non-unit feature stride and a nonzero offset with packed rows.
 Barnes–Hut cosine checks compare neighbor probabilities and fits on rows
 around the normalization cutoff, zero rows, and ordinary inputs with a
 bounded neighborhood. They cover both dtypes and one or two workers.

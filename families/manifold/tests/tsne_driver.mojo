@@ -190,7 +190,7 @@ def barnes_hut_objective[dtype: DType]() raises:
     var X = read_matrix[dtype](String(args[3]))
     var Y = read_matrix[DType.float32](String(args[4]))
     var angle = Float32(Float64(String(args[7])))
-    var params = Optional[TSNEMetricParams[dtype]](None)
+    var params = callback_params[dtype](String(args[5]))
     var n_jobs: Optional[Int] = None
     if len(args) > 8:
         if args[5] == "nan_euclidean":
@@ -222,7 +222,7 @@ def barnes_hut_objective[dtype: DType]() raises:
                 params = weight_params[dtype](String(args[9]))
                 if args[5] == "correlation" and len(args) > 10:
                     params.value().centered = args[10] == "centered"
-        elif args[5] in ["cosine", "precomputed", "euclidean", "l2", "sqeuclidean",
+        elif args[5] in ["callable", "cosine", "precomputed", "euclidean", "l2", "sqeuclidean",
                          "minkowski", "manhattan", "cityblock", "l1", "canberra", "braycurtis",
                          "chebyshev", "haversine"]:
             n_jobs = Int(String(args[8]))

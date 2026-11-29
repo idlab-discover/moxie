@@ -42,6 +42,15 @@ def main(executable):
         expected[f"{dtype.__name__}_scores"] = scores
         expected[f"{dtype.__name__}_best"] = [np.argmax(scores)]
 
+    for name, upper in (("mixed_narrow_bounds", 1.0), ("mixed_wide_bound", 1.35)):
+        folds = [np.linspace(np.float32(-0.23), np.float32(1.06), 4), np.linspace(0.12, upper, 4)]
+        grid = np.linspace(min(f.min() for f in folds), max(f.max() for f in folds), 17)
+        scores = _mean_interpolated_score(grid, folds, [[0.7, 0.9, 0.8, 0.4], [0.75, 0.79, 0.93, 0.55]])
+        np.testing.assert_allclose(actual[f"{name}_grid"], grid, rtol=0, atol=1e-15)
+        expected[f"{name}_grid"] = grid
+        expected[f"{name}_scores"] = scores
+        expected[f"{name}_best"] = [np.argmax(scores)]
+
     nonfinite = _mean_interpolated_score(
         np.linspace(-0.25, 1.25, 7),
         [np.linspace(-0.25, 1.25, 4)],

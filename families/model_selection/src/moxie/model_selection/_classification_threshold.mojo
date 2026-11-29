@@ -41,10 +41,18 @@ def _threshold_grid[dtype: DType](
     return thresholds^
 
 
-@fieldwise_init
 struct _ThresholdCurve[dtype: DType](Movable):
     var thresholds: NDArray[Self.dtype]
     var scores: NDArray[DType.float64]
+    var widened_from_float32: Bool
+
+    def __init__(
+        out self, var thresholds: NDArray[Self.dtype], var scores: NDArray[DType.float64],
+        widened_from_float32: Bool = False,
+    ):
+        self.thresholds = thresholds^
+        self.scores = scores^
+        self.widened_from_float32 = widened_from_float32
 
 
 @fieldwise_init
@@ -73,11 +81,13 @@ def _check_threshold_grid[dtype: DType](grid: NDArray[dtype]) raises:
 
 def _fold_threshold_bounds[dtype: DType](
     folds: List[_ThresholdCurve[dtype]],
-) raises -> Tuple[Scalar[dtype], Scalar[dtype]] where dtype.is_floating_point():
+) raises -> Tuple[Scalar[dtype], Scalar[dtype], Bool] where dtype.is_floating_point():
     if len(folds) == 0:
         raise Error("ValueError: threshold tuning requires at least one fold")
     var lower = inf[dtype]()
     var upper = -inf[dtype]()
+    var lower_widened = False
+    var upper_widened = False
     for fold in range(len(folds)):
         ref curve = folds[fold]
         ref knots = curve.thresholds
@@ -88,16 +98,24 @@ def _fold_threshold_bounds[dtype: DType](
         var last = knots[Item(knots.size - 1)]
         if abs(Float64(first) - Float64(last)) <= 1e-8 + 1e-5 * abs(Float64(last)):
             raise Error("ValueError: the estimator makes constant predictions on a fold")
-        lower = min(lower, first)
-        upper = max(upper, last)
+        if first < lower:
+            lower = first
+            lower_widened = curve.widened_from_float32
+        if last > upper:
+            upper = last
+            upper_widened = curve.widened_from_float32
 
-    return lower, upper
+    return lower, upper, lower_widened and upper_widened
 
 
 def _select_threshold[dtype: DType](
     folds: List[_ThresholdCurve[dtype]], count: Int,
 ) raises -> _ThresholdSelection[dtype] where dtype.is_floating_point():
-    var lower, upper = _fold_threshold_bounds(folds)
+    var lower, upper, widened = _fold_threshold_bounds(folds)
+    if widened:
+        # NumPy linspace takes its dtype from the two selected endpoints.
+        var grid = _threshold_grid(lower.cast[DType.float32](), upper.cast[DType.float32](), count)
+        return _reduce_threshold_curves(folds, grid.astype[dtype]())
     return _reduce_threshold_curves(folds, _threshold_grid(lower, upper, count))
 
 
@@ -544,17 +562,17 @@ struct FixedThresholdClassifier[E: ClassifierClasses & Deinitable](
         return lower, upper
 
     def _score_response_curve[
-        dtype: DType, probability: Bool, Metadata: Movable,
+        dtype: DType, probability: Bool, Metadata: Movable, storage_dtype: DType = dtype,
     ](
         self, response: NDArray[dtype], count: Int, y: Self.Target, metadata: Metadata,
         score: def(Self.Target, Self.Target, Metadata) thin raises -> Float64,
-    ) raises -> _ThresholdCurve[dtype] where dtype.is_floating_point() and conforms_to(Self.Target, Deinitable):
+    ) raises -> _ThresholdCurve[storage_dtype] where dtype.is_floating_point() and conforms_to(Self.Target, Deinitable):
         """Score the held-out binary response on its own automatic grid."""
         Self._check_response[dtype, probability](response)
         var first, second = self._binary_labels()
         var column = self._positive_column(first, second)
         var lower, upper = Self._response_bounds[dtype, probability](response, column)
-        return self._score_threshold_grid[dtype, probability](
+        return self._score_threshold_grid[dtype, probability, storage_dtype=storage_dtype](
             response, _threshold_grid(lower, upper, count), column, first, second,
             y, metadata, score,
         )
@@ -578,19 +596,25 @@ struct FixedThresholdClassifier[E: ClassifierClasses & Deinitable](
 
     def _score_threshold_grid[
         dtype: DType, probability: Bool, grid_dtype: DType,
-        Metadata: Movable,
+        Metadata: Movable, storage_dtype: DType = grid_dtype,
     ](
         self, response: NDArray[dtype], var thresholds: NDArray[grid_dtype],
         column: Int, first: Self._Label, second: Self._Label, y: Self.Target, metadata: Metadata,
         score: def(Self.Target, Self.Target, Metadata) thin raises -> Float64,
-    ) raises -> _ThresholdCurve[grid_dtype] where conforms_to(Self.Target, Deinitable):
+    ) raises -> _ThresholdCurve[storage_dtype] where conforms_to(Self.Target, Deinitable):
         var scores = NDArray[DType.float64](Shape(thresholds.size))
         for point in range(thresholds.size):
             var labels = self._threshold_response[dtype, probability, grid_dtype](
                 response, column, first, second, thresholds[Item(point)],
             )
             scores[Item(point)] = score(y, labels, metadata)
-        return _ThresholdCurve(thresholds^, scores^)
+        comptime if storage_dtype == grid_dtype:
+            return _ThresholdCurve(rebind_var[NDArray[storage_dtype]](thresholds^), scores^)
+        else:
+            comptime assert grid_dtype == DType.float32 and storage_dtype == DType.float64
+            return _ThresholdCurve(
+                thresholds.astype[storage_dtype](), scores^, widened_from_float32=True,
+            )
 
     def _target_rows(self, y: Self.Target, rows: IndexArray) raises -> Self.Target:
         comptime if Self._UsesStringTarget:
@@ -653,7 +677,37 @@ struct FixedThresholdClassifier[E: ClassifierClasses & Deinitable](
             rebind[Self.Input](features), self._target_rows(y, train), weights,
         )
 
-    def _score_held_out[response_dtype: DType, probability: Bool, grid_dtype: DType](
+    def _score_held_out[grid_dtype: DType](
+        self, X: Self.Input, y: Self.Target, samples: Int,
+        count: Int, grid: Optional[NDArray[grid_dtype]],
+        weights: Optional[NDArray[DType.float64]],
+        score: def(Self.Target, Self.Target, Optional[NDArray[DType.float64]]) thin raises -> Float64,
+    ) raises -> _ThresholdCurve[grid_dtype] where grid_dtype.is_floating_point() and conforms_to(Self.Target, Deinitable):
+        if self._uses_probability(self._fitted_estimator()):
+            comptime if conforms_to(Self.E, ProbabilityPredictor):
+                comptime if Self.E.Probabilities == NDArray[DType.float32]:
+                    return self._score_held_out_response[DType.float32, True](
+                        X, y, samples, count, grid, weights, score,
+                    )
+                else:
+                    return self._score_held_out_response[DType.float64, True](
+                        X, y, samples, count, grid, weights, score,
+                    )
+            else:
+                raise Error("ValueError: estimator does not provide predict_proba")
+        comptime if conforms_to(Self.E, DecisionFunction):
+            comptime if Self.E.Decision == NDArray[DType.float32]:
+                return self._score_held_out_response[DType.float32, False](
+                    X, y, samples, count, grid, weights, score,
+                )
+            else:
+                return self._score_held_out_response[DType.float64, False](
+                    X, y, samples, count, grid, weights, score,
+                )
+        else:
+            raise Error("ValueError: estimator does not provide decision_function")
+
+    def _score_held_out_response[response_dtype: DType, probability: Bool, grid_dtype: DType](
         self, X: Self.Input, y: Self.Target, samples: Int,
         count: Int, grid: Optional[NDArray[grid_dtype]],
         weights: Optional[NDArray[DType.float64]],
@@ -679,22 +733,21 @@ struct FixedThresholdClassifier[E: ClassifierClasses & Deinitable](
             return self._score_response_curve[response_dtype, probability](
                 response, cutoffs, y, weights, score,
             )
-        comptime if response_dtype == grid_dtype:
-            var curve = self._score_response_curve[response_dtype, probability](
+        comptime if response_dtype == grid_dtype or grid_dtype == DType.float64:
+            return self._score_response_curve[response_dtype, probability, storage_dtype=grid_dtype](
                 response, count, y, weights, score,
             )
-            return rebind_var[_ThresholdCurve[grid_dtype]](curve^)
         else:
-            raise Error("ValueError: automatic thresholds require the response dtype")
+            raise Error("ValueError: automatic thresholds require Float64 curve storage")
 
-    def _fit_tuned_threshold[response_dtype: DType, probability: Bool, grid_dtype: DType = response_dtype](
+    def _fit_tuned_threshold[grid_dtype: DType](
         self, X: Self.Input, y: Self.Target, folds: List[IndexSplit],
         score: def(Self.Target, Self.Target, Optional[NDArray[DType.float64]]) thin raises -> Float64,
         *, count: Int = 100, grid: Optional[NDArray[grid_dtype]] = None,
         refit: Bool = True, fit_weights: Optional[Self.SampleWeight] = None,
         score_weights: Optional[NDArray[DType.float64]] = None,
         prefit: Bool = False,
-    ) raises -> _ThresholdFit[Self.E, grid_dtype] where response_dtype.is_floating_point() and grid_dtype.is_floating_point() and conforms_to(Self.Target, Deinitable) and conforms_to(Self.SampleWeight, Deinitable):
+    ) raises -> _ThresholdFit[Self.E, grid_dtype] where grid_dtype.is_floating_point() and conforms_to(Self.Target, Deinitable) and conforms_to(Self.SampleWeight, Deinitable):
         """Select a cutoff from validation responses and retain the classifier."""
         self._validate_fit(X, y)
         if grid:
@@ -715,7 +768,7 @@ struct FixedThresholdClassifier[E: ClassifierClasses & Deinitable](
                     response_method=self.response_method.copy(),
                 )
                 var curves = List[_ThresholdCurve[grid_dtype]](capacity=1)
-                curves.append(model._score_held_out[response_dtype, probability, grid_dtype](
+                curves.append(model._score_held_out(
                     X, y, samples, count, grid, score_weights, score,
                 ))
                 var selection = Self._select_cutoff(curves, count, grid)
@@ -749,7 +802,7 @@ struct FixedThresholdClassifier[E: ClassifierClasses & Deinitable](
             if score_weights:
                 ref weight = score_weights.value()
                 weights = select_rows(weight, fold.test)
-            curves.append(model._score_held_out[response_dtype, probability, grid_dtype](
+            curves.append(model._score_held_out(
                 rebind[Self.Input](held_out), self._target_rows(y, fold.test), fold.test.size,
                 count, grid, weights, score,
             ))
@@ -1198,26 +1251,26 @@ struct TunedThresholdClassifierCV[
             raise Error("ValueError: several folds require refit=True")
         return Self._collect_folds(cv.split(rebind_var[C.Input](samples), target, groups), count)
 
-    def _fit_response[dtype: DType, probability: Bool](
+    def _fit_folds(
         mut self, X: Self.Input, y: Self.Target, folds: List[IndexSplit],
         fit_weights: Optional[Self.SampleWeight], score_weights: Self._Weights,
-    ) raises where dtype.is_floating_point() and conforms_to(Self.Target, Deinitable) and conforms_to(Self.SampleWeight, Deinitable):
+    ) raises where conforms_to(Self.Target, Deinitable) and conforms_to(Self.SampleWeight, Deinitable):
         var scoring = self._resolve_scoring()
         var prefit = False
         comptime if Self.CV == _ThresholdCV:
             prefit = Bool(rebind[_ThresholdCV](self.cv).mode)
         if self.thresholds.isa[Int]():
-            self._store(self._model._fit_tuned_threshold[dtype, probability](
+            self._store(self._model._fit_tuned_threshold[DType.float64](
                 X, y, folds, scoring, count=self.thresholds[Int], refit=self.refit,
                 fit_weights=fit_weights, score_weights=score_weights, prefit=prefit,
             ))
         elif self.thresholds.isa[NDArray[DType.float32]]():
-            self._store(self._model._fit_tuned_threshold[dtype, probability, DType.float32](
+            self._store(self._model._fit_tuned_threshold[DType.float32](
                 X, y, folds, scoring, grid=self.thresholds[NDArray[DType.float32]].view(),
                 refit=self.refit, fit_weights=fit_weights, score_weights=score_weights, prefit=prefit,
             ))
         else:
-            self._store(self._model._fit_tuned_threshold[dtype, probability, DType.float64](
+            self._store(self._model._fit_tuned_threshold[DType.float64](
                 X, y, folds, scoring, grid=self.thresholds[NDArray[DType.float64]].view(),
                 refit=self.refit, fit_weights=fit_weights, score_weights=score_weights, prefit=prefit,
             ))
@@ -1296,28 +1349,6 @@ struct TunedThresholdClassifierCV[
         var splitter = StratifiedShuffleSplit(1, test_size=SplitSize(fraction))
         var folds = Self._collect_folds(splitter.split(samples, rng, Self._split_labels(y)), 1)
         self._fit_folds(X, y, folds, fit_weights, score_weights)
-
-    def _fit_folds(
-        mut self, X: Self.Input, y: Self.Target, folds: List[IndexSplit],
-        fit_weights: Optional[Self.SampleWeight], score_weights: Self._Weights,
-    ) raises where conforms_to(Self.Target, Deinitable) and conforms_to(Self.SampleWeight, Deinitable):
-        if self._model._uses_probability(self._model.estimator):
-            comptime if conforms_to(Self.E, ProbabilityPredictor):
-                comptime if Self.E.Probabilities == NDArray[DType.float32]:
-                    self._fit_response[DType.float32, True](X, y, folds, fit_weights, score_weights)
-                else:
-                    comptime assert Self.E.Probabilities == NDArray[DType.float64], "Expected Float32 or Float64 response"
-                    self._fit_response[DType.float64, True](X, y, folds, fit_weights, score_weights)
-                return
-        else:
-            comptime if conforms_to(Self.E, DecisionFunction):
-                comptime if Self.E.Decision == NDArray[DType.float32]:
-                    self._fit_response[DType.float32, False](X, y, folds, fit_weights, score_weights)
-                else:
-                    comptime assert Self.E.Decision == NDArray[DType.float64], "Expected Float32 or Float64 response"
-                    self._fit_response[DType.float64, False](X, y, folds, fit_weights, score_weights)
-                return
-        raise Error("ValueError: estimator does not provide the requested response_method")
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
         ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target, *,

@@ -8,7 +8,7 @@ from moxie.model_selection import (
 from moxie.pipeline import make_pipeline
 from moxie.preprocessing import StandardScaler
 from moxie.svm import Probability, SVC
-from numojo import Item, NDArray, Shape
+from numojo import Item, NDArray, Shape, array
 from std.testing import assert_equal, assert_false, assert_raises
 
 comptime Dense = NDArray[DType.float64]
@@ -85,6 +85,54 @@ def check_searches(X: Dense, y: Labels, query: Dense, probability: Bool) raises:
     assert_false(no_refit.has_predict_proba())
 
 
+def configure_mixed(mut estimator: SVC[], params: Dict[String, Bool]) raises:
+    var probability = params["probability"]
+    _ = estimator.set_params(
+        C=0.0625 if probability else 8.0, probability=Probability(probability),
+    )
+
+
+def check_mixed_search(y: Labels) raises:
+    var X = array[DType.float64](
+        [-2.5, -2.125, -2.125, 2.375, -1.375, -0.125, 0.125, 2, 0.375, -1.75,
+         0.5, 0.5, -1, -2.375, 2.25, 2.375, 0.375, 0.5, -0.375, 2.125,
+         0.625, -0.875, -1.5, -1.375], [12, 2],
+    )
+    var grid = Dict[String, List[Bool]]()
+    grid["probability"] = [True, False]
+    var search = GridSearchCV[Adapter](
+        SVC(kernel="linear", probability=False, random_state=23), grid,
+        Adapter(n_splits=3, apply_params=configure_mixed),
+    )
+    var model = TunedThresholdClassifierCV(
+        search^, cv=3, scoring="accuracy", thresholds=11, store_cv_results=True,
+    )
+    for explicit in [False, True]:
+        if explicit:
+            var params = model.get_params()
+            params.thresholds = array[DType.float32]([-1, -0.25, 0, 0.5, 0.75, 1.5], [6])
+            _ = model.set_params(params)
+        _ = model.fit(X, y)
+        assert_false(model.estimator_().has_predict_proba())
+        print("mixed", explicit, model.best_threshold_(), model.best_score_(), model.predict(X))
+        var results = model.cv_results_()
+        for i in range(results.thresholds.size):
+            print("mixed-point", explicit, results.thresholds[Item(i)], results.scores[Item(i)])
+
+    var cutoff = model.best_threshold_()
+    var score = model.best_score_()
+    var predictions = model.predict(X)
+    var params = model.get_params()
+    params.response_method = "predict_proba"
+    _ = model.set_params(params)
+    with assert_raises(contains="predict_proba"):
+        _ = model.fit(X, y)
+    assert_equal(model.best_threshold_(), cutoff)
+    assert_equal(model.best_score_(), score)
+    params.response_method = "auto"
+    _ = model.set_params(params)
+    assert_equal(model.predict(X), predictions)
+
 def main() raises:
     comptime assert conforms_to(GridSearchCV[Adapter], ProbabilityAvailability)
     comptime assert conforms_to(RandomizedSearchCV[Adapter], ProbabilityAvailability)
@@ -95,3 +143,4 @@ def main() raises:
     check_pipeline(X, y, query, True)
     check_searches(X, y, query, False)
     check_searches(X, y, query, True)
+    check_mixed_search(y)

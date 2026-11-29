@@ -31,9 +31,29 @@ def check_sampled_folds[dtype: DType](name: String) raises where dtype.is_floati
     print(name + "_best", 0, selection.best_index)
 
 
+def check_mixed_folds(name: String, upper: Float64) raises:
+    var narrow = _threshold_grid(Float32(-0.23), Float32(1.06), 4)
+    var folds = List[_ThresholdCurve[DType.float64]]()
+    folds.append(_ThresholdCurve(
+        narrow.astype[DType.float64](),
+        array[DType.float64]([0.7, 0.9, 0.8, 0.4], [4]),
+        widened_from_float32=True,
+    ))
+    folds.append(_ThresholdCurve(
+        _threshold_grid(0.12, upper, 4),
+        array[DType.float64]([0.75, 0.79, 0.93, 0.55], [4]),
+    ))
+    var selection = _select_threshold(folds, 17)
+    emit(name + "_grid", selection.curve.thresholds)
+    emit(name + "_scores", selection.curve.scores)
+    print(name + "_best", 0, selection.best_index)
+
+
 def main() raises:
     check_sampled_folds[DType.float32]("float32")
     check_sampled_folds[DType.float64]("float64")
+    check_mixed_folds("mixed_narrow_bounds", 1.0)
+    check_mixed_folds("mixed_wide_bound", 1.35)
 
     var min_knot = -0.25
     var max_knot = 1.25

@@ -78,6 +78,7 @@ def main(executable):
         gaussian = GaussianNB().set_fit_request(sample_weight="fit_weights")
         for name, cv, refit, thresholds in (
             ("automatic", folds, True, 13),
+            ("column", folds, True, 13),
             ("explicit", folds[:1], False, grid),
         ):
             pos_label = "ant" if name == "explicit" else "zebra"
@@ -91,7 +92,8 @@ def main(executable):
             model = TunedThresholdClassifierCV(
                 gaussian, scoring=scorer, cv=cv, refit=refit, thresholds=thresholds,
                 store_cv_results=True,
-            ).fit(X, y, fit_weights=fit_weights, score_weights=score_weights)
+            ).fit(X, y[:, None] if name == "column" else y,
+                  fit_weights=fit_weights, score_weights=score_weights)
             column = 0 if pos_label == "ant" else 1
             cases[name] = (
                 model, model.estimator_.predict_proba(X)[:, column], model.predict(X) == "zebra"

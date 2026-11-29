@@ -60,6 +60,58 @@ returns a new result. The active set grows at runtime through NuMojo strided
 views of the Cholesky factor. The engine consumes the borrowed Gram directly.
 Rounding near ties or rank thresholds can change knot or active-set order.
 
+## Lars and LassoLars
+
+`Lars` and `LassoLars` fit dense Float32 or Float64 arrays with shape
+`(samples, features)`. Pass a target vector or a matrix `(samples, targets)`
+of the same dtype. Each output has its own path. `Lars(n_nonzero_coefs=500)`
+uses the least-angle path with a positive step limit. Use a limit at least
+as large as the number of features to let every feature enter.
+`LassoLars(alpha=1.0, max_iter=500, positive=False)` uses the Lasso path,
+including coefficient drops, and can restrict coefficients to be nonnegative.
+Both fit an intercept and retain the full path by default. `fit_path=False`
+keeps the endpoint and skips storing intermediate coefficients.
+
+`precompute=None` is the default and computes a Gram matrix for tall designs
+or multiple outputs. Pass `True` to always compute it or `False` to use the
+design directly. The separate `gram` constructor keyword takes precedence
+over `precompute` and stores an independent copy. Pass `gram=gram.view()`
+to borrow the array for this copy. The optional third argument to
+`fit(X, y, Xy)` accepts correlations of shape `(features, targets)` or a
+vector for one target. Supply Gram and correlation statistics of the data
+as seen by the solver after centering and any jitter. Both `copy_X` settings
+preserve caller arrays.
+
+With `jitter` set, a nonnegative Float64 bound controls the uniform noise
+added before centering. An integer `random_state` seeds each fit. `None`
+uses Moxie's shared random state. Pass a seed or `None` for the native
+random-state option. A matrix target follows the reference's
+broadcast of one noise vector along the last dimension. This expands a
+one-column matrix to `samples` columns and raises when a multi-column
+target has a column count different from `samples`. Jitter on a vector
+target adds one draw per sample.
+
+- `coef_` and predictions follow the pinned estimator shapes. Full-path
+  fitting squeezes a single output. Endpoint-only fitting preserves its
+  output axis.
+- `intercept_` is always a vector with one element per fitted output,
+  including zero intercepts when `fit_intercept=False`.
+- `alphas_`, `n_iter_`, `active_`, and `coef_path_` are per-target
+  lists even for a single output. `active_` and `coef_path_` are empty
+  after an endpoint-only fit.
+- `fit_warnings` holds convergence diagnostics in target order. The typed
+  parameter record retains the integer `verbose` value. Fits report
+  diagnostics through this list.
+- `get_params()` returns an owned `LeastAngleParams` record. Use the
+  record to reset optional settings to `None` or keyword `set_params`
+  for partial updates. Lars uses the record's `n_nonzero_coefs`. LassoLars
+  uses its `alpha`, `positive` and `max_iter`. Clone copies only
+  configuration. Failed refits
+  preserve learned state.
+
+`score(X, y, sample_weight=None)` returns weighted or unweighted
+uniform-average R². `fit` uses unweighted least-angle regression.
+
 ## Focused validation
 
 Run these checks from the repository root with the locked Mojo 1.0 / MAX 26.5 environment active.
@@ -75,3 +127,13 @@ active-set indices, iterations, diagnostic counts, alphas and coefficient knots
 for design and sufficient-statistics paths. Absolute and relative tolerances are `2e-4` for Float32 and `2e-10`
 for Float64 to cover rounding in triangular solves and correlation updates,
 including accumulated error across repeated feature drops.
+
+Estimator parity uses the pinned `Lars.fit`, `LassoLars`, and
+`_preprocess_data`. It checks vector, single-column and multi-column
+targets, centered and uncentered fits, runtime and supplied Gram matrices,
+supplied correlations, path and endpoint shapes, weighted scores, seeded
+jitter, and invalid inputs at the same dtype-specific tolerances. This
+allows for rounding in centering, covariance products and predictions.
+For direct multioutput cases with `copy_X=False`, the oracle enables copying
+so each output sees the original feature order. The native fit preserves
+that order and the caller buffer for either copy setting.

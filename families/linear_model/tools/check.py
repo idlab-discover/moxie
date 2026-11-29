@@ -29,16 +29,19 @@ def algorithm_check(algorithm, action):
     child = ROOT / 'algorithms' / algorithm
     output = ROOT / 'builds' / algorithm
     output.mkdir(parents=True, exist_ok=True)
-    programs = ('gram',) if algorithm == 'lars' else ('contracts', 'parity_driver')
+    programs = ('gram', 'estimators') if algorithm == 'lars' else ('contracts', 'parity_driver')
     if not action.endswith('-only'):
         for name in programs:
             child_run(ROOT, 'mojo', 'build', *FLAGS, '-I', ROOT/'builds/deps', '-I', SUPPORT,
                       child/f'tests/{name}.mojo', '-o', output/name)
     if action.removesuffix('-only') == 'test':
-        child_run(ROOT, output/programs[0])
+        for name in programs if algorithm == 'lars' else programs[:1]:
+            child_run(ROOT, output/name)
     if action.removesuffix('-only') == 'parity':
         args = (output/'gram',) if algorithm == 'lars' else ()
         child_run(ROOT, sys.executable, child/'tests/parity.py', *args)
+        if algorithm == 'lars':
+            child_run(ROOT, sys.executable, child/'tests/estimator_parity.py', output/'estimators')
 
 
 def main():

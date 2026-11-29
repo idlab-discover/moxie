@@ -325,13 +325,14 @@ def lars_path[dtype: DType](
 
 def _validate_path_options[dtype: DType](
     max_iter: Int, alpha_min: Float64, method: String, eps: Float64, positive: Bool,
+    *, allow_zero_eps: Bool = False,
 ) raises:
     if max_iter < 0:
         raise Error("ValueError: max_iter must be nonnegative")
     if alpha_min < 0 or not isfinite(Scalar[dtype](alpha_min)):
         raise Error("ValueError: alpha_min must be finite and nonnegative")
     var epsilon = Scalar[dtype](eps)
-    if epsilon <= 0 or not isfinite(epsilon):
+    if eps < 0 or (epsilon == 0 and not allow_zero_eps) or not isfinite(epsilon):
         raise Error("ValueError: eps must be positive and finite in the input dtype")
     if method != "lar" and method != "lasso":
         raise Error("ValueError: method must be 'lar' or 'lasso'")

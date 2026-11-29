@@ -102,6 +102,14 @@ Barnes–Hut applies the same Euclidean dispatch to `metric="minkowski"`
 when `p=2` and no weights are supplied. This includes the default `p`.
 Supplying feature weights keeps the Minkowski distance calculation.
 
+For Float32 `manhattan`, `cityblock`, `l1` and unweighted Minkowski with
+`p=1`, Barnes–Hut uses Float64 distances when sklearn's auto policy selects
+KDTree. Otherwise it follows sklearn's optimized brute-force kernel. It
+subtracts coordinates in Float32, accumulates absolute differences in Float64,
+and ranks the distances rounded to Float32. Moxie uses the same rounding on
+strided and packed inputs. Sklearn can fall back to its pairwise kernel
+depending on array layout and runtime configuration.
+
 With `method="exact"` and `metric="l2"`, use
 `TSNEMetricParams[dtype](squared=True)` to compute squared Euclidean distances
 before t-SNE applies its own square. This passes fourth powers of Euclidean
@@ -378,6 +386,13 @@ data with a large shared coordinate in both input dtypes. On these inputs,
 The `l2` calculation retains the coordinate differences.
 Fits use the same tolerances as the cosine fits. The native contract checks
 negative sample strides against packed rows.
+
+Barnes–Hut Manhattan-family comparisons use Float32 inputs and exercise
+KDTree and both brute-force triggers (feature count and neighbor count).
+They use the Euclidean-family probability and fit tolerances and check
+one and two workers. The native contract compares negative sample strides
+with packed rows for both dispatch paths.
+
 Exact cosine checks compare off-diagonal distances bit for bit on axis-aligned
 rows around the normalization cutoff, with zero and opposite rows, and
 compare fits in both input dtypes with one or two workers.

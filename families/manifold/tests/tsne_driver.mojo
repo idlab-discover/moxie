@@ -78,6 +78,8 @@ def fit[input_dtype: DType, output_dtype: DType]() raises:
         )
     elif len(args) > 19 and args[19] == "missing":
         params = TSNEMetricParams[input_dtype](missing_values=Float64(String(args[20])))
+    elif len(args) > 19 and args[19] == "p":
+        params = TSNEMetricParams[input_dtype](p=Float64(String(args[20])))
     elif len(args) > 19 and (args[19] == "squared" or args[19] == "unsquared"):
         var missing_values: Optional[Float64] = None
         if len(args) > 20:
@@ -183,8 +185,11 @@ def barnes_hut_objective[dtype: DType]() raises:
                 if args[9] != "default":
                     squared = args[9] == "squared"
                 params = TSNEMetricParams[dtype](squared=squared, missing_values=missing_values)
-        elif args[5] in ["cosine", "precomputed", "euclidean", "l2", "sqeuclidean", "minkowski"]:
+        elif args[5] in ["cosine", "precomputed", "euclidean", "l2", "sqeuclidean",
+                         "minkowski", "manhattan", "cityblock", "l1"]:
             n_jobs = Int(String(args[8]))
+            if args[5] == "minkowski" and len(args) > 9:
+                params = TSNEMetricParams[dtype](p=Float64(String(args[9])))
         else:
             params = weight_params[dtype](String(args[8]))
     var P = _neighbor_probabilities(X, String(args[5]), params, Float64(String(args[6])), n_jobs=n_jobs)

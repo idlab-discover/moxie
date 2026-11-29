@@ -900,6 +900,24 @@ struct _L2NeighborSquared[input_dtype: DType](DenseMetric):
         return Float64(squared.cast[Self.dtype]())
 
 
+@fieldwise_init
+struct _ManhattanNeighborDistance[input_dtype: DType](DenseMetric):
+    comptime dtype = Self.input_dtype
+
+    def validate_features(self, n_features: Int) raises:
+        pass
+
+    def distance(
+        self, x: NDArray[Self.dtype], i: Int, y: NDArray[Self.dtype], j: Int,
+    ) raises -> Float64:
+        # ArgKmin subtracts in Float32 and rounds the Float64 sum before ranking.
+        var total: Float64 = 0
+        for feature in range(x.shape[1]):
+            var delta = at(x, i, feature).cast[Self.dtype]() - at(y, j, feature).cast[Self.dtype]()
+            total += Float64(abs(delta))
+        return Float64(total.cast[Self.dtype]())
+
+
 def _metric[dtype: DType](
     name: String, options: Optional[TSNEMetricParams[dtype]],
 ) raises -> Metric[dtype]:
@@ -1244,9 +1262,10 @@ def _neighbor_probabilities[dtype: DType](
         validate_pairwise(X, nonnegative=True, symmetric=False)
     var kernel = _metric("euclidean" if precomputed else name, options)
     var k = min(X.shape[0] - 1, Int(3 * perplexity + 1))
-    # NearestNeighbors resolves unweighted Minkowski with p=2 before dispatch.
+    # NearestNeighbors resolves unweighted Minkowski before dispatch.
     var euclidean = name == "euclidean" or (name == "minkowski" and kernel.name == "euclidean")
-    var tree_euclidean = (euclidean or name == "l2") and X.shape[1] <= 15 and k < X.shape[0] // 2
+    var tree_eligible = X.shape[1] <= 15 and k < X.shape[0] // 2
+    var tree_euclidean = (euclidean or name == "l2") and tree_eligible
     var squared_euclidean = name == "sqeuclidean"
     var use_norms = squared_euclidean or (euclidean and not tree_euclidean)
     if name == "l2" and not tree_euclidean:
@@ -1255,8 +1274,13 @@ def _neighbor_probabilities[dtype: DType](
             euclidean_from_squared=True, round_squared_to_float32=dtype == DType.float32,
         )
     comptime if dtype == DType.float32:
+        var manhattan = kernel.name == "manhattan"
+        if manhattan and not tree_eligible:
+            return _metric_neighbor_probabilities(
+                _ManhattanNeighborDistance[dtype](), X, False, perplexity, verbose, workers,
+            )
         # The reference keeps returned neighbor distances in Float64.
-        if use_norms or tree_euclidean:
+        if use_norms or tree_euclidean or manhattan:
             var wide = zeros[DType.float64](X.shape)
             for i in range(X.shape[0]):
                 for j in range(X.shape[1]):
@@ -1268,7 +1292,7 @@ def _neighbor_probabilities[dtype: DType](
                     euclidean_from_squared=not squared_euclidean, round_squared_to_float32=True,
                 )
             return _metric_neighbor_probabilities(
-                Metric[DType.float64]("euclidean"), wide, False, perplexity, verbose, workers,
+                Metric[DType.float64](kernel.name), wide, False, perplexity, verbose, workers,
             )
     else:
         if use_norms:

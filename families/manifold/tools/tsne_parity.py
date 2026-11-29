@@ -108,13 +108,13 @@ def native(*args):
 def native_fit(X, init, *, operation="fit", components=2, metric="euclidean", max_iter=300,
                exaggeration=1, lr=2, min_grad=0, patience=300, seed=0, perplexity=4,
                method="exact", angle=0.5, feature_weights=None, n_jobs=None, centered=None,
-               squared=None, missing_values=None, norm_cache=None):
+               squared=None, missing_values=None, norm_cache=None, p=None):
     path = matrix("X", X)
     dtype = init.dtype if isinstance(init, np.ndarray) else np.dtype("float32")
     init = matrix("init", init) if isinstance(init, np.ndarray) else init
     options = [] if feature_weights is None else [matrix("weights", feature_weights[None, :])]
     if (n_jobs is not None or centered is not None or squared is not None
-            or missing_values is not None or norm_cache is not None):
+            or missing_values is not None or norm_cache is not None or p is not None):
         if not options:
             options.append("-")
         options.append(1 if n_jobs is None else n_jobs)
@@ -128,6 +128,8 @@ def native_fit(X, init, *, operation="fit", components=2, metric="euclidean", ma
             options.append(missing_values)
     elif missing_values is not None:
         options.extend(["missing", missing_values])
+    elif p is not None:
+        options.extend(["p", p])
     lines = native(operation, X.dtype, dtype, path, init, components, metric, max_iter,
                    exaggeration, lr, min_grad, patience, seed, perplexity, method, angle, *options).splitlines()
     if operation == "init":
@@ -676,6 +678,52 @@ def barnes_hut_brute_euclidean_checks(reference):
                 np.testing.assert_allclose(kl, model.kl_divergence_, atol=5e-6, rtol=0)
                 np.testing.assert_allclose(actual, coordinates, atol=5e-5, rtol=0)
                 checks += 1
+    return checks
+
+
+def barnes_hut_manhattan_checks(reference):
+    rng = np.random.RandomState(107)
+    checks = 0
+    for shape, backend in (((40, 5), "kd_tree"), ((40, 16), "brute"), ((12, 5), "brute")):
+        data = rng.normal(size=shape).astype(np.float32)
+        initial = rng.normal(scale=0.1, size=(len(data), 2)).astype(np.float32)
+        for metric, jobs in product(("manhattan", "cityblock", "l1", "minkowski"), (1, 2)):
+            p = {"p": 1} if metric == "minkowski" else {}
+            nearest = reference.NearestNeighbors(n_neighbors=7, metric=metric, n_jobs=jobs, **p).fit(data)
+            assert nearest._fit_method == backend
+            if p:
+                assert nearest.effective_metric_ == "manhattan"
+            distances = nearest.kneighbors_graph(mode="distance")
+            assert distances.dtype == np.dtype(np.float64)
+            rows = np.repeat(np.arange(len(data)), 7)
+            values = data.astype(np.float64) if backend == "kd_tree" else data
+            direct = np.abs(values[rows] - values[distances.indices]).sum(axis=1, dtype=np.float64)
+            if backend == "brute":
+                direct = direct.astype(np.float32)
+            np.testing.assert_array_equal(distances.data, direct)
+            distances.data **= 2
+            expected = reference._joint_probabilities_nn(distances, 2, 0).toarray()
+            lines = native(
+                "barnes_hut_objective", data.dtype, matrix("X", data), matrix("Y", initial),
+                metric, 2, 0, jobs, *p.values(),
+            ).splitlines()
+            actual = read_barnes_hut_probabilities(lines[1 + initial.size:], len(data))
+            np.testing.assert_allclose(actual, expected, atol=5e-12, rtol=5e-10,
+                                       err_msg=f"{shape}, {metric}, {backend}, n_jobs={jobs}")
+            model = reference.TSNE(
+                method="barnes_hut", metric=metric, metric_params=p or None, n_jobs=jobs,
+                init=initial.copy(), perplexity=2, max_iter=275, early_exaggeration=1,
+                learning_rate=0.125, min_grad_norm=0, random_state=0, angle=0,
+            )
+            coordinates = model.fit_transform(data)
+            iteration, kl, rate, features, actual = native_fit(
+                data, initial, method="barnes_hut", metric=metric, max_iter=275,
+                perplexity=2, lr=0.125, angle=0, n_jobs=jobs, **p,
+            )
+            assert (iteration, rate, features) == (model.n_iter_, model.learning_rate_, model.n_features_in_)
+            np.testing.assert_allclose(kl, model.kl_divergence_, atol=5e-6, rtol=0)
+            np.testing.assert_allclose(actual, coordinates, atol=5e-5, rtol=0)
+            checks += 1
     return checks
 
 
@@ -1304,10 +1352,12 @@ def main():
     with pinned_neighbor_queries(reference, pinned_pairwise):
         euclidean_precision_checks = barnes_hut_euclidean_precision_checks(reference)
         brute_euclidean_checks = barnes_hut_brute_euclidean_checks(reference)
+        manhattan_checks = barnes_hut_manhattan_checks(reference)
         barnes_hut_cosine_checks(reference)
         masked_barnes_hut_checks = barnes_hut_nan_euclidean_checks(reference)
     print(f"PASS: {euclidean_precision_checks} Barnes–Hut Euclidean-family probability matrices and fits")
     print(f"PASS: {brute_euclidean_checks} Barnes–Hut brute Euclidean probability matrices and fits with large offsets")
+    print(f"PASS: {manhattan_checks} Barnes–Hut Manhattan probability matrices and fits")
     print("PASS: 8 Barnes–Hut cosine probability matrices and fits")
     print(f"PASS: {masked_barnes_hut_checks} Barnes–Hut nan_euclidean probability matrices and fits")
     print(f"PASS: {fit_checks(reference)} explicit-initialization fits, including stopping edges")

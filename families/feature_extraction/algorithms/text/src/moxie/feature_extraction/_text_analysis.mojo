@@ -588,8 +588,38 @@ def _literal_character(pattern: String, mut i: Int, *, in_class: Bool = False) r
     raise Error("NotImplementedError: unsupported word token_pattern")
 
 
-def _take_quantifier(pattern: String, mut i: Int) raises -> Tuple[Int, Int, Bool]:
+def _skip_pattern_trivia(bytes: Span[UInt8, _], mut i: Int, verbose: Bool) raises:
+    while i < len(bytes):
+        var byte = Int(bytes[i])
+        var terminator: Int
+        if verbose and (byte == ord(" ") or 9 <= byte <= 13):
+            i += 1
+            continue
+        if verbose and byte == ord("#"):
+            i += 1
+            terminator = ord("\n")
+        elif byte == ord("(") and _pattern_byte(bytes, i + 1) == ord("?") and _pattern_byte(bytes, i + 2) == ord("#"):
+            i += 3
+            terminator = ord(")")
+        else:
+            break
+
+        # A backslash and the following character are one regex token.
+        while i < len(bytes) and Int(bytes[i]) != terminator:
+            if Int(bytes[i]) == ord("\\"):
+                i += 1
+                if i == len(bytes):
+                    raise Error("ValueError: incomplete escape in token_pattern comment")
+            i += 1
+        if i < len(bytes):
+            i += 1
+        elif terminator == ord(")"):
+            raise Error("ValueError: unterminated comment in token_pattern")
+
+
+def _take_quantifier(pattern: String, mut i: Int, verbose: Bool) raises -> Tuple[Int, Int, Bool]:
     var bytes = pattern.as_bytes()
+    _skip_pattern_trivia(bytes, i, verbose)
     var start = i
     var byte = _pattern_byte(bytes, i)
     if byte == ord("{"):
@@ -608,32 +638,43 @@ def _take_quantifier(pattern: String, mut i: Int) raises -> Tuple[Int, Int, Bool
 
 def _parse_token_group(
     pattern: String, mut i: Int, mut steps: List[_TokenStep], mut has_capture: Bool,
-    dotall: Bool, multiline: Bool, *, require_close: Bool,
+    dotall: Bool, multiline: Bool, verbose: Bool, *, require_close: Bool,
 ) raises:
     var bytes = pattern.as_bytes()
     var branch_offsets: List[Int] = [len(steps)]
-    while i < len(bytes):
+    while True:
+        _skip_pattern_trivia(bytes, i, verbose)
+        if i >= len(bytes):
+            break
         var byte = Int(bytes[i])
         var empty = _BracketClass(False)
         if byte == ord("("):
             var group_start = len(steps)
             i += 1
             var capture = _pattern_byte(bytes, i) != ord("?")
+            var group_verbose = verbose
             if capture:
                 if has_capture:
                     raise Error("ValueError: More than 1 capturing group in token pattern")
                 has_capture = True
                 steps.append(_TokenStep(_TokenStep.CAPTURE_START, empty^))
             else:
-                if _pattern_byte(bytes, i + 1) != ord(":"):
+                if pattern[byte=i:].startswith("?:"):
+                    i += 2
+                elif pattern[byte=i:].startswith("?x:"):
+                    group_verbose = True
+                    i += 3
+                elif pattern[byte=i:].startswith("?-x:"):
+                    group_verbose = False
+                    i += 4
+                else:
                     raise Error("NotImplementedError: unsupported word token_pattern group")
-                i += 2
             _parse_token_group(
-                pattern, i, steps, has_capture, dotall, multiline, require_close=True,
+                pattern, i, steps, has_capture, dotall, multiline, group_verbose, require_close=True,
             )
             if capture:
                 steps.append(_TokenStep(_TokenStep.CAPTURE_END, _BracketClass(False)))
-            var bounds = _take_quantifier(pattern, i)
+            var bounds = _take_quantifier(pattern, i, verbose)
             if bounds[1] > 1 and bounds[0] != bounds[1]:
                 raise Error("NotImplementedError: unsupported word token_pattern group repetition")
             if bounds[0] > 1:
@@ -681,7 +722,7 @@ def _parse_token_group(
                 var literal = _literal_character(pattern, i)
                 empty.add_range(literal, literal)
                 characters = empty^
-            var bounds = _take_quantifier(pattern, i)
+            var bounds = _take_quantifier(pattern, i, verbose)
             steps.append(_TokenStep(
                 _TokenStep.REPEAT, characters^, bounds[0], bounds[1], bounds[2],
             ))
@@ -911,26 +952,33 @@ struct DocumentTokenizer(Copyable, Movable):
         var unicode_mode = False
         var dotall = False
         var multiline = False
-        while _pattern_byte(bytes, start) == ord("(") and _pattern_byte(bytes, start + 1) == ord("?"):
+        var verbose = False
+        while True:
+            _skip_pattern_trivia(bytes, start, verbose)
+            if _pattern_byte(bytes, start) != ord("(") or _pattern_byte(bytes, start + 1) != ord("?"):
+                break
             var i = start + 2
             var flag = _pattern_byte(bytes, i)
-            while flag in (ord("a"), ord("u"), ord("s"), ord("m")):
+            while flag in (ord("a"), ord("u"), ord("s"), ord("m"), ord("x")):
+                i += 1
+                flag = _pattern_byte(bytes, i)
+            if i == start + 2 or flag in (ord(":"), ord("-")):
+                break
+            if flag != ord(")"):
+                raise Error("NotImplementedError: unsupported word token_pattern flags")
+            for j in range(start + 2, i):
+                flag = Int(bytes[j])
                 self._ascii_only |= flag == ord("a")
                 unicode_mode |= flag == ord("u")
                 dotall |= flag == ord("s")
                 multiline |= flag == ord("m")
-                i += 1
-                flag = _pattern_byte(bytes, i)
-            if i == start + 2:
-                break
-            if flag != ord(")"):
-                raise Error("NotImplementedError: unsupported word token_pattern flags")
+                verbose |= flag == ord("x")
             start = i + 1
         if self._ascii_only and unicode_mode:
             raise Error("ValueError: token_pattern flags 'a' and 'u' are incompatible")
         var steps = List[_TokenStep]()
         _parse_token_group(
-            pattern, start, steps, self._has_capture, dotall, multiline, require_close=False,
+            pattern, start, steps, self._has_capture, dotall, multiline, verbose, require_close=False,
         )
         self._steps = steps^
 

@@ -322,6 +322,26 @@ def test_fixed_token_group_repetition() raises:
             _ = CountVectorizer(token_pattern=pattern).build_tokenizer()
 
 
+def test_verbose_token_patterns() raises:
+    var tokenize = CountVectorizer(
+        token_pattern="(?x) # enable ASCII classes\n (?a) ([\\w# ] +?) \\s* :",
+    ).build_tokenizer()
+    assert_equal(tokenize("猫ab# : cd:"), ["ab#", " cd"])
+    var scoped = CountVectorizer(
+        token_pattern="(?x: a (?-x: # ) (?x: b + ))",
+    ).build_tokenizer()
+    assert_equal(scoped("a # bbb a#b"), ["a # bbb"])
+    var comments = CountVectorizer(
+        token_pattern="(?# leading)(a(?# escaped \\) close)+)",
+    ).build_tokenizer()
+    assert_equal(comments("aaa b a"), ["aaa", "a"])
+    var escaped = CountVectorizer(token_pattern="(?x) \\# \\  [# ]").build_tokenizer()
+    assert_equal(escaped("# # # "), ["# #"])
+    for pattern in ["(?x)a* ?", "(?x)(? :a)", "(?# unclosed", "(?x)# trailing\\"]:
+        with assert_raises(contains="token_pattern"):
+            _ = CountVectorizer(token_pattern=pattern).build_tokenizer()
+
+
 def test_position_assertions() raises:
     var tokenize = CountVectorizer(token_pattern="^(\\w+?)$").build_tokenizer()
     assert_equal(tokenize("é猫\n"), ["é猫"])
@@ -549,6 +569,7 @@ def main() raises:
     test_grouped_token_alternation()
     test_optional_token_groups()
     test_fixed_token_group_repetition()
+    test_verbose_token_patterns()
     test_position_assertions()
     test_empty_token_pattern_matches()
     test_wildcard_and_line_modes()

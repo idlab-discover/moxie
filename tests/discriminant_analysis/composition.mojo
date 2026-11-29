@@ -9,7 +9,8 @@ from std.math import sin, cos
 from std.sys import argv
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
 from moxie.base import (
-    FitTransformer, LabeledTransformer, ProbabilityPredictor, SupervisedEstimator,
+    DecisionFunction, FitTransformer, LabeledTransformer, LogProbabilityPredictor,
+    ProbabilityPredictor, SupervisedEstimator,
     WeightedSupervisedEstimator, clone,
 )
 from moxie.discriminant_analysis import LinearDiscriminantAnalysis, QuadraticDiscriminantAnalysis, Shrinkage
@@ -86,6 +87,77 @@ def scaled_lda[dtype: DType]() raises:
 
 def fit_projection[P: FitTransformer](mut pipe: P, X: P.Input, y: Optional[P.Target]) raises -> P.Transformed:
     return pipe.fit_transform(X, y)
+
+
+def routed_inference[
+    dtype: DType,
+    E: SupervisedEstimator & LogProbabilityPredictor & DecisionFunction & Deinitable,
+](var estimator: E, kind: String, emit: Bool) raises where (
+    E.Input == NDArray[dtype] and E.Target == List[Int] and
+    E.Prediction == List[Int] and E.Probabilities == NDArray[dtype] and
+    E.Decision == NDArray[dtype]
+):
+    comptime Predictions = List[Int]
+    comptime Values = NDArray[dtype]
+    var x = blobs[dtype](45, 4)
+    var query = blobs[dtype](7, 4, offset=45)
+    var original_query = query.copy()
+    var y = labels(45)
+    var pipe = make_pipeline(StandardScaler[dtype](), estimator^)
+    var standard = {"copy": False}
+    var aliased = {"query_copy": False}
+    var empty = Dict[String, Bool]()
+
+    with assert_raises(contains="NotFittedError"):
+        _ = rebind_var[Predictions](pipe.predict(query, metadata=standard))
+    _ = pipe.fit(x, rebind[E.Target](y))
+    var plain_prediction = rebind_var[Predictions](pipe.predict(query))
+    same_labels(rebind_var[Predictions](pipe.predict(query, metadata=empty)), plain_prediction)
+    same(
+        rebind_var[Values](pipe.predict_proba(query, metadata=empty)),
+        rebind_var[Values](pipe.predict_proba(query)),
+    )
+    same(
+        rebind_var[Values](pipe.predict_log_proba(query, metadata=empty)),
+        rebind_var[Values](pipe.predict_log_proba(query)),
+    )
+    same(
+        rebind_var[Values](pipe.decision_function(query, metadata=empty)),
+        rebind_var[Values](pipe.decision_function(query)),
+    )
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = rebind_var[Predictions](pipe.predict(query, metadata=standard))
+    _ = pipe.transformer.set_transform_request(copy=False)
+    with assert_raises(contains="Pipeline.predict_proba got unexpected metadata keys"):
+        _ = rebind_var[Values](pipe.predict_proba(query, metadata=standard))
+    _ = pipe.transformer.set_transform_request(copy=True)
+    same_labels(rebind_var[Predictions](pipe.predict(query, metadata=standard)), plain_prediction)
+    _ = pipe.transformer.set_transform_request(copy=String("query_copy"))
+    with assert_raises(contains="Pipeline.predict_log_proba got unexpected metadata keys"):
+        _ = rebind_var[Values](pipe.predict_log_proba(query, metadata=standard))
+    with assert_raises(contains="Pipeline.decision_function got unexpected metadata keys"):
+        _ = rebind_var[Values](
+            pipe.decision_function(query, metadata={"query_copy": False, "extra": True})
+        )
+
+    var predicted = rebind_var[Predictions](pipe.predict(query, metadata=aliased))
+    var probabilities = rebind_var[Values](pipe.predict_proba(query, metadata=aliased))
+    var log_probabilities = rebind_var[Values](pipe.predict_log_proba(query, metadata=aliased))
+    var decisions = rebind_var[Values](pipe.decision_function(query, metadata=aliased))
+    var scaled_values = pipe.transformer.transform(query, copy=False)
+    ref scaled = rebind[E.Input](scaled_values)
+    same_labels(predicted, rebind_var[Predictions](pipe.estimator.predict(scaled)))
+    same(probabilities, rebind_var[Values](pipe.estimator.predict_proba(scaled)))
+    same(log_probabilities, rebind_var[Values](pipe.estimator.predict_log_proba(scaled)))
+    same(decisions, rebind_var[Values](pipe.estimator.decision_function(scaled)))
+    same(query, original_query)
+
+    if emit:
+        for row in range(len(predicted)):
+            print("routed_inference", String(dtype), kind, predicted[row],
+                  probabilities.item(row, 0), probabilities.item(row, 1), probabilities.item(row, 2),
+                  log_probabilities.item(row, 0), log_probabilities.item(row, 1), log_probabilities.item(row, 2),
+                  decisions.item(row, 0), decisions.item(row, 1), decisions.item(row, 2))
 
 
 def project[P: TransformingPipeline](pipe: P, X: P.Input) raises -> P.Transformed:
@@ -555,6 +627,10 @@ def main() raises:
     scaled_lda[DType.float32]()
     var args = argv()
     var emit = len(args) == 2 and args[1] == "--composition-parity"
+    routed_inference[DType.float64](LinearDiscriminantAnalysis[DType.float64](), "lda", emit)
+    routed_inference[DType.float32](LinearDiscriminantAnalysis[DType.float32](), "lda", emit)
+    routed_inference[DType.float64](QuadraticDiscriminantAnalysis[DType.float64](), "qda", emit)
+    routed_inference[DType.float32](QuadraticDiscriminantAnalysis[DType.float32](), "qda", emit)
     scaled_lda_projection[DType.float64](emit)
     scaled_lda_projection[DType.float32](emit)
     routed_projection[DType.float64](emit)

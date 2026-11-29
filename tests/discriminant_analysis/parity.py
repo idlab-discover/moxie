@@ -308,6 +308,39 @@ def check_pipeline_routed_fit(output):
     print('PASS: pinned sklearn scaler → LDA/QDA fit weight routing, four comparisons')
 
 
+def check_pipeline_routed_inference(output):
+    records = defaultdict(list)
+    for line in output.splitlines():
+        if line.startswith('routed_inference '):
+            _, dtype, kind, *values = line.split()
+            records[dtype, kind].append([float(value) for value in values])
+
+    models = {'lda': DA.LinearDiscriminantAnalysis, 'qda': DA.QuadraticDiscriminantAnalysis}
+    dtypes = (np.float32, np.float64)
+    assert set(records) == {(dtype.__name__, kind) for dtype in dtypes for kind in models}
+    X = composition_features(52)
+    y = np.arange(45) % 3
+    for dtype in dtypes:
+        features = X.astype(dtype)
+        for kind, model in models.items():
+            scaler = ORACLE['data'].StandardScaler()
+            pipe = ORACLE['pipeline'].make_pipeline(scaler, model())
+            pipe.fit(features[:45], y)
+            actual = np.asarray(records[dtype.__name__, kind])
+            assert actual.shape == (7, 10)
+            with config_context(enable_metadata_routing=True):
+                scaler.set_transform_request(copy='query_copy')
+                # sklearn may transform in place when copy=False.
+                expected = pipe.predict(features[45:].copy(), query_copy=False)
+                np.testing.assert_array_equal(actual[:, 0], expected)
+                for offset, method in enumerate(('predict_proba', 'predict_log_proba', 'decision_function')):
+                    expected = getattr(pipe, method)(features[45:].copy(), query_copy=False)
+                    np.testing.assert_allclose(actual[:, 1 + 3 * offset:4 + 3 * offset],
+                                               expected, rtol=TOLERANCE[dtype], atol=TOLERANCE[dtype],
+                                               err_msg=f'{dtype.__name__} {kind} {method}')
+    print('PASS: pinned sklearn scaler → LDA/QDA inference copy routing, 16 comparisons')
+
+
 def check_pipeline_routed_scores(output):
     records = {}
     for line in output.splitlines():
@@ -555,6 +588,7 @@ def main():
     check_pipeline_projection(output)
     check_pipeline_projection(output, routed=True)
     check_pipeline_routed_fit(output)
+    check_pipeline_routed_inference(output)
     check_pipeline_routed_scores(output)
     check_lda_search(output)
     check_named_input(DA, ROOT / 'builds/tests/discriminant_analysis/serialization')

@@ -40,7 +40,9 @@
   routes weights to StandardScaler before fitting either classifier. The
   dense and labeled training projection overloads route the same weights
   before fitting LDA. Held-out dense and labeled projections route the
-  StandardScaler prefix's transform copy request.
+  StandardScaler prefix's transform copy request. Pipelines ending in LDA or
+  QDA also route that request on prediction, probability, log-probability and
+  decision methods.
   Broader parent-side routing, pandas integration, pickling and `set_output`
   remain open.
 - Inherited restrictions: mojo-linalg factorizations are scalar Float64 kernels

@@ -96,15 +96,16 @@ def ints(values):
 
 
 UNSCORED_CLASSIFIER_FIXTURE = '''
+from numojo import Strides
 from moxie.base import Predictor, ProbabilityPredictor, SupervisedEstimator, SupervisedScorer
 from moxie.pipeline import make_pipeline
 from moxie.preprocessing import StandardScaler
 
 @fieldwise_init
-struct UnscoredClassifier[can_predict: Bool = True](
+struct UnscoredClassifier[can_predict: Bool = True, dtype: DType = DType.float64](
     SupervisedEstimator, ProbabilityPredictor where can_predict, Copyable,
 ):
-    comptime Model = LabelPropagation[DType.float64]
+    comptime Model = LabelPropagation[Self.dtype]
     comptime Input = Self.Model.Input
     comptime Target = Self.Model.Target
     comptime Prediction = Self.Model.Prediction
@@ -153,6 +154,32 @@ def probability_only_classes(base: ProbabilityOnlyClassifier) raises -> Probabil
     return base.model.get_classes()
 
 def probability_only_proba(base: ProbabilityOnlyClassifier, X: ProbabilityOnlyClassifier.Input) raises -> ProbabilityOnlyClassifier.Probabilities:
+    return base.predict_proba(X)
+
+comptime Float32ProbabilityBase = UnscoredClassifier[False, DType.float32]
+comptime Float32ProbabilityAdapter = NumericClassifierAdapter[Float32ProbabilityBase, DType.float32]
+comptime Float32ProbabilityTraining = SelfTrainingClassifier[Float32ProbabilityAdapter]
+
+def float32_classes(base: Float32ProbabilityBase) raises -> Float32ProbabilityBase.Target:
+    return base.model.get_classes()
+
+def float32_probabilities(
+    base: Float32ProbabilityBase, X: Float32ProbabilityBase.Input,
+) raises -> NDArray[DType.float32]:
+    var probabilities = base.predict_proba(X)
+    var rows = probabilities.shape[0]
+    var columns = probabilities.shape[1]
+    var padded = zeros[DType.float32](Shape(rows, columns * 2))
+    for i in range(probabilities.size):
+        padded.unsafe_set(2 * i + 1, probabilities.unsafe_get(i).cast[DType.float32]())
+    return padded.view_with_layout(Shape(rows, columns), Strides(columns * 2, 2), 1)
+
+def float32_training_classes(base: Float32ProbabilityTraining) raises -> Float32ProbabilityTraining.Target:
+    return base.get_classes()
+
+def float32_training_proba(
+    base: Float32ProbabilityTraining, X: Float32ProbabilityTraining.Input,
+) raises -> Float32ProbabilityTraining.Probabilities:
     return base.predict_proba(X)
 '''
 
@@ -220,6 +247,52 @@ def unscored_classifier_cases(training, graph):
     yield name, '\n'.join(lines)
     yield nested_unscored_classifier_case(training, UnscoredClassifier, X, query, targets)
     yield probability_only_classifier_case(training, ProbabilityOnlyClassifier, X, query, targets)
+    yield nested_float32_probability_case(training, ProbabilityOnlyClassifier, X, query, targets, refit_targets)
+
+
+def nested_float32_probability_case(training, base, X, query, targets, refit_targets):
+    class Float32ProbabilityBase(base):
+        def predict_proba(self, X):
+            return super().predict_proba(X).astype(np.float32)
+
+    X, query = X.astype(np.float32), query.astype(np.float32)
+    inner = training.SelfTrainingClassifier(Float32ProbabilityBase(), max_iter=0)
+    model = training.SelfTrainingClassifier(inner).fit(X, targets)
+    assert not hasattr(model, 'predict')
+    assert model.termination_condition_ == 'all_labeled'
+    name = 'nested_self_training_with_float32_probability_reader'
+    lines = [f'@no_inline\ndef {name}() raises:'] + array('X', X, 'float32') + array('query', query, 'float32')
+    lines += [
+        '    var estimator = Float32ProbabilityBase(LabelPropagation[DType.float32](gamma=2.0))',
+        '    var base = Float32ProbabilityAdapter(estimator^, float32_classes, float32_probabilities)',
+        '    var inner = Float32ProbabilityTraining(base^, max_iter=0)',
+        '    var nested = NumericClassifierAdapter(inner^, float32_training_classes, float32_training_proba)',
+        '    var model = SelfTrainingClassifier(nested^)',
+        '    comptime assert not conforms_to(type_of(model), Predictor)',
+        '    with assert_raises(contains="NotFittedError"):',
+        '        _ = model.predict_proba(query)',
+        f'    _ = model.fit(X, {ints(targets)})',
+        f'    assert_equal(model.get_classes(), {ints(model.classes_)})',
+        f'    assert_equal(model.n_iter_, {model.n_iter_})',
+        f'    assert_equal(model.labeled_iter_, {ints(model.labeled_iter_)})',
+        f'    assert_equal(model.termination_condition_, "{model.termination_condition_}")',
+        f'    var expected_labels = {ints(model.transduction_)}',
+        '    for i in range(len(expected_labels)):',
+        '        assert_equal(model.transduction_[i].value(), expected_labels[i])',
+    ]
+    # Account for Float32 graph arithmetic and response rounding.
+    lines += check_array('model.predict_proba(query)', model.predict_proba(query), 1e-7)
+    lines += [
+        '    var cloned = model.__sklearn_clone__()',
+        '    with assert_raises(contains="NotFittedError"):',
+        '        _ = cloned.get_classes()',
+        f'    _ = cloned.fit(X, {ints(refit_targets)})',
+        f'    assert_equal(model.get_classes(), {ints(model.classes_)})',
+    ]
+    model.fit(X, refit_targets)
+    lines += [f'    assert_equal(cloned.get_classes(), {ints(model.classes_)})']
+    lines += check_array('cloned.predict_proba(query)', model.predict_proba(query), 1e-7)
+    return name, '\n'.join(lines)
 
 
 def probability_only_classifier_case(training, base, X, query, targets):

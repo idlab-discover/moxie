@@ -77,3 +77,8 @@ training data. The [multiclass gallery](../../../notebooks/ensemble/plot_adaboos
 compares held-out predictions, the staged error curve, and the weak learners'
 weights and errors for the eight-leaf tree configuration. Both notebooks
 document the explicit seeds used for the comparison.
+
+The [classifier comparison gallery](../../../notebooks/pipeline/plot_classifier_comparison.ipynb)
+fits AdaBoost after `StandardScaler()` on three two-feature datasets. It
+compares class order, held-out accuracy, labels and probabilities, and renders
+the native margins on the reference gallery grids.

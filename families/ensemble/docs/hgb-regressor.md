@@ -26,9 +26,13 @@ boosting iteration. `score` returns R² and accepts optional sample weights.
 
 Early stopping defaults to `scoring="loss"`. Use `scoring=None` or
 `"r2"` for the estimator's R² score. The named error scorers are
-`"neg_mean_absolute_error"`, `"neg_mean_squared_error"`, and
-`"neg_root_mean_squared_error"`. These regression metrics use predictions
-after the inverse link, including for Gamma and Poisson losses.
+`"neg_mean_absolute_error"`, `"neg_mean_squared_error"`,
+`"neg_root_mean_squared_error"`, `"neg_median_absolute_error"`, and
+`"neg_max_error"`. Use `"explained_variance"` to score the fraction of target
+variance explained. These metrics use predictions after the inverse link,
+including for Gamma and Poisson losses. `"neg_max_error"` requires unweighted
+scoring data. Supplying weights for training or validation raises a Mojo
+`Error` with a `TypeError` prefix.
 `early_stopping="auto"` enables early stopping above 10,000 rows.
 With early stopping enabled, `validation_fraction` selects a seeded shuffled
 holdout by fraction or by integer row count. Set it to `None` to monitor the
@@ -39,7 +43,7 @@ array via `^` or a view via `.view()`. Pass optional union-valued settings as
 `Variant[String, List[List[Int]]]` for an interaction rule. Explicit validation
 follows the pinned estimator's 10,000-row rule when `early_stopping="auto"`.
 A score history starts with the intercept-only score and adds one score per
-fitted stage. R² and the named error scorers use a seeded sample of 10,000
+fitted stage. All prediction-based scorers use a seeded sample of 10,000
 training rows when the training split exceeds that size. Validation scoring
 uses the entire holdout. Loss scoring uses the entire training split.
 A fresh fit with early stopping disabled records empty histories.
@@ -52,8 +56,7 @@ unfitted estimator. The current model survives a failed fit.
 describe the fitted state after fit. Verbose fit emits native progress lines.
 
 Named tables support [stored categorical columns and feature names](hgb-categorical.md).
-The native scoring parameter is an optional string
-and accepts the names above.
+Pass early-stopping scorer names as optional strings.
 The random-state argument accepts an integer seed or `None`.
 `staged_predict` returns a list.
 
@@ -90,11 +93,12 @@ trees. Train/holdout selection gathers only requested rows in shuffle order.
 The consumed NuMojo `NDArray.take(axis=0)` materializes a contiguous copy of
 the entire input before each gather, including already-contiguous inputs.
 The row gather writes directly to the result while honoring source strides
-and offset. Error scoring accumulates weighted residuals from the linked
+and offset. MAE, MSE and RMSE scoring accumulate weighted residuals from linked
 predictions without building an error vector or a weighted product vector.
 Numax `stats.statistics.average` requires a row-major tensor and allocates
 the elementwise product for weighted input. R² reuses the tree regressor's
-weighted score calculation.
+weighted score calculation. Explained variance, median absolute error and max
+error reuse the shared regression metrics on linked predictions.
 
 Continuation replays retained raw-tree predictions to initialize training and
 validation margins. The tree snapshots retain their fitted thresholds, and the

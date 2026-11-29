@@ -74,17 +74,21 @@ def cases():
     query = X[:19]
     weights = rng.uniform(0.1, 2, len(y))
     for scorer in (None, "r2", "neg_mean_absolute_error", "neg_mean_squared_error",
-                   "neg_root_mean_squared_error"):
+                   "neg_root_mean_squared_error", "explained_variance",
+                   "neg_median_absolute_error"):
         for mode in (1, 2, 3):
             for weighted in (False, True):
                 yield ("poisson", 0.5, X, query, y, weights if weighted else None,
                        15, mode, 0, False, 17, 0, 0, scorer)
         yield ("squared_error", 0.5, X, query, y, weights, 15, 2, 0, False, 17, 2, 0, scorer)
+    for mode in (1, 2):
+        yield ("poisson", 0.5, X, query, y, None, 15, mode, 0, False, 17, 0, 0,
+               "neg_max_error")
 
     X = rng.normal(size=(10_043, 2))
     y = X[:, 0] + rng.normal(size=len(X))
     weights = rng.uniform(0.1, 2, len(y))
-    for scorer in (None, "neg_mean_squared_error"):
+    for scorer in (None, "neg_mean_squared_error", "neg_median_absolute_error"):
         yield ("squared_error", 0.5, X, X[:11], y, weights, 8, 1, 0, False, 23, 0, 0, scorer)
 
 
@@ -167,7 +171,31 @@ def main():
                                 err_msg=context)
                 predictions += len(expected)
     assert next(records, None) is None
+    check_weighted_max_error(fixtures)
     print(f"PASS: {len(all_cases)} regression cases, {scores} scores, {predictions} predictions")
+
+
+def check_weighted_max_error(fixtures):
+    X = np.arange(16, dtype=np.float64).reshape(-1, 1)
+    y = X[:, 0]
+    for mode, weights in ((1, np.ones(len(y))), (3, None)):
+        case = ("squared_error", 0.5, X, X[:4], y, weights, 4, mode, 0, False, 17, 0,
+                0, "neg_max_error")
+        try:
+            reference(case)
+        except TypeError as error:
+            assert "sample_weight" in str(error), error
+        else:
+            raise AssertionError("scikit-learn accepted weighted max error")
+        weighted_fixture = fixtures.with_name("hgb_regressor_weighted_max_error.txt")
+        weighted_fixture.write_text(f"{fixture(case)}\n")
+        rejected = subprocess.run(
+            [BUILDS / "hgb_regressor_driver", weighted_fixture], capture_output=True, text=True,
+        )
+        diagnostic = rejected.stdout + rejected.stderr
+        assert rejected.returncode != 0
+        assert "TypeError: max_error does not accept sample_weight" in diagnostic, diagnostic
+    print("PASS: max-error scorer rejects weighted training and validation splits")
 
 
 if __name__ == "__main__":

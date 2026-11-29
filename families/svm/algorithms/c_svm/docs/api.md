@@ -19,7 +19,8 @@ Matrices use `numojo.NDArray[float64]` or Float32 inputs converted to Float64.
 Noncontiguous inputs requiring conversion are packed in logical row order
 before casting.
 Regressor targets are Float64 vectors. Classification accepts `List[Label]`,
-with `Label=Float64` by default, or numeric NDArrays for Float64 labels.
+with `Label=Float64` by default, or
+[rank-one numeric NDArray targets](../../../docs/api-surface.md#class-labels).
 `SVC[String]` and `NuSVC[String]` retain sorted string class labels.
 Sample weights are optional Float64 vectors. Pass `weights.copy()` when
 converting an existing owned NDArray to the optional argument.
@@ -61,9 +62,9 @@ optional sample weights. OneClassSVM also accepts `score_samples(X, provider)`
 and `fit_predict(X, provider)`. These provider overloads accept Float32 and
 Float64 inputs; provider evaluation receives Float64 matrices.
 `fit_with_kernel` and `score` also accept rank-one numeric target arrays.
-SVC and NuSVC accept these arrays with the default Float64 label type and
-keep their native `List[Float64]` predictions. SVR and NuSVR convert numeric
-targets to Float64. Both conversions read strided targets in logical order.
+SVC and NuSVC use the same typed label rules as ordinary fit and keep their
+native `List[Label]` predictions. SVR and NuSVR convert numeric targets to
+Float64. Both read strided targets in logical order.
 The estimator retains an independent training snapshot; each result must be a
 finite matrix of the exact cross-kernel shape. The provider remains caller-owned,
 so the caller must use equivalent provider configuration for fit and inference.
@@ -188,8 +189,8 @@ are gathered in schema order into a matrix of the table's dtype. Bool values
 become zero or one, and conversion can round floating-point and large integer
 values. Text and categorical columns raise `TypeError`. The same fitted name
 order is enforced when switching between tables and explicit names.
-Classifier fit accepts the same List and numeric array targets as named
-array fit. Classifier score uses the estimator's native List target.
+Classifier fit and score accept the same List and numeric array targets
+as the corresponding explicitly named array methods.
 
 ```mojo
 from moxie.compose import ColumnTable

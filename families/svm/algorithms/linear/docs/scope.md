@@ -40,9 +40,9 @@ Its matrix product and axis reduction reuse existing numerical owners.
 - The engine requires finite positive C, tolerance and intercept scaling, finite
   nonnegative epsilon, and finite nonnegative effective class costs. Negative
   class costs and numerically undefined zero-cost solutions raise.
-- Numeric NDArray classification targets adapt to Float64 lists. Use native
-  `List[Int]` with `LinearSVC[Int]` to retain wide integer labels. Numeric inputs
-  that cannot be represented exactly as Float64 should not use that adapter.
+- The default Float64 classifier converts numeric NDArray labels to Float64.
+  Use `LinearSVC[Int64]` with an Int64 array or list to retain wide integer
+  labels exactly.
 - None RNG is an estimator-owned native entropy context, not Python's global
   singleton. Integer seeds reset on every fit. Explicit mutable streams use
   `fit_with_random_state`. Both estimators support

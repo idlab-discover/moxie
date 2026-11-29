@@ -125,11 +125,13 @@ A parent validates its incoming metadata keys, calls `route(metadata)` with
 a typed dictionary and forwards a resolved value to the weighted overload.
 Native requests are always available.
 
-A matrix-backed `ColumnTable(X, names)` accepts keyword-only vector
-`sample_weight` in `fit`, `fit_transform`, `fit_transform_table`, and
-`fit_transform_output`.
-Use one weight per row in the scaler's dtype. The training methods record the
-input column names and send the optional target and weights to fit callbacks.
+A matrix-backed `ColumnTable(X, names)` accepts keyword-only `sample_weight`
+in `fit`, `fit_transform`, `fit_transform_table`, and `fit_transform_output`.
+Pass a vector with one weight per row in the scaler's dtype or a scalar
+`Float64` to broadcast without allocating a weight vector. The training
+methods record the input column names and send the optional target and
+weights to fit callbacks. Native callbacks receive scalar weights separately
+from vector weights.
 Choose `fit_transform` for an array, `fit_transform_table` for an owned,
 labeled table, or `fit_transform_output` for the container selected by
 `set_output`.

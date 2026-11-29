@@ -116,5 +116,6 @@ All three wrappers support numeric `ColumnTable` batch fits and record ordered
 feature names. See [named OvR inputs](one_vs_rest.md#named-batch-inputs),
 [named OvO inputs](one_vs_one.md#named-batch-inputs), and
 [named OutputCode inputs](output_code.md#named-batch-inputs).
-Sparse inputs, further metadata routing, bindings and serialization remain
-outside the supported scope.
+OutputCode supports [native model files](output_code.md#native-model-files) when
+the component has a schema. Sparse inputs, further metadata routing and
+bindings remain outside the supported scope.

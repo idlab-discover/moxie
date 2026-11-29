@@ -107,10 +107,10 @@ def check_svc(lines):
     return error
 
 
-def check_feature_names(binary):
+def check_feature_names(binary, mode):
     import pandas as pd
 
-    lines = iter(subprocess.check_output([binary, "feature-names"], text=True).splitlines())
+    lines = iter(subprocess.check_output([binary, mode], text=True).splitlines())
     names = ["tokens", "counts", "flags"]
     swapped = ["counts", "tokens", "flags"]
     error = 0.0
@@ -154,13 +154,15 @@ def check_feature_names(binary):
         error = max(error, check_checkpoint(lines, constant, table, **comparison))
 
     assert next(lines, None) is None
-    print(f"PASS: 6 named OutputCode/MultinomialNB checkpoints match pinned sklearn. Max probability error {error:.3g}.")
+    print(f"PASS: 6 {mode} OutputCode/MultinomialNB checkpoints match pinned sklearn. Max probability error {error:.3g}.")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
-    parser.add_argument("--feature-names", action="store_true")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--feature-names", dest="mode", action="store_const", const="feature-names")
+    group.add_argument("--serialized-feature-names", dest="mode", action="store_const", const="serialized-feature-names")
     args = parser.parse_args()
     for module, path in (
         (multiclass, "sklearn/multiclass.py"),
@@ -171,8 +173,8 @@ def main():
         source = subprocess.check_output(["git", "-C", str(REFERENCE), "show", f"{REVISION}:{path}"])
         assert Path(inspect.getfile(module)).read_bytes() == source, path
     with config_context(enable_metadata_routing=True):
-        if args.feature_names:
-            check_feature_names(args.binary.resolve())
+        if args.mode:
+            check_feature_names(args.binary.resolve(), args.mode)
             return
         lines = iter(subprocess.check_output([args.binary.resolve()], text=True).splitlines())
         nb_error = max(check_multinomial(lines, dtype) for dtype in (np.float32, np.float64))

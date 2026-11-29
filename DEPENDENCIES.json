@@ -323,6 +323,9 @@
         "moxie.multiclass": {
           "file": "src/moxie/multiclass.mojo"
         },
+        "moxie.multiclass_serialization": {
+          "file": "src/moxie/multiclass_serialization.mojo"
+        },
         "moxie.multioutput": {
           "file": "src/moxie/multioutput.mojo"
         },

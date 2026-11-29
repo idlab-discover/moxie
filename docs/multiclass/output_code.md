@@ -170,8 +170,54 @@ Cloning returns an unfitted wrapper with no names.
   `tests/multiclass/production_parity.py` accepts a different class only when
   the two codewords are tied in exact rational arithmetic.
 - `fit` and parameter updates mutate in place; errors are Mojo `Error` values
-  with descriptive prefixes. Python warnings, reflection, dynamic dictionaries
-  and serialization follow the [shared interface limitations](../interfaces.md).
+  with descriptive prefixes. Python warnings, reflection, and dynamic dictionaries
+  follow the [shared interface limitations](../interfaces.md).
+
+## Native model files
+
+Use the experimental [native serialization API](../serialization.md) with a
+compile-time component schema. For example, a Float64 OutputCode model with a
+MultinomialNB component and Int64 targets uses:
+
+```mojo
+from moxie.multiclass_serialization import OutputCodeClassifierSchema
+from moxie.naive_bayes import NumericDomain
+from moxie.naive_bayes_serialization import MultinomialNBSchema
+from moxie.serialization import load_model, save_model
+
+comptime Component = MultinomialNBSchema[NumericDomain[DType.int64]]
+comptime Schema = OutputCodeClassifierSchema[Component.Model, Component]
+var model = Schema.Model(Component.Model(alpha=0.5), random_state=42)
+_ = model.fit(X, y)
+save_model[Schema](model, "output-code.moxie")
+var restored = load_model[Schema]("output-code.moxie")
+```
+
+The schema accepts fitted and unfitted models. It preserves the current
+configuration, the ordered classes and feature names, the Float64 codebook,
+and each learned or constant component. Loading rebuilds the label encoding
+from the stored classes and restores learned state without a fit or random
+draw. A borrowed random stream remains caller owned. Pass `dtype` to match the
+feature array dtype, `label` for another supported numeric target dtype, or
+`kind=StringLabels` for string targets. Supply the schema of the exact component
+type, including its own feature and target types.
+
+After assembling dependencies, build and run the scoped file contracts with:
+
+```sh
+mojo build -O1 --fp-mode=contract=off -I builds/deps -I tests/multiclass \
+  tests/multiclass/test_output_code_serialization.mojo -o builds/output_code_serialization
+builds/output_code_serialization
+mojo build -O1 --fp-mode=contract=off -I builds/deps \
+  tests/multiclass/test_output_code_metadata.mojo -o builds/output_code_metadata
+builds/reference-env/bin/python tests/multiclass/output_code_metadata_parity.py \
+  builds/output_code_metadata --serialized-feature-names
+```
+
+The parity check uses pandas for named inputs. It compares restored Float32
+and Float64 models with pinned scikit-learn, including ordered classes, exact
+binary class counts, codebooks and predictions. Component probabilities use
+`rtol=1e-12` and `atol=1e-14` for Float64 accumulation and rounding.
 
 ## Validation
 

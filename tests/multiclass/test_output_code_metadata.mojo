@@ -4,7 +4,10 @@ from moxie._random import RandomState
 from moxie.base import Predictor, SupervisedEstimator, clone
 from moxie.compose import ColumnTable
 from moxie.multiclass import BinaryAdapter, OutputCodeClassifier
+from moxie.multiclass_serialization import OutputCodeClassifierSchema
 from moxie.naive_bayes import MultinomialNB, NumericDomain
+from moxie.naive_bayes_serialization import MultinomialNBSchema
+from moxie.serialization import dumps, loads
 from moxie.svm import SVC
 from numojo import NDArray, NDArrayStrides, Item, Shape, zeros
 from std.sys import argv
@@ -144,7 +147,16 @@ def check_strided_weights() raises:
             print()
 
 
-def check_feature_names[dtype: DType]() raises:
+def restore_nb[dtype: DType](
+    model: OutputCodeClassifier[MultinomialNB[NumericDomain[DType.int64], dtype], dtype],
+) raises -> OutputCodeClassifier[MultinomialNB[NumericDomain[DType.int64], dtype], dtype]:
+    comptime Child = MultinomialNBSchema[NumericDomain[DType.int64], dtype]
+    comptime Schema = OutputCodeClassifierSchema[Child.Model, Child, dtype]
+    var bytes = dumps(Schema.encode(model))
+    return Schema.decode(loads(Span(bytes)))
+
+
+def check_feature_names[dtype: DType](serialized: Bool = False) raises:
     comptime Component = MultinomialNB[NumericDomain[DType.int64], dtype]
     comptime Model = OutputCodeClassifier[Component, dtype]
     var data = training_data[dtype]()
@@ -165,6 +177,8 @@ def check_feature_names[dtype: DType]() raises:
     metadata["training"] = [1.0, 2.0, 4.0, 3.0, 5.0, 8.0]
     var rng = RandomState(42)
     var predicted = model.fit(table, y, metadata=metadata, random_state=rng).predict(table)
+    if serialized:
+        model = restore_nb(model)
     assert_equal(model.feature_names_in_.value(), names)
     assert_equal(model.n_features_in_.value(), 3)
     for component in model.estimators_:
@@ -204,6 +218,8 @@ def check_feature_names[dtype: DType]() raises:
     print(rng.uniform())
 
     _ = model.fit(reordered, y)
+    if serialized:
+        model = restore_nb(model)
     assert_equal(model.feature_names_in_.value(), swapped)
     with assert_raises(contains="feature names"):
         _ = model.predict(table)
@@ -213,6 +229,8 @@ def check_feature_names[dtype: DType]() raises:
 
     var single_class = zeros[DType.int64](Shape(6))
     _ = model.fit(table, single_class, random_state=rng)
+    if serialized:
+        model = restore_nb(model)
     assert_equal(model.feature_names_in_.value(), names)
     with assert_raises(contains="feature names"):
         _ = model.predict(reordered)
@@ -227,10 +245,13 @@ def check_feature_names[dtype: DType]() raises:
 
 def main() raises:
     var args = argv()
-    if len(args) > 1 and String(args[1]) == "feature-names":
-        check_feature_names[DType.float32]()
-        check_feature_names[DType.float64]()
-        return
+    if len(args) > 1:
+        var mode = String(args[1])
+        if mode == "feature-names" or mode == "serialized-feature-names":
+            var serialized = mode == "serialized-feature-names"
+            check_feature_names[DType.float32](serialized)
+            check_feature_names[DType.float64](serialized)
+            return
     check_list_weights[DType.float32]()
     check_list_weights[DType.float64]()
     check_strided_weights()

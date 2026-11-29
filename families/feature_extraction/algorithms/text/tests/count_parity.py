@@ -498,6 +498,26 @@ def grouped_alternation_count_cases(reference, start):
     ]
 
 
+OPTIONAL_GROUP_DOCS = GROUPED_ALTERNATION_DOCS + ["abb ab aab b éb ééb", "aé"]
+
+
+def optional_group_count_cases(reference, start):
+    patterns = (
+        r"(ab)?b", r"(ab)??b", r"(ab){0}b", r"(ab){1}?b",
+        r"((?:a|ab){0,1})b", r"((?:ab|a){,1}?)b", r"(?:a|é)??",
+        r"(?:(a)|é)?b", r"(?:(a)?|é){,1}?b", r"(?:(a)|)??",
+        r"(?m)(?:^)?(\w+)$", r"(?:\A\z)?", r"(?:\d+)?(\w+)",
+        r"(?:(a){0}|é)b", r"(?:(a)|b){0,0}|é", r"(?:(?:a|é)?b){1,1}",
+        r"(?:)?", r"(?:é|a+)?(?:b|c)??",
+    )
+    return [
+        mojo_case(start + i, reference, OPTIONAL_GROUP_DOCS, OPTIONAL_GROUP_DOCS[::-1],
+                  inspect=OPTIONAL_GROUP_DOCS, token_pattern=pattern, lowercase=False,
+                  ngram_range=(1, 2))
+        for i, pattern in enumerate(patterns)
+    ]
+
+
 def main():
     definitions = reference_text()
     reference = definitions["CountVectorizer"]
@@ -625,6 +645,7 @@ def main():
     cases.extend(top_level_alternation_count_cases(reference, len(cases)))
     cases.extend(empty_match_count_cases(reference, len(cases)))
     cases.extend(grouped_alternation_count_cases(reference, len(cases)))
+    cases.extend(optional_group_count_cases(reference, len(cases)))
     char_train = ["A\tB\t\t猫 😺", "É Éİ 👩‍🔬", "中国 中国", "  X ", ""]
     char_query = ["x the	this", "猫 😺", ""]
     for analyzer in ("char", "char_wb"):

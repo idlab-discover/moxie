@@ -288,6 +288,22 @@ def test_grouped_token_alternation() raises:
         _ = CountVectorizer(token_pattern="(?:(a)|(?:b|(c)))").build_tokenizer()
 
 
+def test_optional_token_groups() raises:
+    var greedy = CountVectorizer(token_pattern="(ab)?b").build_tokenizer()
+    assert_equal(greedy("abb b ab"), ["ab", "", ""])
+    var lazy = CountVectorizer(token_pattern="(?:a|é)??").build_tokenizer()
+    assert_equal(lazy("aé"), ["", "a", "", "é", ""])
+    var fixed_zero = CountVectorizer(token_pattern="(ab){0}b").build_tokenizer()
+    assert_equal(fixed_zero("abb b"), ["", "", ""])
+    var fixed_one = CountVectorizer(token_pattern="(ab){1}b").build_tokenizer()
+    assert_equal(fixed_one("abb b"), ["ab"])
+    for pattern in ["(?:a)?*", "(?:a){1,0}"]:
+        with assert_raises(contains="token_pattern"):
+            _ = CountVectorizer(token_pattern=pattern).build_tokenizer()
+    with assert_raises(contains="More than 1 capturing group"):
+        _ = CountVectorizer(token_pattern="(a){0}(b)").build_tokenizer()
+
+
 def test_position_assertions() raises:
     var tokenize = CountVectorizer(token_pattern="^(\\w+?)$").build_tokenizer()
     assert_equal(tokenize("é猫\n"), ["é猫"])
@@ -513,6 +529,7 @@ def main() raises:
     test_token_sequence_validation_and_snapshots()
     test_top_level_token_alternation()
     test_grouped_token_alternation()
+    test_optional_token_groups()
     test_position_assertions()
     test_empty_token_pattern_matches()
     test_wildcard_and_line_modes()

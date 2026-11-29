@@ -216,7 +216,7 @@ def main():
                 add("model_selection_multimetric", x, y, fit, metadata.get("scoring"), test, train)
 
                 space = {"y_max": [4.0, 8.0]}
-                refit = next(iter(scorers))
+                refit = list(scorers)[1]
                 grid = search_module.GridSearchCV(
                     model, space, scoring=scorers, refit=refit,
                     return_train_score=True, error_score="raise",
@@ -227,6 +227,21 @@ def main():
                 )
                 for search in (grid, random):
                     search.fit(x, y, **metadata)
+
+                x_eval = x[1::2].copy()
+                y_eval = y[1::2].copy()
+                eval_weights = score[::2].copy() if isinstance(scorers, dict) else None
+
+                def refit_score(search):
+                    if eval_weights is None:
+                        return search.score(x_eval, y_eval)
+                    # The pinned multimetric wrapper forwards the alias as a
+                    # metric kwarg. Resolve it before calling the selected scorer.
+                    with np.testing.assert_raises_regex(TypeError, "unexpected keyword argument 'training'"):
+                        search.score(x_eval, y_eval, training=eval_weights)
+                    return search.scorer_[refit](
+                        search.best_estimator_, x_eval, y_eval, sample_weight=eval_weights,
+                    )
 
                 def fold_scores(search, split):
                     return np.stack([
@@ -241,7 +256,8 @@ def main():
                     fold_scores(grid, "test"), fold_scores(grid, "train"),
                     str(grid.best_index_), grid.predict(x),
                     fold_scores(random, "test"), fold_scores(random, "train"),
-                    str(random.best_index_), random.predict(x))
+                    str(random.best_index_), random.predict(x), x_eval, y_eval, eval_weights,
+                    [refit_score(grid), refit_score(random)])
 
     def model_selection_named_scorers():
         x = np.arange(10, dtype=dtype)

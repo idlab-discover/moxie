@@ -612,12 +612,10 @@ struct _Search[A: SearchAdapter, R: SearchRefitPolicy, CV: Movable & Deinitable]
         Self.A.ScoringMetadataValue if conforms_to(Self.A, RoutedScoringAdapter) else NoneType
     )
 
-    def _routing_scorer(self) raises -> Optional[Self.A.Scorer]:
-        if self.options.multimetric or len(self.options.scoring) != 1:
-            raise Error("ValueError: named search metadata requires a single scorer")
+    def _routing_scorer(self, metric: Int) -> Optional[Self.A.Scorer]:
         comptime if conforms_to(Self.A.Scorer, Copyable):
             if self.options.explicit_scoring:
-                return self.options.scoring[0].copy()
+                return self.options.scoring[metric].copy()
         return None
 
     comptime SharedScoreMetadata = Tuple[Self.A.Scorer.Metadata, Self.A.Scorer.Metadata]
@@ -638,34 +636,40 @@ struct _Search[A: SearchAdapter, R: SearchRefitPolicy, CV: Movable & Deinitable]
                         self.estimator, named, self.options.scoring,
                     )
                 )
-        var scorer = self._routing_scorer()
+        if self.options.multimetric or len(self.options.scoring) != 1:
+            raise Error("ValueError: named search metadata requires a single scorer")
+        var scorer = self._routing_scorer(0)
         return Self.RoutedFitMetadata(
             self.options.adapter.route_scoring_metadata(self.estimator, named, scorer),
         )
+
+    def _score_metric_index(self) raises -> Int:
+        self.check_refit()
+        var metric = self.options.refit.metric(self.options.metric_names, self.options.multimetric)
+        if not self.options.multimetric:
+            return 0
+        if metric < 0:
+            raise Error("ValueError: custom multimetric refit has no selected scoring metric; use score_metric")
+        return metric
 
     def score(
         self, X: Self.A.Scorer.Input, y: Self.A.Scorer.Target,
         metadata: Self.A.Scorer.Metadata,
     ) raises -> Float64:
-        self.check_refit()
-        var metric = self.options.refit.metric(self.options.metric_names, self.options.multimetric)
-        if not self.options.multimetric:
-            metric = 0
-        if metric < 0:
-            raise Error("ValueError: custom multimetric refit has no selected scoring metric; use score_metric")
+        var metric = self._score_metric_index()
         return self.options.scoring[metric].score(self.best_estimator.value(), X, y, metadata)
 
     def score_with_routed_metadata(
         self, X: Self.A.Scorer.Input, y: Self.A.Scorer.Target,
         metadata: Dict[String, Self.ScoringMetadataValue],
     ) raises -> Float64 where conforms_to(Self.A, RoutedSearchScoringAdapter):
-        self.check_refit()
-        var scorer = self._routing_scorer()
+        var metric = self._score_metric_index()
+        var scorer = self._routing_scorer(metric)
         ref named = rebind[Dict[String, Self.A.ScoringMetadataValue]](metadata)
         ref estimator = self.best_estimator.value()
         var weights = self.options.adapter.route_score_metadata(self.estimator, named, scorer)
         self.options.adapter.validate_metadata(weights, self.options.adapter.n_samples(X, y))
-        return self.options.scoring[0].score(estimator, X, y, weights)
+        return self.options.scoring[metric].score(estimator, X, y, weights)
 
     def _configured_folds(
         self, X: Self.A.Scorer.Input, y: Self.A.Scorer.Target,

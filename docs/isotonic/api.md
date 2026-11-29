@@ -384,12 +384,16 @@ refitting. Search slices each scorer's requested weights for train and test
 folds independently. A list of registered scorer names selects unweighted
 metrics and accepts the estimator's fit metadata.
 
-After single-scorer refit, pass weights for the evaluation data in
+After refit, pass weights for the evaluation data in
 `search.score(X_eval, y_eval, metadata=score_metadata)`, where `score_metadata`
 is a separate typed dictionary keyed by the score request. A default scorer
 uses the estimator's score request and an explicit `IsotonicScorer` uses its
 own request. A string-selected scorer accepts an empty dictionary and scores
-without weights. Fit-only keys are unexpected during scoring. Pass an
+without weights. For multimetric search, the named refit scorer is the sole
+consumer and Moxie resolves its aliases to weights before scoring. The pinned
+scikit-learn revision forwards multimetric aliases as keyword arguments to the
+refit scorer, which can cause a metric to reject the alias. Keys requested
+only by fit or another scorer are unexpected during scoring. Pass an
 `Optional` weight vector to the same keyword to supply weights directly.
 
 For `cross_val_predict`, pass the typed dictionary directly as
@@ -452,8 +456,8 @@ training domain.
 
 ## Scope and validation
 
-Python bindings, automatic heterogeneous dtype coercion, pandas output and
-named score metadata after multimetric search refit remain open.
+Python bindings, automatic heterogeneous dtype coercion and pandas output
+remain open.
 For estimator fit and score, pass a weight vector in the same dtype and
 container type as y.
 `get_feature_names_out(input_features)` accepts and ignores the optional names,

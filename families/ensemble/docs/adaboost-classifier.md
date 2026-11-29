@@ -7,6 +7,15 @@ default target is a Float64 label vector. The estimator also accepts a
 single-column target, numeric labels in the selected `label_dtype`, and
 `StringTarget` with `string_labels=True`.
 
+Fit directly on a numeric `ColumnTable[feature_dtype]` to record the column
+names in `feature_names_in_: Optional[List[String]]`. Weighted fits and
+`fit_with_random_state` accept the table as well. Named prediction, decisions,
+probabilities, scoring, and their staged variants validate those names in fit
+order. The check also runs on one-class probability queries. Unnamed matrix
+calls use positional columns without emitting sklearn's
+mixed named and unnamed input warnings. A successful matrix fit clears the
+names. The estimator's composition input type remains the matching NDArray.
+
 Pass a typed native classifier as `estimator` to change the weak learner.
 Its input and target types must match those of AdaBoost, its prediction must
 contain one label per row, and it must implement weighted fit with Float64
@@ -32,11 +41,21 @@ matrices. Staged methods return owned lists in fit order. A one-class fit return
 unit probabilities for its single stage. The pinned Python staged decision
 path divides by zero on this input.
 
-Run `python families/ensemble/tools/check.py adaboost-classifier` with the
-locked toolchain. The check exercises the default and custom weak learners
-against the pinned scikit-learn oracle. The fit reuses the ensemble's NumPy-order
-weight reduction. The bounded SAMME logits let probability conversion use
-Numax Float64 exponentials directly in the output array.
+Run the scoped check from the repository root with the locked toolchain active
+and the family oracle prepared. The import path exposes the toolchain's pandas
+to the oracle while keeping the pinned scikit-learn build first.
+
+```bash
+oracle_site="$PWD/families/ensemble/builds/oracle-env/lib/python3.14/site-packages"
+toolchain_site="$(python -c 'import sysconfig; print(sysconfig.get_path("purelib"))')"
+PYTHONPATH="$oracle_site:$toolchain_site" OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
+    python families/ensemble/tools/check.py adaboost-classifier
+```
+
+The check exercises default and custom weak learners with `ColumnTable` and
+pandas DataFrame inputs with the same column names. The fit reuses the
+ensemble's NumPy-order weight reduction. The bounded SAMME logits let
+probability conversion use Numax Float64 exponentials directly in the output array.
 Using `numax.special.activations.softmax` would require materializing those
 logits as a separate TileTensor and scanning for their maximum.
 

@@ -1,7 +1,9 @@
 from std.memory import bitcast
 from std.sys import argv
+from std.testing import assert_raises
 
 from numojo import NDArray, Shape
+from moxie.compose import ColumnTable
 from moxie.ensemble import AdaBoostClassifier
 from moxie.tree import DecisionTreeClassifier
 
@@ -32,6 +34,10 @@ def main() raises:
     read_values(fields, offset, X)
     read_values(fields, offset, y)
     read_values(fields, offset, weight)
+    var names = List[String](capacity=columns)
+    for column in range(columns):
+        names.append(String(t"feature_{column}"))
+    var table = ColumnTable(X, names)
     var model = AdaBoostClassifier(
         n_estimators=limit, learning_rate=rate, random_state=seed
     )
@@ -41,31 +47,41 @@ def main() raises:
         )
         _ = model.set_params(estimator=tree^)
     if weighted:
-        _ = model.fit(X, y, sample_weight=weight)
+        _ = model.fit(table, y, sample_weight=weight)
     else:
-        _ = model.fit(X, y)
+        _ = model.fit(table, y)
+    if model.n_classes_ == 1:
+        names[0] = "renamed"
+        var renamed = ColumnTable(X, names)
+        with assert_raises(contains="feature names"):
+            _ = model.predict_proba(renamed)
     print(
         len(model),
         model.n_features_in_,
         model.n_classes_,
         len(model.fit_warnings_),
     )
+    if not model.feature_names_in_:
+        raise Error("named fit did not record feature names")
+    for name in model.feature_names_in_.value():
+        print(name)
     for member in model.estimators_:
         print(member.get_params().random_state.or_else(-1))
     emit(model.classes_())
     emit(model.estimator_weights_)
     emit(model.estimator_errors_)
     emit(model.feature_importances_())
-    emit(model.predict(X))
-    emit(model.decision_function(X))
-    emit(model.predict_proba(X))
-    emit(model.predict_log_proba(X))
+    emit(model.predict(table))
+    emit(model.decision_function(table))
+    emit(model.predict_proba(table))
+    emit(model.predict_log_proba(table))
+    print(bitcast[DType.int64](model.score(table, y, sample_weight=weight.copy())))
     if model.n_classes_ > 1:
-        for values in model.staged_predict(X):
+        for values in model.staged_predict(table):
             emit(values)
-        for values in model.staged_decision_function(X):
+        for values in model.staged_decision_function(table):
             emit(values)
-        for values in model.staged_predict_proba(X):
+        for values in model.staged_predict_proba(table):
             emit(values)
-        for score in model.staged_score(X, y, sample_weight=weight.copy()):
+        for score in model.staged_score(table, y, sample_weight=weight.copy()):
             print(bitcast[DType.int64](score))

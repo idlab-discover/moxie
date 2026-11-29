@@ -19,8 +19,10 @@ from moxie.base import (
     WeightedSupervisedEstimator,
     clone,
 )
+from moxie.compose import ColumnTable
 from moxie.ensemble._base import DecisionEnsemble, ProbabilisticEnsemble, StagedPredictor
 from moxie.ensemble._engine_api import SeededEstimator
+from moxie.ensemble._gb import _named_boosting_input
 from moxie.ensemble._plumbing import next_estimator_seed
 from moxie.ensemble._sampling import check_sample_weight, numpy_sum
 from moxie.metrics import accuracy_score
@@ -84,6 +86,7 @@ struct AdaBoostClassifier[
     var estimator_errors_: _Values
     var n_classes_: Int
     var n_features_in_: Int
+    var feature_names_in_: Optional[List[String]]
     var fit_warnings_: List[FitWarning]
 
     def __init__(
@@ -115,6 +118,7 @@ struct AdaBoostClassifier[
         self.estimator_errors_ = nm.zeros[DType.float64](Shape(0))
         self.n_classes_ = 0
         self.n_features_in_ = 0
+        self.feature_names_in_ = None
         self.fit_warnings_ = []
 
     def __init__(
@@ -261,6 +265,21 @@ struct AdaBoostClassifier[
         self._fit(X, y, Pointer(to=sample_weight))
         return self
 
+    def fit[origin: MutOrigin](
+        ref[origin] self, X: ColumnTable[Self.feature_dtype], y: Self.Target,
+    ) raises -> ref[self] Self:
+        self._fit[ImmStaticOrigin](X._numeric_input(), y, None, names=X.schema().names.copy())
+        return self
+
+    def fit[origin: MutOrigin, weight_origin: ImmOrigin](
+        ref[origin] self, X: ColumnTable[Self.feature_dtype], y: Self.Target,
+        *, ref[weight_origin] sample_weight: Self.SampleWeight,
+    ) raises -> ref[self] Self:
+        self._fit(
+            X._numeric_input(), y, Pointer(to=sample_weight), names=X.schema().names.copy(),
+        )
+        return self
+
     def fit_with_random_state[origin: MutOrigin](
         ref[origin] self, X: Self.Input, y: Self.Target, mut rng: RandomState,
     ) raises -> ref[self] Self:
@@ -274,23 +293,45 @@ struct AdaBoostClassifier[
         self._fit(X, y, Pointer(to=sample_weight), stream=Pointer(to=rng))
         return self
 
+    def fit_with_random_state[origin: MutOrigin](
+        ref[origin] self, X: ColumnTable[Self.feature_dtype], y: Self.Target,
+        mut rng: RandomState,
+    ) raises -> ref[self] Self:
+        self._fit[ImmStaticOrigin](
+            X._numeric_input(), y, None, stream=Pointer(to=rng),
+            names=X.schema().names.copy(),
+        )
+        return self
+
+    def fit_with_random_state[origin: MutOrigin, weight_origin: ImmOrigin](
+        ref[origin] self, X: ColumnTable[Self.feature_dtype], y: Self.Target,
+        mut rng: RandomState, *, ref[weight_origin] sample_weight: Self.SampleWeight,
+    ) raises -> ref[self] Self:
+        self._fit(
+            X._numeric_input(), y, Pointer(to=sample_weight), stream=Pointer(to=rng),
+            names=X.schema().names.copy(),
+        )
+        return self
+
     def _fit[weight_origin: ImmOrigin, rng_origin: MutOrigin = MutUntrackedOrigin](
         mut self, X: Self.Input, y: Self.Target,
         sample_weight: Optional[Pointer[Self.SampleWeight, weight_origin]],
         *, stream: Optional[Pointer[RandomState, rng_origin]] = (
             Optional[Pointer[RandomState, rng_origin]]()
         ),
+        var names: Optional[List[String]] = None,
     ) raises:
         if not stream and self._params.random_state:
             var seeded = RandomState(self._params.random_state.value())
-            self._train(X, y, sample_weight, stream=Pointer(to=seeded))
+            self._train(X, y, sample_weight, stream=Pointer(to=seeded), names=names^)
         else:
-            self._train(X, y, sample_weight, stream=stream)
+            self._train(X, y, sample_weight, stream=stream, names=names^)
 
     def _train[weight_origin: ImmOrigin, rng_origin: MutOrigin](
         mut self, X: Self.Input, y: Self.Target,
         sample_weight: Optional[Pointer[Self.SampleWeight, weight_origin]],
         *, stream: Optional[Pointer[RandomState, rng_origin]],
+        var names: Optional[List[String]],
     ) raises:
         var (rows, columns) = Self._shape(X)
         var encoding = Self._encode(y)
@@ -400,6 +441,7 @@ struct AdaBoostClassifier[
         self.estimator_errors_ = estimator_errors^
         self.n_classes_ = count
         self.n_features_in_ = columns
+        self.feature_names_in_ = names^
         self.fit_warnings_ = warnings^
 
     def _decisions[staged: Bool](self, X: Self.Input) raises -> List[_Values]:
@@ -531,6 +573,37 @@ struct AdaBoostClassifier[
         for prediction in self.staged_predict(X):
             scores.append(Self._accuracy(y, prediction, sample_weight))
         return scores^
+
+    def _named_input(self, X: ColumnTable[Self.feature_dtype]) raises -> Self.Input:
+        check_is_fitted(self)
+        return _named_boosting_input(X, self.feature_names_in_)
+
+    def decision_function(self, X: ColumnTable[Self.feature_dtype]) raises -> Self.Decision:
+        return self.decision_function(self._named_input(X))
+
+    def staged_decision_function(self, X: ColumnTable[Self.feature_dtype]) raises -> List[Self.Decision]:
+        return self.staged_decision_function(self._named_input(X))
+
+    def predict(self, X: ColumnTable[Self.feature_dtype]) raises -> Self.Prediction:
+        return self.predict(self._named_input(X))
+
+    def staged_predict(self, X: ColumnTable[Self.feature_dtype]) raises -> Self.Stages:
+        return self.staged_predict(self._named_input(X))
+
+    def predict_proba(self, X: ColumnTable[Self.feature_dtype]) raises -> Self.Probabilities:
+        return self.predict_proba(self._named_input(X))
+
+    def predict_log_proba(self, X: ColumnTable[Self.feature_dtype]) raises -> Self.Probabilities:
+        return self.predict_log_proba(self._named_input(X))
+
+    def staged_predict_proba(self, X: ColumnTable[Self.feature_dtype]) raises -> List[Self.Probabilities]:
+        return self.staged_predict_proba(self._named_input(X))
+
+    def score(self, X: ColumnTable[Self.feature_dtype], y: Self.Target, sample_weight: Optional[Self.SampleWeight] = None) raises -> Float64:
+        return self.score(self._named_input(X), y, sample_weight)
+
+    def staged_score(self, X: ColumnTable[Self.feature_dtype], y: Self.Target, sample_weight: Optional[Self.SampleWeight] = None) raises -> List[Float64]:
+        return self.staged_score(self._named_input(X), y, sample_weight)
 
     def feature_importances_(self) raises -> Self.FeatureImportances:
         check_is_fitted(self)

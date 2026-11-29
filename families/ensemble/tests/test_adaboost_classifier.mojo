@@ -1,4 +1,4 @@
-from std.testing import assert_equal, assert_true
+from std.testing import assert_equal, assert_raises, assert_true
 
 import numojo as nm
 from numojo import Item, Shape, Strides
@@ -6,13 +6,64 @@ from numojo import Item, Shape, Strides
 from moxie._labels import StringTarget
 from moxie._random import RandomState, seed_global_random_state
 from moxie.base import clone
+from moxie.compose import ColumnTable
 from moxie.ensemble import AdaBoostClassifier
 from moxie.pipeline import make_pipeline
 from moxie.preprocessing import StandardScaler
 from moxie.tree import DecisionTreeClassifier
 
 
+def test_named_features() raises:
+    var X = nm.zeros[DType.float32](Shape(6, 2))
+    var y = nm.zeros[DType.int64](Shape(6))
+    for row in range(6):
+        X[Item(row, 0)] = Float32(row)
+        y[Item(row)] = Int64(row >= 3)
+    var table = ColumnTable(X, ["signal", "constant"])
+    var reordered = ColumnTable(X, ["constant", "signal"])
+    var renamed = ColumnTable(X, ["signal", "other"])
+    var model = AdaBoostClassifier[feature_dtype=DType.float32, label_dtype=DType.int64](
+        random_state=99,
+    )
+    assert_true(not model.feature_names_in_)
+    with assert_raises(contains="NotFittedError"):
+        _ = model.predict(table)
+
+    var stream = RandomState(17)
+    var weights = nm.ones[DType.float64](Shape(6))
+    weights[Item(0)] = 0.0
+    _ = model.fit_with_random_state(table, y, stream, sample_weight=weights)
+    var dense = clone(model)
+    assert_true(not dense.feature_names_in_)
+    var dense_stream = RandomState(17)
+    _ = dense.fit_with_random_state(X, y, dense_stream, sample_weight=weights)
+    assert_equal(model[0].get_params().random_state, dense[0].get_params().random_state)
+    assert_equal(model.score(table, y), 1.0)
+    assert_equal(model.score(X, y), 1.0)
+    assert_true(Bool(model.feature_names_in_))
+    assert_equal(model.feature_names_in_.value(), List[String](["signal", "constant"]))
+    with assert_raises(contains="feature names"):
+        _ = model.predict(reordered)
+    with assert_raises(contains="feature names"):
+        _ = model.staged_predict_proba(renamed)
+    with assert_raises(contains="sample weights"):
+        _ = model.fit(renamed, y, sample_weight=nm.zeros[DType.float64](Shape(6)))
+    assert_equal(model.score(table, y), 1.0)
+    var copied = model.copy()
+    _ = model.fit(renamed, y)
+    assert_equal(model.score(renamed, y), 1.0)
+    assert_equal(copied.score(table, y), 1.0)
+    _ = model.fit(X, y)
+    assert_true(not model.feature_names_in_)
+    assert_equal(model.score(table, y), 1.0)
+    var stream_again = RandomState(17)
+    _ = model.fit_with_random_state(table, y, stream_again)
+    assert_equal(model[0].get_params().random_state, dense[0].get_params().random_state)
+    print("PASS: AdaBoostClassifier named schemas, weighted fits, borrowed seeds, clone and refit")
+
+
 def main() raises:
+    test_named_features()
     var X = nm.zeros[DType.float64](Shape(6, 1))
     var y = nm.zeros[DType.float64](Shape(6))
     for row in range(6):

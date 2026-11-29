@@ -5,12 +5,15 @@ import subprocess
 import warnings
 
 import numpy as np
+import pandas as pd
+import sklearn
 from sklearn.datasets import load_iris, make_gaussian_quantiles
 from sklearn.ensemble import AdaBoostClassifier
 from sklearn.tree import DecisionTreeClassifier
 
 
 BUILDS = Path(__file__).resolve().parents[1] / "builds"
+assert Path(sklearn.__file__).resolve().is_relative_to(BUILDS / "oracle-env")
 
 
 def compare(name, X, y, *, limit=20, seed=17, depth=0, rate=1.0, weight=None, tied_petals=False):
@@ -34,6 +37,7 @@ def compare(name, X, y, *, limit=20, seed=17, depth=0, rate=1.0, weight=None, ti
     model = AdaBoostClassifier(
         template, n_estimators=limit, learning_rate=rate, random_state=seed,
     )
+    X = pd.DataFrame(X, columns=[f"feature_{i}" for i in range(X.shape[1])])
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         model.fit(X, y, sample_weight=fit_weight)
@@ -41,6 +45,9 @@ def compare(name, X, y, *, limit=20, seed=17, depth=0, rate=1.0, weight=None, ti
     assert list(map(int, next(lines).split())) == [
         len(model.estimators_), model.n_features_in_, model.n_classes_, len(overflow_warnings),
     ], name
+    assert [next(lines) for _ in X.columns] == model.feature_names_in_.tolist(), name
+    with np.testing.assert_raises_regex(ValueError, "feature names"):
+        model.predict(X[X.columns[::-1]])
     assert [int(next(lines)) for _ in model.estimators_] == [
         member.random_state for member in model.estimators_
     ], name
@@ -53,13 +60,22 @@ def compare(name, X, y, *, limit=20, seed=17, depth=0, rate=1.0, weight=None, ti
         ("decision", model.decision_function(X)),
         ("probability", model.predict_proba(X)),
         ("log probability", model.predict_log_proba(X)),
+        ("weighted score", np.asarray(model.score(X, y, sample_weight=weight))),
     ]
     if model.n_classes_ > 1:
+        # These sklearn methods pass the validated frame on as an unnamed array.
+        with warnings.catch_warnings():
+            warnings.filterwarnings(
+                "ignore",
+                message="X does not have valid feature names, but AdaBoostClassifier was fitted with feature names",
+            )
+            staged_predictions = list(model.staged_predict(X))
+            staged_scores = list(model.staged_score(X, y, sample_weight=weight))
         expected_outputs += [
-            ("staged prediction", np.asarray(list(model.staged_predict(X)))),
+            ("staged prediction", np.asarray(staged_predictions)),
             ("staged decision", np.asarray(list(model.staged_decision_function(X)))),
             ("staged probability", np.asarray(list(model.staged_predict_proba(X)))),
-            ("staged score", np.asarray(list(model.staged_score(X, y, sample_weight=weight)))),
+            ("staged score", np.asarray(staged_scores)),
         ]
     exact = numeric = 0
     maximum = 0.0

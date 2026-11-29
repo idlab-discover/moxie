@@ -847,13 +847,12 @@ struct LinearSVR(
         feature_names: List[String],
         sample_weight: Optional[Dense] = None,
     ) raises -> ref[self] Self:
-        comptime if ydtype == DType.float32:
+        comptime if ydtype != DType.float64:
             _ = self.fit(
-                X, y.astype[DType.float64](),
+                X, _feature_float64(y),
                 feature_names=feature_names, sample_weight=sample_weight,
             )
         else:
-            comptime assert ydtype == DType.float64, "LinearSVR requires Float32 or Float64 targets"
             _check_feature_names_width(X, feature_names)
             var names = feature_names.copy()
             comptime if xdtype == DType.float64:
@@ -881,8 +880,8 @@ struct LinearSVR(
     def predict[dtype: DType](self, X: ColumnTable[dtype]) raises -> Self.Prediction:
         return self.predict(X._numeric_input(), feature_names=X.schema().names)
 
-    def score[dtype: DType](
-        self, X: ColumnTable[dtype], y: Self.Target, sample_weight: Optional[Dense] = None,
+    def score[dtype: DType, target_dtype: DType](
+        self, X: ColumnTable[dtype], y: nm.NDArray[target_dtype], sample_weight: Optional[Dense] = None,
     ) raises -> Float64:
         return self.score(
             X._numeric_input(), y, feature_names=X.schema().names, sample_weight=sample_weight
@@ -900,22 +899,27 @@ struct LinearSVR(
             comptime assert dtype == DType.float32, "linear SVM requires Float32 or Float64 features"
             return self.predict(_feature_float64(X))
 
-    def score[dtype: DType](
+    def score[dtype: DType, target_dtype: DType](
         self,
         X: nm.NDArray[dtype],
-        y: Self.Target,
+        y: nm.NDArray[target_dtype],
         *,
         feature_names: List[String],
         sample_weight: Optional[Dense] = None,
     ) raises -> Float64:
-        _check_feature_names(
-            X, feature_names, self.feature_names_in_, self.__sklearn_is_fitted__()
-        )
-        comptime if dtype == DType.float64:
-            return self.score(rebind[Dense](X), y, sample_weight)
+        comptime if target_dtype != DType.float64:
+            return self.score(
+                X, _feature_float64(y), feature_names=feature_names, sample_weight=sample_weight
+            )
         else:
-            comptime assert dtype == DType.float32, "linear SVM requires Float32 or Float64 features"
-            return self.score(_feature_float64(X), y, sample_weight)
+            _check_feature_names(
+                X, feature_names, self.feature_names_in_, self.__sklearn_is_fitted__()
+            )
+            comptime if dtype == DType.float64:
+                return self.score(rebind[Dense](X), rebind[Dense](y), sample_weight)
+            else:
+                comptime assert dtype == DType.float32, "linear SVM requires Float32 or Float64 features"
+                return self.score(_feature_float64(X), rebind[Dense](y), sample_weight)
 
     def predict(self, X: Dense) raises -> Dense:
         return _decision(X, self.coef_, self.intercept_, self.n_features_in_)
@@ -951,11 +955,11 @@ struct LinearSVR(
         return 1.0 - residual / variance
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: nm.NDArray[DType.float32], ref[y_origin] y: Self.Target, sample_weight: Optional[Dense] = None) raises -> ref[self] Self:
-        _ = self.fit(X.astype[DType.float64](), y, sample_weight)
+        _ = self.fit(_feature_float64(X), y, sample_weight)
         return self
 
     def predict(self, X: nm.NDArray[DType.float32]) raises -> Self.Prediction:
-        return self.predict(X.astype[DType.float64]())
+        return self.predict(_feature_float64(X))
 
     def set_params[origin: MutOrigin](ref[origin] self, *, epsilon: Optional[Float64] = None, loss: Optional[String] = None, dual: Optional[Dual] = None, tol: Optional[Float64] = None, C: Optional[Float64] = None, fit_intercept: Optional[Bool] = None, intercept_scaling: Optional[Float64] = None, verbose: Optional[Int] = None, random_state: Optional[Int] = None, max_iter: Optional[Int] = None) raises -> ref[self] Self:
         if epsilon:
@@ -981,12 +985,12 @@ struct LinearSVR(
         return self
 
     def score(self, X: nm.NDArray[DType.float32], y: Self.Target, sample_weight: Optional[Dense] = None) raises -> Float64:
-        return self.score(X.astype[DType.float64](), y, sample_weight)
+        return self.score(_feature_float64(X), y, sample_weight)
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Dense, ref[y_origin] y: nm.NDArray[DType.float32], sample_weight: Optional[Dense] = None) raises -> ref[self] Self:
-        _ = self.fit(X, y.astype[DType.float64](), sample_weight)
+        _ = self.fit(X, _feature_float64(y), sample_weight)
         return self
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: nm.NDArray[DType.float32], ref[y_origin] y: nm.NDArray[DType.float32], sample_weight: Optional[Dense] = None) raises -> ref[self] Self:
-        _ = self.fit(X.astype[DType.float64](), y.astype[DType.float64](), sample_weight)
+        _ = self.fit(_feature_float64(X), _feature_float64(y), sample_weight)
         return self

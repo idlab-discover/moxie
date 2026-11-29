@@ -136,6 +136,21 @@ scikit-learn build on the Python import path. The comparison checks class
 order, thresholded predictions, and weighted accuracy for both response paths,
 as well as fitted feature counts for all three classifiers.
 
+## Named regression targets
+
+SVR, NuSVR, and LinearSVR accept rank-one numeric array targets on both
+`fit` and `score` with explicitly named arrays or a numeric `ColumnTable`.
+Use `LinearSVR().fit(table, y).score(table, y)` to reuse a Float32 or Int64
+target on both calls. Targets convert to Float64 in logical array order.
+The native API requires one value per row. Pass optional Float64 sample
+weights to either call.
+
+Build `test_regressor_named_targets.mojo` using the same commands as the
+LinearSVC composition test, then run
+`python families/svm/tests/regressor_named_targets_parity.py` with the pinned
+scikit-learn build on the Python import path. It compares predictions and R²
+with `rtol=2e-7` and `atol=2e-8` for solver stopping and reduction order.
+
 ## Fitted input width
 
 All seven estimators implement the shared `InputFeatureCount` trait.

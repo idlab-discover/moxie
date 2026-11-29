@@ -44,15 +44,18 @@ existing `estimator_` until another fit succeeds.
 The wrapper uses `ClassifierClasses` in `moxie.base` for fitted class order.
 It supports Float32 and Float64 features and responses. For numeric labels it
 uses `NumericClassifierClasses` with Int64, Float32, or Float64 array targets
-or `List[Int]`, `List[Int64]`, `List[Float32]`, or `List[Float64]` targets.
+or `List[Int]`, `List[Int32]`, `List[Int64]`, `List[Float32]`, or
+`List[Float64]` targets.
 `LogisticRegression`, integer-label `LinearDiscriminantAnalysis`, and numeric
 `LinearSVC` implement that capability. The default `LinearSVC()` accepts
 `List[Float64]` labels, returns the same type from `classes_()` and `predict`,
 and selects its decision function in automatic mode. Pass
-`pos_label=Float64(...)` to select a specific class. For accuracy scoring,
-lists of Int64, Float32, and Float64 labels are materialized as two vectors
-in their original dtype for the shared metric. Fit checks floating-point
-lists for discrete binary labels through the same validator as array targets.
+`pos_label=Float64(...)` to select a specific class. The threshold wrappers
+preserve `List[Int32]` classes and predictions, widening labels exactly to
+Int64 only for shared metrics and fold splitting. Accuracy scoring
+materializes Int64, Float32, and Float64 lists in their original dtype.
+Fit checks floating-point lists for discrete binary labels through the same
+validator as array targets.
 
 With an explicit label specialization such as `LinearSVC[Float32]`, the locked
 Mojo compiler needs the estimator's dtype expression for a supplied

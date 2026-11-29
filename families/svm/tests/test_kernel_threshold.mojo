@@ -1,10 +1,12 @@
 """Fixed thresholds for dense SVC and NuSVC with native numeric labels."""
 
-from moxie.base import NumericClassifierClasses, ProbabilityAvailability, clone
+from moxie.base import (
+    NumericClassifierClasses, ProbabilityAvailability, WeightedSupervisedEstimator, clone,
+)
 from moxie._feature_metadata import InputFeatureCount
 from moxie.calibration import adapt_classifier
 from moxie.frozen import FrozenEstimator
-from moxie.model_selection import FixedThresholdClassifier
+from moxie.model_selection import FixedThresholdClassifier, TunedThresholdClassifierCV
 from moxie.svm import LinearSVC, NuSVC, Probability, ProbabilisticSVC, SVC
 from numojo import Item, NDArray, Shape
 from std.testing import assert_equal, assert_false, assert_raises, assert_true
@@ -28,6 +30,64 @@ def check_probability[E: ProbabilisticSVC & Deinitable](
     print(phase, 1 if available else 0)
 
 
+def check_int32_fixed[
+    E: NumericClassifierClasses & WeightedSupervisedEstimator & Deinitable,
+](
+    var child: E, name: String, X: E.Input, query: E.Input, y: E.Target,
+    truth: E.Target, weights: E.SampleWeight,
+) raises where conforms_to(E.SampleWeight, Copyable & Deinitable) and conforms_to(E.Target, Deinitable):
+    comptime assert E.ClassLabelDType == DType.int32
+    comptime assert E.Target == List[Int32]
+    var model = FixedThresholdClassifier(
+        child^, threshold=0.6,
+        pos_label=rebind[Scalar[E.ClassLabelDType]](Int32(-2_000_000_000)),
+        response_method="decision_function",
+    )
+    with assert_raises(contains="NotFittedError"):
+        _ = model.predict(query)
+    _ = model.fit(X, y)
+    assert_false(clone(model).__sklearn_is_fitted__())
+    var classes = rebind_var[List[Int32]](model.classes_())
+    var predictions = rebind_var[List[Int32]](model.predict(query))
+    assert_equal(classes, [-2_000_000_000, -1_999_999_999])
+    print(name + "-classes", classes)
+    print(name + "-labels", predictions)
+    print(name + "-score", model.score(query, truth, weights.copy()))
+
+
+def check_int32_thresholds(X: Dense, query: Dense, weights: Dense) raises:
+    var low = Int32(-2_000_000_000)
+    var high = Int32(-1_999_999_999)
+    var labels: List[Int32] = [low, low, low, low, high, high, high, high]
+    var truth: List[Int32] = [low, low, low, high, high]
+    check_int32_fixed(
+        SVC[Int32](kernel="linear", tol=1e-9), "svc-int32", X, query, labels, truth, weights,
+    )
+    check_int32_fixed(
+        NuSVC[Int32](kernel="linear", tol=1e-9), "nu-svc-int32", X, query, labels, truth, weights,
+    )
+    check_int32_fixed(
+        LinearSVC[Int32](dual=False, random_state=0, tol=1e-9),
+        "linear-svc-int32", X, query, labels, truth, weights,
+    )
+    var grid = Dense(Shape(3))
+    grid[Item(0)] = -0.5
+    grid[Item(1)] = 0.0
+    grid[Item(2)] = 0.5
+    var tuned = TunedThresholdClassifierCV(
+        LinearSVC[Int32](dual=False, random_state=0, tol=1e-9),
+        response_method="decision_function", cv=2, thresholds=grid^,
+    )
+    _ = tuned.fit(X, labels)
+    var classes: List[Int32] = tuned.get_classes()
+    var predictions: List[Int32] = tuned.predict(query)
+    print("linear-svc-int32-tuned-classes", classes)
+    print("linear-svc-int32-tuned-labels", predictions)
+    print("linear-svc-int32-tuned-score", tuned.score(query, truth, weights.copy()))
+    print("linear-svc-int32-tuned-threshold", tuned.best_threshold_())
+    print("linear-svc-int32-tuned-best-score", tuned.best_score_())
+
+
 def main() raises:
     comptime assert conforms_to(SVC[], ProbabilityAvailability)
     comptime assert conforms_to(NuSVC[Int], ProbabilityAvailability)
@@ -48,6 +108,7 @@ def main() raises:
     var weight_values: List[Float64] = [1.0, 3.0, 2.0, 5.0, 1.0]
     for i in range(len(weight_values)):
         weights[Item(i)] = weight_values[i]
+    check_int32_thresholds(X, query, weights)
 
     var labels: List[Float64] = [-3, -3, -3, -3, 7, 7, 7, 7]
     var truth: List[Float64] = [-3, -3, -3, 7, 7]

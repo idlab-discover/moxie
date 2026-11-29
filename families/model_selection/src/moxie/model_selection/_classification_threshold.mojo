@@ -24,6 +24,20 @@ from moxie.utils.validation import check_is_fitted
 from numojo import Item, NDArray, Shape, array, linspace, zeros
 
 
+def _list_label_vector[dtype: DType](
+    values: List[Scalar[dtype]],
+) raises -> NDArray[DType.int64 if dtype == DType.int32 else dtype]:
+    """Materialize scalar labels for metrics and splitters with exact Int32 widening."""
+    comptime result_dtype = DType.int64 if dtype == DType.int32 else dtype
+    comptime if dtype == DType.int32:
+        var widened = NDArray[result_dtype](Shape(len(values)))
+        for i in range(len(values)):
+            widened[Item(i)] = values[i].cast[result_dtype]()
+        return widened^
+    else:
+        return rebind_var[NDArray[result_dtype]](array[dtype](values, [len(values)]))
+
+
 def _threshold_grid[dtype: DType](
     lower: Scalar[dtype], upper: Scalar[dtype], count: Int,
 ) raises -> NDArray[dtype] where dtype.is_floating_point():
@@ -234,8 +248,11 @@ struct FixedThresholdClassifier[E: ClassifierClasses & Deinitable](
             conforms_to(Self.E, NumericClassifierClasses) and Self.Target == Self._Labels
         ), "Expected dense numeric arrays, numeric or string lists, or StringTarget"
         comptime assert Self.ClassLabelDType in (
-            DType.int64, DType.float32, DType.float64,
-        ), "Expected Int64, Float32 or Float64 labels"
+            DType.int32, DType.int64, DType.float32, DType.float64,
+        ), "Expected Int32, Int64, Float32 or Float64 labels"
+        comptime assert Self.ClassLabelDType != DType.int32 or Self.Target == List[Int32], (
+            "Int32 thresholds require List[Int32] targets"
+        )
         comptime assert Self.Target != List[Int] or (
             conforms_to(Self.E, NumericClassifierClasses)
             and Self.ClassLabelDType == DType.int64
@@ -884,8 +901,8 @@ struct FixedThresholdClassifier[E: ClassifierClasses & Deinitable](
             ref actual = rebind[List[Scalar[dtype]]](y)
             var estimates = rebind_var[List[Scalar[dtype]]](predicted^)
             return accuracy_score(
-                array[dtype](actual, [len(actual)]),
-                array[dtype](estimates, [len(estimates)]), sample_weight=weights,
+                _list_label_vector(actual), _list_label_vector(estimates),
+                sample_weight=weights,
             )
         else:
             return accuracy_score(
@@ -911,7 +928,7 @@ struct FixedThresholdClassifier[E: ClassifierClasses & Deinitable](
             ref actual = rebind[List[Scalar[dtype]]](y)
             ref estimates = rebind[List[Scalar[dtype]]](predicted)
             return _score_labels[metric=metric](
-                array[dtype](actual, [len(actual)]), array[dtype](estimates, [len(estimates)]),
+                _list_label_vector(actual), _list_label_vector(estimates),
                 weights, String(average),
             )
         else:
@@ -1187,7 +1204,7 @@ struct TunedThresholdClassifierCV[
         else:
             comptime dtype = Self.ClassLabelDType
             ref values = rebind[List[Scalar[dtype]]](y)
-            return SplitLabels._numeric(array[dtype](values, [len(values)]))
+            return SplitLabels._numeric(_list_label_vector(values))
 
     def _resolve_scoring(self) raises -> Tuple[_ThresholdScorer[Self.Target], Optional[Self._Label]]:
         if self.scoring.isa[Optional[_ThresholdScorer[Self.Target]]]():

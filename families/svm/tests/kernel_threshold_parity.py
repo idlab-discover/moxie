@@ -6,7 +6,11 @@ import subprocess
 import sys
 
 import numpy as np
-from sklearn.model_selection import FixedThresholdClassifier, _classification_threshold
+from sklearn.model_selection import (
+    FixedThresholdClassifier,
+    TunedThresholdClassifierCV,
+    _classification_threshold,
+)
 from sklearn.svm import LinearSVC, NuSVC, SVC, _base, _classes
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -58,6 +62,37 @@ def main(executable):
             rtol=0, atol=1e-15,
         )
 
+    labels32 = np.repeat(np.array([-2_000_000_000, -1_999_999_999], dtype=np.int32), 4)
+    truth32 = labels32[[0, 0, 0, 4, 4]]
+    for name, child in (
+        ("svc-int32", SVC(kernel="linear", tol=1e-9)),
+        ("nu-svc-int32", NuSVC(kernel="linear", tol=1e-9)),
+        ("linear-svc-int32", LinearSVC(dual=False, random_state=0, tol=1e-9)),
+    ):
+        model = FixedThresholdClassifier(
+            child, threshold=0.6, pos_label=labels32[0], response_method="decision_function",
+        ).fit(X, labels32)
+        np.testing.assert_array_equal(actual[f"{name}-classes"], model.classes_)
+        np.testing.assert_array_equal(actual[f"{name}-labels"], model.predict(query))
+        np.testing.assert_allclose(
+            actual[f"{name}-score"], model.score(query, truth32, sample_weight=weights),
+            rtol=0, atol=1e-15,
+        )
+
+    tuned = TunedThresholdClassifierCV(
+        LinearSVC(dual=False, random_state=0, tol=1e-9),
+        response_method="decision_function", cv=2, thresholds=np.array([-0.5, 0.0, 0.5]),
+    ).fit(X, labels32)
+    name = "linear-svc-int32-tuned"
+    np.testing.assert_array_equal(actual[f"{name}-classes"], tuned.classes_)
+    np.testing.assert_array_equal(actual[f"{name}-labels"], tuned.predict(query))
+    np.testing.assert_equal(actual[f"{name}-threshold"], tuned.best_threshold_)
+    np.testing.assert_allclose(
+        [actual[f"{name}-score"], actual[f"{name}-best-score"]],
+        [tuned.score(query, truth32, sample_weight=weights), tuned.best_score_],
+        rtol=0, atol=1e-15,
+    )
+
     wider = np.column_stack((X, np.zeros(X.shape[0])))
     svc_threshold = cases[0][1].fit(wider, y)
     assert actual["svc-refit-features"] == svc_threshold.n_features_in_
@@ -86,7 +121,7 @@ def main(executable):
     assert actual["nu-svc-proba-enabled-after-fit"] == hasattr(nu_svc, "predict_proba")
     nu_svc.set_params(probability=False)
     assert actual["nu-svc-proba-disabled-after-fit"] == hasattr(nu_svc, "predict_proba")
-    print("PASS pinned sklearn fixed-threshold, feature-count and probability availability parity")
+    print("PASS pinned sklearn fixed and Int32 tuned thresholds, fitted feature counts and probability availability")
 
 
 if __name__ == "__main__":

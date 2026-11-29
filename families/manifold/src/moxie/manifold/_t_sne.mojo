@@ -1247,7 +1247,9 @@ def _metric_neighbor_probabilities[M: DenseMetric & Deinitable](
     search.fit(X)
     if verbose:
         print("[t-SNE] Computing", k, "nearest neighbors per sample")
-    var neighborhood = search.kneighbors_self(k, workers=workers)
+    var neighborhood = search.kneighbors(X, k + 1) if precomputed else search.kneighbors_self(
+        k, workers=workers,
+    )
     ref distances = neighborhood.distances.value()
     var squared = zeros[DType.float32](Shape(n, k))
     var indices = List[Int](capacity=n * k)
@@ -1255,8 +1257,20 @@ def _metric_neighbor_probabilities[M: DenseMetric & Deinitable](
     var row = List[Tuple[Int, Float32]](capacity=k)
     for i in range(n):
         row.clear()
-        for j in range(k):
-            var offset = i * k + j
+        var start = i * neighborhood.k
+        var stop = start + neighborhood.k
+        var excluded = -1
+        if precomputed:
+            # The diagonal may lie outside the candidate set. In that case
+            # sklearn drops the first candidate from the distance-ordered row.
+            excluded = start
+            for offset in range(start, stop):
+                if neighborhood.indices[offset] == i:
+                    excluded = offset
+                    break
+        for offset in range(start, stop):
+            if offset == excluded:
+                continue
             var distance = distances.unsafe_get(offset)
             var value = Float32(distance * distance)
             if not isfinite(value):

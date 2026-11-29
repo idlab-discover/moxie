@@ -41,9 +41,12 @@ The neighbors engine supplies `euclidean`, `l2`, `sqeuclidean`,
 for Minkowski `p` and `w`, standardized Euclidean `V`, Mahalanobis `VI`,
 or `nan_euclidean`'s finite missing-value sentinel. TSNE validates finite
 input before metric evaluation. When `metric="precomputed"`, pass
-a square nonnegative distance matrix. The algorithm squares it internally,
-excludes the diagonal, and uses both input triangles when building the
-conditional distributions. The input is borrowed and remains intact. Precomputed
+a square nonnegative distance matrix. Both methods square the retained distances
+and use both input triangles when building the conditional distributions.
+Exact t-SNE skips the diagonal. Barnes–Hut selects one extra candidate per
+row and removes the diagonal entry if selected. If the diagonal is outside
+the candidate set, it removes the nearest candidate, following sklearn's
+self-query rule. The input is borrowed and remains intact. Precomputed
 distances require random or explicit array initialization. Unsupported metric
 names raise `ValueError`.
 
@@ -110,7 +113,7 @@ space per pair. Numax's `linalg.blas.dot`
 requires a static feature length. Its `linalg.blas.matmul` would require
 packing the zero-filled values and masks and allocating pairwise products.
 The fused pair reduction works with strided input and can round differently
-from sklearn's NumPy and BLAS reductions. Barnes–Hut and MDS raise if the
+from sklearn's NumPy and BLAS reductions. MDS raises if the
 `squared` flag is supplied.
 
 Exact t-SNE also accepts `metric="matching"`, SciPy's alias for numeric
@@ -250,9 +253,9 @@ pairwise matrix, except that SciPy's boolean metrics use Float64.
 Barnes–Hut uses `n_jobs` for computed dense neighbor search, including
 Euclidean. Its workers own disjoint query rows, preserving distances and tie
 ordering across worker counts. Callable metrics must support concurrent calls.
-As in sklearn, Barnes–Hut rejects zero for precomputed input, and valid worker
-counts leave its precomputed distance selection serial. The native perplexity
-search and both optimizers run serially.
+As in sklearn, Barnes–Hut rejects `n_jobs=0` for precomputed input. Valid
+worker counts leave its precomputed distance selection serial. The native
+perplexity search and both optimizers run serially.
 
 Both methods use a Gaussian perplexity search, symmetrized pair probabilities
 and a Student t KL objective. Distances enter the perplexity search as Float32
@@ -266,6 +269,7 @@ the neighbors owner's dense `BruteForce.kneighbors`, with
 carries the same fixed-k arrays as `DenseNeighborhood` and avoids a second
 snapshot of the result. The query snapshots the input for the duration of the
 probability calculation and resolves distance ties by sample index.
+Sklearn can select different candidates when equal distances span the cutoff.
 Symmetrization merges unordered pair weights in a private list of at most
 `n_samples * k` entries. The tree traverses one to three dimensions for
 repulsive forces and uses Float32 coordinates and forces, even when the
@@ -372,6 +376,13 @@ a rounded Float32 marker, and a pair with no shared feature that falls
 outside the selected neighbors. They cover the default and both explicit
 values of `squared`. The fits allow absolute errors of `5e-6`
 in KL and `5e-5` in coordinates for Float32 tree and optimizer rounding.
+
+Barnes–Hut precomputed tests compare probabilities and fits on asymmetric
+matrices with nonzero diagonals, using both input dtypes and one or two
+requested workers. The fixtures cover a diagonal below and above the
+fixed-k candidate cutoff and all-neighbor selection. The fits allow absolute
+errors of `5e-6` in KL and `5e-5` in coordinates for Float32 optimizer rounding.
+
 The native contracts exercise strided inputs and failed worker calls.
 SciPy, NumPy and scikit-learn are used in validation only.
 The estimator and perplexity oracle sources come from sklearn revision

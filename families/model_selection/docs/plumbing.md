@@ -151,6 +151,27 @@ of the unweighted fold means. Curve producers supply ascending thresholds.
 The reducer reports fold ranges that are effectively constant using
 scikit-learn's endpoint comparison.
 
+The private threshold fitter consumes materialized folds and a typed label
+metric. It fits a fresh classifier for each training subset and evaluates one
+response per held-out subset. Fit weights follow the training indices and
+score weights follow the held-out indices. The fitter returns an independently
+fitted classifier and the selected curve. Refit uses the full data by default.
+With one fold and `refit=False`, the returned classifier uses that fold's
+training subset. Pairwise inputs use train-by-train and held-out-by-train
+blocks, so precomputed kernels can be tuned without passing full-width
+matrices to each fold. Explicit grids keep their own dtype. Automatic grids
+use the selected response's dtype.
+
+For scoped parity, build `families/model_selection/tests/test_threshold_fit.mojo`
+with `-O3 --fp-mode=contract=off -I builds/deps`, then pass its executable to
+`families/model_selection/tests/threshold_fit_parity.py` in the pinned
+scikit-learn environment. The test compares weighted GaussianNB probability
+curves and a precomputed SVC decision curve, including the returned refits.
+The SVC oracle forms the kernel blocks from sample IDs with the same pinned
+SVC implementation. Float64 curves and refit responses allow an absolute
+difference of `2e-12` for floating-point computation across implementations.
+Explicit Float32 knots and selected indices match exactly.
+
 Ordinary CV and curves clone before each independent fit. The reference
 permutation-test lifecycle instead clones once per original/permuted target and
 refits that instance across its folds, including observable warm-start behavior.

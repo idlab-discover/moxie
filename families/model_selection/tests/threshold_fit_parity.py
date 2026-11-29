@@ -1,0 +1,105 @@
+"""Compare native threshold fold fits and refits with pinned scikit-learn."""
+
+from collections import defaultdict
+from pathlib import Path
+import subprocess
+import sys
+
+import numpy as np
+import sklearn
+from sklearn import config_context
+from sklearn.base import BaseEstimator, ClassifierMixin
+from sklearn.metrics import make_scorer, accuracy_score
+from sklearn.model_selection import TunedThresholdClassifierCV
+from sklearn.naive_bayes import GaussianNB
+from sklearn.svm import SVC
+
+ROOT = Path(__file__).resolve().parents[3]
+REVISION = "4358542a1bd39af2e7e1cbace8b9fed067473c5b"
+
+
+class IndexedPrecomputedSVC(ClassifierMixin, BaseEstimator):
+    """Construct the train/train and test/train blocks from row IDs."""
+
+    def __init__(self, gram):
+        self.gram = gram
+
+    def fit(self, X, y):
+        self.train_ = X[:, 0]
+        self.model_ = SVC(kernel="precomputed").fit(
+            self.gram[np.ix_(self.train_, self.train_)], y
+        )
+        self.classes_ = self.model_.classes_
+        return self
+
+    def decision_function(self, X):
+        return self.model_.decision_function(self.gram[np.ix_(X[:, 0], self.train_)])
+
+
+def main(executable):
+    for module in (
+        "sklearn/model_selection/_classification_threshold.py",
+        "sklearn/metrics/_scorer.py",
+        "sklearn/naive_bayes.py",
+        "sklearn/svm/_base.py",
+    ):
+        reference = subprocess.check_output(
+            ["git", "-C", ROOT.parent / "scikit-learn", "show", f"{REVISION}:{module}"]
+        )
+        assert (Path(sklearn.__file__).parent.parent / module).read_bytes() == reference
+
+    actual = defaultdict(list)
+    for line in subprocess.check_output([executable], text=True).splitlines():
+        name, *values = line.split()
+        actual[name].append([float(value) for value in values])
+
+    X = np.array([-2.9, -1.5, -0.4, 0.3, 0.8, 2.2, -2.1, -0.7, 0.1, 0.9, 1.7, 3.2])[:, None]
+    y = np.array(["ant", "ant", "zebra", "ant", "zebra", "zebra",
+                  "ant", "zebra", "ant", "zebra", "ant", "zebra"])
+    train = np.array([11, 0, 10, 7, 5, 3])
+    test = np.array([2, 1, 8, 6, 4, 9])
+    folds = [(train, test), (test, train)]
+    fit_weights = np.array([1, 1, 2, 4, 1, 3, 1, 2, 3, 1, 5, 2])
+    score_weights = np.array([2, 1, 3, 1, 4, 1, 4, 1, 3, 1, 2, 5])
+    grid = np.array([0, 0.27, 0.5, 0.5, 0.72, 1], dtype=np.float32)
+
+    cases = {}
+    with config_context(enable_metadata_routing=True):
+        gaussian = GaussianNB().set_fit_request(sample_weight="fit_weights")
+        scoring = make_scorer(accuracy_score).set_score_request(sample_weight="score_weights")
+        for name, cv, refit, thresholds in (
+            ("automatic", folds, True, 13),
+            ("explicit", folds[:1], False, grid),
+        ):
+            model = TunedThresholdClassifierCV(
+                gaussian, scoring=scoring, cv=cv, refit=refit, thresholds=thresholds,
+                store_cv_results=True,
+            ).fit(X, y, fit_weights=fit_weights, score_weights=score_weights)
+            cases[name] = model, model.estimator_.predict_proba(X)[:, 1]
+
+    indices = np.arange(len(X))[:, None]
+    model = TunedThresholdClassifierCV(
+        IndexedPrecomputedSVC(X @ X.T), scoring="accuracy", cv=folds,
+        response_method="decision_function", thresholds=11, store_cv_results=True,
+    ).fit(indices, np.where(y == "ant", -3, 7))
+    cases["pairwise"] = model, model.estimator_.decision_function(indices)
+
+    for name, (model, response) in cases.items():
+        thresholds = model.cv_results_["thresholds"]
+        scores = model.cv_results_["scores"]
+        got_grid, got_scores = np.asarray(actual.pop(name)).T
+        if name == "explicit":
+            np.testing.assert_array_equal(got_grid.astype(np.float32), thresholds)
+        else:
+            np.testing.assert_allclose(got_grid, thresholds, rtol=0, atol=2e-12, err_msg=name)
+        np.testing.assert_allclose(got_scores, scores, rtol=0, atol=2e-12, err_msg=name)
+        assert actual.pop(name + "_index") == [[np.argmax(scores)]], name
+        np.testing.assert_allclose(
+            np.ravel(actual.pop(name + "_refit")), response, rtol=0, atol=2e-12, err_msg=name
+        )
+    assert not actual
+    print(f"Matched 99 cutoff, fold-score, selected-index and refit values against sklearn {REVISION}")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1])

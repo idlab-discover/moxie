@@ -6,11 +6,14 @@ from std.math import abs, inf, isfinite, isnan
 
 from moxie._feature_metadata import InputFeatureCount
 from moxie._labels import StringTarget, type_of_target
+from moxie._multiclass_contracts import pairwise_input
 from moxie.base import (
     ClassifierClasses, DecisionFunction, LogProbabilityPredictor, NumericClassifierClasses,
     ProbabilityPredictor, WeightedSupervisedEstimator, clone,
 )
 from moxie.metrics._classification import accuracy_score
+from moxie.model_selection._indices import IndexArray, IndexSplit
+from moxie.model_selection._split import select_rows
 from moxie.utils.validation import check_is_fitted
 from numojo import Item, NDArray, Shape, array, linspace, zeros
 
@@ -42,6 +45,12 @@ struct _ThresholdCurve[dtype: DType](Movable):
 struct _ThresholdSelection[dtype: DType](Movable):
     var curve: _ThresholdCurve[Self.dtype]
     var best_index: Int
+
+
+@fieldwise_init
+struct _ThresholdFit[E: Movable & Deinitable, dtype: DType](Movable):
+    var estimator: Self.E
+    var selection: _ThresholdSelection[Self.dtype]
 
 
 def _check_threshold_grid[dtype: DType](grid: NDArray[dtype]) raises:
@@ -502,11 +511,11 @@ struct FixedThresholdClassifier[E: ClassifierClasses & Deinitable](
         return lower, upper
 
     def _score_response_curve[
-        dtype: DType, probability: Bool, Y: Movable & Deinitable, Metadata: Movable,
+        dtype: DType, probability: Bool, Metadata: Movable,
     ](
-        self, response: NDArray[dtype], count: Int, y: Y, metadata: Metadata,
-        score: def(Y, Y, Metadata) thin raises -> Float64,
-    ) raises -> _ThresholdCurve[dtype] where dtype.is_floating_point():
+        self, response: NDArray[dtype], count: Int, y: Self.Target, metadata: Metadata,
+        score: def(Self.Target, Self.Target, Metadata) thin raises -> Float64,
+    ) raises -> _ThresholdCurve[dtype] where dtype.is_floating_point() and conforms_to(Self.Target, Deinitable):
         """Score the held-out binary response on its own automatic grid."""
         Self._check_response[dtype, probability](response)
         var first, second = self._binary_labels()
@@ -519,11 +528,11 @@ struct FixedThresholdClassifier[E: ClassifierClasses & Deinitable](
 
     def _score_response_curve[
         dtype: DType, probability: Bool, grid_dtype: DType,
-        Y: Movable & Deinitable, Metadata: Movable,
+        Metadata: Movable,
     ](
-        self, response: NDArray[dtype], grid: NDArray[grid_dtype], y: Y, metadata: Metadata,
-        score: def(Y, Y, Metadata) thin raises -> Float64,
-    ) raises -> _ThresholdCurve[grid_dtype] where dtype.is_floating_point() and grid_dtype.is_floating_point():
+        self, response: NDArray[dtype], grid: NDArray[grid_dtype], y: Self.Target, metadata: Metadata,
+        score: def(Self.Target, Self.Target, Metadata) thin raises -> Float64,
+    ) raises -> _ThresholdCurve[grid_dtype] where dtype.is_floating_point() and grid_dtype.is_floating_point() and conforms_to(Self.Target, Deinitable):
         """Score one held-out response at the supplied cutoffs."""
         _check_threshold_grid(grid)
         Self._check_response[dtype, probability](response)
@@ -536,20 +545,170 @@ struct FixedThresholdClassifier[E: ClassifierClasses & Deinitable](
 
     def _score_threshold_grid[
         dtype: DType, probability: Bool, grid_dtype: DType,
-        Y: Movable & Deinitable, Metadata: Movable,
+        Metadata: Movable,
     ](
         self, response: NDArray[dtype], var thresholds: NDArray[grid_dtype],
-        column: Int, first: Self._Label, second: Self._Label, y: Y, metadata: Metadata,
-        score: def(Y, Y, Metadata) thin raises -> Float64,
-    ) raises -> _ThresholdCurve[grid_dtype]:
-        comptime assert Y == Self.Target, "Expected the classifier target type"
+        column: Int, first: Self._Label, second: Self._Label, y: Self.Target, metadata: Metadata,
+        score: def(Self.Target, Self.Target, Metadata) thin raises -> Float64,
+    ) raises -> _ThresholdCurve[grid_dtype] where conforms_to(Self.Target, Deinitable):
         var scores = NDArray[DType.float64](Shape(thresholds.size))
         for point in range(thresholds.size):
             var labels = self._threshold_response[dtype, probability, grid_dtype](
                 response, column, first, second, thresholds[Item(point)],
             )
-            scores[Item(point)] = score(y, rebind_var[Y](labels^), metadata)
+            scores[Item(point)] = score(y, labels, metadata)
         return _ThresholdCurve(thresholds^, scores^)
+
+    def _target_rows(self, y: Self.Target, rows: IndexArray) raises -> Self.Target:
+        comptime if Self._UsesStringTarget:
+            ref values = rebind[StringTarget](y)
+            var selected = List[String](capacity=rows.size)
+            for index in range(rows.size):
+                selected.append(values.get(Int(rows[Item(index)])))
+            if values.rank() == 2:
+                return rebind_var[Self.Target](StringTarget(selected, rows.size, 1))
+            return rebind_var[Self.Target](StringTarget(selected^))
+        elif Self._UsesList:
+            return rebind_var[Self.Target](
+                select_rows(rebind[List[Self._ListLabel]](y), rows)
+            )
+        else:
+            return rebind_var[Self.Target](select_rows(rebind[Self._Labels](y), rows))
+
+    def _fit_threshold_estimator(
+        self, X: Self.Input, y: Self.Target,
+        weights: Optional[Self.SampleWeight],
+    ) raises -> Self.E:
+        var estimator = clone(self.estimator)
+        if weights:
+            ref weight = weights.value()
+            comptime if conforms_to(Self.E, WeightedSupervisedEstimator):
+                _ = estimator.fit(X, y, sample_weight=weight)
+            else:
+                raise Error("ValueError: estimator does not support weighted fit")
+        else:
+            _ = estimator.fit(X, y)
+        return estimator^
+
+    def _fit_weight_rows(
+        self, weight: Self.SampleWeight, rows: IndexArray, samples: Int,
+    ) raises -> Self.SampleWeight:
+        comptime if Self.SampleWeight == List[Float64]:
+            ref values = rebind[List[Float64]](weight)
+            if len(values) != samples:
+                raise Error("ValueError: expected one fit weight per sample")
+            return rebind_var[Self.SampleWeight](select_rows(values, rows))
+        else:
+            comptime dtype = DType.float32 if Self.SampleWeight == NDArray[DType.float32] else DType.float64
+            ref values = rebind[NDArray[dtype]](weight)
+            if values.ndim != 1 or values.size != samples:
+                raise Error("ValueError: expected one fit weight per sample")
+            return rebind_var[Self.SampleWeight](select_rows(values, rows))
+
+    def _fit_threshold_fold(
+        self, X: NDArray[Self._InputDType], y: Self.Target, train: IndexArray,
+        fit_weights: Optional[Self.SampleWeight],
+    ) raises -> Self.E where conforms_to(Self.Target, Deinitable) and conforms_to(Self.SampleWeight, Deinitable):
+        var features = select_rows(X, train, columns=train) if pairwise_input(
+            self.estimator
+        ) else select_rows(X, train)
+        var weights: Optional[Self.SampleWeight] = None
+        if fit_weights:
+            ref weight = fit_weights.value()
+            weights = self._fit_weight_rows(weight, train, X.shape[0])
+        return self._fit_threshold_estimator(
+            rebind[Self.Input](features), self._target_rows(y, train), weights,
+        )
+
+    def _score_held_out[response_dtype: DType, probability: Bool, grid_dtype: DType](
+        self, X: Self.Input, y: Self.Target, samples: Int,
+        count: Int, grid: Optional[NDArray[grid_dtype]],
+        weights: Optional[NDArray[DType.float64]],
+        score: def(Self.Target, Self.Target, Optional[NDArray[DType.float64]]) thin raises -> Float64,
+    ) raises -> _ThresholdCurve[grid_dtype] where response_dtype.is_floating_point() and grid_dtype.is_floating_point() and conforms_to(Self.Target, Deinitable):
+        var response: NDArray[response_dtype]
+        comptime if probability:
+            comptime if conforms_to(Self.E, ProbabilityPredictor):
+                comptime assert Self.E.Probabilities == NDArray[response_dtype]
+                response = rebind_var[NDArray[response_dtype]](self.predict_proba(X))
+            else:
+                raise Error("ValueError: estimator does not provide predict_proba")
+        else:
+            comptime if conforms_to(Self.E, DecisionFunction):
+                comptime assert Self.E.Decision == NDArray[response_dtype]
+                response = rebind_var[NDArray[response_dtype]](self.decision_function(X))
+            else:
+                raise Error("ValueError: estimator does not provide decision_function")
+        if response.ndim == 0 or response.shape[0] != samples:
+            raise Error("ValueError: expected one response per held-out sample")
+        if grid:
+            ref cutoffs = grid.value()
+            return self._score_response_curve[response_dtype, probability](
+                response, cutoffs, y, weights, score,
+            )
+        comptime if response_dtype == grid_dtype:
+            var curve = self._score_response_curve[response_dtype, probability](
+                response, count, y, weights, score,
+            )
+            return rebind_var[_ThresholdCurve[grid_dtype]](curve^)
+        else:
+            raise Error("ValueError: automatic thresholds require the response dtype")
+
+    def _fit_tuned_threshold[response_dtype: DType, probability: Bool, grid_dtype: DType = response_dtype](
+        self, X: Self.Input, y: Self.Target, folds: List[IndexSplit],
+        score: def(Self.Target, Self.Target, Optional[NDArray[DType.float64]]) thin raises -> Float64,
+        *, count: Int = 100, grid: Optional[NDArray[grid_dtype]] = None,
+        refit: Bool = True, fit_weights: Optional[Self.SampleWeight] = None,
+        score_weights: Optional[NDArray[DType.float64]] = None,
+    ) raises -> _ThresholdFit[Self.E, grid_dtype] where response_dtype.is_floating_point() and grid_dtype.is_floating_point() and conforms_to(Self.Target, Deinitable) and conforms_to(Self.SampleWeight, Deinitable):
+        """Fit independent fold classifiers and return the final fit and selected cutoff."""
+        self._validate_fit(X, y)
+        if len(folds) == 0:
+            raise Error("ValueError: threshold tuning requires at least one fold")
+        if not refit and len(folds) != 1:
+            raise Error("ValueError: several folds require refit=True")
+        if self._uses_probability() != probability:
+            raise Error("ValueError: threshold tuning response does not match response_method")
+        if grid:
+            _check_threshold_grid(grid.value())
+        elif count < 1:
+            raise Error("ValueError: thresholds must be positive")
+        ref features = rebind[NDArray[Self._InputDType]](X)
+        var samples = features.shape[0]
+        for index in range(len(folds)):
+            folds[index].validate(samples)
+            if folds[index].train.size == 0 or folds[index].test.size == 0:
+                raise Error("ValueError: threshold folds require nonempty train and test indices")
+        if score_weights:
+            ref weight = score_weights.value()
+            if weight.ndim != 1 or weight.size != samples:
+                raise Error("ValueError: expected one score weight per sample")
+
+        var final_estimator = self._fit_threshold_estimator(X, y, fit_weights) if refit else (
+            self._fit_threshold_fold(features, y, folds[0].train, fit_weights)
+        )
+        var curves = List[_ThresholdCurve[grid_dtype]](capacity=len(folds))
+        for index in range(len(folds)):
+            ref fold = folds[index]
+            var estimator = self._fit_threshold_fold(features, y, fold.train, fit_weights)
+            var model = Self(
+                estimator^, pos_label=self.pos_label.copy(), response_method=self.response_method.copy(),
+            )
+            var held_out = select_rows(features, fold.test, columns=fold.train) if pairwise_input(
+                self.estimator
+            ) else select_rows(features, fold.test)
+            var weights: Optional[NDArray[DType.float64]] = None
+            if score_weights:
+                ref weight = score_weights.value()
+                weights = select_rows(weight, fold.test)
+            curves.append(model._score_held_out[response_dtype, probability, grid_dtype](
+                rebind[Self.Input](held_out), self._target_rows(y, fold.test), fold.test.size,
+                count, grid, weights, score,
+            ))
+        if grid:
+            ref cutoffs = grid.value()
+            return _ThresholdFit(final_estimator^, _select_threshold(curves, cutoffs))
+        return _ThresholdFit(final_estimator^, _select_threshold(curves, count))
 
     def predict(self, X: Self.Input) raises -> Self.Prediction:
         var first, second = self._binary_labels()

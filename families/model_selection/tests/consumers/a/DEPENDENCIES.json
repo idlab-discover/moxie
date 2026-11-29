@@ -34,6 +34,9 @@
         "moxie.metrics._classification": {
           "file": "src/moxie/metrics/_classification.mojo"
         },
+        "moxie._multiclass_contracts": {
+          "file": "src/moxie/_multiclass_contracts.mojo"
+        },
         "moxie.base": {
           "file": "src/moxie/base.mojo"
         },

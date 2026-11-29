@@ -8,8 +8,12 @@ tables. Affine application uses `_dense_transforms`. See docs/api/scalers.md.
 """
 from moxie._feature_metadata import FeatureNamesOut as NativeFeatureNamesOut, InputFeatureCount
 from std.math import sqrt, isnan, abs, inf, nan
+from std.utils import Variant
 from numojo import NDArray, Shape, NDArrayStrides
-from moxie.base import LabeledTransformer, WeightedFitTransformer, WeightedUnsupervisedEstimator
+from moxie.base import (
+    ConfigurableTransformOutput, LabeledTransformer, WeightedFitTransformer,
+    WeightedUnsupervisedEstimator,
+)
 from moxie.compose._table import ColumnTable
 from moxie.metadata_routing import (
     FitMetadataRequestProvider,
@@ -206,6 +210,7 @@ struct StandardScaler[dtype: DType = DType.float64](
     FitMetadataRequestProvider,
     PartialFitMetadataRequestProvider,
     LabeledTransformer,
+    ConfigurableTransformOutput,
     WeightedFitTransformer,
     WeightedUnsupervisedEstimator,
     TransformCopyRequestProvider,
@@ -221,6 +226,7 @@ struct StandardScaler[dtype: DType = DType.float64](
     comptime Target = NDArray[Self.dtype]
     comptime Transformed = NDArray[Self.dtype]
     comptime LabeledOutput = ColumnTable[Self.dtype]
+    comptime TransformOutput = Variant[Self.Transformed, Self.LabeledOutput]
     comptime FitTransformWeight = NDArray[Self.dtype]
     comptime FitWeight = Self.FitTransformWeight
     var copy_input: Bool
@@ -236,6 +242,7 @@ struct StandardScaler[dtype: DType = DType.float64](
     var _partial_fit_request: SampleWeightRequest
     var _transform_request: MetadataRequest["copy"]
     var _inverse_transform_request: MetadataRequest["copy"]
+    var _table_output: Bool
     var _state: Optional[MomentsStateV1]
     var _count_only: Bool
     var _weighted: Bool
@@ -257,6 +264,7 @@ struct StandardScaler[dtype: DType = DType.float64](
         self._partial_fit_request = SampleWeightRequest()
         self._transform_request = MetadataRequest["copy"]()
         self._inverse_transform_request = MetadataRequest["copy"]()
+        self._table_output = False
         self._state = None
         self._count_only = False
         self._weighted = False
@@ -303,13 +311,22 @@ struct StandardScaler[dtype: DType = DType.float64](
         cloned._partial_fit_request = self._partial_fit_request.copy()
         cloned._transform_request = self._transform_request.copy()
         cloned._inverse_transform_request = self._inverse_transform_request.copy()
+        cloned._table_output = self._table_output
         return cloned^
 
     def __sklearn_is_fitted__(self) -> Bool:
         return Bool(self._state)
 
-    def set_output(mut self, *, transform: Optional[String] = None) raises:
-        check_set_output(transform)
+    def set_output[origin: MutOrigin](
+        ref[origin] self, *, transform: Optional[String] = None,
+    ) raises -> ref[self] Self:
+        """Select the container returned by the runtime transform methods."""
+        if transform:
+            var mode = transform.value()
+            if mode != "default" and mode != "table":
+                raise Error(t"ValueError: StandardScaler output must be 'default' or 'table', got '{mode}'")
+            self._table_output = mode == "table"
+        return self
 
     def set_fit_request[origin: MutOrigin](
         ref[origin] self,
@@ -598,9 +615,12 @@ struct StandardScaler[dtype: DType = DType.float64](
 
     def transform_table(self, X: Self.LabeledOutput) raises -> Self.LabeledOutput:
         """Check fitted feature names before scaling a dense numeric table."""
+        return Self.LabeledOutput(self._transform_named(X), self.get_feature_names_out())
+
+    def _transform_named(self, X: Self.LabeledOutput) raises -> Self.Transformed:
         check_fitted(self.__sklearn_is_fitted__(), "StandardScaler")
         _check_table_names(X, self.feature_names_in_)
-        return self.transform_table(X.values())
+        return self.transform(X.values())
 
     def fit_transform_table(
         mut self, X: Self.Input, y: Optional[Self.Target] = None,
@@ -613,6 +633,38 @@ struct StandardScaler[dtype: DType = DType.float64](
     ) raises -> Self.LabeledOutput:
         _ = self.fit(X, y)
         return self.transform_table(X.values())
+
+    def transform_output(self, X: Self.Input) raises -> Self.TransformOutput:
+        """Scale positional input using the container selected by set_output."""
+        return self._selected_output(self.transform(X))
+
+    def transform_output(self, X: Self.LabeledOutput) raises -> Self.TransformOutput:
+        """Check input names and scale a numeric table using the selected container."""
+        return self._selected_output(self._transform_named(X))
+
+    def fit_transform_output(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> Self.TransformOutput:
+        """Fit and scale positional input using the selected container."""
+        return self._selected_output(self.fit_transform(X, y))
+
+    def fit_transform_output(
+        mut self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+    ) raises -> Self.TransformOutput:
+        """Record the input column names and scale a numeric table."""
+        _ = self.fit(X, y)
+        return self.transform_output(X.values())
+
+    def fit_transform_output(
+        mut self, X: Self.Input, *, sample_weight: Self.FitTransformWeight,
+    ) raises -> Self.TransformOutput:
+        """Fit with sample weights and scale positional input."""
+        return self._selected_output(self.fit_transform(X, sample_weight=sample_weight))
+
+    def _selected_output(self, var values: Self.Transformed) raises -> Self.TransformOutput:
+        if self._table_output:
+            return Self.TransformOutput(Self.LabeledOutput(values, self.get_feature_names_out()))
+        return Self.TransformOutput(values^)
 
     def transform_inplace(self, mut X: Self.Input) raises:
         self._check(X)

@@ -9,7 +9,7 @@ from numojo import NDArray, Shape, Item, zeros
 from std.testing import assert_equal, assert_true, assert_false
 from moxie.base import clone
 from moxie._feature_metadata import InputFeatureCount
-from moxie.compose import ColumnTransformer, ColumnEntry
+from moxie.compose import ColumnTransformer, ColumnEntry, ColumnTable
 from moxie.linear_model import Ridge
 from moxie.pipeline import Pipeline
 from moxie.preprocessing import (
@@ -47,6 +47,7 @@ def test_pipeline() raises:
     var y = target(X)
     var X_new = data(7, 3, 4.0)
     var pipe = Pipeline(StandardScaler(), Ridge(alpha=0.5), transformer_name="scale", estimator_name="ridge")
+    _ = pipe.transformer.set_output(transform="table")
     assert_false(pipe.__sklearn_is_fitted__())
     var predicted = pipe.fit(X, y).predict(X_new)
     var scaler = StandardScaler()
@@ -59,6 +60,7 @@ def test_pipeline() raises:
     assert_false(fresh.__sklearn_is_fitted__())
     assert_false(fresh.transformer.__sklearn_is_fitted__())
     assert_same(fresh.fit(X, y).predict(X_new), predicted, "refit clone")
+    assert_true(fresh.transformer.transform_output(X_new).isa[ColumnTable[DType.float64]]())
     # set_params on the nested scaler record, then refit: with_mean=False changes the scaling.
     var params = pipe.get_params()
     params.transformer.with_mean = False

@@ -1,7 +1,7 @@
 """Lifecycle contracts for StandardScaler, MinMaxScaler, MaxAbsScaler, RobustScaler."""
 from numojo import NDArray, Shape, zeros
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
-from moxie.base import LabeledTransformer, clone
+from moxie.base import ConfigurableTransformOutput, LabeledTransformer, clone
 from moxie.compose import ColumnTable
 from moxie.metadata_routing import (
     FitMetadataRequestProvider,
@@ -206,6 +206,49 @@ def transform_table[P: LabeledTransformer](model: P, X: P.Input) raises -> P.Lab
     return model.transform_table(X)
 
 
+def fit_selected[P: ConfigurableTransformOutput](
+    mut model: P, X: P.Input, y: Optional[P.Target],
+) raises -> P.TransformOutput:
+    return model.fit_transform_output(X, y)
+
+
+def test_standard_scaler_selected_output[dtype: DType]() raises:
+    comptime Array = NDArray[dtype]
+    comptime Table = ColumnTable[dtype]
+    var model = StandardScaler[dtype](copy=False)
+    var X = zeros[dtype](Shape(3, 2))
+    X.unsafe_set(4, Scalar[dtype](6.0))
+    var named = Table(X, ["mass", "height"])
+    var reordered = Table(X, ["height", "mass"])
+    with assert_raises(contains="NotFittedError"):
+        _ = model.transform_output(named)
+
+    var default_output = fit_selected(model, X, None)
+    assert_true(default_output.isa[Array]())
+    var selected = model.set_output(transform="table").set_output(transform=None).transform_output(X)
+    assert_equal(selected[Table].schema().names, [String("x0"), String("x1")])
+    assert_equal(selected[Table].values().item(2, 0), default_output[Array].item(2, 0))
+    assert_equal(model.transform(X).item(2, 0), default_output[Array].item(2, 0))
+    assert_equal(X.item(2, 0), Scalar[dtype](6.0))
+
+    with assert_raises(contains="ValueError"):
+        _ = model.set_output(transform="pandas")
+    var trained = model.fit_transform_output(named)
+    assert_equal(trained[Table].schema().names, named.schema().names)
+    var fresh = clone(model)
+    assert_false(fresh.__sklearn_is_fitted__())
+    var cloned_output = fresh.fit_transform_output(named)
+    assert_true(cloned_output.isa[Table]())
+
+    _ = model.set_output(transform="default")
+    with assert_raises(contains="feature names must match"):
+        _ = model.transform_output(reordered)
+    var inference = model.transform_output(named)
+    assert_equal(inference[Array].item(2, 0), cloned_output[Table].values().item(2, 0))
+    assert_true(fresh.transform_output(named).isa[Table]())
+    assert_equal(model.transform_table(named).schema().names, named.schema().names)
+
+
 def test_standard_scaler_labeled_output[dtype: DType]() raises:
     var model = StandardScaler[dtype]()
     var X = zeros[dtype](Shape(3, 2))
@@ -368,6 +411,8 @@ def main() raises:
     test_standard_scaler_copy_requests[DType.float64]()
     test_standard_scaler_labeled_output[DType.float32]()
     test_standard_scaler_labeled_output[DType.float64]()
+    test_standard_scaler_selected_output[DType.float32]()
+    test_standard_scaler_selected_output[DType.float64]()
     test_other_scaler_labeled_output[DType.float32]()
     test_other_scaler_labeled_output[DType.float64]()
     test_minmax_and_maxabs()

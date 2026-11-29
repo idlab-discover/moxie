@@ -56,6 +56,15 @@ grid = {
 }
 
 
+def candidate_values(candidates):
+    return [
+        [candidate["complementnb__alpha"], candidate["tfidfvectorizer__max_df"],
+         candidate["tfidfvectorizer__min_df"], candidate["tfidfvectorizer__ngram_range"][1],
+         {"l1": 1, "l2": 2}[candidate["tfidfvectorizer__norm"]]]
+        for candidate in candidates
+    ]
+
+
 def reference_results(fit_params):
     model = pipeline.make_pipeline(text.TfidfVectorizer(), nb.ComplementNB())
     reference = search.GridSearchCV(model, grid, cv=3, error_score="raise")
@@ -63,16 +72,10 @@ def reference_results(fit_params):
     results = reference.cv_results_
     if not fit_params:
         assert np.unique(results["rank_test_score"]).size > 1
-    expected_candidates = [
-        [candidate["complementnb__alpha"], candidate["tfidfvectorizer__max_df"],
-         candidate["tfidfvectorizer__min_df"], candidate["tfidfvectorizer__ngram_range"][1],
-         {"l1": 1, "l2": 2}[candidate["tfidfvectorizer__norm"]]]
-        for candidate in results["params"]
-    ]
     expected_split_scores = np.column_stack([results[f"split{i}_test_score"] for i in range(3)])
     winner = reference.best_estimator_
     return {
-        "candidates": expected_candidates,
+        "candidates": candidate_values(results["params"]),
         "split_scores": expected_split_scores,
         "means": results["mean_test_score"][:, None],
         "ranks": results["rank_test_score"][:, None],
@@ -85,17 +88,18 @@ def reference_results(fit_params):
     }
 
 
-native = io.parse_results(subprocess.check_output([sys.argv[1]], text=True))
-fit_weights = [1.0, 2.0, 1.0, 3.0, 2.0, 1.0, 4.0, 1.0, 1.0, 2.0, 1.0, 1.0]
-cases = {"text_grid": {}, "weighted_text_grid": {"complementnb__sample_weight": fit_weights}}
-assert native.keys() == cases.keys()
-for case, fit_params in cases.items():
-    expected = reference_results(fit_params)
-    actual = native[case]
-    assert actual.keys() == expected.keys()
-    for name, value in expected.items():
-        tolerance = 1e-13 if name == "probabilities" else 0
-        error = io.close(actual[name], value, 0, tolerance, f"{case} {name}")
-        if name == "probabilities":
-            print(f"PASS {case}, {len(expected['candidates'])} candidates × 3 folds, "
-                  f"exact grid and refit results with maximum probability error {error:.3g}")
+if __name__ == "__main__":
+    native = io.parse_results(subprocess.check_output([sys.argv[1]], text=True))
+    fit_weights = [1.0, 2.0, 1.0, 3.0, 2.0, 1.0, 4.0, 1.0, 1.0, 2.0, 1.0, 1.0]
+    cases = {"text_grid": {}, "weighted_text_grid": {"complementnb__sample_weight": fit_weights}}
+    assert native.keys() == cases.keys()
+    for case, fit_params in cases.items():
+        expected = reference_results(fit_params)
+        actual = native[case]
+        assert actual.keys() == expected.keys()
+        for name, value in expected.items():
+            tolerance = 1e-13 if name == "probabilities" else 0
+            error = io.close(actual[name], value, 0, tolerance, f"{case} {name}")
+            if name == "probabilities":
+                print(f"PASS {case}, {len(expected['candidates'])} candidates × 3 folds, "
+                      f"exact grid and refit results with maximum probability error {error:.3g}")

@@ -396,9 +396,42 @@ error of `1e-13` for dense and sparse reduction rounding.
 
 ```sh
 mojo build -O1 --fp-mode=contract=off -I builds/deps -I tests/compose/support \
+  -I tests/naive_bayes/composition \
   tests/naive_bayes/composition/test_text_grid.mojo -o builds/nb-text-grid
 "${SKLEARN_PYTHON:-builds/naive-bayes-reference-env/bin/python}" \
   tests/naive_bayes/composition/text_grid_parity.py builds/nb-text-grid
+```
+
+#### Randomized search on 20 Newsgroups
+
+The [20 Newsgroups runner](../../tests/naive_bayes/composition/test_text_randomized.mojo)
+uses the same adapter with `RandomizedSearchCV`. It evaluates 40 candidates
+from the scikit-learn gallery parameter space with seed 0 and five stratified
+folds. The vectorizer learns vocabulary and IDF on each training fold. Search
+refits the winner on all 857 training documents and scores the 570 test documents
+from `alt.atheism` and `talk.religion.misc`.
+
+The comparison script uses the pinned scikit-learn loader to cache the dataset
+and prepare UTF-8 input for the native runner. The first invocation downloads
+the archive. The runner accepts one label and document per line, separated by
+a tab. The script substitutes spaces for tabs and line breaks inside documents
+so the default word analyzer sees the same token boundaries. It compares the
+native output with scikit-learn on the original text. The runner fits and scores
+serially with dense features. Its result includes held-out scores and
+predictions as well as the candidate settings and fold statistics.
+
+Candidate order, individual fold scores, ranks, winning index, vocabulary size,
+class order and held-out predictions compare exactly. The check allows
+`1e-15` relative error for the decimal alpha grid, `2e-16` absolute error for
+fold aggregates and `1e-11` for probabilities after dense and sparse reductions.
+
+```sh
+mojo build -O3 --fp-mode=contract=off -I builds/deps -I tests/compose/support \
+  -I tests/naive_bayes/composition \
+  tests/naive_bayes/composition/test_text_randomized.mojo -o builds/nb-text-randomized
+"${SKLEARN_PYTHON:-builds/naive-bayes-reference-env/bin/python}" \
+  tests/naive_bayes/composition/text_randomized_parity.py \
+  builds/nb-text-randomized builds/20newsgroups
 ```
 
 ## Named dense inputs

@@ -1,6 +1,6 @@
 import numojo as nm
-from std.testing import assert_equal, assert_false, assert_raises
-from moxie.base import LabeledTransformer, clone
+from std.testing import assert_equal, assert_false, assert_raises, assert_true
+from moxie.base import ConfigurableTransformOutput, LabeledTransformer, clone
 from moxie.compose import ColumnTable
 from moxie.impute import IterativeImputer
 from moxie.impute._plumbing import MissingValue
@@ -10,6 +10,12 @@ def fit_table[E: LabeledTransformer](
     mut model: E, X: E.Input,
 ) raises -> E.LabeledOutput where conforms_to(E.Target, Deinitable):
     return model.fit_transform_table(X)
+
+
+def fit_selected[E: ConfigurableTransformOutput](
+    mut model: E, X: E.Input, y: Optional[E.Target],
+) raises -> E.TransformOutput:
+    return model.fit_transform_output(X, y)
 
 
 def emit_values[dtype: DType](values: nm.NDArray[dtype], names: List[String]) raises:
@@ -99,6 +105,42 @@ def check[dtype: DType]() raises:
     assert_equal(fitted_only.transform(reordered).shape[1], 4)
 
 
+def check_selected_output[dtype: DType]() raises:
+    comptime Array = nm.NDArray[dtype]
+    comptime Table = ColumnTable[dtype]
+    var nan = Float64("nan").cast[dtype]()
+    var X = nm.array[dtype]([1, 3, 2, nan, 3, 7], [3, 2])
+    var training = Table(X, [String("age"), String("count")])
+    var reordered = Table(X, [String("count"), String("age")])
+    var model = IterativeImputer[dtype](max_iter=0, add_indicator=True)
+    with assert_raises(contains="NotFittedError"):
+        _ = model.transform_output(training)
+
+    var dense = fit_selected(model, X, None)
+    assert_true(dense.isa[Array]())
+    emit_values(dense[Array], model.get_feature_names_out())
+
+    var table = model.set_output(transform="table").set_output().transform_output(X)
+    assert_true(table.isa[Table]())
+    emit(table[Table])
+    with assert_raises(contains="ValueError"):
+        _ = model.set_output(transform="pandas")
+    var named = model.fit_transform_output(training)
+    assert_true(named.isa[Table]())
+    emit(named[Table])
+    with assert_raises(contains="input_features differ from fitted names"):
+        _ = model.transform_output(reordered)
+
+    var fresh = clone(model)
+    assert_false(fresh.__sklearn_is_fitted__())
+    assert_true(fresh.set_params(max_iter=1).fit_transform_output(training).isa[Table]())
+    var replay = model.set_output(transform="default").transform_output(training)
+    assert_true(replay.isa[Array]())
+    emit_values(replay[Array], model.get_feature_names_out())
+    assert_equal(model.transform_table(training).schema().names, named[Table].schema().names)
+    assert_true(fresh.transform_output(training).isa[Table]())
+
+
 def check_numeric_table[dtype: DType]() raises:
     var nan = Float64("nan")
     # Store the matrix column after an inserted Int64 column in schema order.
@@ -121,7 +163,9 @@ def check_numeric_table[dtype: DType]() raises:
     var model = IterativeImputer[dtype](
         random_state=17, max_iter=2, sample_posterior=True, add_indicator=True,
     )
-    emit(model.fit_transform_table(training))
+    _ = model.set_output(transform="table")
+    var selected = model.fit_transform_output(training)
+    emit(selected[ColumnTable[dtype]])
     assert_equal(model.n_features_in_, 4)
     assert_equal(model.feature_names_in_.value(), training.schema().names)
     var reordered = ColumnTable(nm.zeros[dtype](nm.Shape(2, 0)), List[String]())
@@ -131,7 +175,8 @@ def check_numeric_table[dtype: DType]() raises:
     reordered.add_numeric("count", nm.full[DType.float64](nm.Shape(2), nan))
     with assert_raises(contains="input_features differ from fitted names"):
         _ = model.transform(reordered)
-    emit(model.transform_table(query))
+    var replay = model.transform_output(query)
+    emit(replay[ColumnTable[dtype]])
 
 
 def check_integer() raises:
@@ -144,9 +189,12 @@ def check_integer() raises:
     )
     with assert_raises(contains="NotFittedError"):
         _ = model.transform_table(query)
-    emit(model.fit_transform_table(X))
+    _ = model.set_output(transform="table")
+    var selected = model.fit_transform_output(X)
+    emit(selected[ColumnTable[DType.float64]])
     assert_false(Bool(model.feature_names_in_))
-    emit(model.transform_table(query))
+    var replay = model.transform_output(query)
+    emit(replay[ColumnTable[DType.float64]])
     assert_equal(backing.unsafe_get(1), 0)
 
     var names: List[String] = ["age", "count"]
@@ -157,6 +205,8 @@ def check_integer() raises:
 def main() raises:
     check[DType.float32]()
     check[DType.float64]()
+    check_selected_output[DType.float32]()
+    check_selected_output[DType.float64]()
     check_numeric_table[DType.float32]()
     check_numeric_table[DType.float64]()
     check_integer()

@@ -124,6 +124,12 @@ def check[dtype: DType, with_score_request: Bool]() raises:
     var named_output = fresh.fit_transform_table(table, metadata=metadata)
     assert_equal(named_output.schema().names[2], "missingindicator_size")
     assert_equal(named_output.values().unsafe_get(4), Scalar[dtype](13))
+    var selected_array = fresh.fit_transform_output(X, metadata=metadata)
+    assert_equal(selected_array[nm.NDArray[dtype]].unsafe_get(4), Scalar[dtype](13))
+    _ = fresh.set_output(transform="table")
+    var selected_table = fresh.fit_transform_output(table, metadata=metadata)
+    assert_equal(selected_table[ColumnTable[dtype]].schema().names[2], "missingindicator_size")
+    assert_equal(selected_table[ColumnTable[dtype]].values().unsafe_get(4), Scalar[dtype](13))
     var dense_named_fit = fresh.fit_transform(table, metadata=metadata)
     var dense_named_replay = fresh.fit(table, metadata=metadata).transform(table)
     assert_equal(fresh.get_feature_names_out()[2], "missingindicator_size")
@@ -165,7 +171,8 @@ def check[dtype: DType, with_score_request: Bool]() raises:
     comptime if dtype == DType.float64:
         var integer = X.astype[DType.int32]()
         assert_equal(fresh.fit_transform(integer, metadata=metadata).unsafe_get(4), Scalar[dtype](13))
-        var labeled = fresh.fit_transform_table(integer, metadata=metadata)
+        var selected = fresh.fit_transform_output(integer, metadata=metadata)
+        ref labeled = selected[ColumnTable[dtype]]
         ref labeled_values = labeled.values()
         print(labeled_values.shape[0], labeled_values.shape[1], String(dtype))
         for name in labeled.schema().names:

@@ -83,6 +83,28 @@ They also cover mixed numeric storage, insertion order, strided Int64 input,
 and a change in storage dtype on replay. The Float32 comparison casts the
 pandas input explicitly to match the estimator's selected dtype.
 
+## Runtime output selection
+
+`IterativeImputer` implements `ConfigurableTransformOutput`. Call
+`set_output(transform="table")` to request an owned `ColumnTable[dtype]` or
+`set_output(transform="default")` to request an owned `NDArray[dtype]`.
+Omitting the argument preserves the selection. The setter returns a mutable
+borrow of the estimator, and both configuration-only cloning and
+`set_params` retain the selection.
+
+Use `fit_transform_output` and `transform_output` to read the result as a
+`Variant[NDArray[dtype], ColumnTable[dtype]]`. The statically typed
+`fit_transform`, `transform`, and `*_table` methods retain their fixed
+return types. The runtime methods accept the same floating arrays, numeric
+tables, Float64 integer-input overloads, and supported fit metadata as
+their dense equivalents. Training and replay each run once per call,
+including when sampling from the posterior.
+
+The native `"table"` mode corresponds to scikit-learn's labeled dataframe
+output and uses positional rows. Invalid mode names raise at the setter.
+The labeled-output parity driver also checks both runtime modes, switching
+after fit, and posterior training and replay through the runtime table mode.
+
 ## Iteration and regressors
 
 Supported orders are `ascending`, `descending`, `roman`, `arabic` and

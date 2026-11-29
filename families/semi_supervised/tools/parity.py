@@ -24,6 +24,9 @@ LOGISTIC_SEED = 2801
 IRIS_DATA = 'sklearn/datasets/data/iris.csv'
 RELEASE_HIGHLIGHT = 'examples/release_highlights/plot_release_highlights_0_24_0.py'
 RELEASE_HIGHLIGHT_SEED = 42
+NEWSGROUPS_GALLERY = 'examples/semi_supervised/plot_semi_supervised_newsgroups.py'
+TEXT_SOURCE = 'sklearn/feature_extraction/text.py'
+TEXT_WEIGHT_TOLERANCE = 3e-15
 LDA_PROBABILITY_TOLERANCE = 1e-10
 LOGISTIC_TOLERANCES = {
     'float64': {'probability': 2e-5, 'decision_or_log_probability': 1e-4},
@@ -90,6 +93,86 @@ def check_labels(name, expected, probabilities, classes, tolerance):
 
 def ints(values):
     return 'List[Int]([' + ', '.join(str(int(v)) for v in values) + '])'
+
+
+def text_self_training_pipeline_case(training, logistic):
+    from sklearn.feature_extraction import text
+
+    # Use the pinned text implementation and the gallery's vocabulary settings
+    # on a small local corpus that includes a row with no retained terms.
+    if Path(text.__file__).read_bytes() != pinned_source(TEXT_SOURCE).read_bytes():
+        raise RuntimeError(f'support wheel source drift: {TEXT_SOURCE}')
+    pinned_source(NEWSGROUPS_GALLERY)
+    documents = [
+        f'forum {topic} {suffix}'.strip()
+        for topic in ('graphics rendering', 'hardware storage', 'systems windows')
+        for suffix in ('', 'details', 'update', 'request', 'response', 'discussion', 'guide', 'notes')
+    ] + ['forum unknown']
+    y = [label if i < 6 else -1 for label in (7, 2, 11) for i in range(8)] + [-1]
+    query = [
+        'graphics rendering details', 'storage hardware', 'windows systems',
+        'systems rendering windows',
+    ]
+    truth = [7, 2, 11, 7]
+    model = make_pipeline(
+        text.CountVectorizer(ngram_range=(1, 2), min_df=5, max_df=0.8),
+        text.TfidfTransformer(),
+        training.SelfTrainingClassifier(logistic(C=30., tol=1e-9)),
+    ).fit(documents, y)
+    fitted = model[-1]
+    assert fitted.n_iter_ == 2 and fitted.termination_condition_ == 'no_change'
+    assert np.array_equal(fitted.transduction_ < 0, np.arange(len(y)) == len(y) - 1)
+    expected_proba = model.predict_proba(query)
+    probability_tolerance = LOGISTIC_TOLERANCES['float64']['probability']
+    refit_y = [23 if label == 11 else label for label in y]
+    refit = sklearn.base.clone(model).fit(documents, refit_y)
+    encoded_transduction = [
+        'None' if label == -1 else f'Optional[Int]({label})'
+        for label in fitted.transduction_
+    ]
+    terms = json.dumps(model[0].get_feature_names_out().tolist())
+
+    name = 'dense_text_self_training_pipeline_logistic'
+    lines = [
+        f'@no_inline\ndef {name}() raises:',
+        f'    var documents = List[String]({json.dumps(documents)})',
+        f'    var query = List[String]({json.dumps(query)})',
+        '    var count = CountVectorizer(ngram_range=(1, 2), min_df=5, max_df=Float64(0.8))',
+        '    var tfidf = TfidfTransformer[DType.int64]()',
+        '    var adapter = LogisticRegressionAdapter(LogisticRegression(C=30.0, tol=1e-9))',
+        '    var model = SelfTrainingClassifier(adapter^)',
+        '    var pipe = make_pipeline(count^, tfidf^, model^)',
+        '    with assert_raises(contains="NotFittedError"):',
+        '        _ = pipe.predict(query)',
+        f'    _ = pipe.fit(documents, {ints(y)})',
+        '    ref fitted = pipe.estimator.estimator',
+        f'    assert_equal(fitted.n_iter_, {fitted.n_iter_})',
+        f'    assert_equal(fitted.termination_condition_, "{fitted.termination_condition_}")',
+        f'    assert_equal(fitted.labeled_iter_, {ints(fitted.labeled_iter_)})',
+        f'    assert_equal(fitted.transduction_, List[Optional[Int]]([{", ".join(encoded_transduction)}]))',
+        f'    assert_equal(pipe.transformer.get_feature_names_out(), List[String]({terms}))',
+        f'    assert_equal(pipe.get_classes(), {ints(model.classes_)})',
+        f'    assert_equal(pipe.predict(query), {ints(model.predict(query))})',
+        f'    assert_equal(pipe.score(query, {ints(truth)}), {literal(model.score(query, truth))})',
+        '    var counts = pipe.transformer.transform(query)',
+    ]
+    expected_tfidf = model[1].transform(model[0].transform(query)).toarray()
+    lines += check_array(
+        'pipe.estimator.transformer.transform(counts)', expected_tfidf, TEXT_WEIGHT_TOLERANCE
+    )
+    lines += check_array('pipe.predict_proba(query)', expected_proba, probability_tolerance)
+    lines += [
+        '    var cloned = pipe.__sklearn_clone__()',
+        '    with assert_raises(contains="NotFittedError"):',
+        '        _ = cloned.get_classes()',
+        f'    _ = cloned.fit(documents, {ints(refit_y)})',
+        f'    assert_equal(cloned.get_classes(), {ints(refit.classes_)})',
+        f'    assert_equal(cloned.predict(query), {ints(refit.predict(query))})',
+        f'    _ = cloned.fit(documents, {ints(y)})',
+        f'    assert_equal(cloned.get_classes(), {ints(model.classes_)})',
+        f'    assert_equal(pipe.predict(query), {ints(model.predict(query))})',
+    ]
+    return name, '\n'.join(lines)
 
 
 def check_fit_warnings(expected):
@@ -1340,6 +1423,10 @@ struct CallableRBF[dtype: DType](DenseAffinity, Copyable, Movable):
         source.append(code)
         cases.append(name)
     batches['calibrated_numeric_pipeline'] = len(cases)
+    name, code = text_self_training_pipeline_case(training, logistic)
+    source.append(code)
+    cases.append(name)
+    batches['text_pipeline'] = len(cases)
     if named_inputs:
         import pandas
         validation_path = 'sklearn/utils/validation.py'
@@ -1373,6 +1460,11 @@ struct CallableRBF[dtype: DType](DenseAffinity, Copyable, Movable):
                     'from moxie.calibration import CalibratedNumericClassifierCV\n'
                     'from moxie.naive_bayes import NumericDomain\n'
                 )
+            if name == 'text_pipeline':
+                imports += (
+                    'from moxie.pipeline import make_pipeline\n'
+                    'from moxie.feature_extraction.text import CountVectorizer, TfidfTransformer\n'
+                )
             result = run_batch(name, preamble + imports, cases[start:stop], source[start:stop])
             log.write(result.stdout + result.stderr)
             if result.returncode:
@@ -1399,13 +1491,14 @@ struct CallableRBF[dtype: DType](DenseAffinity, Copyable, Movable):
     manifest['tolerances']['direct_svc'] = DIRECT_SVC_TOLERANCE
     manifest['logistic_seed'] = LOGISTIC_SEED
     manifest['tolerances']['logistic'] = LOGISTIC_TOLERANCES
+    manifest['tolerances']['text_pipeline_tfidf'] = TEXT_WEIGHT_TOLERANCE
     manifest['release_highlight_seed'] = RELEASE_HIGHLIGHT_SEED
     manifest['batches'] = batch_counts
     if named_inputs:
         manifest['pandas'] = pandas.__version__
         manifest['source_hashes'][validation_path] = hashlib.sha256(
             pinned_source(validation_path).read_bytes()).hexdigest()
-    for path in (IRIS_DATA, RELEASE_HIGHLIGHT):
+    for path in (IRIS_DATA, RELEASE_HIGHLIGHT, NEWSGROUPS_GALLERY, TEXT_SOURCE):
         manifest['source_hashes'][path] = hashlib.sha256((REFERENCE / path).read_bytes()).hexdigest()
     (OUT/'manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
     print(f'PASS {len(cases)} sklearn oracle cases; evidence in builds/parity')

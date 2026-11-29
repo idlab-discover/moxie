@@ -417,6 +417,38 @@ Errors use descriptive Mojo `Error` messages. There are no fallback distribution
 for disconnected samples: fitting preserves zero rows, while prediction divides
 by zero with IEEE NaN results, following the reference.
 
+## Dense document pipelines
+
+A three-step pipeline can fit document counts, TF-IDF weights, and a
+multiclass self-training classifier together. `CountVectorizer` accepts a
+`List[String]` of documents and produces dense Int64 counts by default.
+`TfidfTransformer[DType.int64]` turns those counts into a dense Float64 matrix.
+Use `-1` for unlabeled entries in the integer target list.
+
+```mojo
+from moxie.feature_extraction.text import CountVectorizer, TfidfTransformer
+from moxie.linear_model import LogisticRegression
+from moxie.pipeline import make_pipeline
+from moxie.semi_supervised import LogisticRegressionAdapter, SelfTrainingClassifier
+
+var counts = CountVectorizer(ngram_range=(1, 2), min_df=5, max_df=Float64(0.8))
+var tfidf = TfidfTransformer[DType.int64]()
+var base = LogisticRegressionAdapter(LogisticRegression(C=30.0, tol=1e-9))
+var classifier = SelfTrainingClassifier(base^)
+var pipeline = make_pipeline(counts^, tfidf^, classifier^)
+# In a raising function, documents is List[String] and labels is List[Int].
+_ = pipeline.fit(documents, labels)
+```
+
+The document pipeline fixture uses the 20 Newsgroups gallery's vocabulary
+settings on a small local corpus with three classes and a document with no
+retained terms. It checks vocabulary, classes, predictions, score, pseudo-labels,
+iteration counts, termination, cloning, and refitting against pinned scikit-learn.
+TF-IDF weights agree within 3e-15 absolute, allowing for rounding in the
+logarithm and row normalization. Logistic probabilities use the Float64
+tolerance below. This fixture uses LogisticRegression as its base. The gallery's
+SGD composition still depends on the linear-model owner's native SGDClassifier.
+
 ## Numerical agreement
 
 Run `python families/semi_supervised/tools/parity.py --named-inputs` from the

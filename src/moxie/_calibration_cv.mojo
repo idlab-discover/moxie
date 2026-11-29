@@ -889,6 +889,28 @@ struct CalibratedStringClassifierCV[E: ClassifierClasses & Deinitable](
         self._fit(X, y, weight, weight)
         return self
 
+    def fit[dtype: DType](
+        mut self, X: ColumnTable[dtype], y: Self.Target,
+        sample_weight: Optional[Self.SampleWeight] = None,
+    ) raises -> ref[self] Self:
+        var names = X.schema().names.copy()
+        var features = _table_features(X)
+        if sample_weight:
+            _ = self.fit(features, y, sample_weight=sample_weight.value())
+        else:
+            _ = self.fit(features, y)
+        self._model.feature_names_in_ = names^
+        return self
+
+    def fit[dtype: DType](
+        mut self, X: ColumnTable[dtype], y: Self.Target, *,
+        metadata: Dict[String, Self.SampleWeight],
+    ) raises -> ref[self] Self:
+        var names = X.schema().names.copy()
+        _ = self.fit(_table_features(X), y, metadata=metadata)
+        self._model.feature_names_in_ = names^
+        return self
+
     def get_estimator_fit_request(self) -> Optional[SampleWeightRequest]:
         """Return the current base adapter's independent fit request."""
         return self._model.get_estimator_fit_request()
@@ -937,6 +959,10 @@ struct CalibratedStringClassifierCV[E: ClassifierClasses & Deinitable](
         self._fit(_widen_features(X), y, sample_weight, sample_weight)
         return self
 
+    def feature_names_in_(self) -> Optional[List[String]]:
+        """Return an owned snapshot of the feature names from the last fit."""
+        return self._model.feature_names_in_.copy()
+
     def get_classes(self) raises -> Self.Target:
         self._model._require_fitted()
         return self.classes_.copy()
@@ -945,6 +971,9 @@ struct CalibratedStringClassifierCV[E: ClassifierClasses & Deinitable](
         return self._model.predict_proba(X)
 
     def predict_proba(self, X: nm.NDArray[DType.float32]) raises -> Self.Probabilities:
+        return self._model.predict_proba(X)
+
+    def predict_proba[dtype: DType](self, X: ColumnTable[dtype]) raises -> Self.Probabilities:
         return self._model.predict_proba(X)
 
     def predict(self, X: Self.Input) raises -> Self.Prediction:
@@ -956,6 +985,17 @@ struct CalibratedStringClassifierCV[E: ClassifierClasses & Deinitable](
 
     def predict(self, X: nm.NDArray[DType.float32]) raises -> Self.Prediction:
         return self.predict(_widen_features(X))
+
+    def predict[dtype: DType](self, X: ColumnTable[dtype]) raises -> Self.Prediction:
+        self._model._check_table_names(X)
+        return self.predict(_table_features(X))
+
+    def score[dtype: DType](
+        self, X: ColumnTable[dtype], y: Self.Target,
+        sample_weight: Optional[Self.SampleWeight] = None,
+    ) raises -> Float64:
+        self._model._check_table_names(X)
+        return self.score(_table_features(X), y, sample_weight)
 
     def score(
         self, X: Self.Input, y: Self.Target,
@@ -1114,6 +1154,28 @@ struct CalibratedNumericClassifierCV[
         self._fit(X, y, weight, weight)
         return self
 
+    def fit[dtype: DType](
+        mut self, X: ColumnTable[dtype], y: Self.Target,
+        sample_weight: Optional[Self.SampleWeight] = None,
+    ) raises -> ref[self] Self:
+        var names = X.schema().names.copy()
+        var features = _table_features(X)
+        if sample_weight:
+            _ = self.fit(features, y, sample_weight=sample_weight.value())
+        else:
+            _ = self.fit(features, y)
+        self._model.feature_names_in_ = names^
+        return self
+
+    def fit[dtype: DType](
+        mut self, X: ColumnTable[dtype], y: Self.Target, *,
+        metadata: Dict[String, Self.SampleWeight],
+    ) raises -> ref[self] Self:
+        var names = X.schema().names.copy()
+        _ = self.fit(_table_features(X), y, metadata=metadata)
+        self._model.feature_names_in_ = names^
+        return self
+
     def get_estimator_fit_request(self) -> Optional[SampleWeightRequest]:
         """Return the current base adapter's independent fit request."""
         return self._model.get_estimator_fit_request()
@@ -1198,6 +1260,10 @@ struct CalibratedNumericClassifierCV[
         self._fit(_widen_features(X), y, sample_weight, sample_weight)
         return self
 
+    def feature_names_in_(self) -> Optional[List[String]]:
+        """Return an owned snapshot of the feature names from the last fit."""
+        return self._model.feature_names_in_.copy()
+
     def get_classes(self) raises -> Self.Target:
         self._model._require_fitted()
         return self.classes_.copy()
@@ -1206,6 +1272,9 @@ struct CalibratedNumericClassifierCV[
         return self._model.predict_proba(X)
 
     def predict_proba(self, X: nm.NDArray[DType.float32]) raises -> Self.Probabilities:
+        return self._model.predict_proba(X)
+
+    def predict_proba[dtype: DType](self, X: ColumnTable[dtype]) raises -> Self.Probabilities:
         return self._model.predict_proba(X)
 
     def predict(self, X: Self.Input) raises -> Self.Prediction:
@@ -1225,6 +1294,17 @@ struct CalibratedNumericClassifierCV[
 
     def predict(self, X: nm.NDArray[DType.float32]) raises -> Self.Prediction:
         return self.predict(_widen_features(X))
+
+    def predict[dtype: DType](self, X: ColumnTable[dtype]) raises -> Self.Prediction:
+        self._model._check_table_names(X)
+        return self.predict(_table_features(X))
+
+    def score[dtype: DType](
+        self, X: ColumnTable[dtype], y: Self.Target,
+        sample_weight: Optional[Self.SampleWeight] = None,
+    ) raises -> Float64:
+        self._model._check_table_names(X)
+        return self.score(_table_features(X), y, sample_weight)
 
     def score(
         self, X: Self.Input, y: Self.Target,

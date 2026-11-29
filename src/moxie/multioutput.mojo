@@ -8,7 +8,7 @@ from std.time import perf_counter_ns
 from std.utils import Variant
 from moxie.base import (BaseEstimator, SupervisedEstimator, Predictor, ProbabilityPredictor,
     DecisionFunction, LogProbabilityPredictor, IncrementalClassifier, IncrementalRegressor,
-    WeightedSupervisedEstimator, ClassifierMixin, clone)
+    WeightedSupervisedEstimator, WeightedIncrementalClassifier, ClassifierMixin, clone)
 from moxie._labels import encode_column
 from moxie.dummy import Label
 from moxie.compose._table import ColumnTable
@@ -303,6 +303,18 @@ def _fit_native_component[E: SupervisedEstimator](
             raise Error("ValueError: component does not support sample weights")
     else:
         _ = model.fit(X, target)
+
+
+def _partial_fit_classifier_link[E: IncrementalClassifier, T: Movable, W: Movable, //, weighted: Bool](
+    mut model: E, X: E.Input, target: T, classes: Optional[T], weights: W,
+) raises:
+    comptime if weighted and conforms_to(E, WeightedIncrementalClassifier):
+        _ = model.partial_fit(
+            X, rebind[E.Target](target), rebind[Optional[E.Classes]](classes),
+            sample_weight=rebind[E.PartialFitWeight](weights),
+        )
+    else:
+        _ = model.partial_fit(X, rebind[E.Target](target), rebind[Optional[E.Classes]](classes))
 
 
 def _predict_response[E: Predictor, dtype: DType, label: DType, out: DType](
@@ -765,6 +777,7 @@ struct MultiOutputClassifier[E: SupervisedEstimator & Predictor & Deinitable, dt
     Copyable where conforms_to(E, Copyable),
     WeightedSupervisedEstimator where conforms_to(E, WeightedSupervisedEstimator),
     IncrementalClassifier where conforms_to(E, IncrementalClassifier),
+    WeightedIncrementalClassifier where conforms_to(E, WeightedIncrementalClassifier),
     MultiOutputProbability where conforms_to(E, ProbabilityPredictor),
 ):
     comptime Classes = List[NDArray[Self.label]]
@@ -773,6 +786,7 @@ struct MultiOutputClassifier[E: SupervisedEstimator & Predictor & Deinitable, dt
     comptime Prediction = Self.Target
     comptime Probabilities = List[NDArray[DType.float64]]
     comptime SampleWeight = NDArray[DType.float64]
+    comptime PartialFitWeight = Self.SampleWeight
     comptime Params = IndependentParams[Self.E.Params]
     var estimator: Self.E
     var n_jobs: Optional[Int]
@@ -935,8 +949,49 @@ struct MultiOutputClassifier[E: SupervisedEstimator & Predictor & Deinitable, dt
         return result^
 
     def partial_fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target, classes: Optional[List[Self.Target]] = None) raises -> ref[self] Self where conforms_to(Self.E, IncrementalClassifier):
-        comptime assert Self.E.Classes == Self.E.Target, "component classes and target types must match"
         _features(X, self.n_features_in_)
+        self._partial_fit[weighted=False](X, y, classes, None)
+        return self
+
+    def partial_fit[
+        origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin, weight_origin: ImmOrigin,
+    ](
+        ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
+        classes: Optional[Self.Classes] = None,
+        *, ref[weight_origin] sample_weight: Self.PartialFitWeight,
+    ) raises -> ref[self] Self where conforms_to(Self.E, WeightedIncrementalClassifier):
+        _features(X, self.n_features_in_)
+        if sample_weight.ndim != 1 or sample_weight.shape[0] != X.shape[0]:
+            raise Error("ValueError: sample weights must be a vector with one value per sample")
+        var stride = Int(sample_weight.strides[0])
+        for i in range(sample_weight.shape[0]):
+            if not isfinite(sample_weight.unsafe_get(i * stride)):
+                raise Error("ValueError: sample weights must be finite")
+        comptime if Self.E.PartialFitWeight == List[Float64]:
+            var weights = sample_weight.tolist()
+            self._partial_fit[weighted=True](X, y, classes, weights)
+        elif Self.E.PartialFitWeight == NDArray[DType.float32]:
+            # NuMojo's vectorized astype reads consecutive physical elements.
+            var weights = (
+                sample_weight.astype[DType.float32]()
+                if sample_weight.is_c_contiguous()
+                else sample_weight.contiguous().astype[DType.float32]()
+            )
+            for i in range(weights.shape[0]):
+                if not isfinite(weights.item(i)):
+                    raise Error("ValueError: sample weights must be finite in the component dtype")
+            self._partial_fit[weighted=True](X, y, classes, weights)
+        else:
+            comptime assert Self.E.PartialFitWeight == Self.PartialFitWeight, (
+                "incremental component weights must be Float32 or Float64 NDArrays or List[Float64]"
+            )
+            self._partial_fit[weighted=True](X, y, classes, sample_weight)
+        return self
+
+    def _partial_fit[W: Movable, //, weighted: Bool](
+        mut self, X: Self.Input, y: Self.Target, classes: Optional[Self.Classes], weights: W,
+    ) raises where conforms_to(Self.E, IncrementalClassifier):
+        comptime assert Self.E.Classes == Self.E.Target, "component classes and target types must match"
         validate_targets(y, X.shape[0])
         _finite(y)
         var workers = output_workers(self.n_jobs, y.shape[1])
@@ -954,15 +1009,14 @@ struct MultiOutputClassifier[E: SupervisedEstimator & Predictor & Deinitable, dt
             for j in range(y.shape[1]):
                 values.append(_classes(class_vectors[j]))
 
-        def fit_one(mut model: Self.E, j: Int) raises {X, y, classes}:
+        def fit_one(mut model: Self.E, j: Int) raises {X, y, classes, weights}:
             var column = target_column(y, j)
             comptime if Self.E.Target == Self.Target:
                 var known: Optional[Self.Target] = None
                 if classes:
                     known = classes.value()[j].copy()
-                _ = model.partial_fit(
-                    rebind[Self.E.Input](X), rebind[Self.E.Target](column),
-                    rebind[Optional[Self.E.Classes]](known),
+                _partial_fit_classifier_link[weighted=weighted](
+                    model, rebind[Self.E.Input](X), column, known, weights,
                 )
             else:
                 comptime NativeLabel = (
@@ -972,9 +1026,8 @@ struct MultiOutputClassifier[E: SupervisedEstimator & Predictor & Deinitable, dt
                 if classes:
                     known = _list_target[NativeLabel, Self.label](classes.value()[j])
                 var native_column = _list_target[NativeLabel, Self.label](column)
-                _ = model.partial_fit(
-                    rebind[Self.E.Input](X), rebind[Self.E.Target](native_column),
-                    rebind[Optional[Self.E.Classes]](known),
+                _partial_fit_classifier_link[weighted=weighted](
+                    model, rebind[Self.E.Input](X), native_column, known, weights,
                 )
 
         partial_fit_outputs(
@@ -983,7 +1036,6 @@ struct MultiOutputClassifier[E: SupervisedEstimator & Predictor & Deinitable, dt
         if classes:
             self.classes_ = values^
         self.n_features_in_ = X.shape[1]
-        return self
 
     def partial_fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
         ref[origin] self,
@@ -994,6 +1046,21 @@ struct MultiOutputClassifier[E: SupervisedEstimator & Predictor & Deinitable, dt
         var first_fit = not self.__sklearn_is_fitted__()
         var names = X.schema().names.copy() if first_fit else List[String]()
         _ = self.partial_fit(X._numeric_input(), y, classes)
+        if first_fit:
+            self.feature_names_in_ = names^
+        return self
+
+    def partial_fit[
+        origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin, weight_origin: ImmOrigin,
+    ](
+        ref[origin] self, ref[x_origin] X: ColumnTable[Self.dtype], ref[y_origin] y: Self.Target,
+        classes: Optional[Self.Classes] = None,
+        *, ref[weight_origin] sample_weight: Self.PartialFitWeight,
+    ) raises -> ref[self] Self where conforms_to(Self.E, WeightedIncrementalClassifier):
+        _check_column_names(X, self.feature_names_in_)
+        var first_fit = not self.__sklearn_is_fitted__()
+        var names = X.schema().names.copy() if first_fit else List[String]()
+        _ = self.partial_fit(X._numeric_input(), y, classes, sample_weight=sample_weight)
         if first_fit:
             self.feature_names_in_ = names^
         return self

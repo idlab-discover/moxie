@@ -141,7 +141,7 @@ def oracle(named=False):
             expected[name + 'RoutedFit'] = model.predict(query).ravel().tolist()
     expected.update(chain_streams(module, np, X, train_features))
     expected.update(components(module, np))
-    expected.update(classifier_components(module, np))
+    expected.update(classifier_components(module, np, named=named))
     print(json.dumps(expected))
 
 
@@ -321,7 +321,7 @@ def components(module, np):
     return out
 
 
-def classifier_components(module, np):
+def classifier_components(module, np, *, named=False):
     """Single-target probability, weight and List-label interoperability."""
     import warnings
 
@@ -370,6 +370,18 @@ def classifier_components(module, np):
     incremental = module.MultiOutputClassifier(GaussianNB(), n_jobs=2)
     incremental.partial_fit(X[:6], integer_targets[:6], classes=list_bayes.classes_)
     incremental.partial_fit(X[6:], integer_targets[6:])
+    weighted = module.MultiOutputClassifier(GaussianNB(), n_jobs=2)
+    weighted_X = X
+    if named:
+        from pandas import DataFrame
+        weighted_X = DataFrame(X, columns=['time'])
+    weighted.partial_fit(
+        weighted_X[:6], integer_targets[:6], classes=list_bayes.classes_, sample_weight=weights[:6],
+    )
+    if named:
+        assert weighted.feature_names_in_.tolist() == ['time']
+    weighted.partial_fit(weighted_X[6:], integer_targets[6:], sample_weight=[3, 0, 2, 2, 1, 1])
+    weighted_probabilities = weighted.predict_proba(weighted_X)
     list_chain = module.ClassifierChain(GaussianNB(), chain_method='predict_proba', cv=3).fit(
         X, binary.astype(np.int64)
     )
@@ -405,6 +417,9 @@ def classifier_components(module, np):
         'ComponentsGaussianNBChainRoutedCVProba': routed_chain.predict_proba(X).ravel().tolist(),
         'ComponentsGaussianNBListIncrementalLabels': incremental.predict(X).ravel().tolist(),
         'ComponentsGaussianNBListIncrementalProba': incremental.predict_proba(X)[1].ravel().tolist(),
+        'ComponentsGaussianNBWeightedIncrementalLabels': weighted.predict(weighted_X).ravel().tolist(),
+        'ComponentsGaussianNBWeightedIncrementalFirstProba': weighted_probabilities[0].ravel().tolist(),
+        'ComponentsGaussianNBWeightedIncrementalSecondProba': weighted_probabilities[1].ravel().tolist(),
         'ComponentsGaussianNBListChainCVLabels': list_chain.predict(X).ravel().tolist(),
         'ComponentsGaussianNBListChainCVProba': list_chain.predict_proba(X).ravel().tolist(),
         'ComponentsLDAListLabels': lda.predict(X).ravel().tolist(),

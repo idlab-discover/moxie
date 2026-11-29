@@ -106,11 +106,11 @@ def _validate_state[dtype: DType](model: IsotonicRegression[dtype]) raises:
 
 
 struct IsotonicRegressionSchema[dtype: DType = DType.float64](ModelSchema):
-    """Version 2 state for fitted and unfitted Float32 or Float64 models."""
+    """Version 3 state for fitted and unfitted Float32 or Float64 models."""
 
     comptime Model = IsotonicRegression[Self.dtype]
     comptime TypeId = "moxie.isotonic.IsotonicRegression"
-    comptime StateVersion = 2
+    comptime StateVersion = 3
 
     @staticmethod
     def encode(model: Self.Model) raises -> ModelArchive:
@@ -138,13 +138,14 @@ struct IsotonicRegressionSchema[dtype: DType = DType.float64](ModelSchema):
         var routing = model.get_metadata_routing()
         _write_request(writer, routing.fit)
         _write_request(writer, routing.score)
+        writer.boolean(model._table_output)
         archive.manifest = writer^.finish()
         return archive^
 
     @staticmethod
     def decode(archive: ModelArchive) raises -> Self.Model:
-        var legacy = archive.schema_version == 1
-        archive.expect(Self.TypeId, 1 if legacy else Self.StateVersion)
+        var version = archive.schema_version
+        archive.expect(Self.TypeId, version if version == 1 or version == 2 else Self.StateVersion)
         archive.validate()
         var reader = BinaryReader(Span(archive.manifest))
         if reader.uint() != UInt64(dtype_code[Self.dtype]()):
@@ -169,12 +170,14 @@ struct IsotonicRegressionSchema[dtype: DType = DType.float64](ModelSchema):
             model.X_min_ = reader.scalar[Self.dtype]()
             model.X_max_ = reader.scalar[Self.dtype]()
             model.increasing_ = reader.boolean()
-        if not legacy:
+        if version >= 2:
             var fit_request = _read_request(reader)
             var score_request = _read_request(reader)
             _ = model.set_fit_request(sample_weight=fit_request).set_score_request(
                 sample_weight=score_request
             )
+        if version >= 3:
+            model._table_output = reader.boolean()
         reader.finish()
         if fitted:
             model.X_thresholds_ = _read_thresholds[Self.dtype](archive, "X_thresholds_")

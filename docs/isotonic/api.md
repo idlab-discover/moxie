@@ -76,12 +76,10 @@ Use floating-point literals for optional bounds (`0.0`, not `0`).
 - `clone(model)` returns an unfitted model with copied configuration;
   `model.copy()` copies fitted state into independent buffers.
 - `get_feature_names_out()` returns `["isotonicregression0"]` after fitting.
-- `set_output(transform="default")` selects native output for `transform`
-  and `fit_transform`. The output container follows the overload you call,
-  with NDArray input returning NDArray and List input returning List. Omit
-  `transform` or pass `None` to retain the current mode. The setter returns
-  a mutable borrow for chaining. Pandas, Polars and unknown modes raise a
-  Mojo `Error` at the setter.
+- `transform` and `fit_transform` return the same container type as their
+  input overload, with NDArray input returning NDArray and List input
+  returning List. See the runtime output methods below for container
+  selection.
 
 A successful fit replaces `X_min_`, `X_max_`, `X_thresholds_`, `y_thresholds_`,
 and `increasing_`. Failed fits preserve the previous valid state. Learned fields
@@ -109,6 +107,17 @@ preserves the estimator dtype and input row order, and names the column
 `isotonicregression0`. The training weights are optional. The explicit table
 methods give the labeled result a static Mojo type. Rows are indexed by
 position.
+
+For runtime selection on dense NDArrays, call
+`model.set_output(transform="table").fit_transform_output(X, y,
+sample_weight=weights)` and `model.transform_output(X)`. These methods return
+`IsotonicRegression[dtype].TransformOutput`, a Mojo variant containing
+`ColumnTable[dtype]` in `"table"` mode or a rank-one `NDArray[dtype]` in
+`"default"` mode. Use `isa[ColumnTable[dtype]]()` to check the active type
+and `result[ColumnTable[dtype]]` to access that arm. The initial mode is
+`"default"`. Omit `transform` or pass `None` to retain the current mode.
+Clone and fitted copies carry the mode. Pandas, Polars and unknown modes
+raise a Mojo `Error` at the setter.
 
 `IsotonicRegression` implements `moxie.base.LabeledTransformer`. A supervised
 pipeline ending in isotonic regression exposes the same labeled methods.
@@ -296,9 +305,9 @@ changed since the last fit. It restores independent threshold Lists without
 refitting. Constructor values retain their normal fit-time validation.
 Fit diagnostics describe the current instance's last successful fit.
 They start empty after loading an archive.
-Version 2 preserves the fit and score sample-weight requests for both fitted
-and unfitted models. Version 1 archives remain readable and load with the
-default requests.
+Version 3 preserves the output mode and the fit and score sample-weight
+requests for fitted and unfitted models. Versions 1 and 2 load with the
+`"default"` output mode. Version 1 also loads with the default requests.
 Fitted thresholds must be finite, with strictly ascending X, monotone y in
 the fitted direction, and a domain matching the two endpoints.
 

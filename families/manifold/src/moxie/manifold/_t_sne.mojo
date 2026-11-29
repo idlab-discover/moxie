@@ -20,6 +20,7 @@ from moxie.neighbors._contracts import DenseMetric
 from moxie.neighbors._distance import Metric, at, metric_power
 from moxie.neighbors._query_engine import BruteForce
 from moxie.manifold._plumbing import validate_matrix, validate_pairwise
+from moxie.warnings import FitWarning
 
 
 def _distance[dtype: DType](x: NDArray[dtype], i: Int, j: Int, metric: String) raises -> Float64:
@@ -242,6 +243,7 @@ struct TSNE[dtype: DType = DType.float64, embedding_dtype: DType = DType.float32
     var n_iter_: Int
     var learning_rate_: Float64
     var n_features_in_: Int
+    var fit_warnings: List[FitWarning]
 
     def __init__(
         out self, n_components: Int = 2, *, perplexity: Float64 = 30.0,
@@ -275,6 +277,7 @@ struct TSNE[dtype: DType = DType.float64, embedding_dtype: DType = DType.float32
         self.n_iter_ = 0
         self.learning_rate_ = 0
         self.n_features_in_ = 0
+        self.fit_warnings = List[FitWarning]()
 
     def get_params(self, deep: Bool = True) raises -> Self.Params:
         return Self.Params(
@@ -438,12 +441,17 @@ struct TSNE[dtype: DType = DType.float64, embedding_dtype: DType = DType.float32
         var rate = self._validate_params(X)
         var pairs: Optional[List[_Pair]] = None
         var probabilities: NDArray[DType.float64]
+        var warnings = List[FitWarning]()
         if self.method == "barnes_hut":
             pairs = _neighbor_probabilities(
                 X, self.metric, self.metric_params, self.perplexity, self.verbose,
                 n_jobs=self.n_jobs,
             )
             probabilities = zeros[DType.float64](Shape(0))
+            if self.metric == "sqeuclidean" and self.metric_params and self.metric_params.value().w:
+                warnings.append(FitWarning(
+                    "UserWarning", "Barnes–Hut t-SNE ignores feature weights for metric='sqeuclidean'.",
+                ))
         else:
             var distances = _squared_distances(
                 X, self.metric, self.metric_params, n_jobs=self.n_jobs,
@@ -476,6 +484,7 @@ struct TSNE[dtype: DType = DType.float64, embedding_dtype: DType = DType.float32
         self.kl_divergence_ = loss
         self.n_iter_ = iteration
         self.embedding_ = coordinates^
+        self.fit_warnings = warnings^
 
     def _initial_coordinates(self, X: Self.Input) raises -> Self.Transformed:
         var count = X.shape[0]
@@ -1059,7 +1068,7 @@ struct _RatioNeighborDistance[input_dtype: DType](DenseMetric):
 
 def _metric[dtype: DType](
     name: String, options: Optional[TSNEMetricParams[dtype]],
-    *, allow_covariance: Bool = False,
+    *, allow_covariance: Bool = False, neighbor_query: Bool = False,
 ) raises -> Metric[dtype]:
     # Use the neighbors owner's kernels where their distance conventions match
     # sklearn's dense pairwise distances.
@@ -1071,6 +1080,9 @@ def _metric[dtype: DType](
     ]:
         raise Error("ValueError: unsupported dense TSNE metric: " + name)
     var params = options.copy().or_else(TSNEMetricParams[dtype]())
+    # The optimized squared Euclidean neighbor reducer ignores feature weights.
+    if neighbor_query and name == "sqeuclidean":
+        params.w = None
     if ((params.p or params.w) and name != "minkowski"
         or params.V and name != "seuclidean" and not (name == "mahalanobis" and allow_covariance)
         or params.VI and name != "mahalanobis"
@@ -1443,7 +1455,10 @@ def _neighbor_probabilities[dtype: DType](
     var precomputed = name == "precomputed"
     if precomputed:
         validate_pairwise(X, nonnegative=True, symmetric=False)
-    var kernel = _metric("euclidean" if precomputed else name, options, allow_covariance=tree_eligible)
+    var kernel = _metric(
+        "euclidean" if precomputed else name, options,
+        allow_covariance=tree_eligible, neighbor_query=True,
+    )
     if name in ["hamming", "jaccard", "dice", "rogerstanimoto", "russellrao", "sokalsneath", "yule"]:
         # SciPy's parallel boolean path uses Float64 after bool conversion.
         # Parallel Hamming uses the input dtype unless BallTree is selected.

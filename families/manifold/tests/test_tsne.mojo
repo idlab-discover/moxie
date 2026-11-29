@@ -498,11 +498,47 @@ def weighted_feature_contract[dtype: DType]() raises:
         with assert_raises(contains="metric_params do not match"):
             params.metric_params = TSNEMetricParams[dtype](w=weights.copy(), p=2.0)
             _ = model.set_params(params).fit(X)
-        params.method = "barnes_hut"
-        params.metric_params = options.copy()
-        with assert_raises(contains="metric_params do not match"):
-            _ = model.set_params(params).fit(X)
+        if metric == "chebyshev":
+            params.method = "barnes_hut"
+            params.metric_params = options.copy()
+            with assert_raises(contains="metric_params do not match"):
+                _ = model.set_params(params).fit(X)
         assert_equal(model.kl_divergence_, fitted_kl)
+
+
+def barnes_hut_sqeuclidean_weights_contract[dtype: DType]() raises:
+    var X = points[dtype]()
+    var model = TSNE[dtype](
+        metric="sqeuclidean", init="random", perplexity=1.3, random_state=17, max_iter=260,
+    )
+    assert_equal(len(model.fit_warnings), 0)
+    var expected = model.fit_transform(X)
+    var expected_kl = model.kl_divergence_
+    var params = model.get_params()
+    params.metric_params = TSNEMetricParams[dtype](w=zeros[dtype](Shape(3)))
+    _ = model.set_params(params)
+    var actual = model.fit_transform(X)
+    for i in range(expected.size):
+        assert_equal(actual.unsafe_get(i), expected.unsafe_get(i))
+    assert_equal(model.kl_divergence_, expected_kl)
+    assert_equal(len(model.fit_warnings), 1)
+    assert_equal(model.fit_warnings[0].category, "UserWarning")
+    assert_equal(model.fit_warnings[0].message, "Barnes–Hut t-SNE ignores feature weights for metric='sqeuclidean'.")
+
+    var fresh = clone(model)
+    assert_equal(len(fresh.fit_warnings), 0)
+    assert_true(Bool(fresh.get_params().metric_params.value().w))
+
+    params.metric_params.value().p = 2.0
+    with assert_raises(contains="metric_params do not match"):
+        _ = model.set_params(params).fit(X)
+    assert_equal(len(model.fit_warnings), 1)
+    assert_equal(model.kl_divergence_, expected_kl)
+
+    params.metric_params.value().p = None
+    params.method = "exact"
+    _ = model.set_params(params).fit(X)
+    assert_equal(len(model.fit_warnings), 0)
 
 
 def unweighted_correlation_contract[dtype: DType]() raises:
@@ -1362,6 +1398,8 @@ def main() raises:
     weighted_ratio_contract[DType.float64]()
     weighted_feature_contract[DType.float32]()
     weighted_feature_contract[DType.float64]()
+    barnes_hut_sqeuclidean_weights_contract[DType.float32]()
+    barnes_hut_sqeuclidean_weights_contract[DType.float64]()
     unweighted_correlation_contract[DType.float32]()
     unweighted_correlation_contract[DType.float64]()
     weighted_correlation_contract[DType.float32]()

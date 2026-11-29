@@ -842,6 +842,54 @@ def barnes_hut_finite_minkowski_checks(reference):
     return checks
 
 
+def barnes_hut_sqeuclidean_weights_checks(reference):
+    source("sklearn/metrics/_pairwise_distances_reduction/_argkmin.pyx.tp")
+    rng = np.random.RandomState(113)
+    checks = 0
+    for dtype, width in product((np.float32, np.float64), (5, 16)):
+        data = rng.normal(size=(40, width)).astype(dtype)
+        initial = rng.normal(scale=0.1, size=(len(data), 2)).astype(np.float32)
+        weights = np.linspace(0, 10, width, dtype=dtype)
+        for jobs in (1, 2):
+            model = reference.TSNE(
+                method="barnes_hut", metric="sqeuclidean", metric_params={"w": weights},
+                n_jobs=jobs, init=initial.copy(), perplexity=2, max_iter=275,
+                early_exaggeration=1, learning_rate=0.125, min_grad_norm=0, random_state=0, angle=0,
+            )
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always")
+                coordinates = model.fit_transform(data)
+            assert any(
+                w.category == UserWarning and "metric_kwargs" in str(w.message) and "ignored" in str(w.message)
+                for w in caught
+            )
+            iteration, kl, rate, features, actual = native_fit(
+                data, initial, method="barnes_hut", metric="sqeuclidean", max_iter=275,
+                perplexity=2, lr=0.125, angle=0, n_jobs=jobs, feature_weights=weights,
+            )
+            assert (iteration, rate, features) == (model.n_iter_, model.learning_rate_, model.n_features_in_)
+            np.testing.assert_allclose(kl, model.kl_divergence_, atol=5e-6, rtol=0)
+            np.testing.assert_allclose(actual, coordinates, atol=5e-5, rtol=0)
+            nearest = reference.NearestNeighbors(
+                n_neighbors=7, metric="sqeuclidean", n_jobs=jobs, metric_params={"w": weights},
+            ).fit(data)
+            assert nearest._fit_method == "brute"
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always")
+                distances = nearest.kneighbors_graph(mode="distance")
+            assert any(w.category == UserWarning for w in caught)
+            distances.data **= 2
+            expected = reference._joint_probabilities_nn(distances, 2, 0).toarray()
+            lines = native(
+                "barnes_hut_objective", data.dtype, matrix("X", data), matrix("Y", initial),
+                "sqeuclidean", 2, 0, jobs, matrix("weights", weights[None, :]),
+            ).splitlines()
+            actual = read_barnes_hut_probabilities(lines[1 + initial.size:], len(data))
+            np.testing.assert_allclose(actual, expected, atol=5e-12, rtol=5e-10)
+            checks += 1
+    return checks
+
+
 def barnes_hut_standardized_euclidean_checks(reference):
     source("sklearn/metrics/_dist_metrics.pyx.tp")
     source("sklearn/metrics/_pairwise_distances_reduction/_argkmin.pyx.tp")
@@ -1810,6 +1858,7 @@ def main():
         manhattan_checks = barnes_hut_manhattan_checks(reference)
         chebyshev_checks = barnes_hut_chebyshev_checks(reference)
         minkowski_checks = barnes_hut_finite_minkowski_checks(reference)
+        sqeuclidean_weights_checks = barnes_hut_sqeuclidean_weights_checks(reference)
         standardized_neighbor_checks = barnes_hut_standardized_euclidean_checks(reference)
         mahalanobis_checks = barnes_hut_mahalanobis_checks(reference)
         haversine_checks = barnes_hut_haversine_checks(reference)
@@ -1824,6 +1873,7 @@ def main():
     print(f"PASS: {manhattan_checks} Barnes–Hut Manhattan probability matrices and fits")
     print(f"PASS: {chebyshev_checks} Barnes–Hut Chebyshev probability matrices and fits")
     print(f"PASS: {minkowski_checks} Barnes–Hut finite Minkowski probability matrices and fits")
+    print(f"PASS: {sqeuclidean_weights_checks} Barnes–Hut squared Euclidean probability matrices and fits with ignored weights")
     print(f"PASS: {standardized_neighbor_checks} Barnes–Hut standardized Euclidean probability matrices and fits")
     print(f"PASS: {mahalanobis_checks} Barnes–Hut Mahalanobis probability matrices and fits")
     print(f"PASS: {haversine_checks} Barnes–Hut Haversine probability matrices and fits")

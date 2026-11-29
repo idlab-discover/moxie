@@ -263,9 +263,16 @@ unavailable in the locked layout. A separate elementwise calculation
 would materialize the weighted differences for each pair. The native
 reduction packs the weights once and uses constant scratch space per
 pair. Both metrics yield zero distances with all-zero weights.
-Native Barnes–Hut rejects both weight options. Sklearn's neighbor path
-rejects Chebyshev weights, and its optimized squared Euclidean search
-warns and ignores weights.
+Barnes–Hut rejects Chebyshev weights. For squared Euclidean distances,
+Barnes–Hut accepts the weight option and uses the unweighted neighbor search,
+matching sklearn's optimized search. After a successful fit, Moxie records a
+`UserWarning` in `fit_warnings` with a native message naming the ignored
+option. Each successful fit replaces the warning list. Failed fits preserve
+the previous list, and clones start with an empty list. Exact t-SNE continues
+to apply the weights.
+The Barnes–Hut oracle test compares joint probabilities, fitted coordinates,
+KL divergence, and fit metadata with scikit-learn in both input dtypes and
+with one and two workers.
 
 Both methods center correlation rows in Float64 relative to the first
 contributing feature. This keeps constant rows at zero variance even when

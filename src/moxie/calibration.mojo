@@ -21,5 +21,6 @@ from ._calibration_display import (
 from ._calibration_splits import CalibrationCV, CalibrationSplit
 
 from ._calibration_frozen import FrozenCalibrationEstimator
+from ._calibration_model_selection import CalibratedCVAdapter
 
 from ._calibration_adapter import ClassifierCalibrationAdapter, adapt_classifier

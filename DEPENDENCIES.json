@@ -377,6 +377,9 @@
         "moxie._calibration_frozen": {
           "file": "src/moxie/_calibration_frozen.mojo"
         },
+        "moxie._calibration_model_selection": {
+          "file": "src/moxie/_calibration_model_selection.mojo"
+        },
         "moxie.gaussian_process._base": {
           "file": "src/moxie/gaussian_process/_base.mojo"
         },

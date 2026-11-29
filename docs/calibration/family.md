@@ -610,6 +610,42 @@ validator raises for an alias-only terminal request. The parity check
 resolves the alias through the reference router and compares the resulting
 weighted score using the standard key.
 
+### Model-selection metadata
+
+Use `CalibratedCVAdapter` with the Float64-array `CalibratedClassifierCV`
+to route fit weights through `cross_val_predict`.
+
+```mojo
+from moxie.calibration import CalibratedCVAdapter
+from moxie.model_selection import cross_val_predict
+
+# Configure the base alias before constructing the calibrator.
+_ = model.set_fit_request(sample_weight=True)
+var adapter = CalibratedCVAdapter(model)
+var labels = cross_val_predict[type_of(adapter)](
+    model, X, y, adapter, metadata={
+        "sample_weight": calibration_weights.copy(),
+        "training_weight": classifier_weights.copy(),
+    },
+)
+```
+
+The example expects the base classifier to request `training_weight`.
+The adapter validates the outer fit keys against both requests. It selects
+training rows for each vector before handing them to the calibrator, which
+then routes the weights within its own folds. With no outer `cv`, the adapter
+uses five stratified folds. Supply a splitter or materialized splits to
+override them. The prediction adapter returns Float64 labels in input row
+order and supports `method="predict"`.
+
+For `cross_val_score` and `cross_validate`, pass fit and score dictionaries
+separately. Use `adapter.route_fit_metadata(model, metadata)` for
+`fit_metadata` and the calibrator's requested score key for
+`score_metadata`. The default scorer computes weighted accuracy on the
+outer test rows. These typed dictionaries replace scikit-learn's shared
+`params` argument. The [model-selection check](../../tests/calibration/check_cv_routing.py)
+compares outer predictions and scores against pinned scikit-learn.
+
 ## Native model files
 
 Choose the schema from `moxie.calibration_serialization` that matches the

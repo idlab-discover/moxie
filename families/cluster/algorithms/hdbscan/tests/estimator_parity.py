@@ -392,6 +392,30 @@ def main():
             "metric": metric, "algorithm": "brute", "n_jobs": jobs,
             "min_cluster_size": 3, "min_samples": samples, "store_centers": "both",
         }))
+    # Two rows have an undefined distance to each other. Their diagonal
+    # contributes a defined zero only when sklearn uses pdist/squareform.
+    bray_rng = np.random.default_rng(26)
+    bray_rows = np.vstack((
+        np.zeros((2, 3)), bray_rng.uniform(.1, .3, (7, 3)), bray_rng.uniform(2., 3., (7, 3)),
+    ))
+    weighted_bray_rows = bray_rows.copy()
+    weighted_bray_rows[:2, 2] = [-2., 5.]
+    weighted_empty_rows = np.vstack((
+        [[0., 0., -2.], [0., 0., 5.]], np.tile([1., 0., 0.], (6, 1)), np.tile([0., 1., 0.], (6, 1)),
+    ))
+    empty_pair_weights = {"w": [2., 1., 0.]}
+    empty_pair_inputs = [
+        ("braycurtis", bray_rows, {}),
+        ("braycurtis", weighted_bray_rows, empty_pair_weights),
+        *((metric, weighted_empty_rows, empty_pair_weights) for metric in empty_row_metrics),
+    ]
+    for (metric, data, params), jobs in itertools.product(empty_pair_inputs, (1, 2)):
+        defined_count = len(data) - jobs
+        for samples in (2, defined_count):
+            cases.append(("brute_undefined_pairs", data, {
+                "metric": metric, "metric_params": params, "algorithm": "brute", "n_jobs": jobs,
+                "min_cluster_size": 3, "min_samples": samples, "store_centers": "both",
+            }))
     boolean_weights = [1., 3., 7., 2., 6., 8., 4., 5., 0., .5]
     for metric, jobs in itertools.product(BOOLEAN_METRICS, (1, 2)):
         cases.append(("weighted_boolean", boolean_rows, {
@@ -620,7 +644,7 @@ def main():
         for metric, (weights, message) in itertools.product(BOOLEAN_METRICS, undefined_weights[2:])
     ] + [
         (metric, [0., 0., 0.], "undefined or negative distance")
-        for metric in ("dice", "rogerstanimoto", "russellrao", "sokalsneath")
+        for metric in ("rogerstanimoto", "russellrao")
     ]
     for (metric, weights, message), dtype in itertools.product(boolean_undefined, float32_and_float64):
         result = native(x.astype(dtype), "contiguous", {
@@ -634,6 +658,12 @@ def main():
     undefined_core_inputs = [
         (metric, empty_boolean_rows, {}, (len(empty_boolean_rows), len(empty_boolean_rows) - 1))
         for metric in empty_row_metrics
+    ] + [
+        (metric, data, params, (len(data), len(data) - 1))
+        for metric, data, params in empty_pair_inputs
+    ] + [
+        (metric, x, {"w": [0.] * x.shape[1]}, (2, 1))
+        for metric in ("braycurtis", *empty_row_metrics)
     ] + [
         ("nan_euclidean", disjoint, {"missing_values": marker}, (len(disjoint), len(disjoint) - 1)),
         ("nan_euclidean", all_missing, {"missing_values": marker}, (1, 1)),

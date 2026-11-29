@@ -98,18 +98,15 @@ var cut_labels = model.dbscan_clustering(0.5, min_cluster_size=5)
   A coordinate is true when its value is nonzero. The native implementation
   checks that predicate as it accumulates distances, so it emits no
   `DataConversionWarning`. Centroids and medoid rows keep their original
-  feature values. Undefined distances fail the fit with a `ValueError`.
-  All-zero weights give zero distance for Jaccard and Yule.
-- Unweighted `"dice"` and `"sokalsneath"` with `algorithm="brute"`
-  accept all-zero feature rows when every row still has at least
-  `min_samples` defined distances. An undefined distance between two
-  all-zero rows is skipped when selecting a core distance. Reachability
-  between those rows uses the larger of their two core distances. One
-  effective job supplies a zero diagonal, while sliced pairwise calls
-  evaluate each row against itself. If a core would be undefined, the
-  native fit raises a `ValueError`. Scikit-learn can produce a hierarchy
-  containing NaN in that case. The native metric reads zero and nonzero
-  values directly, so it emits no `DataConversionWarning`.
+  feature values. All-zero weights give zero distance for Jaccard and Yule.
+- Brute `"braycurtis"`, `"dice"` and `"sokalsneath"` accept all-zero
+  feature rows, including rows whose nonzero values have zero weight, when
+  every row has at least `min_samples` defined distances. Core selection
+  skips undefined pair distances. Reachability for those pairs uses the
+  larger of their two core distances. One effective job supplies a zero
+  diagonal, while sliced pairwise calls evaluate each row against itself.
+  The native fit raises `ValueError` if a core would be undefined.
+  Scikit-learn can produce a hierarchy containing NaN in that case.
 - For a numeric missing marker, use `metric="nan_euclidean"` and
   `metric_params=Metric[DType.float64]("nan_euclidean", missing_values=-99)`.
   `"auto"` and `"brute"` both use the marker for linkage and medoid distances.
@@ -163,9 +160,9 @@ var cut_labels = model.dbscan_clustering(0.5, min_cluster_size=5)
   `max(1, logical_cores + 1 + n_jobs)` using the logical CPUs visible to the
   Mojo runtime. Python Joblib settings can give the reference a different CPU
   count. Brute linkage uses computed self-distances when the effective count
-  exceeds one for cosine, nan-Euclidean,
-  weighted correlation, weighted Boolean metrics, and unweighted Dice and
-  Sokal–Sneath. With one effective job these metrics use a zero diagonal,
+  exceeds one for cosine, nan-Euclidean, Bray–Curtis, Dice, Sokal–Sneath,
+  weighted correlation, and the other weighted Boolean metrics.
+  With one effective job these metrics use a zero diagonal,
   except for nan-Euclidean rows whose features are all missing. The estimator
   raises on zero for feature input.
   This native API uses the shared dense metrics and Mojo estimator traits.
@@ -221,8 +218,9 @@ failed refit preserves learned labels.
 Weighted Boolean cases cover signed features, zero and reversed-stride
 weights, medoids, serial and sliced pairwise calls, and invalid weights
 and backend selections.
-Unweighted Dice and Sokal–Sneath cases check zero rows, serial and sliced
-pairwise calls, learned centers, and the rejection of undefined core distances.
+Bray–Curtis, Dice and Sokal–Sneath cases check zero rows and rows made empty
+by weights, serial and sliced pairwise calls, learned centers, and rejection
+when a row has too few defined distances for its core.
 
 The [HDBSCAN notebook](../../../../../notebooks/cluster/plot_hdbscan.ipynb)
 replays the two upstream blob datasets, including rescaling, minimum cluster

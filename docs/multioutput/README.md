@@ -27,6 +27,10 @@ probabilities use a 2e-6 absolute tolerance for differences in L-BFGS iterates.
 fractional probabilities from Float32-input tree and Float64-input dummy
 chains with an absolute tolerance of 2e-15 for rounding and serialization.
 Probabilities of zero and one map exactly to negative infinity and zero.
+Run `python tests/multioutput/parity.py --strided-responses` after building
+`test_responses` to compare skipped and reversed Float32 probability and
+decision views with Float64 wrapper outputs, including the out-of-fold
+decisions used to train the next chain link. These fixture values match exactly.
 Weighted GaussianNB uses 1e-12 for differences in accumulation order and
 log-probability normalization. The same bound covers incremental GaussianNB
 and GaussianNB chain CV with native List labels. Parallel parity covers weighted

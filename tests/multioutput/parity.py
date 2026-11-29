@@ -13,13 +13,13 @@ REVISION = '4358542a1bd39af2e7e1cbace8b9fed067473c5b'
 
 def oracle(named=False, persistence=False, string_labels=False, chain_string_labels=False,
            nested_fit_metadata=False, fit_params=False, partial_fit_params=False,
-           probability_availability=False, boolean_targets=False):
+           probability_availability=False, boolean_targets=False, strided_responses=False):
     import numpy as np
     import sklearn.multioutput
     from sklearn import config_context
     from sklearn.linear_model import _logistic
     from sklearn.model_selection import _split, _validation
-    from sklearn.model_selection import KFold
+    from sklearn.model_selection import KFold, StratifiedKFold
     from sklearn.pipeline import make_pipeline, __file__ as pipeline_source
     from sklearn.naive_bayes import __file__ as naive_bayes_source
     from sklearn.neural_network import _multilayer_perceptron
@@ -29,7 +29,7 @@ def oracle(named=False, persistence=False, string_labels=False, chain_string_lab
     from sklearn.dummy import DummyRegressor, __file__ as dummy_source
     from sklearn.discriminant_analysis import __file__ as lda_source
     from sklearn.svm import _base as svm_base, _classes as svm_classes
-    from sklearn.utils import _metadata_requests, _tags, metadata_routing
+    from sklearn.utils import _metadata_requests, _response, _tags, metadata_routing
     from sklearn.utils import validation as utils_validation
     path = REFERENCE / 'sklearn/multioutput.py'
     for relative, source in [
@@ -48,6 +48,7 @@ def oracle(named=False, persistence=False, string_labels=False, chain_string_lab
         ('sklearn/svm/_base.py', Path(svm_base.__file__)),
         ('sklearn/utils/validation.py', Path(utils_validation.__file__)),
         ('sklearn/utils/_metadata_requests.py', Path(_metadata_requests.__file__)),
+        ('sklearn/utils/_response.py', Path(_response.__file__)),
         ('sklearn/utils/_tags.py', Path(_tags.__file__)),
         ('sklearn/utils/metadata_routing.py', Path(metadata_routing.__file__)),
     ]:
@@ -57,6 +58,54 @@ def oracle(named=False, persistence=False, string_labels=False, chain_string_lab
     spec = importlib.util.spec_from_file_location('sklearn.multioutput', path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    if strided_responses:
+        from sklearn.base import BaseEstimator, ClassifierMixin
+
+        class StridedNearest(ClassifierMixin, BaseEstimator):
+            def fit(self, X, y):
+                self.X_ = X.copy()
+                self.y_ = y.copy()
+                self.classes_ = np.unique(y)
+                return self
+
+            def predict(self, X):
+                distances = ((X[:, None, :] - self.X_[None, :, :]) ** 2).sum(axis=2)
+                return self.y_[distances.argmin(axis=1)]
+
+            def predict_proba(self, X):
+                positive = 0.25 + 0.5 * self.predict(X).astype(np.float32)
+                result = np.zeros((len(X), 4), dtype=np.float32)[::-1, 3::-2]
+                result[:, 0] = 1 - positive
+                result[:, 1] = positive
+                return result
+
+            def predict_log_proba(self, X):
+                return np.log(self.predict_proba(X))
+
+            def decision_function(self, X):
+                result = np.zeros(2 * len(X), dtype=np.float32)[::-2]
+                result[:] = 2 * self.predict(X) - 1
+                return result
+
+        X = np.arange(0., 40., 10.).reshape(-1, 1)
+        y = np.array([[0, 0], [1, 0], [0, 1], [1, 1]])
+        independent = module.MultiOutputClassifier(StridedNearest()).fit(X, y)
+        expected = {
+            'independent_probabilities': np.stack(independent.predict_proba(X)).ravel().tolist(),
+        }
+        for method in ('predict', 'predict_proba', 'predict_log_proba', 'decision_function'):
+            chain = module.ClassifierChain(
+                StridedNearest(), order=[1, 0], chain_method=method,
+            ).fit(X, y)
+            expected[f'{method}_probabilities'] = chain.predict_proba(X).ravel().tolist()
+            expected[f'{method}_decisions'] = chain.decision_function(X).ravel().tolist()
+        chain = module.ClassifierChain(
+            StridedNearest(), order=[1, 0], chain_method='decision_function',
+            cv=StratifiedKFold(2),
+        ).fit(X, y)
+        expected['cv_decision_features'] = chain.estimators_[1].X_[:, 1].tolist()
+        print(json.dumps(expected))
+        return
     if boolean_targets:
         from sklearn.naive_bayes import GaussianNB
 
@@ -1156,12 +1205,28 @@ if __name__ == '__main__':
             partial_fit_params='--partial-fit-params' in sys.argv,
             probability_availability='--probability-availability' in sys.argv,
             boolean_targets='--boolean-targets' in sys.argv,
+            strided_responses='--strided-responses' in sys.argv,
         )
     else:
         # The oracle runtime is validation-only and can be supplied explicitly.
         python = os.environ.get('MOXIE_REFERENCE_PYTHON', sys.executable)
         env = dict(os.environ, PYTHONDONTWRITEBYTECODE='1', OMP_NUM_THREADS='1', OPENBLAS_NUM_THREADS='1')
         command = [python, __file__, '--oracle']
+        if '--strided-responses' in sys.argv:
+            reference = json.loads(subprocess.check_output(
+                command + ['--strided-responses'], env=env, text=True,
+            ))
+            output = subprocess.check_output(
+                [str(ROOT / 'builds/tests/multioutput/test_responses')], env=env, text=True,
+            )
+            actual = {}
+            for line in output.splitlines():
+                if line.startswith('PARITY '):
+                    _, key, value = line.split()
+                    actual.setdefault(key, []).append(float(value))
+            assert actual == reference, (actual, reference)
+            print(f'PASS: {len(reference)} exact sklearn comparisons for strided multioutput responses')
+            sys.exit(0)
         for flag, binary, subject in [
             ('--fit-params', 'test_fit_params', 'fit parameters'),
             ('--partial-fit-params', 'test_partial_fit_params', 'partial_fit parameters'),

@@ -1,7 +1,8 @@
-"""Fit-request dispatch across preprocessing and isotonic regression."""
-from std.testing import assert_equal, assert_false, assert_raises
-from numojo import NDArray, Shape
+"""Pipeline fit metadata and runtime isotonic transform output."""
+from std.testing import assert_equal, assert_false, assert_raises, assert_true
+from numojo import NDArray, Shape, array
 from moxie.base import clone
+from moxie.compose import ColumnTable
 from moxie.isotonic import IsotonicRegression
 from moxie.pipeline import Passthrough, make_pipeline
 from moxie.preprocessing import StandardScaler
@@ -93,7 +94,50 @@ def check[dtype: DType]() raises:
     assert_equal(scale_weights.item(3), Scalar[dtype](5))
     assert_equal(model_weights.item(2), Scalar[dtype](3))
     check_nested(X, y, scale_weights, model_weights, result)
+    check_selected_output(X, y, result)
     result.emit()
+
+
+def check_selected_output[dtype: DType](
+    X: NDArray[dtype], y: NDArray[dtype], mut result: ResultLine,
+) raises:
+    comptime Dense = NDArray[dtype]
+    comptime Table = ColumnTable[dtype]
+    var query = array([Scalar[dtype](2.5), Scalar[dtype](0.5), Scalar[dtype](1.5)], [3, 1])
+    var flat = make_pipeline(StandardScaler[dtype](), IsotonicRegression[dtype]())
+    with assert_raises(contains="NotFittedError"):
+        _ = flat.transform_output(query)
+    with assert_raises(contains="requires y"):
+        _ = flat.fit_transform_output(X)
+    assert_false(flat.transformer.__sklearn_is_fitted__())
+
+    var default_training = flat.fit_transform_output(X, y.copy())
+    assert_true(default_training.isa[Dense]())
+    result.add("output_default_training", default_training[Dense])
+    var selected = flat.set_output(transform="table").transform_output(query)
+    assert_true(selected.isa[Table]())
+    assert_equal(selected[Table].schema().names, ["isotonicregression0"])
+    assert_equal(selected[Table].schema().dtypes, [String(dtype)])
+    result.add("output_flat_table", selected[Table].values())
+
+    var nested = make_pipeline(
+        StandardScaler[dtype](), StandardScaler[dtype](), IsotonicRegression[dtype](),
+    )
+    _ = nested.set_output(transform="table")
+    var fresh = clone(nested)
+    assert_false(fresh.__sklearn_is_fitted__())
+    var training = fresh.fit_transform_output(X, y.copy())
+    assert_true(training.isa[Table]())
+    assert_true(fresh.transformer.transform_output(X).isa[Dense]())
+    assert_equal(training[Table].schema().names, ["isotonicregression0"])
+    assert_equal(training[Table].schema().dtypes, [String(dtype)])
+    result.add("output_nested_table_training", training[Table].values())
+    var retained = fresh.set_output(transform=None).transform_output(query)
+    assert_true(retained.isa[Table]())
+    result.add("output_nested_table", retained[Table].values())
+    var reset = fresh.set_output(transform="default").transform_output(query)
+    assert_true(reset.isa[Dense]())
+    result.add("output_nested_reset", reset[Dense])
 
 
 def check_nested[dtype: DType](

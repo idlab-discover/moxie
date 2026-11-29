@@ -119,13 +119,24 @@ and `result[ColumnTable[dtype]]` to access that arm. The initial mode is
 Clone and fitted copies carry the mode. Pandas, Polars and unknown modes
 raise a Mojo `Error` at the setter.
 
-`IsotonicRegression` implements `moxie.base.LabeledTransformer`. A supervised
-pipeline ending in isotonic regression exposes the same labeled methods.
-For example, `make_pipeline(StandardScaler(), IsotonicRegression())` scales
-the input before `fit_transform_table(X, y.copy())` and
-`transform_table(X_query)` return the `isotonicregression0` column. The
-pipeline takes the required target as an optional value. Pass `y.copy()`
-to keep the original array available or `y^` to transfer it.
+`IsotonicRegression` implements `moxie.base.LabeledTransformer` and
+`moxie.base.ConfigurableTransformOutput`. A supervised pipeline ending in
+isotonic regression exposes both output interfaces, including when the final
+estimator is itself a supervised pipeline.
+
+```mojo
+var pipe = make_pipeline(StandardScaler(), IsotonicRegression())
+var training = pipe.set_output(transform="table").fit_transform_output(X, y.copy())
+var projected = pipe.transform_output(X_query)
+```
+
+Pipeline applies the selection to the final step. Intermediate steps exchange
+statically typed values. The runtime training method uses ordinary fit;
+for routed sample weights, call `fit_transform_table` or `fit_transform` with
+`metadata`. `fit_transform_table(X, y.copy())` and `transform_table(X_query)`
+return the `isotonicregression0` column directly. Pipeline takes the required
+target as an optional value. Pass `y.copy()` to keep the original array or
+`y^` to transfer it.
 
 ## Ordering, ties, and boundaries
 

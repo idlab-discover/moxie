@@ -285,11 +285,15 @@ traits follow the adapter's capabilities. The shared probability traits also
 require prediction. Direct `predict_proba` remains available with a
 probability-only adapter.
 
-The composition target type is `List[Int]` for integer labels, with `-1` for
-unlabeled rows, and `List[Optional[Label]]` for other label types, with `None`
-for unlabeled rows. Direct integer fitting also accepts tagged targets. For
-tagged scoring targets, provide a label for every row. Direct scoring also
-accepts ordinary lists of true labels. Self-training delegates scoring to its
+For bases with `Int` labels, the default composition target is `List[Int]`
+with `-1` for unlabeled rows. The default also accepts tagged targets for
+direct fit, with `-1` still reserved. To use `-1` as a class, choose
+`SelfTrainingClassifier[type_of(base), integer_sentinel=False](base^)`.
+This selects `List[Optional[Int]]` for fit and pipeline score and keeps
+predictions as `List[Int]`. Other label types use `List[Optional[Label]]`.
+For tagged targets, use `None` for unlabeled rows during fit and provide a
+label for every row during score. Direct scoring also accepts ordinary
+lists of true labels. Self-training delegates scoring to its
 fitted adapter. `GaussianNBAdapter`, `GraphClassifierAdapter`, and
 `ClassifierAdapter` with a base that exposes a typed score-weight request
 support direct `sample_weight` and routed `metadata`. Configure the request on
@@ -525,7 +529,7 @@ SGD composition still depends on the linear-model owner's native SGDClassifier.
 ## Numerical agreement
 
 `python families/semi_supervised/tools/parity.py --integral-labels` checks
-multiclass logistic self-training pipelines with Int32, Int64, and UInt64
+multiclass logistic self-training pipelines with Int, Int32, Int64, and UInt64
 labels against pinned sklearn. It checks signed `-1` as a class and
 adjacent UInt64 classes above the range where Float64 represents every
 integer. The oracle uses order-preserving integer codes with its reserved

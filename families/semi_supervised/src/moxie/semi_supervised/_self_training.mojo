@@ -146,8 +146,8 @@ struct SelfTrainingClassifier[
     var _fitted: Bool
 
     def __init__(out self, var estimator: Optional[Self.E] = None, threshold: Float64 = 0.75, criterion: String = "threshold", k_best: Int = 10, max_iter: Optional[Int] = Optional(10), verbose: Bool = False):
-        comptime assert Self.integer_sentinel == (Self.Label == Int), (
-            "integer_sentinel must be True for Int labels and False for other label types"
+        comptime assert not Self.integer_sentinel or Self.Label == Int, (
+            "integer_sentinel=True requires Int labels"
         )
         comptime assert Self.Input == Self._DenseInput, "adapter input must match the selected dense dtype"
         self.estimator = estimator^

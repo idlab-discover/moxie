@@ -1270,6 +1270,7 @@ def integral_label_pipeline_cases(training, logistic):
     labeled = np.tile([True, True, True, False, False, False, False], 3)
     scoring_codes = np.roll(codes, 1)
     for dtype, scalar, vocabulary in (
+        ('int', 'Int', [-8, -1, 5]),
         ('int32', 'Int32', [-8, -1, 5]),
         ('int64', 'Int64', [-8, -1, 5]),
         ('uint64', 'UInt64', [2**53, 2**53 + 1, 2**53 + 2]),
@@ -1291,15 +1292,31 @@ def integral_label_pipeline_cases(training, logistic):
         pipeline = make_pipeline(StandardScaler(), model)
         name = f'integral_label_pipeline_{dtype}'
         lines = [f'@no_inline\ndef {name}() raises:'] + array('X', X)
+        if scalar == 'Int':
+            lines += [
+                '    var base = LogisticRegressionAdapter(LogisticRegression(C=10, tol=1e-9))',
+                '    var default_model = SelfTrainingClassifier[type_of(base)](base.copy())',
+                '    comptime assert type_of(default_model).Target == List[Int]',
+                '    var model = SelfTrainingClassifier[type_of(base), integer_sentinel=False](base^)',
+                '    comptime assert type_of(model).Target == List[Optional[Int]]',
+            ]
+        else:
+            lines += [
+                f'    var base = adapt_integral_classifier(LogisticRegression[label_dtype=DType.{dtype}](C=10, tol=1e-9))',
+                '    var model = SelfTrainingClassifier(base^)',
+            ]
         lines += [
-            f'    var base = adapt_integral_classifier(LogisticRegression[label_dtype=DType.{dtype}](C=10, tol=1e-9))',
-            '    var model = SelfTrainingClassifier(base^)',
             '    var pipe = make_pipeline(StandardScaler(), model^)',
             f'    var y = {labels(y, tagged=True)}',
             f'    var scoring_y = {labels(scoring_codes, tagged=True)}',
             '    with assert_raises(contains="NotFittedError"):',
             '        _ = pipe.predict(X)',
         ]
+        if scalar == 'Int':
+            lines += [
+                '    with assert_raises(contains="use None for an unlabeled tagged integer target"):',
+                '        _ = default_model.fit(X, y)',
+            ]
         for threshold in (.7, .9999):
             model.set_params(threshold=threshold)
             pipeline.fit(X, y)
@@ -1318,6 +1335,11 @@ def integral_label_pipeline_cases(training, logistic):
             ]
             lines += check_array('pipe.predict_proba(X)', pipeline.predict_proba(X),
                                  LOGISTIC_TOLERANCES['float64']['probability'])
+        if scalar == 'Int':
+            lines += [
+                '    var scaled = pipe.transformer.transform(X)',
+                f'    assert_equal(pipe.estimator.score(scaled, {labels(scoring_codes)}), {literal(pipeline.score(X, scoring_codes))})',
+            ]
         lines += [
             '    var cloned = pipe.__sklearn_clone__()',
             '    assert_true(not cloned.estimator.__sklearn_is_fitted__())',

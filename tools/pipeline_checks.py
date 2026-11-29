@@ -106,7 +106,7 @@ def parity(run):
     for name in ('parity.py', 'union_parity.py', 'compose_parity.py',
                  'supervised_training_transform_parity.py', 'steps_parity.py', 'passthrough_parity.py',
                  'transforming_parity.py', 'embedding_parity.py', 'mixture_probability_parity.py',
-                 'weighted_fit_parity.py', 'fit_metadata_parity.py',
+                 'weighted_fit_parity.py', 'fit_metadata_parity.py', 'naive_bayes_fit_metadata_parity.py',
                  'select_k_best_cv_parity.py', 'kmeans_gaussian_nb_parity.py', 'three_step_parity.py'):
         run(sys.executable, TESTS / name)
     run(sys.executable, ROOT / 'tests/compose/pipeline/parity.py')

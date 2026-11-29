@@ -390,6 +390,16 @@ var update_classes = model.get_partial_fit_classes_request()
 ```
 
 The accessors return independently owned snapshots, including before fit.
+In a Pipeline with StandardScaler and Naive Bayes, the two steps can request
+the same fit weights or use separate aliases. Pass both values as arrays in
+the scaler's dtype to `pipe.fit(X, y, metadata=...)`. The pipeline converts
+the classifier's vector to its native `List[Float64]`. The
+[Pipeline routing contract](../pipeline/sequential.md#fit-sample-weight-requests)
+shows how to configure the aliases. The
+[weighted Pipeline parity check](../../tests/pipeline/naive_bayes_fit_metadata_parity.py)
+compares the scaler's fitted means, class counts, predictions and probabilities
+against pinned scikit-learn in both dtypes.
+
 `NaiveBayesMetadataRequestProvider` combines the shared fit/score weight,
 incremental weight, and incremental classes provider traits. A parent owns
 incoming key validation and resolves each request with `request.route(metadata)`.

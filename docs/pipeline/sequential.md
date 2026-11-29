@@ -348,7 +348,11 @@ supplied keys before fitting any step. Each step validates the values it
 receives.
 
 The explicit, typed dictionary selects routing per call. It uses a single
-copyable weight type, which must match each requesting step's weight type.
+copyable weight type, which normally matches each requesting step's weight type.
+When the prefix takes Float32 or Float64 NuMojo weights and a final estimator
+such as GaussianNB takes `List[Float64]`, supply the prefix's array type.
+The pipeline reads the final estimator's weight vector in logical order,
+including strided views, and widens Float32 values exactly into the list.
 An empty dictionary uses ordinary unweighted fit. If the final estimator
 is itself a predictive pipeline, pass all request keys to the outer
 `fit` call. This works with the three-argument `make_pipeline` and with

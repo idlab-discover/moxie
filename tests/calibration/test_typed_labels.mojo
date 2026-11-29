@@ -2,7 +2,7 @@
 import numojo as nm
 from std.testing import assert_equal, assert_false, assert_raises
 from moxie.base import NumericClassifierClasses, WeightedSupervisedEstimator, clone
-from moxie.calibration import CalibratedNumericClassifierCV
+from moxie.calibration import CalibratedNumericClassifierCV, make_numeric_calibrator
 from moxie.frozen import FrozenEstimator
 from moxie.naive_bayes import GaussianNB, NumericDomain
 from moxie.svm import LinearSVC
@@ -63,17 +63,19 @@ def check_list_labels(x: Array, w: Array) raises:
     var int_model = CalibratedNumericClassifierCV(GaussianNB(), cv=3)
     _ = int_model.fit(x, int_labels)
     assert_equal(int_model.predict(x), int_labels)
-    var float32_model = CalibratedNumericClassifierCV[label_dtype=DType.float32](
+    var float32_model = make_numeric_calibrator(
         LinearSVC[Float32](dual=False, random_state=0), cv=3,
     )
+    comptime assert type_of(float32_model).ClassLabelDType == DType.float32
     _ = float32_model.fit(x.astype[DType.float32](), float32_labels, w.copy())
     assert_equal(float32_model.predict(x), float32_labels)
     float32_labels[0] = 0.5
     with assert_raises(contains="continuous"):
         _ = float32_model.fit(x, float32_labels)
-    var float64_model = CalibratedNumericClassifierCV[label_dtype=DType.float64](
+    var float64_model = make_numeric_calibrator(
         LinearSVC[Float64](dual=False, random_state=0), cv=3,
     )
+    comptime assert type_of(float64_model).ClassLabelDType == DType.float64
     _ = float64_model.fit(x, float64_labels)
     assert_equal(float64_model.predict(x), float64_labels)
 

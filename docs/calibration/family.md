@@ -272,19 +272,20 @@ directly to the constructor to calibrate on separate data.
 Use `CalibratedNumericClassifierCV` for classifiers whose targets and
 `get_classes()` use rank-one Int64, Float32 or Float64 arrays or native
 `List[Int]`, `List[Int64]`, `List[Float32]` or `List[Float64]` values.
-Pass the classifier directly and use `label_dtype=DType.float32` or
-`label_dtype=DType.float64` as a compile-time parameter for floating labels.
-Int64 is the default and also covers `List[Int]`.
+The constructor's `label_dtype` parameter defaults to Int64, which also
+covers `List[Int]`. For estimators that expose `NumericClassifierClasses`,
+`make_numeric_calibrator` selects the declared label dtype automatically
+and accepts the same configuration keywords.
 
 ```mojo
-from moxie.calibration import CalibratedNumericClassifierCV
+from moxie.calibration import CalibratedNumericClassifierCV, make_numeric_calibrator
 from moxie.naive_bayes import GaussianNB, NumericDomain
 from moxie.svm import LinearSVC
 
-var calibrated = CalibratedNumericClassifierCV(
-    GaussianNB[NumericDomain[DType.int64]](), method="temperature", cv=3,
+var calibrated = make_numeric_calibrator(
+    GaussianNB[NumericDomain[DType.float32]](), method="temperature", cv=3,
 )
-_ = calibrated.fit(X, int64_labels)
+_ = calibrated.fit(X, float32_labels)
 
 var list_calibrated = CalibratedNumericClassifierCV(LinearSVC[Int64](), cv=3)
 _ = list_calibrated.fit(X, list_labels)  # list_labels is List[Int64]

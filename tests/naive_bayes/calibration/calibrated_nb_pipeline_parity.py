@@ -44,6 +44,7 @@ native = io.parse_results(subprocess.check_output([sys.argv[1]], text=True))
 assert set(native) == {
     "gaussian", "gaussian_scaler", "multinomial", "list_weights",
     "aliased_ensemble", "shared_pooled", "frozen_list", "frozen_array",
+    "native_numeric",
 }
 
 with config_context(enable_metadata_routing=True):
@@ -75,6 +76,17 @@ with config_context(enable_metadata_routing=True):
         ),
         cv=3,
     ).fit(X, y, training=weights)
+    native_numeric = calibration.CalibratedClassifierCV(
+        pipeline.make_pipeline(
+            scalers.MinMaxScaler(clip=True),
+            nb.MultinomialNB().set_fit_request(sample_weight="training"),
+        ),
+        cv=3,
+    ).fit(
+        X.astype(np.float32), y.astype(np.float32),
+        training=weights, sample_weight=weights + 1.0,
+    )
+    assert native_numeric.classes_.dtype == np.float32
 multinomial = calibration.CalibratedClassifierCV(
     pipeline.make_pipeline(scalers.MinMaxScaler(clip=True), nb.MultinomialNB()),
     method="isotonic",
@@ -101,6 +113,7 @@ for name, model, features, atol in (
     ("shared_pooled", pooled, query.astype(np.float32), 2e-6),
     ("frozen_list", frozen_list, query, 1e-7),
     ("frozen_array", frozen_array, query.astype(np.float32), 2e-6),
+    ("native_numeric", native_numeric, query.astype(np.float32), 2e-6),
 ):
     actual = native[name]
     io.close(actual["classes"].ravel(), model.classes_, 0, 0, f"{name} classes")

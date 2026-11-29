@@ -3,7 +3,10 @@ import numojo as nm
 from std.testing import assert_equal, assert_false, assert_raises
 
 from moxie.base import NumericClassifierClasses, clone
-from moxie.calibration import CalibratedClassifierCV, CalibrationEstimator, adapt_classifier
+from moxie.calibration import (
+    CalibratedClassifierCV, CalibrationEstimator,
+    adapt_classifier, make_numeric_calibrator,
+)
 from moxie.frozen import FrozenEstimator
 from moxie.naive_bayes import (
     BernoulliNB, CategoricalNB, ComplementNB, GaussianNB, MultinomialNB,
@@ -35,6 +38,43 @@ def check_frozen_pipeline[E: CalibrationEstimator](
 
 
 comptime label_dtype[E: NumericClassifierClasses] = E.ClassLabelDType
+
+
+def check_native_numeric_pipeline(
+    X: Array, y: Array, query: Array, weights: Array,
+) raises:
+    comptime Labels = nm.NDArray[DType.float32]
+    var base = MultinomialNB[NumericDomain[DType.float32], DType.float32]()
+    _ = base.set_fit_request(sample_weight="training")
+    var model = make_numeric_calibrator(
+        make_pipeline(MinMaxScaler[DType.float32](clip=True), base^), cv=3,
+    )
+    comptime assert label_dtype[type_of(model)] == DType.float32
+    var features = X.astype[DType.float32]()
+    var targets = y.astype[DType.float32]()
+    var query32 = query.astype[DType.float32]()
+    var metadata = {"training": weights.copy(), "sample_weight": weights + 1.0}
+    with assert_raises(contains="NotFittedError"):
+        _ = model.predict(query32)
+    _ = model.fit(features, targets, metadata=metadata)
+    var classes: Labels = model.get_classes()
+    var predictions: Labels = model.predict(query32)
+    var probabilities = model.predict_proba(query32)
+    assert_equal(classes.tolist(), [-3.0, 9.0])
+    assert_equal(model.predict(query).tolist(), predictions.tolist())
+    var fresh = clone(model)
+    assert_false(fresh.__sklearn_is_fitted__())
+    _ = fresh.fit(features, targets, metadata=metadata)
+    assert_equal(fresh.predict_proba(query32).tolist(), probabilities.tolist())
+    with assert_raises(contains="continuous"):
+        _ = model.fit(features, targets + Float32(0.5), metadata=metadata)
+    assert_equal(model.predict(query32).tolist(), predictions.tolist())
+    assert_equal(model.predict_proba(query32).tolist(), probabilities.tolist())
+    print(String(
+        "result|native_numeric|", encode("classes", classes.astype[DType.float64]()),
+        "|", encode("probabilities", probabilities), "|",
+        encode("predictions", predictions.astype[DType.float64]()),
+    ))
 
 
 def check_model[E: CalibrationEstimator](
@@ -134,6 +174,8 @@ def main() raises:
 
     check_routed[DType.float64, True](X, y, query, weights)
     check_routed[DType.float32, False](X, y, query, weights)
+
+    check_native_numeric_pipeline(X, y, query, weights)
 
     var gaussian_base = make_pipeline(StandardScaler(), GaussianNB())
     var list_y = List[Int](capacity=y.size)

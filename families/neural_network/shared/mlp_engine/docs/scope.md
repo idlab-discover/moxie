@@ -66,6 +66,12 @@ Single-output binary loss also has exact weighted and unweighted probes
 around NumPy's pairwise reduction boundaries. Broader batch fixtures allow
 for differences in floating-point reduction order elsewhere in the objective.
 
+Softmax checks 24 maximum-class probabilities exactly against the pinned
+reference in both dtypes. The probes vary the maximum's column and the row
+offset and cover widths on both sides of the eight-element and 128-element
+reduction boundaries. The chosen numerator is one, isolating denominator
+rounding from differences in the exponential implementations.
+
 Single-output bias gradients sum residuals in the working dtype using NumPy's
 contiguous pairwise order. Twenty-four exact comparisons with the pinned
 sklearn gradient cover cancellation, pairwise block boundaries, and weighted

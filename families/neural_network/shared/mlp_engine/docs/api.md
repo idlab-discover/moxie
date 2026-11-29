@@ -60,6 +60,8 @@ NuMojo vector `dot` returns elementwise products, and the Numax tensor
 `dot` requires a statically sized vector and reassociates the sum. The
 scalar accumulation reuses the coefficient reads from backpropagation and
 stores one norm per layer.
+Softmax sums each contiguous row of exponentials in NumPy's pairwise order
+in the working dtype. It reuses the output buffer without allocating scratch.
 Activations, residuals and gradient tensors retain the input dtype. Float64
 logistic activation uses the same reciprocal as SciPy's `expit` with
 `numax.core.libm.exp`. Float32 retains the sign-split reciprocal and rounds

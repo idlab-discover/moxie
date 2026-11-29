@@ -298,6 +298,17 @@ def main():
                     actual[offset:offset + 3], expected, err_msg=f"{dtype=}, {rows=}, {stride=}",
                 )
                 offset += 3
+    for dtype, gap in ((np.float32, 17), (np.float64, 37)):
+        for width in (7, 8, 127, 128, 129, 173):
+            logits = np.full((2, width), -gap, dtype=dtype)
+            logits[1] += 4
+            logits[0, 0], logits[1, 1] = 0, 4
+            reference["inplace_softmax"](logits)
+            np.testing.assert_array_equal(
+                actual[offset:offset + 2], logits[[0, 1], [0, 1]],
+                err_msg=f"softmax maximum probabilities, {dtype=}, {width=}",
+            )
+            offset += 2
     assert offset == len(actual)
     print("PASS 40 dense forward/gradient fixtures, weighted and unweighted, against pinned sklearn")
     print("PASS Float32 and Float64 logistic saturation against pinned sklearn")
@@ -309,6 +320,7 @@ def main():
     print("PASS 40 weighted and unweighted Float32 and Float64 regression loss reductions against pinned sklearn")
     print("PASS 8 Float32 and Float64 per-layer regularized loss reductions against pinned sklearn")
     print("PASS 20 weighted objectives and 2 zero-sum cases against pinned sklearn")
+    print("PASS 24 Float32 and Float64 softmax maximum probabilities against pinned sklearn")
 
 
 if __name__ == "__main__":

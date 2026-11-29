@@ -69,8 +69,14 @@ with absolute tolerance `1e-8` and relative tolerance `1e-9` to allow for
 independent linear solves. Feature names and response methods match exactly.
 
 The [stacking gallery](../../../notebooks/ensemble/plot_stack_predictors.ipynb)
-compares three base prediction curves, a stacked prediction curve, and the
-final RidgeCV coefficients on the reference gallery's synthetic data.
+compares three base prediction curves, a stacked prediction curve, and
+the final RidgeCV coefficients on the reference gallery's synthetic data.
+It also uses `DenseSupervisedAdapter` with `NamedScorer` to compare held-out
+predictions and five-fold R² and mean absolute error for all four regressors.
+The positive blend uses the same members with
+`Final=LinearRegression[]` and
+`final_estimator=LinearRegression(fit_intercept=False, positive=True)`.
+Its coefficients and their sum are compared with the reference blend.
 
 The implementation uses the model-selection row gather and held-out
 prediction scatter. It writes the meta-matrix directly into one NuMojo

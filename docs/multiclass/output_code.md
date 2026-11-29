@@ -96,9 +96,42 @@ or `estimator`. To explicitly clear an optional seed or worker count, pass
 `Optional[Optional[Int]](Optional[Int](None))`. `clone` recursively clones
 constructor configuration and returns an unfitted model.
 
+## Batch fit metadata
+
+Components that implement `WeightedSupervisedEstimator` and
+`FitScoreMetadataRequestProvider` support `fit(X, y, metadata=...)`.
+Use a `Dict[String, E.SampleWeight]` with the component's native weight type.
+For example, `MultinomialNB` accepts `List[Float64]` weights, including through
+this wrapper.
+
+```mojo
+from moxie.multiclass import OutputCodeClassifier
+from moxie.naive_bayes import MultinomialNB, NumericDomain
+
+var component = MultinomialNB[NumericDomain[DType.int64]]()
+_ = component.set_fit_request(sample_weight=String("training"))
+var model = OutputCodeClassifier(component^, random_state=42)
+var metadata = Dict[String, List[Float64]]()
+metadata["training"] = weights.copy()
+_ = model.fit(X, y, metadata=metadata)
+```
+
+A `True` fit request consumes `"sample_weight"`. An alias consumes its own
+key. Passing `"sample_weight"` to an unset fit request raises
+`UnsetMetadataPassedError`. An explicit `False` request, an unrequested key,
+or extra keys cause a `TypeError` for supplied metadata. An empty dictionary
+uses the ordinary fit path.
+
+Each nonconstant code column receives the full weight vector in the original
+training-row order. The component validates its weights. Constant columns
+skip component fitting. The same overload accepts `random_state=rng` for a
+caller-owned stream. Invalid routing leaves the stream at its current position.
+If a component subsequently rejects the weights, the previous fitted model
+remains usable and the stream has advanced by the codebook draws.
+
 ## Scope and numerical differences
 
-- Sparse inputs, metadata routing/`fit_params`, and `feature_names_in_`
+- Sparse inputs, arbitrary Python `fit_params`, and `feature_names_in_`
   are not supported. Unsupported types fail compilation; invalid targets raise.
 - The input contract is a nonempty dense matrix, even if a component would
   accept another rank. Feature count is recorded from this matrix rather than
@@ -148,6 +181,15 @@ Float64 `LogisticRegression` and compares two successive codebooks and the
 next draw from a caller-owned stream against NumPy's mutable random state.
 Build flags include `-O3 --fp-mode=contract=off`, as required by the shared
 RNG contract.
+
+The focused `test_output_code_metadata.mojo` runner and
+`output_code_metadata_parity.py` compare weighted production fits with pinned
+scikit-learn. They cover MultinomialNB list weights with Float32 and Float64
+features and strided Float64 weights with a precomputed SVC through
+`BinaryAdapter`. The SVC comparison gives sklearn a contiguous copy because
+its libsvm binding rejects the strided weight vector. Checks cover requests
+and aliases, fitted-state preservation, constant columns, native stream
+advancement, class counts, codebooks, component scores and decoded predictions.
 
 ## String labels
 

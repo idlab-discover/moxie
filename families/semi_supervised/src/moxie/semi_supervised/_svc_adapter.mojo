@@ -27,6 +27,7 @@ def _widen_weights(
 
 struct SVCAdapter[
     L: Copyable & Comparable & Deinitable, dtype: DType = DType.float64,
+    integer_sentinel: Bool = L == Int,
 ](
     DecisionEstimatorAdapter,
     LogProbabilityEstimatorAdapter,
@@ -37,12 +38,14 @@ struct SVCAdapter[
 
     comptime Input = NDArray[Self.dtype]
     comptime Label = Self.L
+    comptime uses_integer_sentinel = Self.integer_sentinel
     comptime Estimator = SVC[Self.Label]
 
     var estimator: Self.Estimator
 
     def __init__(out self, var estimator: Self.Estimator):
         comptime assert Self.dtype in (DType.float32, DType.float64)
+        comptime assert Self.integer_sentinel == (Self.Label == Int)
         self.estimator = estimator^
 
     def clone_unfitted(self) raises -> Self:
@@ -110,6 +113,7 @@ struct CallableSVCAdapter[
     L: Copyable & Comparable & Deinitable,
     Provider: KernelProvider & Copyable & Deinitable,
     dtype: DType = DType.float64,
+    integer_sentinel: Bool = L == Int,
 ](
     DecisionEstimatorAdapter,
     LogProbabilityEstimatorAdapter,
@@ -120,6 +124,7 @@ struct CallableSVCAdapter[
 
     comptime Input = NDArray[Self.dtype]
     comptime Label = Self.L
+    comptime uses_integer_sentinel = Self.integer_sentinel
     comptime Estimator = SVC[Self.Label]
 
     var estimator: Self.Estimator
@@ -127,6 +132,7 @@ struct CallableSVCAdapter[
 
     def __init__(out self, var estimator: Self.Estimator, var provider: Self.Provider):
         comptime assert Self.dtype in (DType.float32, DType.float64)
+        comptime assert Self.integer_sentinel == (Self.Label == Int)
         self.estimator = estimator^
         self.provider = provider^
 
@@ -197,3 +203,30 @@ struct CallableSVCAdapter[
                 rebind[NDArray[DType.float64]](X), y, self.provider,
                 rebind[Optional[NDArray[DType.float64]]](sample_weight),
             )
+
+
+def adapt_floating_svc[label_dtype: DType, //, dtype: DType = DType.float64](
+    var estimator: SVC[Scalar[label_dtype]],
+) -> SVCAdapter[Scalar[label_dtype], dtype, False]:
+    """Adapt a built-in SVC kernel for tagged floating-point targets."""
+    comptime assert label_dtype in (DType.float32, DType.float64), (
+        "expected an SVC with Float32 or Float64 class labels"
+    )
+    return SVCAdapter[Scalar[label_dtype], dtype, False](estimator^)
+
+
+def adapt_floating_svc[
+    label_dtype: DType,
+    Provider: KernelProvider & Copyable & Deinitable,
+    //,
+    dtype: DType = DType.float64,
+](
+    var estimator: SVC[Scalar[label_dtype]], var provider: Provider,
+) -> CallableSVCAdapter[Scalar[label_dtype], Provider, dtype, False]:
+    """Adapt a typed callable SVC kernel for tagged floating-point targets."""
+    comptime assert label_dtype in (DType.float32, DType.float64), (
+        "expected an SVC with Float32 or Float64 class labels"
+    )
+    return CallableSVCAdapter[Scalar[label_dtype], Provider, dtype, False](
+        estimator^, provider^
+    )

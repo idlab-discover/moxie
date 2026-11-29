@@ -116,6 +116,10 @@ owner, the native LIBSVM engine, and their shared trait dependencies.
 same owner's callable fit and inference overloads. The provider's copy
 semantics must give a configuration clone its own state. SVC owns the
 selected training rows used for later kernel evaluation.
+Use `adapt_floating_svc` to construct either adapter with an explicit tagged
+target contract. The factory infers the label dtype from SVC's scalar type
+and supplies the compile-time sentinel value required by the locked compiler
+to resolve generic pipeline targets.
 
 ## Assembly and verification
 

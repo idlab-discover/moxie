@@ -1049,6 +1049,73 @@ def direct_svc_cases(training, svc, *, callable_kernel=False):
             yield name, '\n'.join(lines)
 
 
+def floating_svc_pipeline_cases(training, svc, *, callable_kernel):
+    rng = np.random.default_rng(DIRECT_SVC_SEED)
+    centers = [[-3., -1.], [3., -1.], [0., 4.]]
+    features = np.concatenate([rng.normal(center, .7, (12, 2)) for center in centers])
+    truth = np.repeat([-7, -1, 12], 12)
+    # sklearn reserves -1, so shift all real labels without changing their order.
+    oracle_targets = (truth + 100).reshape(3, 12)
+    oracle_targets[:, 8:] = -1
+    oracle_targets = oracle_targets.ravel()
+    for dtype, scalar in (('float32', 'Float32'), ('float64', 'Float64')):
+        X = features.astype(dtype)
+        query = (features[1::3] + .25).astype(dtype)
+        pipeline = make_pipeline(
+            StandardScaler(),
+            training.SelfTrainingClassifier(
+                svc(kernel=affine_kernel if callable_kernel else 'rbf',
+                    gamma=.5, probability=True, random_state=42, tol=1e-8),
+                threshold=.65,
+            ),
+        ).fit(X, oracle_targets)
+        model = pipeline[-1]
+        assert np.any(model.labeled_iter_ > 0)
+
+        def typed_labels(values, *, tagged=False, shift=0):
+            element = f'Optional[{scalar}]' if tagged else scalar
+            entries = ', '.join(
+                f'{element}()' if tagged and value == -1 else f'{element}({int(value) + shift}.0)'
+                for value in values
+            )
+            return f'List[{element}]([{entries}])'
+
+        suffix = '[dtype=DType.float32]' if dtype == 'float32' else ''
+        provider = ', AffineKernel(0.5)' if callable_kernel else ''
+        kernel = '"callable"' if callable_kernel else '"rbf"'
+        kind = 'callable' if callable_kernel else 'builtin'
+        name = f'floating_{kind}_svc_pipeline_{dtype}'
+        lines = [f'@no_inline\ndef {name}() raises:'] + array('X', X, dtype) + array('Q', query, dtype)
+        lines += [
+            f'    var svc = SVC[{scalar}](kernel={kernel}, gamma=.5, probability=True, random_state=42, tol=1e-8)',
+            f'    var base = adapt_floating_svc{suffix}(svc^{provider})',
+            '    var model = SelfTrainingClassifier(base^, threshold=.65)',
+            f'    var pipe = make_pipeline(StandardScaler[DType.{dtype}](), model^)',
+            f'    var y = {typed_labels(oracle_targets, tagged=True, shift=-100)}',
+            '    with assert_raises(contains="NotFittedError"):',
+            '        _ = pipe.predict(Q)',
+            '    _ = pipe.fit(X, y)',
+            f'    assert_equal(pipe.get_classes(), {typed_labels(model.classes_, tagged=True, shift=-100)})',
+            f'    assert_equal(pipe.estimator.classes_, {typed_labels(model.classes_, shift=-100)})',
+            f'    assert_equal(pipe.estimator.transduction_, {typed_labels(model.transduction_, tagged=True, shift=-100)})',
+            f'    assert_equal(pipe.estimator.labeled_iter_, {ints(model.labeled_iter_)})',
+            f'    assert_equal(pipe.estimator.n_iter_, {model.n_iter_})',
+            f'    assert_equal(pipe.estimator.termination_condition_, "{model.termination_condition_}")',
+            f'    assert_equal(pipe.predict(Q), {typed_labels(pipeline.predict(query), shift=-100)})',
+            f'    var truth = {typed_labels(truth + 100, tagged=True, shift=-100)}',
+            f'    assert_equal(pipe.score(X, truth), {literal(pipeline.score(X, truth + 100))})',
+            '    var cloned = pipe.__sklearn_clone__()',
+            '    with assert_raises(contains="NotFittedError"):',
+            '        _ = cloned.get_classes()',
+            '    _ = cloned.fit(X, y)',
+            '    assert_equal(cloned.predict(Q), pipe.predict(Q))',
+            '    _ = cloned.fit(X, truth)',
+            '    assert_equal(cloned.estimator.labeled_iter_, List[Int](length=len(truth), fill=0))',
+        ]
+        lines += check_array('pipe.predict_proba(Q)', pipeline.predict_proba(query), DIRECT_SVC_TOLERANCE)
+        yield name, '\n'.join(lines)
+
+
 def graph_score_routing_cases(graph):
     y = [7, 3, -1, -1]
     truth = [7, 3, 3, 3]
@@ -1469,6 +1536,12 @@ struct CallableRBF[dtype: DType](DenseAffinity, Copyable, Movable):
         source.append(code)
         cases.append(name)
     batches['callable_svc'] = len(cases)
+    floating_svc_batches = {'floating_builtin_svc': False, 'floating_callable_svc': True}
+    for batch, callable_kernel in floating_svc_batches.items():
+        for name, code in floating_svc_pipeline_cases(training, svc, callable_kernel=callable_kernel):
+            source.append(code)
+            cases.append(name)
+        batches[batch] = len(cases)
     calibrated_numeric_batches = {
         'calibrated_numeric_pipeline': calibrated_numeric_pipeline_cases(training, calibration, nb),
         'calibrated_numeric_list_pipeline': calibrated_numeric_pipeline_cases(training, calibration, nb, svc=svc),
@@ -1514,6 +1587,14 @@ struct CallableRBF[dtype: DType](DenseAffinity, Copyable, Movable):
                 imports += 'from numojo import NDArrayStrides\n'
             if name == 'callable_svc':
                 imports += CALLABLE_SVC_PREAMBLE
+            if name in floating_svc_batches:
+                imports += (
+                    '\nfrom moxie.pipeline import make_pipeline\n'
+                    'from moxie.preprocessing import StandardScaler\n'
+                    'from moxie.semi_supervised import adapt_floating_svc\n'
+                )
+                if floating_svc_batches[name]:
+                    imports += CALLABLE_SVC_PREAMBLE
             if name in calibrated_numeric_batches:
                 imports += (
                     'from moxie.calibration import CalibratedNumericClassifierCV\n'

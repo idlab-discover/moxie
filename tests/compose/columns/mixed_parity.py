@@ -447,6 +447,53 @@ def check_mixed_additive_chi2():
     )
 
 
+def check_mixed_kernel_maps():
+    source = "sklearn/kernel_approximation.py"
+    pairwise_source = "sklearn/metrics/pairwise.py"
+    base_source = "sklearn/base.py"
+    reference = io.verify_reference([source, pairwise_source, base_source])
+    kernels = io.load_pinned(source)
+    pairwise = io.load_pinned(pairwise_source)
+    base = io.load_pinned(base_source)
+    kernels.pairwise_kernels = pairwise.pairwise_kernels
+    io.pinned_code(pairwise.pairwise_kernels, pairwise_source)
+    io.pinned_code(pairwise.PAIRWISE_KERNEL_FUNCTIONS["rbf"], pairwise_source)
+    for mapper in [kernels.Nystroem, kernels.PolynomialCountSketch]:
+        mapper.get_feature_names_out = base.ClassNamePrefixFeaturesOutMixin.get_feature_names_out
+        io.pinned_code(mapper.fit, source)
+        io.pinned_code(mapper.transform, source)
+        io.pinned_code(mapper.get_feature_names_out, base_source)
+
+    train = pd.DataFrame({
+        "age": [1.0, np.nan, 3.0, 4.0, 2.0],
+        "color": pd.Categorical(["red", "blue", "red", "amber", "blue"]),
+        "visits": [2.0, 7.0, 4.0, 6.0, np.nan],
+    })
+    test = pd.DataFrame({
+        "color": pd.Categorical(["green", None, "red"]),
+        "visits": [8.0, np.nan, 4.0],
+        "age": [3.5, np.nan, 1.5],
+    })
+    numeric = pipeline.make_pipeline(
+        impute.SimpleImputer(strategy="median"),
+        pipeline.make_union(
+            kernels.Nystroem(gamma=0.25, n_components=2, random_state=17),
+            kernels.PolynomialCountSketch(coef0=1.0, n_components=5, random_state=23),
+        ),
+    )
+    model = compose.ColumnTransformer([
+        ("num", numeric, compose.make_column_selector(dtype_include="number")),
+        ("cat", encoders.OneHotEncoder(sparse_output=False, handle_unknown="ignore"),
+         compose.make_column_selector(dtype_include="category")),
+    ])
+    # The small, well-conditioned basis and bounded sketch values allow the
+    # existing 1e-12 tolerance despite differences in the SVD and FFT routines.
+    check_composition(
+        "mixed_kernel_maps", model, train, test, ("cloned_transform",),
+        numeric_width=7, extra_sources=reference, labeled=True,
+    )
+
+
 if __name__ == "__main__":
     check_mixed("mixed", "color", ["red", "blue", "red", "amber", "blue"], ["green", None, "red"])
     check_mixed_numeric_categories()
@@ -461,3 +508,4 @@ if __name__ == "__main__":
     check_mixed_feature_union()
     check_mixed_fourier()
     check_mixed_additive_chi2()
+    check_mixed_kernel_maps()

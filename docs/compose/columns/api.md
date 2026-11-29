@@ -161,6 +161,14 @@ fit and transform, including reordered inputs and unseen categories, with
 exact names and output spans and a `1e-12` absolute and relative tolerance
 for the numeric feature map.
 
+The [mixed kernel map contract](../../../tests/compose/columns/mixed_kernel_maps.mojo)
+combines median imputation, a union of `Nystroem` and
+`PolynomialCountSketch`, and a dense one-hot branch selected by column
+kind. The pinned comparison checks labeled Float64 fit and inference with
+reordered inputs and missing and unseen categories. Feature names,
+`output_indices_`, and one-hot values match exactly. The numeric maps use
+`1e-12` absolute and relative tolerance for the well-conditioned fixture.
+
 Parallel workers borrow immutable input and own disjoint fitted entries and
 result slots. They join before state publication; errors are rethrown in
 declaration order. Negative `n_jobs` uses logical CPUs, not joblib affinity/quota

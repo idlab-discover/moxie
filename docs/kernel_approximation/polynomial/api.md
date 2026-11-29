@@ -48,6 +48,10 @@ Language adaptations (tested in `tests/kernel_approximation/polynomial/contracts
 - Typed `get_params()`/`set_params(record)`, named partial `set_params`,
   `clone` (unfitted) and native `List[String]` feature names
   `polynomialcountsketch<k>` of the fitted width.
+- A fitted `copy()` owns independent `indexHash_` and `bitHash_` arrays.
+  This allows a sketch to be used in a copyable numeric pipeline inside
+  `ColumnTransformer`. See the
+  [mixed kernel map contract](../../../tests/compose/columns/mixed_kernel_maps.mojo).
 
 Cost: O(n * degree * (p + M log M)) time with M = n_components (power of two)
 or the Bluestein length (next power of two >= 2*n_components-1); O(M) scratch

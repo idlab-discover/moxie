@@ -257,12 +257,15 @@ exact count greater than one. If a capture participates more than once, its
 last participating match gives the token. A later iteration that skips the
 capture preserves the earlier capture. The entire repeated match determines
 where tokenization resumes. Variable ranges such as `(?:ab|é){2,4}`,
-`(?:ab|é)+`, `(?:ab|é)*?`, and `(?:ab|é){2,}` require each branch of
-the repeated group to include a required consuming atom or subgroup. Greedy
-ranges try an additional iteration first. Lazy ranges try the rest of the
-pattern first. For either of these modes, building a tokenizer raises for a
-variable range with an upper bound above one whose body can match without
-consuming text.
+`(?:ab|é)+`, `(?:ab|é)*?`, and `(?:ab|é){2,}` can also repeat groups
+that match empty text. Greedy ranges try an additional iteration first.
+Lazy ranges try the rest of the pattern first. After the minimum is met,
+an empty iteration proceeds directly to the rest of the pattern. If that
+fails, the tokenizer can still try other alternatives in the repeated
+group. For example, `(?:|a)*b` matches `"aab"` after retrying the
+consuming alternative. A successful empty iteration can update the capture.
+On `"aa"`, `(a?)*` returns two empty tokens and `(a?)*?` returns
+`["", "a", "", "a", ""]`.
 
 Append `+` to a quantifier to make it possessive, as in `a*+`, `a++`,
 `a?+` or `[é😀]{2,4}+`. A possessive atom consumes as much input as

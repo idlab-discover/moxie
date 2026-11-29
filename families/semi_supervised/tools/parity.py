@@ -32,6 +32,9 @@ LOGISTIC_TOLERANCES = {
 CALIBRATED_SVC_SEED = 2802
 # LIBSVM kernel arithmetic and the calibration optimizer differ at low bits.
 CALIBRATED_SVC_TOLERANCE = 3e-5
+CALIBRATED_NUMERIC_SEED = 2804
+# Calibration's sigmoid optimizer can stop at slightly different iterates.
+CALIBRATED_NUMERIC_TOLERANCE = 3e-5
 DIRECT_SVC_SEED = 2803
 DIRECT_SVC_TOLERANCE = 3e-5
 BERNOULLI_PROBABILITY_TOLERANCE = 2e-9
@@ -770,6 +773,91 @@ def calibrated_svc_cases(training, calibration, svc):
         yield name, '\n'.join(lines)
 
 
+def calibrated_numeric_pipeline_cases(training, calibration, nb):
+    rng = np.random.default_rng(CALIBRATED_NUMERIC_SEED)
+    centers = [[-3., -1.], [3., -1.], [0., 4.]]
+    X = np.concatenate([rng.normal(center, .7, (10, 2)) for center in centers])
+    truth = np.repeat([35, -7, 12], 10)
+    y = truth.copy()
+    y.reshape(3, 10)[:, 6:] = -1
+    query = X[1::2] + .25
+    scoring_labels = np.roll(truth, 1)
+    weights = np.arange(1., len(truth) + 1.)
+
+    for dtype, scalar in (('float32', 'Float32'), ('float64', 'Float64')):
+        def labels(values, *, tagged=False, offset=0):
+            # Keep the oracle's class order while using -1 as a real native label.
+            entries = []
+            for value in values:
+                if tagged and value == -1:
+                    entries.append(f'Optional[{scalar}]()')
+                    continue
+                entry = f'{scalar}({(-1 if value == 12 else value) + offset})'
+                entries.append(f'Optional({entry})' if tagged else entry)
+            return '[' + ', '.join(entries) + ']'
+
+        name = f'calibrated_numeric_pipeline_{dtype}'
+        model = training.SelfTrainingClassifier(
+            calibration.CalibratedClassifierCV(nb.GaussianNB(), cv=3))
+        pipeline = make_pipeline(StandardScaler(), model)
+        lines = [f'@no_inline\ndef {name}() raises:'] + array('X', X) + array('Q', query)
+        lines += array('weight_buffer', np.column_stack((np.full_like(weights, -99), weights)))
+        lines += [
+            f'    var weights = weight_buffer.view_with_layout(Shape({len(weights)}), NDArrayStrides(2), 1)',
+            f'    var classifier = GaussianNB[NumericDomain[DType.{dtype}]]()',
+            f'    var calibrated = CalibratedNumericClassifierCV[label_dtype=DType.{dtype}](classifier^, cv=3)',
+            '    _ = calibrated.set_score_request(sample_weight="validation_weights")',
+            f'    var base = ClassifierAdapter[type_of(calibrated), {scalar}](calibrated^)',
+            '    with assert_raises(contains="NotFittedError"):',
+            '        _ = base.classes()',
+            '    var model_native = SelfTrainingClassifier[type_of(base), integer_sentinel=False](base^)',
+            '    var pipe = make_pipeline(StandardScaler(), model_native^)',
+            '    with assert_raises(contains="NotFittedError"):',
+            '        _ = pipe.predict(Q)',
+        ]
+        for threshold, offset in ((.50, 0), (.99, 100)):
+            model.set_params(threshold=threshold)
+            pipeline.fit(X, y)
+            assert (model.labeled_iter_ > 0).any() == (offset == 0)
+            lines += [
+                f'    var y_{offset}: List[Optional[{scalar}]] = {labels(y, tagged=True, offset=offset)}',
+                f'    _ = pipe.estimator.set_params(threshold={threshold})',
+                f'    _ = pipe.fit(X, y_{offset})',
+                f'    assert_equal(pipe.estimator.classes_, List[{scalar}]({labels(model.classes_, offset=offset)}))',
+                f'    assert_equal(pipe.estimator.transduction_, List[Optional[{scalar}]]({labels(model.transduction_, tagged=True, offset=offset)}))',
+                f'    assert_equal(pipe.estimator.labeled_iter_, {ints(model.labeled_iter_)})',
+                f'    assert_equal(pipe.estimator.n_iter_, {model.n_iter_})',
+                f'    assert_equal(pipe.estimator.termination_condition_, "{model.termination_condition_}")',
+                f'    assert_equal(pipe.predict(Q), List[{scalar}]({labels(pipeline.predict(query), offset=offset)}))',
+                f'    var truth_{offset}: List[Optional[{scalar}]] = {labels(scoring_labels, tagged=True, offset=offset)}',
+                f'    assert_equal(pipe.score(X, truth_{offset}), {literal(pipeline.score(X, scoring_labels))})',
+            ]
+            lines += check_array(
+                'pipe.predict_proba(Q)', pipeline.predict_proba(query), CALIBRATED_NUMERIC_TOLERANCE)
+        with sklearn.config_context(enable_metadata_routing=True):
+            model.estimator.set_score_request(sample_weight='validation_weights')
+            weighted = model.score(
+                pipeline[0].transform(X), scoring_labels, validation_weights=weights)
+            assert weighted != model.score(pipeline[0].transform(X), scoring_labels)
+        lines += [
+            f'    assert_equal(pipe.score(X, truth_100, sample_weight=weights.view()), {literal(weighted)})',
+            '    var clone = pipe.__sklearn_clone__()',
+            '    assert_true(not clone.estimator.__sklearn_is_fitted__())',
+            '    assert_equal(clone.estimator.threshold, .99)',
+            '    _ = clone.fit(X, y_100)',
+            '    assert_equal(clone.predict(Q), pipe.predict(Q))',
+            f'    assert_equal(clone.score(X, truth_100, metadata={{"validation_weights": weights.view()}}), {literal(weighted)})',
+            '    var missing = truth_100.copy()',
+            '    missing[0] = None',
+            '    with assert_raises(contains="requires a label for every row"):',
+            '        _ = pipe.score(X, missing)',
+            f'    var invalid = List[Optional[{scalar}]]()',
+            '    with assert_raises(contains="matching target rows"):',
+            '        _ = pipe.estimator.fit(X, invalid)',
+        ]
+        yield name, '\n'.join(lines)
+
+
 def direct_svc_cases(training, svc):
     rng = np.random.default_rng(DIRECT_SVC_SEED)
     for n_classes in (2, 3):
@@ -1248,6 +1336,10 @@ struct CallableRBF[dtype: DType](DenseAffinity, Copyable, Movable):
         source.append(code)
         cases.append(name)
     batches['svc'] = len(cases)
+    for name, code in calibrated_numeric_pipeline_cases(training, calibration, nb):
+        source.append(code)
+        cases.append(name)
+    batches['calibrated_numeric_pipeline'] = len(cases)
     if named_inputs:
         import pandas
         validation_path = 'sklearn/utils/validation.py'
@@ -1269,12 +1361,18 @@ struct CallableRBF[dtype: DType](DenseAffinity, Copyable, Movable):
                 'from moxie.preprocessing import StandardScaler\n'
                 if name in ('graph_routing', 'pipeline_base', 'graph_pipeline_base',
                             'nested_self_training', 'self_training_routing',
-                            'dedicated_self_training_routing') else ''
+                            'dedicated_self_training_routing', 'calibrated_numeric_pipeline') else ''
             )
             if name in ('pipeline_base', 'self_training_routing'):
                 imports += 'from moxie.naive_bayes import StringDomain\n'
-            if name in ('self_training_routing', 'dedicated_self_training_routing', 'svc'):
+            if name in ('self_training_routing', 'dedicated_self_training_routing',
+                        'svc', 'calibrated_numeric_pipeline'):
                 imports += 'from numojo import NDArrayStrides\n'
+            if name == 'calibrated_numeric_pipeline':
+                imports += (
+                    'from moxie.calibration import CalibratedNumericClassifierCV\n'
+                    'from moxie.naive_bayes import NumericDomain\n'
+                )
             result = run_batch(name, preamble + imports, cases[start:stop], source[start:stop])
             log.write(result.stdout + result.stderr)
             if result.returncode:
@@ -1295,6 +1393,8 @@ struct CallableRBF[dtype: DType](DenseAffinity, Copyable, Movable):
     manifest['tolerances']['numeric_adapter_bernoulli_probability'] = BERNOULLI_PROBABILITY_TOLERANCE
     manifest['calibrated_svc_seed'] = CALIBRATED_SVC_SEED
     manifest['tolerances']['calibrated_svc'] = CALIBRATED_SVC_TOLERANCE
+    manifest['calibrated_numeric_seed'] = CALIBRATED_NUMERIC_SEED
+    manifest['tolerances']['calibrated_numeric'] = CALIBRATED_NUMERIC_TOLERANCE
     manifest['direct_svc_seed'] = DIRECT_SVC_SEED
     manifest['tolerances']['direct_svc'] = DIRECT_SVC_TOLERANCE
     manifest['logistic_seed'] = LOGISTIC_SEED

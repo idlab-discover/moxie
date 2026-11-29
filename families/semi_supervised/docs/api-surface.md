@@ -308,8 +308,8 @@ _ = model.fit(X, List[Int]([3, 7, -1, -1]))
 ```
 
 The adapter accepts dense Float32 or Float64 features. Its base may use plain or
-tagged list targets, rank-one `NDArray[DType.int64]` targets for integer labels, or
-rank-one `StringTarget` targets for string labels. The adapter uses
+tagged list targets, rank-one Int64, Float32, or Float64 arrays for numeric
+labels, or rank-one `StringTarget` targets for string labels. The adapter uses
 `get_classes()` to preserve probability-column order. For tagged lists the
 adapter passes present labels to fit and score and requires all returned
 classes to be present. It returns predictions as a list of labels and widens
@@ -321,6 +321,31 @@ Float32 or Float64 outputs.
 Use it for pipelines ending in an integer-label `SelfTrainingClassifier`
 with the locked Mojo compiler, which can leave the generic label default
 unresolved in this composition.
+
+For classifiers with Float32 or Float64 target arrays, explicitly match the
+adapter's label type to the target dtype and pass `integer_sentinel=False`
+to specialize self-training on the locked compiler.
+Use `List[Optional[Float32]]` or `List[Optional[Float64]]` for fit and
+pipeline score. With `integer_sentinel=False`, only `None` marks an
+unlabeled row, so `-1` is available as a class label. Predictions and
+`classes_` keep the base's label dtype. Label validation follows the base
+classifier.
+
+```mojo
+from moxie.calibration import CalibratedNumericClassifierCV
+from moxie.naive_bayes import GaussianNB, NumericDomain
+from moxie.pipeline import make_pipeline
+from moxie.preprocessing import StandardScaler
+from moxie.semi_supervised import ClassifierAdapter, SelfTrainingClassifier
+
+var base = GaussianNB[NumericDomain[DType.float32]]()
+var calibrated = CalibratedNumericClassifierCV[label_dtype=DType.float32](base^, cv=3)
+var adapter = ClassifierAdapter[type_of(calibrated), Float32](calibrated^)
+var model = SelfTrainingClassifier[type_of(adapter), integer_sentinel=False](adapter^)
+var pipeline = make_pipeline(StandardScaler(), model^)
+# X uses Float64 features and y is a List[Optional[Float32]].
+_ = pipeline.fit(X, y)
+```
 
 The base can also be a pipeline whose final estimator exposes probabilities
 and ordered classes, including `LabelPropagation`, `LabelSpreading`,
@@ -455,6 +480,13 @@ predictions, score, pseudo-label iterations, and termination match exactly on
 these fixtures. The oracle executes pinned self-training and calibration
 sources and requires the installed SVC wrapper and packaged LIBSVM sources to
 match the same revision byte for byte.
+
+The multiclass calibrated GaussianNB pipeline checks Float32 and Float64 target
+arrays with Float64 features. Class order, predictions, pseudo-labels,
+iteration counts, termination, and scores match exactly, including explicit
+and aliased scoring with strided weights. The fixture uses
+order-preserving label codes for the reference's `-1` sentinel and checks
+probabilities within 3e-5 absolute to allow for sigmoid optimizer differences.
 
 Direct SVC composition uses that same oracle. Binary and multiclass fixtures
 with Float32 and Float64 features check probabilities, log probabilities, and

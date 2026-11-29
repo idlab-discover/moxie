@@ -107,6 +107,8 @@ struct SelfTrainingClassifier[
     dtype: DType = (
         DType.float32 if E.Input == NDArray[DType.float32] else DType.float64
     ),
+    # Mojo 1.0 can require an explicit value to resolve Target for scalar aliases.
+    integer_sentinel: Bool = E.Label == Int,
 ](
     Copyable, Movable, SupervisedEstimator,
     Predictor where conforms_to(E, PredictingEstimatorAdapter),
@@ -121,7 +123,7 @@ struct SelfTrainingClassifier[
     comptime Input = Self.E.Input
     comptime _DenseInput = NDArray[Self.dtype]
     comptime Label = Self.E.Label
-    comptime Target = List[Int] if Self.Label == Int else List[Optional[Self.Label]]
+    comptime Target = List[Int] if Self.integer_sentinel else List[Optional[Self.Label]]
     comptime Prediction = List[Self.Label]
     comptime Probabilities = NDArray[DType.float64]
     comptime Decision = NDArray[DType.float64]
@@ -145,6 +147,9 @@ struct SelfTrainingClassifier[
     var _fitted: Bool
 
     def __init__(out self, var estimator: Optional[Self.E] = None, threshold: Float64 = 0.75, criterion: String = "threshold", k_best: Int = 10, max_iter: Optional[Int] = Optional(10), verbose: Bool = False):
+        comptime assert Self.integer_sentinel == (Self.Label == Int), (
+            "integer_sentinel must be True for Int labels and False for other label types"
+        )
         comptime assert Self.Input == Self._DenseInput, "adapter input must match the selected dense dtype"
         self.estimator = estimator^
         self.threshold = threshold
@@ -205,7 +210,7 @@ struct SelfTrainingClassifier[
     ):
         """Return owned fitted classes in probability-column order."""
         self._require_fitted()
-        comptime if Self.Label == Int:
+        comptime if Self.integer_sentinel:
             return rebind_var[Self.Target](self.classes_.copy())
         else:
             var classes = List[Optional[Self.Label]](capacity=len(self.classes_))
@@ -237,7 +242,7 @@ struct SelfTrainingClassifier[
     def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
         ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
     ) raises -> ref[self] Self:
-        comptime if Self.Label == Int:
+        comptime if Self.integer_sentinel:
             self._fit(X, rebind[List[Optional[Self.Label]]](integer_targets(rebind[List[Int]](y))))
         else:
             self._fit(X, rebind[List[Optional[Self.Label]]](y))
@@ -245,7 +250,7 @@ struct SelfTrainingClassifier[
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
         ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: List[Optional[Self.Label]],
-    ) raises -> ref[self] Self where Self.Label == Int:
+    ) raises -> ref[self] Self where Self.integer_sentinel:
         self._fit(X, y)
         return self
 
@@ -261,7 +266,7 @@ struct SelfTrainingClassifier[
 
     def fit[input_dtype: DType, origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
         ref[origin] self, ref[x_origin] X: ColumnTable[input_dtype], ref[y_origin] y: List[Optional[Self.Label]],
-    ) raises -> ref[self] Self where Self.Label == Int:
+    ) raises -> ref[self] Self where Self.integer_sentinel:
         comptime assert input_dtype == Self.dtype, "table dtype must match the adapter input"
         var values = X._numeric_input()
         var names = X.schema().names.copy()
@@ -289,7 +294,7 @@ struct SelfTrainingClassifier[
         self.termination_condition_ = ""
         var remaining = 0
         for label in y:
-            comptime if Self.Label == Int:
+            comptime if Self.integer_sentinel:
                 if label:
                     if rebind[Int](label.value()) == -1:
                         raise Error("ValueError: use None for an unlabeled tagged integer target")
@@ -416,7 +421,7 @@ struct SelfTrainingClassifier[
         self, X: Self.Input, y: Self.Target, sample_weight: Optional[Self._DenseInput],
     ) raises -> Float64 where conforms_to(Self.E, ScoringEstimatorAdapter):
         self._check(X)
-        comptime if Self.Label == Int:
+        comptime if Self.integer_sentinel:
             return self._score(X, rebind[List[Self.Label]](y), sample_weight)
         else:
             var labels = List[Self.Label](capacity=len(y))
@@ -442,7 +447,7 @@ struct SelfTrainingClassifier[
 
     def score(
         self, X: Self.Input, y: List[Self.Label], sample_weight: Optional[Self.SampleWeight] = None,
-    ) raises -> Float64 where Self.Label != Int and conforms_to(Self.E, ScoringEstimatorAdapter):
+    ) raises -> Float64 where not Self.integer_sentinel and conforms_to(Self.E, ScoringEstimatorAdapter):
         self._check(X)
         return self._score(X, y, rebind[Optional[Self._DenseInput]](sample_weight))
 
@@ -479,7 +484,7 @@ struct SelfTrainingClassifier[
 
     def score[input_dtype: DType](
         self, X: ColumnTable[input_dtype], y: List[Self.Label], sample_weight: Optional[Self.SampleWeight] = None,
-    ) raises -> Float64 where Self.Label != Int and conforms_to(Self.E, ScoringEstimatorAdapter):
+    ) raises -> Float64 where not Self.integer_sentinel and conforms_to(Self.E, ScoringEstimatorAdapter):
         return self.score(rebind[Self.Input](self._named_input(X)), y, sample_weight)
 
     def predict_log_proba[input_dtype: DType](self, X: ColumnTable[input_dtype]) raises -> Self.Probabilities where conforms_to(Self.E, LogProbabilityEstimatorAdapter):

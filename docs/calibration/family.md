@@ -910,13 +910,23 @@ scikit-learn using default, materialized and native splitter folds.
 ### Grouped calibration inside outer cross-validation
 
 Use `GroupedCalibratedCVAdapter` with `CalibratedClassifierCV` for Float64
-labels and Float32 or Float64 features. Pass the inner splitter's groups
-and optional weight aliases in a typed `GroupedCalibrationMetadata` record
+labels. Use `GroupedCalibratedNumericCVAdapter` with
+`CalibratedNumericClassifierCV` for native numeric lists, vectors, and
+single-column targets, or `GroupedCalibratedStringCVAdapter` with
+`CalibratedStringClassifierCV` for `StringTarget`. Each adapter accepts
+Float32 or Float64 features. Pass the inner splitter's groups and
+optional weight aliases in a typed `GroupedCalibrationMetadata` record
 as `fit_metadata=` to `cross_validate`, `cross_val_score`, or
 `cross_val_predict`. The adapter selects both groups and weights on each
 outer training fold. Pass any outer splitter groups separately through its
 `groups=` argument. The two splitters can use different group assignments.
 For scoring, use a separate record containing the requested score weights.
+Numeric out-of-fold predictions are rank-one arrays in the native label
+dtype. String predictions are `StringTarget` values with one label per row.
+For an explicit outer splitter that needs rank-one labels, pass
+`split_target=adapter.split_target(y)` to encode native labels as split
+indices. Use this argument for Int64 column targets with `GroupKFold`,
+whose splitter interface accepts a rank-one array.
 
 ```mojo
 var adapter = GroupedCalibratedCVAdapter(model, X)
@@ -935,7 +945,12 @@ rows. `SplitLabels` preserves equality and sorted group order, including for
 Int64 IDs above the exact Float64 integer range. The
 [nested CV comparison](../../tests/calibration/check_grouped_model_selection.py)
 checks outer splits, held-out class predictions and probabilities, and
-weighted accuracy against pinned scikit-learn.
+weighted accuracy against pinned scikit-learn. It covers Float64 labels,
+Int64 labels above the exact Float64 integer range, and string labels.
+The string case uses Float32 features. The adapter widens these before
+calibration, so the comparison checks the widened Float64 reference at
+`1e-7` absolute and relative tolerance and also checks the Float32 reference
+at `6e-5` absolute tolerance for its different response and sigmoid precision.
 
 ## Native model files
 

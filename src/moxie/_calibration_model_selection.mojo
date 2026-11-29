@@ -7,6 +7,7 @@ from numojo import Item, NDArray
 from ._labels import StringTarget, encode_column
 from .base import ClassifierClasses, SupervisedScorer
 from .metadata_routing import (
+    FitGroupsWeightRouter,
     FitScoreMetadataRequestProvider,
     SampleWeightRequest,
     SampleWeightUpdate,
@@ -29,6 +30,7 @@ from .model_selection import (
     RoutedSearchScoringAdapter,
     RoutedStringPredictionAdapter,
     SplitLabels,
+    StringPredictionAdapter,
     StratifiedKFold,
     TypedScorer,
     select_rows,
@@ -342,24 +344,56 @@ struct GroupedCalibrationMetadata(Copyable, Movable, Defaultable):
         self.groups = groups^
         self.weights = weights^
 
+    def _validate(self, n_samples: Int) raises:
+        _validate_weights(self.weights, n_samples)
+        if self.groups:
+            ref groups = self.groups.value()
+            if len(groups) != n_samples:
+                raise Error("ValueError: inconsistent cross-validation groups")
+            _ = groups.group_codes()
 
-struct _GroupedCalibrationAccuracy[E: CalibrationEstimator, feature_dtype: DType](
-    TypedScorer, Copyable,
-):
-    comptime Estimator = CalibratedClassifierCV[Self.E]
+    def _select_rows(self, rows: IndexArray) raises -> Self:
+        var selected: Optional[SplitLabels] = None
+        if self.groups:
+            selected = SplitLabels(select_rows(self.groups.value().group_codes(), rows))
+        return Self(groups=selected^, weights=_select_weights(self.weights, rows))
+
+
+def _fit_grouped[E: FitGroupsWeightRouter, feature_dtype: DType](
+    mut estimator: E, X: NDArray[feature_dtype], y: E.Target,
+    metadata: GroupedCalibrationMetadata,
+) raises:
+    comptime assert E.Input == Array and E.FitMetadataWeight == Array and E.FitGroups == SplitLabels
+    _check_requests(estimator.get_fit_weight_requests(), metadata.weights)
+    ref weights = rebind[Dict[String, E.FitMetadataWeight]](metadata.weights)
+    var groups = rebind_var[Optional[E.FitGroups]](metadata.groups.copy())
+    comptime if feature_dtype == DType.float32:
+        var wide = _widen_features(rebind[NDArray[DType.float32]](X))
+        estimator.fit_with_routed_groups_and_weights(rebind[E.Input](wide), y, weights, groups=groups^)
+    else:
+        comptime assert feature_dtype == DType.float64
+        estimator.fit_with_routed_groups_and_weights(rebind[E.Input](X), y, weights, groups=groups^)
+
+
+struct _GroupedCalibrationAccuracy[
+    E: SupervisedScorer & FitScoreMetadataRequestProvider & Deinitable,
+    Y: Movable & Deinitable,
+    feature_dtype: DType,
+](TypedScorer, Copyable):
+    comptime Estimator = Self.E
     comptime Input = NDArray[Self.feature_dtype]
-    comptime Target = Array
+    comptime Target = Self.Y
     comptime Metadata = GroupedCalibrationMetadata
 
     def __init__(out self):
         pass
 
     def score(
-        self, estimator: Self.Estimator, X: Self.Input, y: Array, metadata: Self.Metadata,
+        self, estimator: Self.Estimator, X: Self.Input, y: Self.Target, metadata: Self.Metadata,
     ) raises -> Float64:
         if metadata.groups:
             raise Error("TypeError: groups are fit metadata for calibration CV")
-        return _CalibratedAccuracy[Self.Estimator, Array, Self.feature_dtype]().score(
+        return _CalibratedAccuracy[Self.Estimator, Self.Target, Self.feature_dtype]().score(
             estimator, X, y, metadata.weights,
         )
 
@@ -371,7 +405,9 @@ struct GroupedCalibratedCVAdapter[
 
     comptime _Dense = CalibratedCVAdapter[Self.E, Self.feature_dtype]
     comptime Input = Self._Dense.Input
-    comptime Scorer = _GroupedCalibrationAccuracy[Self.E, Self.feature_dtype]
+    comptime Scorer = _GroupedCalibrationAccuracy[
+        CalibratedClassifierCV[Self.E], Array, Self.feature_dtype,
+    ]
     comptime PredictionDType = DType.float64
 
     def __init__(out self, estimator: Self.Scorer.Estimator):
@@ -390,34 +426,18 @@ struct GroupedCalibratedCVAdapter[
         return Self._Dense().target_rows(y, rows)
 
     def validate_metadata(self, metadata: GroupedCalibrationMetadata, n_samples: Int) raises:
-        _validate_weights(metadata.weights, n_samples)
-        if metadata.groups:
-            if len(metadata.groups.value()) != n_samples:
-                raise Error("ValueError: inconsistent cross-validation groups")
-            _ = metadata.groups.value().group_codes()
+        metadata._validate(n_samples)
 
     def metadata_rows(
         self, metadata: GroupedCalibrationMetadata, rows: IndexArray,
     ) raises -> GroupedCalibrationMetadata:
-        var groups: Optional[SplitLabels] = None
-        if metadata.groups:
-            groups = SplitLabels(select_rows(metadata.groups.value().group_codes(), rows))
-        return GroupedCalibrationMetadata(groups=groups^, weights=_select_weights(metadata.weights, rows))
+        return metadata._select_rows(rows)
 
     def fit(
         self, mut estimator: Self.Scorer.Estimator, X: Self.Input, y: Array,
         metadata: GroupedCalibrationMetadata,
     ) raises:
-        _check_requests(estimator.get_fit_weight_requests(), metadata.weights)
-        comptime if Self.feature_dtype == DType.float32:
-            var wide = _widen_features(rebind[NDArray[DType.float32]](X))
-            estimator.fit_with_routed_groups_and_weights(
-                wide, y, metadata.weights, groups=metadata.groups.copy(),
-            )
-        else:
-            estimator.fit_with_routed_groups_and_weights(
-                rebind[Array](X), y, metadata.weights, groups=metadata.groups.copy(),
-            )
+        _fit_grouped(estimator, X, y, metadata)
 
     def predict(self, estimator: Self.Scorer.Estimator, X: Self.Input) raises -> Array:
         return Self._Dense().predict(estimator, X)
@@ -679,3 +699,117 @@ struct CalibratedStringCVAdapter[
 
     def default_cv(self, X: Self.Input, y: StringTarget) raises -> List[IndexSplit]:
         return _stratified_folds(self.n_samples(X, y), self.split_target(y))
+
+
+struct GroupedCalibratedNumericCVAdapter[
+    E: ClassifierClasses & Deinitable, label_dtype: DType = DType.int64,
+    feature_dtype: DType = DType.float64,
+](DefaultCVAdapter, PredictionAdapter):
+    """Pass inner calibration groups and weights through CV with native numeric labels."""
+
+    comptime _Dense = CalibratedNumericCVAdapter[Self.E, Self.label_dtype, Self.feature_dtype]
+    comptime _Model = CalibratedNumericClassifierCV[Self.E, Self.label_dtype]
+    comptime Input = Self._Dense.Input
+    comptime Target = Self._Dense.Target
+    comptime Scorer = _GroupedCalibrationAccuracy[
+        Self._Model, Self.Target, Self.feature_dtype,
+    ]
+    comptime PredictionDType = Self.label_dtype
+
+    def __init__(out self, estimator: CalibratedNumericClassifierCV[Self.E, Self.label_dtype]):
+        comptime assert Self.feature_dtype in (DType.float32, DType.float64)
+
+    def __init__(out self, estimator: CalibratedNumericClassifierCV[Self.E, Self.label_dtype], X: Self.Input):
+        self = Self(estimator)
+
+    def n_samples(self, X: Self.Input, y: Self.Target) raises -> Int:
+        return Self._Dense().n_samples(X, y)
+
+    def input_rows(self, X: Self.Input, rows: IndexArray, train: IndexArray) raises -> Self.Input:
+        return Self._Dense().input_rows(X, rows, train)
+
+    def target_rows(self, y: Self.Target, rows: IndexArray) raises -> Self.Target:
+        return Self._Dense().target_rows(y, rows)
+
+    def validate_metadata(self, metadata: GroupedCalibrationMetadata, n_samples: Int) raises:
+        metadata._validate(n_samples)
+
+    def metadata_rows(
+        self, metadata: GroupedCalibrationMetadata, rows: IndexArray,
+    ) raises -> GroupedCalibrationMetadata:
+        return metadata._select_rows(rows)
+
+    def fit(
+        self, mut estimator: Self._Model, X: Self.Input, y: Self.Target,
+        metadata: GroupedCalibrationMetadata,
+    ) raises:
+        _fit_grouped(estimator, X, y, metadata)
+
+    def predict(self, estimator: Self._Model, X: Self.Input) raises -> NDArray[Self.PredictionDType]:
+        return Self._Dense().predict(estimator, X)
+
+    def default_scorer(self) -> Self.Scorer:
+        return Self.Scorer()
+
+    def split_target(self, y: Self.Target) raises -> IndexArray:
+        """Encode native labels for an explicit stratified splitter."""
+        return Self._Dense().split_target(y)
+
+    def default_cv(self, X: Self.Input, y: Self.Target) raises -> List[IndexSplit]:
+        return Self._Dense().default_cv(X, y)
+
+
+struct GroupedCalibratedStringCVAdapter[
+    E: ClassifierClasses & Deinitable, feature_dtype: DType = DType.float64,
+](DefaultCVAdapter, StringPredictionAdapter):
+    """Pass inner calibration groups and weights through CV with native string labels."""
+
+    comptime _Dense = CalibratedStringCVAdapter[Self.E, Self.feature_dtype]
+    comptime _Model = CalibratedStringClassifierCV[Self.E]
+    comptime Input = Self._Dense.Input
+    comptime Target = StringTarget
+    comptime Scorer = _GroupedCalibrationAccuracy[
+        Self._Model, Self.Target, Self.feature_dtype,
+    ]
+
+    def __init__(out self, estimator: CalibratedStringClassifierCV[Self.E]):
+        comptime assert Self.feature_dtype in (DType.float32, DType.float64)
+
+    def __init__(out self, estimator: CalibratedStringClassifierCV[Self.E], X: Self.Input):
+        self = Self(estimator)
+
+    def n_samples(self, X: Self.Input, y: Self.Target) raises -> Int:
+        return Self._Dense().n_samples(X, y)
+
+    def input_rows(self, X: Self.Input, rows: IndexArray, train: IndexArray) raises -> Self.Input:
+        return Self._Dense().input_rows(X, rows, train)
+
+    def target_rows(self, y: Self.Target, rows: IndexArray) raises -> Self.Target:
+        return Self._Dense().target_rows(y, rows)
+
+    def validate_metadata(self, metadata: GroupedCalibrationMetadata, n_samples: Int) raises:
+        metadata._validate(n_samples)
+
+    def metadata_rows(
+        self, metadata: GroupedCalibrationMetadata, rows: IndexArray,
+    ) raises -> GroupedCalibrationMetadata:
+        return metadata._select_rows(rows)
+
+    def fit(
+        self, mut estimator: Self._Model, X: Self.Input, y: Self.Target,
+        metadata: GroupedCalibrationMetadata,
+    ) raises:
+        _fit_grouped(estimator, X, y, metadata)
+
+    def predict(self, estimator: Self._Model, X: Self.Input) raises -> StringTarget:
+        return Self._Dense().predict(estimator, X)
+
+    def default_scorer(self) -> Self.Scorer:
+        return Self.Scorer()
+
+    def split_target(self, y: Self.Target) raises -> IndexArray:
+        """Encode native labels for an explicit stratified splitter."""
+        return Self._Dense().split_target(y)
+
+    def default_cv(self, X: Self.Input, y: Self.Target) raises -> List[IndexSplit]:
+        return Self._Dense().default_cv(X, y)

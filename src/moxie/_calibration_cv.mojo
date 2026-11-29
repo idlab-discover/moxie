@@ -58,8 +58,31 @@ trait CalibratedClassifier(ClassifierMixin, ProbabilityPredictor):
     pass
 
 
+trait CalibrationFitParams(Movable, Deinitable):
+    """Typed base-estimator fit arguments for one calibration call.
+
+    Parallel folds borrow this record concurrently. Implementations may mutate
+    their own selected records or fitted clones and must share only read-only
+    state across folds.
+    """
+
+    comptime Base: CalibrationEstimator
+
+    def select_rows(self, train: List[Int], sample_count: Int) raises -> Self:
+        """Gather per-sample values in training order and retain other values."""
+        ...
+
+    def fit(
+        self, mut estimator: Self.Base, X: Array, y: Array, sample_weight: Optional[Array],
+    ) raises:
+        """Fit the supplied base clone with the resolved arguments."""
+        ...
+
+
 @fieldwise_init
-struct _FitWeights(Movable):
+struct _FitWeights[E: CalibrationEstimator](CalibrationFitParams):
+    comptime Base = Self.E
+
     var calibration: Optional[Array]
     var use_direct_weight: Bool
     var metadata: Dict[String, Array]
@@ -76,6 +99,25 @@ struct _FitWeights(Movable):
         if weight.ndim == 1 and weight.size > 0 and not weight.is_c_contiguous():
             return Self(weight.contiguous(), True, {})
         return Self(weight.copy(), True, {})
+
+    def select_rows(self, train: List[Int], sample_count: Int) raises -> Self:
+        if self.use_direct_weight:
+            var train_weight: Optional[Array] = None
+            if self.calibration:
+                train_weight = rows(self.calibration.value(), train)
+            return Self(train_weight^, True, {})
+        var metadata = Dict[String, Array]()
+        for key in self.metadata:
+            metadata[key] = rows(self.metadata[key], train)
+        return Self(None, False, metadata^)
+
+    def fit(
+        self, mut estimator: Self.E, X: Array, y: Array, sample_weight: Optional[Array],
+    ) raises:
+        if self.use_direct_weight:
+            estimator.fit(X, y, self.calibration)
+        else:
+            estimator.fit_with_routed_weights(X, y, self.metadata)
 
 
 @fieldwise_init
@@ -475,7 +517,7 @@ struct CalibratedClassifierCV[E: CalibrationEstimator = _DefaultCalibrationEstim
         ref[y_origin] y: Self.Target,
         sample_weight: Optional[Self.SampleWeight],
     ) raises -> ref[self] Self:
-        self._fit(X, y, _FitWeights.direct(sample_weight))
+        self._fit(X, y, _FitWeights[Self.E].direct(sample_weight))
         return self
 
     def fit[
@@ -485,7 +527,7 @@ struct CalibratedClassifierCV[E: CalibrationEstimator = _DefaultCalibrationEstim
         ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
         *, ref[sample_weight_origin] sample_weight: Self.SampleWeight,
     ) raises -> ref[self] Self:
-        self._fit(X, y, _FitWeights.direct(sample_weight))
+        self._fit(X, y, _FitWeights[Self.E].direct(sample_weight))
         return self
 
     def get_estimator_fit_request(self) -> Optional[SampleWeightRequest]:
@@ -560,7 +602,7 @@ struct CalibratedClassifierCV[E: CalibrationEstimator = _DefaultCalibrationEstim
 
     def _resolve_direct_fit_metadata(
         self, metadata: Dict[String, Self.SampleWeight], sample_count: Int,
-    ) raises -> _FitWeights:
+    ) raises -> _FitWeights[Self.E]:
         var request = SampleWeightRequest()
         request.set(True)
         return self._resolve_fit_metadata(metadata, sample_count, request, direct=True)
@@ -568,7 +610,7 @@ struct CalibratedClassifierCV[E: CalibrationEstimator = _DefaultCalibrationEstim
     def _resolve_fit_metadata(
         self, metadata: Dict[String, Self.SampleWeight], sample_count: Int,
         calibration_request: SampleWeightRequest, *, direct: Bool = False,
-    ) raises -> _FitWeights:
+    ) raises -> _FitWeights[Self.E]:
         var requests = self.estimator.get_fit_weight_requests()
         if direct:
             for key in metadata:
@@ -598,15 +640,51 @@ struct CalibratedClassifierCV[E: CalibrationEstimator = _DefaultCalibrationEstim
             ref weight = calibration_weight.value()
             if weight.ndim == 1 and not weight.is_c_contiguous():
                 calibration_weight = weight.contiguous()
-        return _FitWeights(calibration_weight^, False, base_metadata^)
+        return _FitWeights[Self.E](calibration_weight^, False, base_metadata^)
+
+    def fit[P: CalibrationFitParams](
+        mut self, X: Self.Input, y: Self.Target, *,
+        fit_params: P, sample_weight: Optional[Self.SampleWeight] = None,
+    ) raises -> ref[self] Self where P.Base == Self.E:
+        """Forward a typed argument record to the base estimator."""
+        var fit_weights = _FitWeights[Self.E].direct(sample_weight)
+        self._fit_using(X, y, fit_weights.calibration, fit_params, fit_weights.calibration)
+        return self
+
+    def fit[P: CalibrationFitParams](
+        mut self, X: nm.NDArray[DType.float32], y: Self.Target, *,
+        fit_params: P, sample_weight: Optional[Self.SampleWeight] = None,
+    ) raises -> ref[self] Self where P.Base == Self.E:
+        return self.fit(
+            _widen_features(X), y, fit_params=fit_params, sample_weight=sample_weight,
+        )
+
+    def fit[dtype: DType, P: CalibrationFitParams](
+        mut self, X: ColumnTable[dtype], y: Self.Target, *,
+        fit_params: P, sample_weight: Optional[Self.SampleWeight] = None,
+    ) raises -> ref[self] Self where P.Base == Self.E:
+        var names = X.schema().names.copy()
+        _ = self.fit(
+            _table_features(X), y, fit_params=fit_params, sample_weight=sample_weight,
+        )
+        self.feature_names_in_ = names^
+        return self
 
     def _fit(
         mut self, X: Self.Input, y: Self.Target,
-        fit_weights: _FitWeights,
+        fit_weights: _FitWeights[Self.E],
     ) raises:
+        self._fit_using(X, y, fit_weights.calibration, fit_weights, None)
+
+    def _fit_using[P: CalibrationFitParams](
+        mut self, X: Self.Input, y: Self.Target, calibration_weight: Optional[Array],
+        fit_params: P, base_weight: Optional[Array],
+    ) raises where P.Base == Self.E:
         # NuMojo's rank-one flat reads assume unit stride.
         if y.ndim == 1 and y.size > 0 and not y.is_c_contiguous():
-            return self._fit(X, y.contiguous(), fit_weights)
+            return self._fit_using(
+                X, y.contiguous(), calibration_weight, fit_params, base_weight,
+            )
         matrix(X)
         vector(y)
         if X.shape[0] != y.size:
@@ -630,7 +708,7 @@ struct CalibratedClassifierCV[E: CalibrationEstimator = _DefaultCalibrationEstim
             use_ensemble = self.ensemble[Bool]
         elif self.ensemble[String] != "auto":
             raise Error("ValueError: ensemble must be auto or a Boolean")
-        var w = weights(y.size, fit_weights.calibration)
+        var w = weights(y.size, calibration_weight)
         var classes = unique(y)
         if classes.size < 2:
             raise Error("ValueError: at least two classes are required")
@@ -645,10 +723,12 @@ struct CalibratedClassifierCV[E: CalibrationEstimator = _DefaultCalibrationEstim
             var slots = results.unsafe_ptr()
 
             # Each worker borrows the inputs and owns one fold's result slot.
-            def work(fold: Int) {self, X, y, w, fit_weights, classes, splits, use_ensemble, slots}:
+            def work(fold: Int) {
+                self, X, y, w, fit_params, base_weight, classes, splits, use_ensemble, slots,
+            }:
                 try:
                     slots[unsafe_offset=fold] = self._fit_fold(
-                        X, y, w, fit_weights, classes, splits[fold], use_ensemble
+                        X, y, w, fit_params, base_weight, classes, splits[fold], use_ensemble
                     )
                 except error:
                     slots[unsafe_offset=fold].error = String(error)
@@ -666,7 +746,7 @@ struct CalibratedClassifierCV[E: CalibrationEstimator = _DefaultCalibrationEstim
         for fold in range(len(splits)):
             if workers == 1:
                 results[fold] = self._fit_fold(
-                    X, y, w, fit_weights, classes, splits[fold], use_ensemble
+                    X, y, w, fit_params, base_weight, classes, splits[fold], use_ensemble
                 )
             if results[fold].error:
                 raise Error(results[fold].error.value())
@@ -679,11 +759,7 @@ struct CalibratedClassifierCV[E: CalibrationEstimator = _DefaultCalibrationEstim
                     for j in range(columns):
                         oof[nm.Item(test[i], j)] = predictions.item(i, j)
         if not use_ensemble:
-            var estimator = self.estimator.__sklearn_clone__()
-            if fit_weights.use_direct_weight:
-                estimator.fit(X, y, fit_weights.calibration)
-            else:
-                estimator.fit_with_routed_weights(X, y, fit_weights.metadata)
+            var estimator = self._fit_base(X, y, fit_params, base_weight)
             var pair = _CalibratedClassifier[Self.E](
                 estimator^, classes.copy(), self.method.copy()
             )
@@ -694,23 +770,25 @@ struct CalibratedClassifierCV[E: CalibrationEstimator = _DefaultCalibrationEstim
         self.feature_names_in_ = None
         self.calibrated_classifiers_ = fitted^
 
-    def _fit_fold(
-        self, X: Array, y: Array, w: Array, fit_weights: _FitWeights,
+    def _fit_base[P: CalibrationFitParams](
+        self, X: Array, y: Array, fit_params: P, sample_weight: Optional[Array],
+    ) raises -> Self.E where P.Base == Self.E:
+        # Mojo 1.0 needs the associated type spelled exactly to borrow it mutably.
+        var estimator = rebind_var[P.Base](self.estimator.__sklearn_clone__())
+        fit_params.fit(estimator, X, y, sample_weight)
+        return rebind_var[Self.E](estimator^)
+
+    def _fit_fold[P: CalibrationFitParams](
+        self, X: Array, y: Array, w: Array, fit_params: P, base_weight: Optional[Array],
         classes: Array, split: CalibrationSplit, use_ensemble: Bool,
-    ) raises -> _FoldResult[Self.E]:
-        var estimator = self.estimator.__sklearn_clone__()
+    ) raises -> _FoldResult[Self.E] where P.Base == Self.E:
         var train_x = rows(X, split.train)
         var train_y = rows(y, split.train)
-        if fit_weights.use_direct_weight:
-            var train_w: Optional[Array] = None
-            if fit_weights.calibration:
-                train_w = rows(fit_weights.calibration.value(), split.train)
-            estimator.fit(train_x, train_y, train_w)
-        else:
-            var metadata = Dict[String, Array]()
-            for key in fit_weights.metadata:
-                metadata[key] = rows(fit_weights.metadata[key], split.train)
-            estimator.fit_with_routed_weights(train_x, train_y, metadata)
+        var train_params = fit_params.select_rows(split.train, y.size)
+        var train_weight: Optional[Array] = None
+        if base_weight:
+            train_weight = rows(base_weight.value(), split.train)
+        var estimator = self._fit_base(train_x, train_y, train_params, train_weight)
         var test_x = rows(X, split.test)
         var predictions = response(
             estimator, test_x, classes, self.method, pooled=not use_ensemble
@@ -924,7 +1002,7 @@ struct CalibratedStringClassifierCV[E: ClassifierClasses & Deinitable](
     def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
         ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
     ) raises -> ref[self] Self:
-        self._fit(X, y, _FitWeights.direct(None))
+        self._fit(X, y, _FitWeights[Self._Adapter].direct(None))
         return self
 
     def fit[
@@ -935,7 +1013,7 @@ struct CalibratedStringClassifierCV[E: ClassifierClasses & Deinitable](
         *, ref[sample_weight_origin] sample_weight: Self.SampleWeight,
     ) raises -> ref[self] Self:
         var weight: Optional[Self.SampleWeight] = sample_weight.contiguous()
-        self._fit(X, y, _FitWeights.direct(weight))
+        self._fit(X, y, _FitWeights[Self._Adapter].direct(weight))
         return self
 
     def fit[dtype: DType](
@@ -980,7 +1058,7 @@ struct CalibratedStringClassifierCV[E: ClassifierClasses & Deinitable](
 
     def _fit(
         mut self, X: Self.Input, y: Self.Target,
-        fit_weights: _FitWeights,
+        fit_weights: _FitWeights[Self._Adapter],
     ) raises:
         if y.rank() != 1:
             raise Error("ValueError: expected one-dimensional string labels")
@@ -1004,7 +1082,7 @@ struct CalibratedStringClassifierCV[E: ClassifierClasses & Deinitable](
             ref weight = sample_weight.value()
             if weight.ndim == 1 and weight.size > 0 and not weight.is_c_contiguous():
                 sample_weight = weight.contiguous()
-        self._fit(_widen_features(X), y, _FitWeights.direct(sample_weight))
+        self._fit(_widen_features(X), y, _FitWeights[Self._Adapter].direct(sample_weight))
         return self
 
     def feature_names_in_(self) -> Optional[List[String]]:
@@ -1188,7 +1266,7 @@ struct CalibratedNumericClassifierCV[
     def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
         ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
     ) raises -> ref[self] Self:
-        self._fit(X, y, _FitWeights.direct(None))
+        self._fit(X, y, _FitWeights[Self._Adapter].direct(None))
         return self
 
     def fit[
@@ -1199,7 +1277,7 @@ struct CalibratedNumericClassifierCV[
         *, ref[sample_weight_origin] sample_weight: Self.SampleWeight,
     ) raises -> ref[self] Self:
         var weight: Optional[Self.SampleWeight] = sample_weight.contiguous()
-        self._fit(X, y, _FitWeights.direct(weight))
+        self._fit(X, y, _FitWeights[Self._Adapter].direct(weight))
         return self
 
     def fit[dtype: DType](
@@ -1251,7 +1329,7 @@ struct CalibratedNumericClassifierCV[
 
     def _fit(
         mut self, X: Self.Input, y: Self.Target,
-        fit_weights: _FitWeights,
+        fit_weights: _FitWeights[Self._Adapter],
     ) raises:
         comptime if Self._Adapter._domain.supported:
             var labels = Self._Adapter._list_as_array(
@@ -1267,7 +1345,7 @@ struct CalibratedNumericClassifierCV[
 
     def _fit_labels(
         mut self, X: Self.Input, y: Self._LabelArray,
-        fit_weights: _FitWeights,
+        fit_weights: _FitWeights[Self._Adapter],
     ) raises:
         if y.ndim != 1 or y.size == 0:
             raise Error("ValueError: expected nonempty one-dimensional numeric labels")
@@ -1303,7 +1381,7 @@ struct CalibratedNumericClassifierCV[
     ) raises -> ref[self] Self:
         if sample_weight:
             sample_weight = sample_weight.value().contiguous()
-        self._fit(_widen_features(X), y, _FitWeights.direct(sample_weight))
+        self._fit(_widen_features(X), y, _FitWeights[Self._Adapter].direct(sample_weight))
         return self
 
     def feature_names_in_(self) -> Optional[List[String]]:

@@ -17,7 +17,7 @@ def main() raises:
         y[Item(row)] = label
     var estimator = GaussianNB()
     _ = estimator.set_fit_request(sample_weight="training").set_partial_fit_request(
-        sample_weight=True,
+        classes="class_set", sample_weight=True,
     ).set_score_request(sample_weight=False)
     var calibrated = CalibratedClassifierCV(adapt_classifier(estimator^), cv=2)
     _ = calibrated.fit(X, y)
@@ -30,4 +30,5 @@ def main() raises:
         ref estimator = child.estimator.estimator()
         assert_equal(estimator.get_metadata_routing().fit.requested_name().value(), "training")
         assert_true(estimator.get_partial_fit_request().value()[Bool])
+        assert_equal(estimator.get_partial_fit_classes_request().requested_name().value(), "class_set")
     print("PASS: GaussianNB requests survive calibration cloning and nested archives")

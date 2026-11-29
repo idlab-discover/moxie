@@ -1,4 +1,4 @@
-"""Typed metadata requests for sample-weight consumers."""
+"""Typed metadata requests for estimator methods."""
 
 from std.utils import Variant
 
@@ -6,14 +6,14 @@ from moxie.base import BaseEstimator
 
 
 comptime _UNCHANGED = "$UNCHANGED$"
-comptime _WEIGHT = "sample_weight"
-comptime SampleWeightRequestValue = Variant[Bool, String, NoneType]
+comptime MetadataRequestValue = Variant[Bool, String, NoneType]
+comptime SampleWeightRequestValue = MetadataRequestValue
 
 
-struct SampleWeightUpdate(Copyable, Movable):
+struct MetadataRequestUpdate(Copyable, Movable):
     """Setter input. The default retains the previous request."""
 
-    var _value: SampleWeightRequestValue
+    var _value: MetadataRequestValue
 
     def __init__(out self):
         self._value = String(_UNCHANGED)
@@ -31,24 +31,24 @@ struct SampleWeightUpdate(Copyable, Movable):
         self._value = NoneType()
 
 
-struct SampleWeightRequest(Copyable, Movable):
-    """A method's validated request for sample weights."""
+struct MetadataRequest[key: String](Copyable, Movable):
+    """A method's validated request for one named argument."""
 
-    var _value: SampleWeightRequestValue
+    var _value: MetadataRequestValue
 
     def __init__(out self):
         self._value = NoneType()
 
-    def value(self) -> SampleWeightRequestValue:
+    def value(self) -> MetadataRequestValue:
         """Return the stored request as an independent value."""
         return self._value.copy()
 
-    def set(mut self, request: SampleWeightUpdate) raises:
+    def set(mut self, request: MetadataRequestUpdate) raises:
         if request._value.isa[String]():
             ref name = request._value[String]
             if name == _UNCHANGED:
                 return
-            if name == _WEIGHT:
+            if name == Self.key:
                 self._value = True
                 return
             if name.byte_length() == 0:
@@ -65,23 +65,29 @@ struct SampleWeightRequest(Copyable, Movable):
         self._value = request._value.copy()
 
     def requested_name(self) -> Optional[String]:
-        """Return the name a parent should use when the request consumes weights."""
+        """Return the name a parent should use when the request consumes the argument."""
         if self._value.isa[String]():
             return self._value[String].copy()
         elif self._value.isa[Bool]() and self._value[Bool]:
-            return String(_WEIGHT)
+            return Self.key
         return None
 
     def route[T: Copyable & Deinitable](
         self, metadata: Dict[String, T]
     ) raises -> Optional[T]:
-        """Resolve one method's weights from a parent's validated metadata."""
-        if self._value.isa[NoneType]() and _WEIGHT in metadata:
-            raise Error("UnsetMetadataPassedError: sample_weight was not requested")
+        """Resolve the argument from a parent's validated metadata."""
+        if self._value.isa[NoneType]() and Self.key in metadata:
+            raise Error("UnsetMetadataPassedError: " + Self.key + " was not requested")
         var name = self.requested_name()
         if name and name.value() in metadata:
             return metadata[name.value()].copy()
         return None
+
+
+comptime SampleWeightUpdate = MetadataRequestUpdate
+comptime ClassesUpdate = MetadataRequestUpdate
+comptime SampleWeightRequest = MetadataRequest["sample_weight"]
+comptime ClassesRequest = MetadataRequest["classes"]
 
 
 @fieldwise_init
@@ -113,4 +119,12 @@ trait PartialFitMetadataRequestProvider(BaseEstimator):
 
     def get_partial_fit_request(self) -> SampleWeightRequest:
         """Return an independently owned snapshot of the partial-fit request."""
+        ...
+
+
+trait PartialFitClassesRequestProvider(BaseEstimator):
+    """Expose the incremental classes request to generic parents."""
+
+    def get_partial_fit_classes_request(self) -> ClassesRequest:
+        """Return an independently owned snapshot of the classes request."""
         ...

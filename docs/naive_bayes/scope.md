@@ -10,7 +10,7 @@ Sparse input remains deferred. Gaussian and categorical validation is dense in
 the reference; multinomial, complement and Bernoulli sparse counting paths are
 not implemented. No sparse input is silently densified. Python reflection,
 pandas output and Python bindings are outside this integration. Estimators
-expose [sample-weight requests](family.md#sample-weight-requests) for typed parents.
+expose [classes and sample-weight requests](family.md#sample-weight-requests) for typed parents.
 [GaussianNB](gaussian/api.md#persistence),
 [MultinomialNB and ComplementNB](counts/scope.md#native-model-files),
 [BernoulliNB](bernoulli/scope.md#native-model-files), and

@@ -4,7 +4,10 @@ from moxie.compose._table import ColumnTable
 from moxie.warnings import FitWarning
 from numojo import NDArray, Shape, Item
 from moxie._dense import sum_axis2d
-from moxie.metadata_routing import FitScoreMetadataRequest, SampleWeightRequest, SampleWeightUpdate
+from moxie.metadata_routing import (
+    ClassesRequest, ClassesUpdate, FitScoreMetadataRequest,
+    SampleWeightRequest, SampleWeightUpdate,
+)
 from moxie._naive_bayes_common import (
     NaiveBayesMetadataRequestProvider, _NaiveBayesMetadata, _check_feature_names,
 )
@@ -212,9 +215,10 @@ struct BernoulliNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float64]
     def set_partial_fit_request[origin: MutOrigin](
         ref[origin] self,
         *,
+        classes: ClassesUpdate = ClassesUpdate(),
         sample_weight: SampleWeightUpdate = SampleWeightUpdate(),
     ) raises -> ref[self] Self:
-        self._metadata.partial_fit.set(sample_weight)
+        self._metadata.set_partial_fit(classes, sample_weight)
         return self
 
     def set_score_request[origin: MutOrigin](
@@ -230,6 +234,9 @@ struct BernoulliNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float64]
 
     def get_partial_fit_request(self) -> SampleWeightRequest:
         return self._metadata.partial_fit.copy()
+
+    def get_partial_fit_classes_request(self) -> ClassesRequest:
+        return self._metadata.classes.copy()
 
     def __sklearn_clone__(self) raises -> Self:
         var cloned = Self(

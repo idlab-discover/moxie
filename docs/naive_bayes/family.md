@@ -332,13 +332,14 @@ and a clone starts unfitted. When only one side carries names, validation uses
 column positions and emits no Python warning. Tables with individually added
 columns raise at the native numeric-matrix boundary.
 
-Named fitted models use native state version 3 with sample-weight requests
-followed by the ordered feature names. Unnamed models use version 1 with
-unset requests or version 2 with configured requests. Models fitted with
-negative weights use version 4, which stores the requests and optional
-feature names and allows signed or nonfinite learned statistics. Ordinary fit
-starts a new weight history. The schemas validate name count and uniqueness on
-save and load.
+With the classes request unset, named fitted models use native state version 3
+with sample-weight requests followed by the ordered feature names. Unnamed
+models use version 1 with unset weight requests or version 2 with configured
+weight requests. A history of negative weights selects version 4, which stores
+weight requests and optional feature names and allows signed or nonfinite
+learned statistics. A configured classes request selects version 5. Ordinary
+fit starts a new weight history. The schemas validate name count and uniqueness
+on save and load.
 
 After assembling the current dependencies, build the discrete named-input
 contract and use the pinned scikit-learn Python environment with pandas:
@@ -358,37 +359,38 @@ focused commands.
 ## Sample-weight requests
 
 Each classifier provides fluent `set_fit_request`, `set_partial_fit_request`,
-and `set_score_request` methods. Their optional `sample_weight` keyword uses
-the [shared request states](../interfaces.md#sample-weight-requests). The
-requests start unset (`None`). Use `True` to request the standard key,
-`False` to decline it, or a string to request an alias. Omitting the keyword
-keeps the current request. Explicit weights on direct calls remain valid in
-every request state.
+and `set_score_request` methods. The optional `sample_weight` keyword and
+the incremental `classes` keyword use the
+[shared request states](../interfaces.md#sample-weight-requests). Requests
+start unset (`None`). Use `True` to request the standard key, `False` to decline
+it, or a string to request an alias. Omitting a keyword keeps its current
+request. Direct calls accept explicit classes and weights in every request
+state.
 
 ```mojo
 var model = GaussianNB()
 _ = model.set_fit_request(sample_weight="training_weight").set_partial_fit_request(
-    sample_weight=True,
+    classes="class_set", sample_weight=True,
 ).set_score_request(sample_weight=False)
 var fit_and_score = model.get_metadata_routing()
-var incremental = model.get_partial_fit_request()
+var update_weights = model.get_partial_fit_request()
+var update_classes = model.get_partial_fit_classes_request()
 ```
 
 The accessors return independently owned snapshots, including before fit.
-Generic callers use `FitScoreMetadataRequestProvider` and
-`PartialFitMetadataRequestProvider` from `moxie.metadata_routing`.
-`NaiveBayesMetadataRequestProvider` from `moxie.naive_bayes` combines those traits.
-MultinomialNB and GaussianNB implement `WeightedIncrementalClassifier` with
-`List[Float64]` weights. A parent owns incoming key validation and uses
-`request.route(metadata)` to resolve weights.
-Native calls pass the `classes` argument to `partial_fit` explicitly.
-Compositions need their own metadata forwarding support.
+`NaiveBayesMetadataRequestProvider` combines the shared fit/score weight,
+incremental weight, and incremental classes provider traits. A parent owns
+incoming key validation and resolves each request with `request.route(metadata)`.
+The dictionaries carry the model's class and weight types. MultinomialNB and
+GaussianNB also implement `WeightedIncrementalClassifier` with `List[Float64]`
+weights for generic forwarding.
 
 Fit, incremental updates, fitted copies and unfitted clones retain the
-request settings. Unnamed native archives with configured requests use state
-version 2 and append fit, score and incremental requests to the existing manifest.
-The schema reads version 1 with unset requests and continues writing the
-original version 1 bytes for unnamed models when all requests are unset.
+request settings. Native archives with a configured classes request use state
+version 5. This version stores the classes request alongside the weight
+requests and can also carry feature names and signed-weight state. Earlier
+versions load with the classes request unset and still write the same bytes
+when that request is unset.
 
 After assembling the current dependencies, build the focused request contract
 and run the comparison in the pinned reference environment.
@@ -399,8 +401,8 @@ mojo build -O1 --fp-mode=contract=off -I builds/deps \
 python tests/naive_bayes/check_metadata_requests.py builds/nb-metadata-requests
 ```
 
-The comparison checks routed fit and update counts and scores with routed and
-explicit weights for all five classifiers.
+The comparison checks first and subsequent updates with routed classes and
+weights, fit counts, and scores for all five classifiers.
 
 ## Supported scope and numerical behavior
 

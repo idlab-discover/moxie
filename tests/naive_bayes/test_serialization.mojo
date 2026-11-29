@@ -107,7 +107,7 @@ def malformed_state() raises:
         _ = GaussianNBSchema[NumericDomain[DType.int64]].decode(archive)
 
     var bad = archive.copy()
-    bad.schema_version = 5
+    bad.schema_version = 6
     with assert_raises(contains="unsupported estimator"):
         _ = Schema.decode(bad)
     bad = archive.copy()
@@ -387,7 +387,7 @@ def bernoulli_raw_state_and_validation() raises:
     with assert_raises(contains="unsupported estimator"):
         _ = MultinomialNBSchema[].decode(archive)
     var bad = archive.copy()
-    bad.schema_version = 5
+    bad.schema_version = 6
     with assert_raises(contains="unsupported estimator"):
         _ = Schema.decode(bad)
     bad = archive.copy()
@@ -463,7 +463,7 @@ def categorical_archive_validation() raises:
     with assert_raises(contains="label domain mismatch"):
         _ = CategoricalNBSchema[NumericDomain[DType.int64]].decode(archive)
     var bad = archive.copy()
-    bad.schema_version = 5
+    bad.schema_version = 6
     with assert_raises(contains="unsupported estimator"):
         _ = Schema.decode(bad)
     bad = archive.copy()
@@ -599,6 +599,12 @@ def signed_weight_round_trips() raises:
     malformed.payloads[0].shape = [1, 2]
     with assert_raises(contains="invalid shape for class_count_"):
         _ = Gaussian.decode(malformed)
+    _ = gaussian.set_partial_fit_request(classes=True)
+    assert_equal(Gaussian.encode(gaussian).schema_version, 5)
+    gaussian = restore_exact[Gaussian](gaussian)
+    assert_equal(gaussian.feature_names_in_.value(), names)
+    assert_true(gaussian.get_partial_fit_classes_request().value()[Bool])
+    assert_equal(gaussian.class_count_.tolist(), initial)
     _ = gaussian.partial_fit(table, y)
     assert_equal(gaussian.class_count_.tolist(), updated)
     _ = restore_exact[Gaussian](gaussian)

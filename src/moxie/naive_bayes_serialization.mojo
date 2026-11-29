@@ -11,7 +11,7 @@ from moxie.naive_bayes import (
     BernoulliNB, CategoricalNB, ComplementNB, GaussianNB, IntListDomain, MultinomialNB,
     NumericDomain, StringDomain,
 )
-from moxie.metadata_routing import SampleWeightRequest
+from moxie.metadata_routing import MetadataRequest
 from moxie.serialization import ArrayPayload, BinaryReader, BinaryWriter, ModelArchive, ModelSchema, dtype_code
 from moxie.warnings import FitWarning
 
@@ -19,9 +19,12 @@ from moxie.warnings import FitWarning
 comptime _WEIGHT_REQUEST_VERSION = 2
 comptime _FEATURE_NAMES_VERSION = 3
 comptime _SIGNED_WEIGHTS_VERSION = 4
+comptime _CLASSES_REQUEST_VERSION = 5
 
 
-def _write_request(mut writer: BinaryWriter, request: SampleWeightRequest):
+def _write_request[name: String](
+    mut writer: BinaryWriter, request: MetadataRequest[name],
+):
     var value = request.value()
     if value.isa[Bool]():
         writer.uint(UInt64(2 if value[Bool] else 1))
@@ -32,18 +35,21 @@ def _write_request(mut writer: BinaryWriter, request: SampleWeightRequest):
         writer.uint(0)
 
 
-def _read_request(mut reader: BinaryReader[_]) raises -> SampleWeightRequest:
-    var request = SampleWeightRequest()
+def _read_request[name: String](
+    mut reader: BinaryReader[_],
+) raises -> MetadataRequest[name]:
+    var request = MetadataRequest[name]()
+    comptime argument = "sample-weight" if name == "sample_weight" else name
     var tag = reader.uint()
     if tag == 3:
         var alias_name = reader.string(reader.remaining())
         request.set(alias_name)
         if not request.value().isa[String]():
-            raise Error("ModelSchemaError: invalid sample-weight alias")
+            raise Error("ModelSchemaError: invalid " + argument + " alias")
     elif tag == 1 or tag == 2:
         request.set(tag == 2)
     elif tag != 0:
-        raise Error("ModelSchemaError: invalid sample-weight request tag")
+        raise Error("ModelSchemaError: invalid " + argument + " request tag")
     return request^
 
 
@@ -55,22 +61,41 @@ def _has_metadata(metadata: _NaiveBayesMetadata) -> Bool:
     )
 
 
+def _write_classes_request_header(
+    mut writer: BinaryWriter, mut archive: ModelArchive, metadata: _NaiveBayesMetadata,
+    signed_weights: Bool,
+):
+    if not metadata.classes.value().isa[NoneType]():
+        archive.schema_version = _CLASSES_REQUEST_VERSION
+        writer.boolean(signed_weights)
+
+
+def _read_signed_weights(mut reader: BinaryReader[_], version: Int) raises -> Bool:
+    if version == _CLASSES_REQUEST_VERSION:
+        return reader.boolean()
+    return version == _SIGNED_WEIGHTS_VERSION
+
+
 def _write_metadata(
     mut writer: BinaryWriter, mut archive: ModelArchive, metadata: _NaiveBayesMetadata,
     feature_names: Optional[List[String]], features: Int, signed_weights: Bool,
 ) raises:
     var named = Bool(feature_names)
-    if signed_weights:
-        archive.schema_version = _SIGNED_WEIGHTS_VERSION
-    elif named:
-        archive.schema_version = _FEATURE_NAMES_VERSION
-    elif _has_metadata(metadata):
-        archive.schema_version = _WEIGHT_REQUEST_VERSION
+    var has_classes_request = archive.schema_version == _CLASSES_REQUEST_VERSION
+    if not has_classes_request:
+        if signed_weights:
+            archive.schema_version = _SIGNED_WEIGHTS_VERSION
+        elif named:
+            archive.schema_version = _FEATURE_NAMES_VERSION
+        elif _has_metadata(metadata):
+            archive.schema_version = _WEIGHT_REQUEST_VERSION
     if archive.schema_version >= _WEIGHT_REQUEST_VERSION:
         _write_request(writer, metadata.fit_score.fit)
         _write_request(writer, metadata.fit_score.score)
         _write_request(writer, metadata.partial_fit)
-    if signed_weights:
+    if has_classes_request:
+        _write_request(writer, metadata.classes)
+    if signed_weights or has_classes_request:
         writer.boolean(named)
     if feature_names:
         ref names = feature_names.value()
@@ -83,17 +108,21 @@ def _read_metadata(
     mut reader: BinaryReader[_], archive: ModelArchive,
 ) raises -> _NaiveBayesMetadata:
     var metadata = _NaiveBayesMetadata()
-    if archive.schema_version in (_WEIGHT_REQUEST_VERSION, _FEATURE_NAMES_VERSION, _SIGNED_WEIGHTS_VERSION):
-        metadata.fit_score.fit = _read_request(reader)
-        metadata.fit_score.score = _read_request(reader)
-        metadata.partial_fit = _read_request(reader)
+    if archive.schema_version >= _WEIGHT_REQUEST_VERSION:
+        metadata.fit_score.fit = _read_request["sample_weight"](reader)
+        metadata.fit_score.score = _read_request["sample_weight"](reader)
+        metadata.partial_fit = _read_request["sample_weight"](reader)
         if archive.schema_version == _WEIGHT_REQUEST_VERSION and not _has_metadata(metadata):
             raise Error("ModelSchemaError: missing configured sample-weight request")
+    if archive.schema_version == _CLASSES_REQUEST_VERSION:
+        metadata.classes = _read_request["classes"](reader)
+        if metadata.classes.value().isa[NoneType]():
+            raise Error("ModelSchemaError: missing configured classes request")
     return metadata^
 
 
 def _archive_has_feature_names(mut reader: BinaryReader[_], version: Int) raises -> Bool:
-    if version == _SIGNED_WEIGHTS_VERSION:
+    if version in (_SIGNED_WEIGHTS_VERSION, _CLASSES_REQUEST_VERSION):
         return reader.boolean()
     return version == _FEATURE_NAMES_VERSION
 
@@ -243,6 +272,7 @@ struct GaussianNBSchema[
     def encode(model: Self.Model) raises -> ModelArchive:
         var archive = ModelArchive(Self.TypeId, Self.StateVersion)
         var writer = BinaryWriter()
+        _write_classes_request_header(writer, archive, model._metadata, model._signed_weights)
         writer.uint(UInt64(dtype_code[Self.dtype]()))
         writer.uint(_domain_tag[Self.D]())
         writer.scalar(model.var_smoothing)
@@ -284,11 +314,12 @@ struct GaussianNBSchema[
     @staticmethod
     def decode(archive: ModelArchive) raises -> Self.Model:
         var version = Self.StateVersion
-        if archive.schema_version in (_WEIGHT_REQUEST_VERSION, _FEATURE_NAMES_VERSION, _SIGNED_WEIGHTS_VERSION):
+        if _WEIGHT_REQUEST_VERSION <= archive.schema_version <= _CLASSES_REQUEST_VERSION:
             version = archive.schema_version
         archive.expect(Self.TypeId, version)
         archive.validate()
         var reader = BinaryReader(Span(archive.manifest))
+        var signed_weights = _read_signed_weights(reader, version)
         if reader.uint() != UInt64(dtype_code[Self.dtype]()):
             raise Error("ModelSchemaError: GaussianNB dtype mismatch")
         if reader.uint() != _domain_tag[Self.D]():
@@ -302,7 +333,7 @@ struct GaussianNBSchema[
             model.priors = priors^
 
         var fitted = reader.boolean()
-        model._signed_weights = version == _SIGNED_WEIGHTS_VERSION
+        model._signed_weights = signed_weights
         if model._signed_weights and not fitted:
             raise Error("ModelSchemaError: unfitted Naive Bayes model has signed weight state")
         if len(archive.payloads) != (4 if fitted else 0):
@@ -501,6 +532,7 @@ struct MultinomialNBSchema[
     def encode(model: Self.Model) raises -> ModelArchive:
         var archive = ModelArchive(Self.TypeId, Self.StateVersion)
         var writer = BinaryWriter()
+        _write_classes_request_header(writer, archive, model._metadata, model._signed_weights)
         writer.uint(_count_input_dtype_tag[Self.dtype]())
         writer.uint(_domain_tag[Self.D]())
         _write_count_config(writer, archive, model.alpha, model.force_alpha,
@@ -539,11 +571,12 @@ struct MultinomialNBSchema[
     @staticmethod
     def decode(archive: ModelArchive) raises -> Self.Model:
         var version = Self.StateVersion
-        if archive.schema_version in (_WEIGHT_REQUEST_VERSION, _FEATURE_NAMES_VERSION, _SIGNED_WEIGHTS_VERSION):
+        if _WEIGHT_REQUEST_VERSION <= archive.schema_version <= _CLASSES_REQUEST_VERSION:
             version = archive.schema_version
         archive.expect(Self.TypeId, version)
         archive.validate()
         var reader = BinaryReader(Span(archive.manifest))
+        var signed_weights = _read_signed_weights(reader, version)
         if reader.uint() != _count_input_dtype_tag[Self.dtype]():
             raise Error("ModelSchemaError: " + Self.Estimator + " dtype mismatch")
         if reader.uint() != _domain_tag[Self.D]():
@@ -553,7 +586,7 @@ struct MultinomialNBSchema[
         var model = Self.Model(alpha=config.alpha, force_alpha=config.force_alpha,
                                fit_prior=config.fit_prior, class_prior=config.class_prior.copy())
         var fitted = reader.boolean()
-        model._signed_weights = version == _SIGNED_WEIGHTS_VERSION
+        model._signed_weights = signed_weights
         if model._signed_weights and not fitted:
             raise Error("ModelSchemaError: unfitted Naive Bayes model has signed weight state")
         var expected_arrays = Int(has_alpha_values) + (4 if fitted else 0)
@@ -602,6 +635,7 @@ struct ComplementNBSchema[
     def encode(model: Self.Model) raises -> ModelArchive:
         var archive = ModelArchive(Self.TypeId, Self.StateVersion)
         var writer = BinaryWriter()
+        _write_classes_request_header(writer, archive, model._metadata, model._signed_weights)
         writer.uint(_count_input_dtype_tag[Self.dtype]())
         writer.uint(_domain_tag[Self.D]())
         _write_count_config(writer, archive, model.alpha, model.force_alpha,
@@ -644,11 +678,12 @@ struct ComplementNBSchema[
     @staticmethod
     def decode(archive: ModelArchive) raises -> Self.Model:
         var version = Self.StateVersion
-        if archive.schema_version in (_WEIGHT_REQUEST_VERSION, _FEATURE_NAMES_VERSION, _SIGNED_WEIGHTS_VERSION):
+        if _WEIGHT_REQUEST_VERSION <= archive.schema_version <= _CLASSES_REQUEST_VERSION:
             version = archive.schema_version
         archive.expect(Self.TypeId, version)
         archive.validate()
         var reader = BinaryReader(Span(archive.manifest))
+        var signed_weights = _read_signed_weights(reader, version)
         if reader.uint() != _count_input_dtype_tag[Self.dtype]():
             raise Error("ModelSchemaError: " + Self.Estimator + " dtype mismatch")
         if reader.uint() != _domain_tag[Self.D]():
@@ -659,7 +694,7 @@ struct ComplementNBSchema[
                                fit_prior=config.fit_prior, class_prior=config.class_prior.copy())
         model.norm = reader.boolean()
         var fitted = reader.boolean()
-        model._signed_weights = version == _SIGNED_WEIGHTS_VERSION
+        model._signed_weights = signed_weights
         if model._signed_weights and not fitted:
             raise Error("ModelSchemaError: unfitted Naive Bayes model has signed weight state")
         var expected_arrays = Int(has_alpha_values) + (5 if fitted else 0)
@@ -710,6 +745,7 @@ struct BernoulliNBSchema[
     def encode(model: Self.Model) raises -> ModelArchive:
         var archive = ModelArchive(Self.TypeId, Self.StateVersion)
         var writer = BinaryWriter()
+        _write_classes_request_header(writer, archive, model._metadata, model._signed_weights)
         writer.uint(_count_input_dtype_tag[Self.dtype]())
         writer.uint(_domain_tag[Self.D]())
         _write_count_config(writer, archive, model.alpha, model.force_alpha,
@@ -752,11 +788,12 @@ struct BernoulliNBSchema[
     @staticmethod
     def decode(archive: ModelArchive) raises -> Self.Model:
         var version = Self.StateVersion
-        if archive.schema_version in (_WEIGHT_REQUEST_VERSION, _FEATURE_NAMES_VERSION, _SIGNED_WEIGHTS_VERSION):
+        if _WEIGHT_REQUEST_VERSION <= archive.schema_version <= _CLASSES_REQUEST_VERSION:
             version = archive.schema_version
         archive.expect(Self.TypeId, version)
         archive.validate()
         var reader = BinaryReader(Span(archive.manifest))
+        var signed_weights = _read_signed_weights(reader, version)
         if reader.uint() != _count_input_dtype_tag[Self.dtype]():
             raise Error("ModelSchemaError: " + Self.Estimator + " dtype mismatch")
         if reader.uint() != _domain_tag[Self.D]():
@@ -770,7 +807,7 @@ struct BernoulliNBSchema[
                                fit_prior=config.fit_prior, class_prior=config.class_prior.copy(),
                                binarize=binarize)
         var fitted = reader.boolean()
-        model._signed_weights = version == _SIGNED_WEIGHTS_VERSION
+        model._signed_weights = signed_weights
         if model._signed_weights and not fitted:
             raise Error("ModelSchemaError: unfitted Naive Bayes model has signed weight state")
         var expected_arrays = Int(has_alpha_values) + (4 if fitted else 0)
@@ -833,6 +870,7 @@ struct CategoricalNBSchema[
     def encode(model: Self.Model) raises -> ModelArchive:
         var archive = ModelArchive(Self.TypeId, Self.StateVersion)
         var writer = BinaryWriter()
+        _write_classes_request_header(writer, archive, model._metadata, model._signed_weights)
         writer.uint(_count_input_dtype_tag[Self.dtype]())
         writer.uint(_domain_tag[Self.D]())
         _write_discrete_config(
@@ -903,11 +941,12 @@ struct CategoricalNBSchema[
     @staticmethod
     def decode(archive: ModelArchive) raises -> Self.Model:
         var version = Self.StateVersion
-        if archive.schema_version in (_WEIGHT_REQUEST_VERSION, _FEATURE_NAMES_VERSION, _SIGNED_WEIGHTS_VERSION):
+        if _WEIGHT_REQUEST_VERSION <= archive.schema_version <= _CLASSES_REQUEST_VERSION:
             version = archive.schema_version
         archive.expect(Self.TypeId, version)
         archive.validate()
         var reader = BinaryReader(Span(archive.manifest))
+        var signed_weights = _read_signed_weights(reader, version)
         if reader.uint() != _count_input_dtype_tag[Self.dtype]():
             raise Error("ModelSchemaError: CategoricalNB dtype mismatch")
         if reader.uint() != _domain_tag[Self.D]():
@@ -929,7 +968,7 @@ struct CategoricalNBSchema[
             min_categories_values=min_categories_values^,
         )
         var fitted = reader.boolean()
-        model._signed_weights = version == _SIGNED_WEIGHTS_VERSION
+        model._signed_weights = signed_weights
         if model._signed_weights and not fitted:
             raise Error("ModelSchemaError: unfitted Naive Bayes model has signed weight state")
         if fitted:

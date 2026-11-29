@@ -543,13 +543,32 @@ def posterior_weight_counts[dtype: DType]() raises:
             _ = Schema.decode(loads(dumps(archive)))
 
         model = load_model[Schema](path)
-        _ = model.set_params(mean_precision_prior=1_000_000_001.0, max_iter=0)
+        _ = model.set_params(
+            mean_precision_prior=1_000_000_001.0, weight_concentration_prior=2.0,
+            max_iter=0,
+        )
         _ = model.fit(x)
-        var restored = Schema.decode(loads(dumps(Schema.encode(model))))
+        save_model[Schema](model, path)
+        var warm_archive = dumps(Schema.encode(model))
+        var restored = load_model[Schema](path)
         assert_equal(restored.n_iter_, 0)
         same_array(restored.mean_precision_, model.mean_precision_)
         same_array(restored.weight_concentration_[0], model.weight_concentration_[0])
 
+        # The current priors differ from the priors that produced the arrays.
+        # Changing one component still makes the differences disagree.
+        mean_precision[1] = model.mean_precision_.unsafe_get(1) + 1
+        mean_precision[0] = model.mean_precision_.unsafe_get(0)
+        model.mean_precision_.unsafe_set(1, mean_precision[1])
+        with assert_raises(contains="weight and Gaussian posterior counts disagree"):
+            save_model[Schema](model, path)
+        assert_equal(dumps(Schema.encode(load_model[Schema](path))), warm_archive)
+        archive = loads(warm_archive)
+        replace_array[dtype](archive, "mean_precision_", [3], mean_precision)
+        with assert_raises(contains="weight and Gaussian posterior counts disagree"):
+            _ = Schema.decode(loads(dumps(archive)))
+
+        model = restored^
         _ = model.set_params(max_iter=1)
         _ = model.fit(x)
         comptime if dtype == DType.float32:

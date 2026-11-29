@@ -82,7 +82,11 @@ The comparison allows four storage-dtype epsilons scaled by the largest prior
 or posterior being compared, with an additional Float64 summation allowance
 for tied degrees of freedom.
 A zero-iteration warm start can retain posterior arrays from an earlier
-fit with different priors.
+fit with different priors. For a zero-iteration fit, archives compare the
+difference from the first component in both the mean precision and first weight
+concentration arrays. These differences cancel the prior in each array and
+must agree within four storage-dtype epsilons scaled by the largest of the
+four stored values.
 Fitted full and tied covariance priors must be positive semidefinite within a
 rounding tolerance.
 The check scales the lower triangle by its largest absolute entry and adds

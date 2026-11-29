@@ -418,14 +418,24 @@ def _check_gaussian_posterior_counts[dtype: DType](model: BayesianGaussianMixtur
 
 def _check_weight_posterior_counts[dtype: DType](model: BayesianGaussianMixture[dtype]) raises:
     # The fitted layout is encoded by the concentration arrays.
-    var prior = 1.0 if len(model.weight_concentration_) == 2 else model.weight_concentration_prior_
-    var tolerance = 4 * dtype_eps[dtype]()
     ref concentration = model.weight_concentration_[0]
-    for index in range(concentration.size):
+    var concentration_base = (
+        1.0 if len(model.weight_concentration_) == 2 else model.weight_concentration_prior_
+    )
+    var precision_base = model.mean_precision_prior_
+    var start = 0
+    if model.n_iter_ == 0:
+        # A warm start may have resolved new priors without updating either
+        # posterior. Subtracting the first component cancels the unknown priors.
+        concentration_base = Float64(_logical_value(concentration, 0))
+        precision_base = Float64(_logical_value(model.mean_precision_, 0))
+        start = 1
+    var tolerance = 4 * dtype_eps[dtype]()
+    for index in range(start, concentration.size):
         _check_posterior_count(
             Float64(_logical_value(model.mean_precision_, index)),
             Float64(_logical_value(concentration, index)),
-            model.mean_precision_prior_, prior, tolerance,
+            precision_base, concentration_base, tolerance,
             "ModelSchemaError: BayesianGaussianMixture weight and Gaussian posterior counts disagree",
         )
 
@@ -535,7 +545,7 @@ def _check_bayesian_state[dtype: DType](model: BayesianGaussianMixture[dtype]) r
     )
     if model.n_iter_ > 0:
         _check_gaussian_posterior_counts(model)
-        _check_weight_posterior_counts(model)
+    _check_weight_posterior_counts(model)
 
     if model.n_iter_ != len(model.lower_bounds_):
         raise Error("ModelSchemaError: BayesianGaussianMixture history length differs from n_iter_")

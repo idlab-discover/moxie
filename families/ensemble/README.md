@@ -12,7 +12,8 @@ and dense CART gradient boosting for
 [classification](docs/gradient-boosting-classifier.md) and
 [regression](docs/gradient-boosting-regressor.md), plus dense
 [VotingClassifier](docs/voting-classifier.md) and
-[VotingRegressor](docs/voting-regressor.md), and
+[VotingRegressor](docs/voting-regressor.md),
+[StackingClassifier](docs/stacking-classifier.md), and
 [StackingRegressor](docs/stacking-regressor.md).
 Other estimator declarations raise explicitly.
 See [forests](docs/forests.md), [scope](docs/scope.md), and

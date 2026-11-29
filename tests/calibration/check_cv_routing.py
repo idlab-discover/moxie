@@ -54,7 +54,7 @@ scoring_weights = 1.0 + (rows * 7) % 13
 lines = subprocess.check_output([sys.argv[1]], text=True).splitlines()
 
 
-def check_search(offset, name, model, y, params, *, curve=False):
+def check_search(offset, name, model, X, y, params, *, curve=False):
     methods = ["sigmoid", "isotonic"]
     grid = search.GridSearchCV(
         model, {"method": methods, "cv": [2, 3]},
@@ -120,7 +120,7 @@ with config_context(enable_metadata_routing=True):
     np.testing.assert_allclose(native_scores, expected_scores, atol=2e-15, rtol=0)
     error = np.max(np.abs(native_scores - expected_scores))
     print(f"PASS routed fit and score: {len(expected_scores)} outer fold scores, max error {error:.3g}")
-    offset = check_search(offset, "Float64", model, y, scoring_params, curve=True)
+    offset = check_search(offset, "Float64", model, X, y, scoring_params, curve=True)
 
 assert np.any(native[:, 0] != native[:, 1]), "routing must change at least one prediction"
 
@@ -145,7 +145,7 @@ with config_context(enable_metadata_routing=True):
     np.testing.assert_allclose(native_string_scores, expected, atol=2e-15, rtol=0)
     error = np.max(np.abs(native_string_scores - expected))
     print(f"PASS routed string fit and score: {len(expected)} scores, max error {error:.3g}")
-    offset = check_search(offset, "string", model, string_y, scoring_params)
+    offset = check_search(offset, "string", model, X, string_y, scoring_params)
 
 integer_y = (1 << 54) + labels
 with config_context(enable_metadata_routing=True):
@@ -175,5 +175,49 @@ with config_context(enable_metadata_routing=True):
         error = np.max(np.abs(scores - expected))
         print(f"PASS routed {name}: {predicted.size} predictions, {len(scores)} scores, max score error {error:.3g}")
         if name == "Int64 array":
-            offset = check_search(offset, name, model, numeric_y, scoring_params)
+            offset = check_search(offset, name, model, X, numeric_y, scoring_params)
+float_X = X.astype(np.float32)
+with config_context(enable_metadata_routing=True):
+    for name, target, dtype, splits, search_enabled in (
+        ("Float64 labels", y.astype(np.float64), np.float64, (
+            {"params": params},
+            {},
+            {"params": params, "cv": split.KFold(3, shuffle=True, random_state=17)},
+        ), True),
+        ("string labels", string_y, str, (
+            {"params": params},
+            {"params": params, "cv": split.StratifiedKFold(3, shuffle=True, random_state=17)},
+        ), True),
+        ("Int64 array labels", integer_y, np.int64, (
+            {"params": params},
+            {"params": params, "cv": split.StratifiedKFold(3, shuffle=True, random_state=17)},
+        ), True),
+        ("Int List labels", integer_y.tolist(), np.int64, (
+            {"params": params},
+            {"params": params, "cv": split.StratifiedKFold(3, shuffle=True, random_state=17)},
+        ), False),
+    ):
+        predictions = np.loadtxt(
+            StringIO("\n".join(lines[offset : offset + len(rows)])), dtype=dtype,
+        )
+        offset += len(rows)
+        for column, kwargs in enumerate(splits):
+            expected = selection.cross_val_predict(model, float_X, target, **kwargs)
+            np.testing.assert_array_equal(predictions[:, column], expected)
+        expected_scores = selection.cross_val_score(
+            model, float_X, target, params=scoring_params, error_score="raise",
+        )
+        observed_scores = np.asarray(lines[offset : offset + score_count], dtype=np.float64)
+        offset += score_count
+        np.testing.assert_allclose(observed_scores, expected_scores, atol=2e-15, rtol=0)
+        error = np.max(np.abs(observed_scores - expected_scores))
+        print(
+            f"PASS Float32 features with {name}: {predictions.size} predictions, "
+            f"{score_count} scores, max score error {error:.3g}"
+        )
+        if search_enabled:
+            offset = check_search(
+                offset, f"Float32 features, {name}", model, float_X, target,
+                scoring_params, curve=dtype is np.float64,
+            )
 assert offset == len(lines)

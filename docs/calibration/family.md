@@ -612,8 +612,8 @@ weighted score using the standard key.
 
 ### Model-selection metadata
 
-Use `CalibratedCVAdapter` with the Float64-array `CalibratedClassifierCV`
-to route fit weights through `cross_val_predict`.
+Use `CalibratedCVAdapter` with `CalibratedClassifierCV` and Float64 array
+labels to route fit weights through `cross_val_predict`.
 
 ```mojo
 from moxie.calibration import CalibratedCVAdapter
@@ -665,6 +665,14 @@ are a rank-one `NDArray` with the calibrator's label dtype, including when
 the model takes List targets. Int64 labels retain their full precision.
 The adapter defaults to five stratified folds. With an explicit stratified
 splitter, pass `split_target=adapter.split_target(numeric_y)`.
+
+For Float32 feature arrays, pass the array alongside the calibrator when
+constructing the adapter, for example `CalibratedCVAdapter(model, X)`. The
+second argument supplies the feature dtype. Model selection
+gathers rows in the original feature dtype. Each fit, prediction, or score
+widens its selected rows at the calibration boundary, as in a direct Float32
+calibration call. Labels and weights keep their existing types. The
+single-argument constructors select Float64 features.
 
 For `cross_val_score`, all three adapters accept a single typed `metadata`
 dictionary in place of scikit-learn's `params`. The adapter resolves the

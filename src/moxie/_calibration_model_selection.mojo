@@ -13,6 +13,7 @@ from ._calibration_cv import (
     CalibratedClassifierCV,
     CalibratedNumericClassifierCV,
     CalibratedStringClassifierCV,
+    _widen_features,
 )
 from ._calibration_estimator import CalibrationEstimator
 from .model_selection import (
@@ -61,9 +62,10 @@ def _configure[E: CalibrationEstimator](
 struct _CalibratedAccuracy[
     E: SupervisedScorer & FitScoreMetadataRequestProvider & Deinitable,
     Y: Movable & Deinitable,
+    feature_dtype: DType,
 ](TypedScorer, Copyable):
     comptime Estimator = Self.E
-    comptime Input = Array
+    comptime Input = NDArray[Self.feature_dtype]
     comptime Target = Self.Y
     comptime Metadata = _Weights
 
@@ -71,7 +73,7 @@ struct _CalibratedAccuracy[
         pass
 
     def score(
-        self, estimator: Self.Estimator, X: Array, y: Self.Target, metadata: Self.Metadata,
+        self, estimator: Self.Estimator, X: Self.Input, y: Self.Target, metadata: Self.Metadata,
     ) raises -> Float64:
         var requests = estimator.get_metadata_routing()
         var weight = requests.score.route(metadata)
@@ -79,10 +81,14 @@ struct _CalibratedAccuracy[
             raise Error("TypeError: unexpected cross-validation score metadata")
         comptime assert Self.Estimator.Input == Array and Self.Estimator.SampleWeight == Array
         comptime assert Self.Estimator.Target == Self.Y
-        return estimator.score(
-            rebind[Self.Estimator.Input](X), rebind[Self.Estimator.Target](y),
-            sample_weight=rebind[Optional[Self.Estimator.SampleWeight]](weight),
-        )
+        ref target = rebind[Self.Estimator.Target](y)
+        ref sample_weight = rebind[Optional[Self.Estimator.SampleWeight]](weight)
+        comptime if Self.feature_dtype == DType.float32:
+            var wide = _widen_features(rebind[NDArray[DType.float32]](X))
+            return estimator.score(rebind[Self.Estimator.Input](wide), target, sample_weight)
+        else:
+            comptime assert Self.feature_dtype == DType.float64
+            return estimator.score(rebind[Self.Estimator.Input](X), target, sample_weight)
 
 
 def _select_weights(metadata: _Weights, rows: IndexArray) raises -> _Weights:
@@ -145,23 +151,32 @@ def _stratified_folds(n: Int, var labels: IndexArray) raises -> List[IndexSplit]
     return folds^
 
 
-struct CalibratedCVAdapter[E: CalibrationEstimator](
+struct CalibratedCVAdapter[E: CalibrationEstimator, feature_dtype: DType = DType.float64](
     RoutedScoringAdapter, RoutedPredictionAdapter, SearchAdapter,
 ):
-    """Route named fit and score weights for Float64 calibration."""
+    """Route named fit and score weights for Float64 labels."""
 
-    comptime Scorer = _CalibratedAccuracy[CalibratedClassifierCV[Self.E], Array]
+    comptime Input = NDArray[Self.feature_dtype]
+    comptime Scorer = _CalibratedAccuracy[
+        CalibratedClassifierCV[Self.E], Array, Self.feature_dtype,
+    ]
     comptime Value = CalibrationSearchValue
     comptime PredictionDType = DType.float64
     comptime FitMetadataValue = Array
     comptime ScoringMetadataValue = Array
 
     def __init__(out self):
-        pass
+        comptime assert Self.feature_dtype in (DType.float32, DType.float64), (
+            "Calibration CV requires Float32 or Float64 features"
+        )
 
     def __init__(out self, estimator: Self.Scorer.Estimator):
         """Infer the calibration adapter type from the estimator."""
-        pass
+        self = Self()
+
+    def __init__(out self, estimator: Self.Scorer.Estimator, X: NDArray[Self.feature_dtype]):
+        """Infer the adapter type and feature dtype without storing the array."""
+        self = Self()
 
     def configure(
         self, mut estimator: Self.Scorer.Estimator, params: Dict[String, Self.Value],
@@ -171,12 +186,12 @@ struct CalibratedCVAdapter[E: CalibrationEstimator](
             _configure(configuration, params)
             _ = estimator.set_params(configuration)
 
-    def n_samples(self, X: Array, y: Array) raises -> Int:
+    def n_samples(self, X: Self.Input, y: Array) raises -> Int:
         if X.ndim != 2 or y.ndim != 1 or X.shape[0] != y.size:
             raise Error("ValueError: expected a feature matrix and one label per row")
         return y.size
 
-    def input_rows(self, X: Array, rows: IndexArray, train: IndexArray) raises -> Array:
+    def input_rows(self, X: Self.Input, rows: IndexArray, train: IndexArray) raises -> Self.Input:
         return select_rows(X, rows)
 
     def target_rows(self, y: Array, rows: IndexArray) raises -> Array:
@@ -205,24 +220,33 @@ struct CalibratedCVAdapter[E: CalibrationEstimator](
         )
 
     def fit(
-        self, mut estimator: Self.Scorer.Estimator, X: Array, y: Array,
+        self, mut estimator: Self.Scorer.Estimator, X: Self.Input, y: Array,
         metadata: Self.Scorer.Metadata,
     ) raises:
         _check_requests(estimator.get_fit_weight_requests(), metadata)
-        estimator.fit_with_routed_weights(X, y, metadata)
+        comptime if Self.feature_dtype == DType.float32:
+            estimator.fit_with_routed_weights(
+                _widen_features(rebind[NDArray[DType.float32]](X)), y, metadata,
+            )
+        else:
+            estimator.fit_with_routed_weights(rebind[Array](X), y, metadata)
 
-    def predict(self, estimator: Self.Scorer.Estimator, X: Array) raises -> Array:
-        return estimator.predict(X)
+    def predict(self, estimator: Self.Scorer.Estimator, X: Self.Input) raises -> Array:
+        comptime if Self.feature_dtype == DType.float32:
+            return estimator.predict(rebind[NDArray[DType.float32]](X))
+        else:
+            return estimator.predict(rebind[Array](X))
 
     def default_scorer(self) -> Self.Scorer:
         return Self.Scorer()
 
-    def default_cv(self, X: Array, y: Array) raises -> List[IndexSplit]:
+    def default_cv(self, X: Self.Input, y: Array) raises -> List[IndexSplit]:
         return _stratified_folds(self.n_samples(X, y), SplitLabels(y).class_codes())
 
 
 struct CalibratedNumericCVAdapter[
     E: ClassifierClasses & Deinitable, label_dtype: DType = DType.int64,
+    feature_dtype: DType = DType.float64,
 ](RoutedScoringAdapter, RoutedPredictionAdapter, SearchAdapter):
     """Route CV weights for numeric array and list targets.
 
@@ -233,7 +257,8 @@ struct CalibratedNumericCVAdapter[
     comptime _BaseAdapter = Self._Model._Adapter
     comptime _Domain = Self._BaseAdapter._domain
     comptime Target = Self._Model.Target
-    comptime Scorer = _CalibratedAccuracy[Self._Model, Self.Target]
+    comptime Input = NDArray[Self.feature_dtype]
+    comptime Scorer = _CalibratedAccuracy[Self._Model, Self.Target, Self.feature_dtype]
     comptime Value = CalibrationSearchValue
     comptime PredictionDType = Self.label_dtype
     comptime FitMetadataValue = Array
@@ -241,11 +266,17 @@ struct CalibratedNumericCVAdapter[
     comptime _LabelArray = NDArray[Self.label_dtype]
 
     def __init__(out self):
-        pass
+        comptime assert Self.feature_dtype in (DType.float32, DType.float64), (
+            "Calibration CV requires Float32 or Float64 features"
+        )
 
     def __init__(out self, estimator: CalibratedNumericClassifierCV[Self.E, Self.label_dtype]):
         """Infer the classifier and label dtype from the calibrator."""
-        pass
+        self = Self()
+
+    def __init__(out self, estimator: Self.Scorer.Estimator, X: NDArray[Self.feature_dtype]):
+        """Infer the adapter type and feature dtype without storing the array."""
+        self = Self()
 
     def configure(
         self, mut estimator: Self._Model, params: Dict[String, Self.Value],
@@ -255,7 +286,7 @@ struct CalibratedNumericCVAdapter[
             _configure(configuration, params)
             _ = estimator.set_params(configuration)
 
-    def n_samples(self, X: Array, y: Self.Target) raises -> Int:
+    def n_samples(self, X: Self.Input, y: Self.Target) raises -> Int:
         var count = self._target_count(y)
         if X.ndim != 2 or X.shape[0] != count:
             raise Error("ValueError: expected a feature matrix and one label per row")
@@ -270,7 +301,7 @@ struct CalibratedNumericCVAdapter[
                 raise Error("ValueError: expected one-dimensional numeric labels")
             return labels.size
 
-    def input_rows(self, X: Array, rows: IndexArray, train: IndexArray) raises -> Array:
+    def input_rows(self, X: Self.Input, rows: IndexArray, train: IndexArray) raises -> Self.Input:
         return select_rows(X, rows)
 
     def target_rows(self, y: Self.Target, rows: IndexArray) raises -> Self.Target:
@@ -296,17 +327,26 @@ struct CalibratedNumericCVAdapter[
             estimator.get_fit_weight_requests(), estimator.get_metadata_routing().score, metadata,
         )
 
-    def fit(self, mut estimator: Self._Model, X: Array, y: Self.Target, metadata: _Weights) raises:
+    def fit(self, mut estimator: Self._Model, X: Self.Input, y: Self.Target, metadata: _Weights) raises:
         _check_requests(estimator.get_fit_weight_requests(), metadata)
-        estimator.fit_with_routed_weights(X, y, metadata)
+        comptime if Self.feature_dtype == DType.float32:
+            estimator.fit_with_routed_weights(
+                _widen_features(rebind[NDArray[DType.float32]](X)), y, metadata,
+            )
+        else:
+            estimator.fit_with_routed_weights(rebind[Array](X), y, metadata)
 
     def _list_array(self, labels: Self.Target) raises -> Self._LabelArray:
         return rebind_var[Self._LabelArray](
             Self._BaseAdapter._list_as_array(rebind[List[Self._Domain.Label]](labels))
         )
 
-    def predict(self, estimator: Self._Model, X: Array) raises -> Self._LabelArray:
-        var labels = estimator.predict(X)
+    def predict(self, estimator: Self._Model, X: Self.Input) raises -> Self._LabelArray:
+        var labels: Self.Target
+        comptime if Self.feature_dtype == DType.float32:
+            labels = estimator.predict(rebind[NDArray[DType.float32]](X))
+        else:
+            labels = estimator.predict(rebind[Array](X))
         comptime if Self._Domain.supported:
             return self._list_array(labels)
         else:
@@ -325,25 +365,36 @@ struct CalibratedNumericCVAdapter[
                 raise Error("ValueError: expected one-dimensional numeric labels")
             return encode_prediction_target(labels)
 
-    def default_cv(self, X: Array, y: Self.Target) raises -> List[IndexSplit]:
+    def default_cv(self, X: Self.Input, y: Self.Target) raises -> List[IndexSplit]:
         return _stratified_folds(self.n_samples(X, y), self.split_target(y))
 
 
-struct CalibratedStringCVAdapter[E: ClassifierClasses & Deinitable](
+struct CalibratedStringCVAdapter[
+    E: ClassifierClasses & Deinitable, feature_dtype: DType = DType.float64,
+](
     RoutedScoringAdapter, StringPredictionAdapter, SearchAdapter,
 ):
     """Use native string labels throughout model selection."""
 
-    comptime Scorer = _CalibratedAccuracy[CalibratedStringClassifierCV[Self.E], StringTarget]
+    comptime Input = NDArray[Self.feature_dtype]
+    comptime Scorer = _CalibratedAccuracy[
+        CalibratedStringClassifierCV[Self.E], StringTarget, Self.feature_dtype,
+    ]
     comptime Value = CalibrationSearchValue
     comptime ScoringMetadataValue = Array
 
     def __init__(out self):
-        pass
+        comptime assert Self.feature_dtype in (DType.float32, DType.float64), (
+            "Calibration CV requires Float32 or Float64 features"
+        )
 
     def __init__(out self, estimator: Self.Scorer.Estimator):
         """Infer the adapter type from the calibrator."""
-        pass
+        self = Self()
+
+    def __init__(out self, estimator: Self.Scorer.Estimator, X: NDArray[Self.feature_dtype]):
+        """Infer the adapter type and feature dtype without storing the array."""
+        self = Self()
 
     def configure(
         self, mut estimator: Self.Scorer.Estimator, params: Dict[String, Self.Value],
@@ -353,12 +404,12 @@ struct CalibratedStringCVAdapter[E: ClassifierClasses & Deinitable](
             _configure(configuration, params)
             _ = estimator.set_params(configuration)
 
-    def n_samples(self, X: Array, y: StringTarget) raises -> Int:
+    def n_samples(self, X: Self.Input, y: StringTarget) raises -> Int:
         if X.ndim != 2 or y.rank() != 1 or X.shape[0] != y.rows():
             raise Error("ValueError: expected a feature matrix and one label per row")
         return y.rows()
 
-    def input_rows(self, X: Array, rows: IndexArray, train: IndexArray) raises -> Array:
+    def input_rows(self, X: Self.Input, rows: IndexArray, train: IndexArray) raises -> Self.Input:
         return select_rows(X, rows)
 
     def target_rows(self, y: StringTarget, rows: IndexArray) raises -> StringTarget:
@@ -388,17 +439,25 @@ struct CalibratedStringCVAdapter[E: ClassifierClasses & Deinitable](
         )
 
     def fit(
-        self, mut estimator: Self.Scorer.Estimator, X: Array, y: StringTarget,
+        self, mut estimator: Self.Scorer.Estimator, X: Self.Input, y: StringTarget,
         metadata: _Weights,
     ) raises:
         _check_requests(estimator.get_fit_weight_requests(), metadata)
-        estimator.fit_with_routed_weights(X, y, metadata)
+        comptime if Self.feature_dtype == DType.float32:
+            estimator.fit_with_routed_weights(
+                _widen_features(rebind[NDArray[DType.float32]](X)), y, metadata,
+            )
+        else:
+            estimator.fit_with_routed_weights(rebind[Array](X), y, metadata)
 
-    def predict(self, estimator: Self.Scorer.Estimator, X: Array) raises -> StringTarget:
-        return estimator.predict(X)
+    def predict(self, estimator: Self.Scorer.Estimator, X: Self.Input) raises -> StringTarget:
+        comptime if Self.feature_dtype == DType.float32:
+            return estimator.predict(rebind[NDArray[DType.float32]](X))
+        else:
+            return estimator.predict(rebind[Array](X))
 
     def default_scorer(self) -> Self.Scorer:
         return Self.Scorer()
 
-    def default_cv(self, X: Array, y: StringTarget) raises -> List[IndexSplit]:
+    def default_cv(self, X: Self.Input, y: StringTarget) raises -> List[IndexSplit]:
         return _stratified_folds(self.n_samples(X, y), SplitLabels(y).class_codes())

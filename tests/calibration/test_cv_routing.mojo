@@ -39,11 +39,74 @@ def main() raises:
         training[Item(i)] = Float64(1 + (i * 2) % 7)
         scoring[Item(i)] = Float64(1 + (i * 7) % 13)
 
+    check_float_labels(X, y, calibration, training, scoring)
+    check_strings(X, calibration, training, scoring)
+    var integer_labels = NDArray[DType.int64](Shape(n))
+    var list_labels = List[Int](capacity=n)
+    var float_backing = NDArray[DType.float32](Shape(n * 2))
+    var float_labels = float_backing.view_with_layout(
+        Shape(n), NDArrayStrides(-2), 2 * (n - 1),
+    )
+    for i in range(n):
+        var label = (1 << 54) + i % 3
+        integer_labels[Item(i)] = Int64(label)
+        list_labels.append(label)
+        float_labels[Item(i)] = Float32(5 * (i % 3) - 7)
+
+    var int_base = GaussianNB[NumericDomain[DType.int64]]()
+    _ = int_base.set_fit_request(sample_weight="training_weight")
+    var int_model = make_numeric_calibrator(int_base^, cv=2)
+    check_numeric[run_search=True](int_model^, X, integer_labels, calibration, training, scoring)
+
+    var list_base = GaussianNB()
+    _ = list_base.set_fit_request(sample_weight="training_weight")
+    check_numeric(make_numeric_calibrator(list_base^, cv=2), X, list_labels, calibration, training, scoring)
+
+    var float_base = GaussianNB[NumericDomain[DType.float32]]()
+    _ = float_base.set_fit_request(sample_weight="training_weight")
+    var float_model = make_numeric_calibrator(float_base^, cv=2)
+    check_numeric(float_model^, X, float_labels, calibration, training, scoring)
+
+    var double_base = GaussianNB[NumericDomain[DType.float64]]()
+    _ = double_base.set_fit_request(sample_weight="training_weight")
+    check_numeric(make_numeric_calibrator(double_base^, cv=2), X, y, calibration, training, scoring)
+
+
+    var feature_backing = NDArray[DType.float32](Shape(4 * n))
+    var float_X = feature_backing.view_with_layout(
+        Shape(n, 2), NDArrayStrides(-4, 2), 4 * (n - 1),
+    )
+    for i in range(n):
+        for j in range(2):
+            float_X[Item(i, j)] = Float32(X[Item(i, j)])
+    check_float_labels(float_X, y, calibration, training, scoring)
+    check_strings(float_X, calibration, training, scoring)
+    var wide_label_base = GaussianNB[NumericDomain[DType.int64]]()
+    _ = wide_label_base.set_fit_request(sample_weight="training_weight")
+    check_numeric[run_search=True](
+        make_numeric_calibrator(wide_label_base^, cv=2), float_X, integer_labels,
+        calibration, training, scoring,
+    )
+    var wide_list_base = GaussianNB()
+    _ = wide_list_base.set_fit_request(sample_weight="training_weight")
+    check_numeric(
+        make_numeric_calibrator(wide_list_base^, cv=2), float_X, list_labels,
+        calibration, training, scoring,
+    )
+
+
+def check_float_labels[feature_dtype: DType](
+    X: NDArray[feature_dtype], y: Array, mut calibration: Array, mut training: Array,
+    mut scoring: Array,
+) raises:
+    var n = X.shape[0]
     var base = GaussianNB()
     _ = base.set_fit_request(sample_weight="training_weight")
     var model = CalibratedClassifierCV(adapt_classifier(base^), cv=2)
     _ = model.set_fit_request(sample_weight=True).set_score_request(sample_weight="scoring_weight")
-    var adapter = CalibratedCVAdapter(model)
+    var adapter = CalibratedCVAdapter(model, X)
+    comptime if feature_dtype == DType.float64:
+        comptime assert type_of(adapter) == type_of(CalibratedCVAdapter(model))
     comptime Adapter = type_of(adapter)
     var metadata = {
         "sample_weight": calibration.view(),
@@ -78,13 +141,13 @@ def main() raises:
         ref fold = folds[fold_index]
         var manual = model.__sklearn_clone__()
         _ = manual.fit(
-            select_rows(X, fold.train), select_rows(y, fold.train),
+            select_rows(X, fold.train).astype[DType.float64](), select_rows(y, fold.train),
             metadata={
                 "sample_weight": select_rows(calibration, fold.train),
                 "training_weight": select_rows(training, fold.train),
             },
         )
-        var test_X = select_rows(X, fold.test)
+        var test_X = select_rows(X, fold.test).astype[DType.float64]()
         var expected = manual.predict(test_X)
         for i in range(fold.test.size):
             assert_equal(prediction[Item(Int(fold.test[Item(i)]))], expected[Item(i)])
@@ -125,51 +188,24 @@ def main() raises:
         _ = cross_val_predict[Adapter](model, X, y, adapter, metadata=short)
     with assert_raises(contains="expected a feature matrix and one label per row"):
         _ = cross_val_predict[Adapter](model, X, calibration.reshape(Shape(3, 10)), adapter, metadata=metadata)
+    with assert_raises(contains="expected a feature matrix and one label per row"):
+        _ = cross_val_predict[Adapter](
+            model, NDArray[feature_dtype](Shape(n * 2)), y, adapter, metadata=metadata,
+        )
     _ = model.set_fit_request(sample_weight=None)
     with assert_raises(contains="UnsetMetadataPassedError"):
         _ = cross_val_predict[Adapter](model, X, y, adapter, metadata=metadata)
 
-    check_strings(X, calibration, training, scoring)
-    var integer_labels = NDArray[DType.int64](Shape(n))
-    var list_labels = List[Int](capacity=n)
-    var float_backing = NDArray[DType.float32](Shape(n * 2))
-    var float_labels = float_backing.view_with_layout(
-        Shape(n), NDArrayStrides(-2), 2 * (n - 1),
-    )
-    for i in range(n):
-        var label = (1 << 54) + i % 3
-        integer_labels[Item(i)] = Int64(label)
-        list_labels.append(label)
-        float_labels[Item(i)] = Float32(5 * (i % 3) - 7)
-
-    var int_base = GaussianNB[NumericDomain[DType.int64]]()
-    _ = int_base.set_fit_request(sample_weight="training_weight")
-    var int_model = make_numeric_calibrator(int_base^, cv=2)
-    check_numeric[run_search=True](int_model^, X, integer_labels, calibration, training, scoring)
-
-    var list_base = GaussianNB()
-    _ = list_base.set_fit_request(sample_weight="training_weight")
-    check_numeric(make_numeric_calibrator(list_base^, cv=2), X, list_labels, calibration, training, scoring)
-
-    var float_base = GaussianNB[NumericDomain[DType.float32]]()
-    _ = float_base.set_fit_request(sample_weight="training_weight")
-    var float_model = make_numeric_calibrator(float_base^, cv=2)
-    check_numeric(float_model^, X, float_labels, calibration, training, scoring)
-
-    var double_base = GaussianNB[NumericDomain[DType.float64]]()
-    _ = double_base.set_fit_request(sample_weight="training_weight")
-    check_numeric(make_numeric_calibrator(double_base^, cv=2), X, y, calibration, training, scoring)
-
-
 def check_numeric[
-    E: ClassifierClasses & Deinitable, label_dtype: DType, *, run_search: Bool = False,
+    E: ClassifierClasses & Deinitable, label_dtype: DType, feature_dtype: DType,
+    *, run_search: Bool = False,
 ](
     var model: CalibratedNumericClassifierCV[E, label_dtype],
-    X: Array, y: CalibratedNumericClassifierCV[E, label_dtype].Target,
+    X: NDArray[feature_dtype], y: CalibratedNumericClassifierCV[E, label_dtype].Target,
     calibration: Array, training: Array, scoring: Array,
 ) raises:
     _ = model.set_fit_request(sample_weight=True).set_score_request(sample_weight="scoring_weight")
-    var adapter = CalibratedNumericCVAdapter(model)
+    var adapter = CalibratedNumericCVAdapter(model, X)
     comptime Adapter = type_of(adapter)
     var fit_weights = {
         "sample_weight": calibration.copy(),
@@ -218,7 +254,9 @@ def check_numeric[
         _ = cross_val_score[Adapter](model, X, y, adapter, metadata=all_weights)
 
 
-def check_strings(X: Array, calibration: Array, training: Array, scoring: Array) raises:
+def check_strings[feature_dtype: DType](
+    X: NDArray[feature_dtype], calibration: Array, training: Array, scoring: Array,
+) raises:
     var n = X.shape[0]
     var names = ["éland", "ant", "yak"]
     var labels = List[String](capacity=n)
@@ -229,7 +267,7 @@ def check_strings(X: Array, calibration: Array, training: Array, scoring: Array)
     _ = base.set_fit_request(sample_weight="training_weight")
     var model = CalibratedStringClassifierCV(base^, cv=2)
     _ = model.set_fit_request(sample_weight=True).set_score_request(sample_weight="scoring_weight")
-    var adapter = CalibratedStringCVAdapter(model)
+    var adapter = CalibratedStringCVAdapter(model, X)
     comptime Adapter = type_of(adapter)
     var metadata = {
         "sample_weight": calibration.copy(),

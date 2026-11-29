@@ -32,6 +32,11 @@ Early stopping defaults to `scoring="loss"`. Use `scoring=None` or
 variance explained. Additional scorers are `"neg_mean_absolute_percentage_error"`,
 `"neg_mean_squared_log_error"`, `"neg_root_mean_squared_log_error"`,
 `"neg_mean_poisson_deviance"`, and `"neg_mean_gamma_deviance"`.
+Use `"d2_absolute_error_score"` for absolute error relative to a median
+target baseline. The baseline uses the averaged inverse CDF with sample
+weights when supplied. Perfect predictions score 1. An imperfect prediction
+with zero baseline error scores 0. A single-row scoring split records NaN
+and emits an `UndefinedMetricWarning` diagnostic to stderr.
 The logarithmic scorers require targets and predictions greater than −1.
 Poisson deviance requires nonnegative targets and positive predictions.
 Gamma deviance requires both to be positive. Violations raise Mojo `Error`
@@ -113,6 +118,11 @@ Numax `stats.statistics.average` requires a row-major tensor and allocates
 the elementwise product for weighted input. R² reuses the tree regressor's
 weighted score calculation. Explained variance, median absolute error and max
 error reuse the shared regression metrics on linked predictions.
+D² absolute error sorts target and weight pairs for the baseline and reuses one
+vector for both pairwise loss reductions. Numax `stats.quantiles.quantile` and
+`stats.statistics.median` accept unweighted input. The weighted histogram loss
+intercept selects the lower CDF endpoint, while this scorer averages across
+the boundary and skips zero-weight plateaus as in the reference.
 
 Continuation replays retained raw-tree predictions to initialize training and
 validation margins. The tree snapshots retain their fitted thresholds, and the

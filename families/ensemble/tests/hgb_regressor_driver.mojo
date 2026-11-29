@@ -76,7 +76,8 @@ def _run_case[origin: ImmOrigin](fields: List[StringSpan[origin]]) raises:
 
     var y_val = _Values(Shape(queries))
     var w_val = _Values(Shape(queries))
-    if mode == 3:
+    var explicit_validation = mode == 3 or mode == 6
+    if explicit_validation:
         read_values(fields, offset, y_val)
         read_values(fields, offset, w_val)
     for pass_index in range(2 if initial > 0 else 1):
@@ -85,7 +86,7 @@ def _run_case[origin: ImmOrigin](fields: List[StringSpan[origin]]) raises:
             params.max_depth = 3
             params.random_state = seed + 1
             _ = model.set_params(params)
-        if mode == 3:
+        if explicit_validation:
             _ = model.fit(
                 X, y, weights, X_val=query.view(), y_val=y_val.view(),
                 sample_weight_val=w_val.view(),

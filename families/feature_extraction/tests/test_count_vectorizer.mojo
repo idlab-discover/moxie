@@ -230,20 +230,20 @@ def test_whole_word_pattern_snapshots_and_validation() raises:
 
 
 def test_bracket_class_snapshots_and_validation() raises:
-    var model = CountVectorizer(token_pattern="\\b[A-Za-z]+\\b")
+    var model = CountVectorizer(token_pattern="\\b[A-Za-zÉé]+\\b")
     var docs: List[String] = ["ÉLAN abc A12 123"]
     var snapshot = model.build_tokenizer()
     _ = model.fit(docs)
-    assert_equal(model.get_feature_names_out(), ["abc"])
+    assert_equal(model.get_feature_names_out(), ["abc", "élan"])
     var params = model.get_params()
     params.token_pattern = String("[0-9]+")
     _ = model.set_params(params).fit(docs)
     assert_equal(model.get_feature_names_out(), ["12", "123"])
     assert_equal(clone(model).build_tokenizer()(docs[0]), ["12", "123"])
-    assert_equal(snapshot(docs[0]), ["abc"])
+    assert_equal(snapshot(docs[0]), ["ÉLAN", "abc"])
 
     with assert_raises(contains="character range is reversed"):
-        _ = CountVectorizer(token_pattern="[z-a]+").build_tokenizer()
+        _ = CountVectorizer(token_pattern="[δ-β]+").build_tokenizer()
     with assert_raises(contains="character class is unterminated"):
         _ = CountVectorizer(token_pattern="[a-z").build_tokenizer()
     with assert_raises(contains="character class is unterminated"):
@@ -329,10 +329,10 @@ def test_open_file_lifecycle() raises:
 
 def test_count_tfidf_pipeline() raises:
     var pipeline = TransformerPipeline(
-        CountVectorizer(token_pattern="\\b[a-z]{3,6}\\b"),
+        CountVectorizer(token_pattern="\\b[a-zé]{3,6}\\b"),
         TfidfTransformer[DType.int64](norm=None),
     )
-    var docs: List[String] = ["tea coffee oversized", "coffee coffee xx"]
+    var docs: List[String] = ["thé coffee oversized", "coffee coffee xx"]
     var got: NDArray[DType.float64] = pipeline.fit_transform(docs)
     assert_equal(got.shape, Shape(2, 2))
     assert_equal(got.unsafe_get(0), 1.0)

@@ -421,7 +421,7 @@ def main():
             ))
     class_docs = [
         "", "ab ABC-123 x_y - abc---ß", "éab 12ab a-b_",
-        "éé 𐐀日😊_ -- ab", "]a^z[\\b-? (a)",
+        "éé 𐐀日😊_ -- ab", "]a^z[\\b-? (a)", "ÉβγδΩ 猫😺😻 ézà",
     ]
     for pattern in (
         r"[A-Za-z]+", r"[0-9]", r"(?u)\b([a-z]{1,4})\b", r"(?a)\b([a-z]{1,4})\b",
@@ -429,6 +429,9 @@ def main():
         r"(?a)\b([^0-9]{1,4}?)\b", r"[a-z]?", r"[a-z]??",
         r"[^a-z]*?", r"\b[a-z]{0}\b", r"\b[^a-z]{,3}?\b",
         r"[]a]", r"[\[\]\\\^\-]+", r"[(?)]", r"[A-Z_0-9]{2,}",
+        "[é日𐐀]+", "[z-é]+", "[β-δé]+", "[😺-😻]{1,2}?", "[日-😻]+",
+        "[^é日𐐀]{1,3}", r"(?u)\b([a-zéβ-δ]+)\b", r"(?a)\b([a-zéβ-δ]+)\b",
+        "[]é-]+", "[́é]??",
     ):
         cases.append(mojo_case(
             len(cases), reference, class_docs, class_docs[::-1], inspect=class_docs,

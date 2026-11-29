@@ -677,15 +677,48 @@ widens its selected rows at the calibration boundary, as in a direct Float32
 calibration call. Labels and weights keep their existing types. The
 single-argument constructors select Float64 features.
 
-For `cross_val_score`, all three adapters accept a single typed `metadata`
-dictionary in place of scikit-learn's `params`. The adapter resolves the
-calibrator's fit request, its base estimator's fit requests and the
-calibrator's score request before running folds. The default scorer uses
+For `cross_val_score` and `cross_validate`, all three adapters accept a
+single typed `metadata` dictionary in place of scikit-learn's `params`. The
+adapter resolves the calibrator's fit request, its base estimator's fit
+requests and the calibrator's score request before running folds. The default scorer uses
 weighted accuracy on the outer test rows. A key can supply multiple methods
 when they explicitly request the same name. The explicit `fit_metadata` and
 `score_metadata` arguments also work for `cross_val_score` and `cross_validate`.
 The [model-selection check](../../tests/calibration/check_cv_routing.py)
 compares outer predictions and scores against pinned scikit-learn.
+
+For multiple accuracy measurements in one `cross_validate` call, pass a
+typed scorer list and the corresponding metric names in order. Configure
+each scorer with `set_score_request` to give it an independent weight alias
+or decline weights with `False`. An unconfigured scorer uses the
+calibrator's score request.
+
+```mojo
+from moxie.model_selection import cross_validate
+
+comptime Adapter = type_of(adapter)
+var weighted = adapter.default_scorer()
+_ = weighted.set_score_request(sample_weight="scoring_weight")
+var plain = adapter.default_scorer()
+_ = plain.set_score_request(sample_weight=False)
+var scorers: List[Adapter.Scorer] = [weighted^, plain^]
+var result = cross_validate[Adapter](
+    model, X, y, adapter, scorers, ["weighted", "plain"],
+    metadata={
+        "sample_weight": calibration_weights.copy(),
+        "training_weight": classifier_weights.copy(),
+        "scoring_weight": scoring_weights.copy(),
+    },
+    return_train_score=True,
+)
+```
+
+Each fold fits one calibrator with its training-row weights. Each scorer
+receives its requested weights for the rows it scores. Use `scoring=` with
+one configured scorer in the single-scorer overload. The
+[multimetric comparison](../../tests/calibration/check_cv_multimetric_routing.py)
+checks both weighted and unweighted train and test accuracy against pinned
+scikit-learn.
 
 Use the same adapters with `GridSearchCV`, `RandomizedSearchCV`,
 `validation_curve`, and `learning_curve`. Pass heterogeneous search and
@@ -712,8 +745,9 @@ var weighted_score = search.score(
 
 Search selects fit weights on the outer training rows, scoring weights on
 the scored rows, and uses the full fit vectors when refitting the best
-estimator. After refit, `score` accepts the calibrator's requested score
-key and expects weights for the evaluation rows.
+estimator. Search fit also accepts a list of configured accuracy scorers
+with independent request aliases. When using one scorer, pass its requested
+key to `score` after refit and supply weights for the evaluation rows.
 
 Both curve functions accept `metadata=all_weights` in place of scikit-learn's
 `params`. The same dictionary supplies calibration, base-classifier and

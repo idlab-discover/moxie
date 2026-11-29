@@ -434,6 +434,14 @@ def _parse_bracket_class(body: String, mut i: Int) raises -> _BracketClass:
     raise Error("ValueError: token_pattern character class is unterminated")
 
 
+comptime _PATTERN_ASCII = UInt8(1)
+comptime _PATTERN_UNICODE = UInt8(2)
+comptime _PATTERN_DOTALL = UInt8(4)
+comptime _PATTERN_MULTILINE = UInt8(8)
+comptime _PATTERN_VERBOSE = UInt8(16)
+comptime _PATTERN_CHARACTER_MODES = _PATTERN_ASCII | _PATTERN_UNICODE
+
+
 struct _TokenStep(Copyable, Movable):
     comptime REPEAT = 0
     comptime BOUNDARY = 1
@@ -453,18 +461,20 @@ struct _TokenStep(Copyable, Movable):
     var minimum: Int
     var maximum: Int
     var lazy: Bool
+    var ascii_only: Bool
     var branch_offsets: List[Int]
 
     def __init__(
         out self, kind: Int, var characters: _BracketClass,
         minimum: Int = 1, maximum: Int = 1, lazy: Bool = False,
-        var branch_offsets: List[Int] = [],
+        var branch_offsets: List[Int] = [], *, ascii_only: Bool = False,
     ):
         self.kind = kind
         self.characters = characters^
         self.minimum = minimum
         self.maximum = maximum
         self.lazy = lazy
+        self.ascii_only = ascii_only
         self.branch_offsets = branch_offsets^
 
 
@@ -636,11 +646,60 @@ def _take_quantifier(pattern: String, mut i: Int, verbose: Bool) raises -> Tuple
     return _pattern_quantifier(pattern[byte=start:i])
 
 
+def _pattern_flag(byte: Int) -> UInt8:
+    if byte == ord("a"):
+        return _PATTERN_ASCII
+    if byte == ord("u"):
+        return _PATTERN_UNICODE
+    if byte == ord("s"):
+        return _PATTERN_DOTALL
+    if byte == ord("m"):
+        return _PATTERN_MULTILINE
+    if byte == ord("x"):
+        return _PATTERN_VERBOSE
+    return 0
+
+
+def _take_pattern_flags(bytes: Span[UInt8, _], mut i: Int) -> UInt8:
+    var flags = UInt8(0)
+    while True:
+        var flag = _pattern_flag(_pattern_byte(bytes, i))
+        if flag == 0:
+            return flags
+        flags |= flag
+        i += 1
+
+
+def _take_scoped_flags(bytes: Span[UInt8, _], mut i: Int, inherited: UInt8) raises -> UInt8:
+    # The caller has consumed '(' and is positioned at '?'.
+    i += 1
+    var enabled = _take_pattern_flags(bytes, i)
+    var disabled = UInt8(0)
+    if _pattern_byte(bytes, i) == ord("-"):
+        i += 1
+        disabled = _take_pattern_flags(bytes, i)
+        if disabled == 0 or (disabled & _PATTERN_CHARACTER_MODES) != 0:
+            raise Error("ValueError: invalid flags to disable in token_pattern")
+    if _pattern_byte(bytes, i) != ord(":"):
+        raise Error("NotImplementedError: unsupported word token_pattern group")
+    if (enabled & _PATTERN_CHARACTER_MODES) == _PATTERN_CHARACTER_MODES:
+        raise Error("ValueError: token_pattern flags 'a' and 'u' are incompatible")
+    if (enabled & disabled) != 0:
+        raise Error("ValueError: token_pattern flags cannot be enabled and disabled together")
+    i += 1
+    var flags = inherited & ~disabled
+    if (enabled & _PATTERN_CHARACTER_MODES) != 0:
+        flags &= ~_PATTERN_CHARACTER_MODES
+    return flags | enabled
+
+
 def _parse_token_group(
     pattern: String, mut i: Int, mut steps: List[_TokenStep], mut has_capture: Bool,
-    dotall: Bool, multiline: Bool, verbose: Bool, *, require_close: Bool,
+    flags: UInt8, *, require_close: Bool,
 ) raises:
     var bytes = pattern.as_bytes()
+    var verbose = (flags & _PATTERN_VERBOSE) != 0
+    var ascii_only = (flags & _PATTERN_ASCII) != 0
     var branch_offsets: List[Int] = [len(steps)]
     while True:
         _skip_pattern_trivia(bytes, i, verbose)
@@ -652,25 +711,16 @@ def _parse_token_group(
             var group_start = len(steps)
             i += 1
             var capture = _pattern_byte(bytes, i) != ord("?")
-            var group_verbose = verbose
+            var group_flags = flags
             if capture:
                 if has_capture:
                     raise Error("ValueError: More than 1 capturing group in token pattern")
                 has_capture = True
                 steps.append(_TokenStep(_TokenStep.CAPTURE_START, empty^))
             else:
-                if pattern[byte=i:].startswith("?:"):
-                    i += 2
-                elif pattern[byte=i:].startswith("?x:"):
-                    group_verbose = True
-                    i += 3
-                elif pattern[byte=i:].startswith("?-x:"):
-                    group_verbose = False
-                    i += 4
-                else:
-                    raise Error("NotImplementedError: unsupported word token_pattern group")
+                group_flags = _take_scoped_flags(bytes, i, flags)
             _parse_token_group(
-                pattern, i, steps, has_capture, dotall, multiline, group_verbose, require_close=True,
+                pattern, i, steps, has_capture, group_flags, require_close=True,
             )
             if capture:
                 steps.append(_TokenStep(_TokenStep.CAPTURE_END, _BracketClass(False)))
@@ -701,9 +751,11 @@ def _parse_token_group(
             branch_offsets.append(len(steps))
             i += 1
         else:
-            var assertion = _take_position_assertion(bytes, i, multiline).or_else(-1)
+            var assertion = _take_position_assertion(
+                bytes, i, (flags & _PATTERN_MULTILINE) != 0,
+            ).or_else(-1)
             if assertion >= 0:
-                steps.append(_TokenStep(assertion, empty^))
+                steps.append(_TokenStep(assertion, empty^, ascii_only=ascii_only))
                 continue
             var characters: _BracketClass
             var category = _category_escape(bytes, i)
@@ -711,7 +763,7 @@ def _parse_token_group(
                 characters = _parse_bracket_class(pattern, i)
             elif byte == ord("."):
                 characters = _BracketClass(True)
-                if not dotall:
+                if (flags & _PATTERN_DOTALL) == 0:
                     characters.add_range(ord("\n"), ord("\n"))
                 i += 1
             elif category:
@@ -725,6 +777,7 @@ def _parse_token_group(
             var bounds = _take_quantifier(pattern, i, verbose)
             steps.append(_TokenStep(
                 _TokenStep.REPEAT, characters^, bounds[0], bounds[1], bounds[2],
+                ascii_only=ascii_only,
             ))
     if require_close:
         if i == len(bytes):
@@ -771,7 +824,7 @@ struct _TokenChoices(ImplicitlyCopyable, Equatable):
 
 
 def _repeat_matches(
-    step: _TokenStep, codepoints: List[Int], ascii_only: Bool,
+    step: _TokenStep, codepoints: List[Int],
     suffix: List[_TokenChoices], mut current: List[_TokenChoices], mut reachable: List[Int],
 ):
     var end = len(codepoints)
@@ -784,7 +837,7 @@ def _repeat_matches(
 
     var run_end = end
     for i in range(end, -1, -1):
-        if i < end and not step.characters.contains(codepoints[i], ascii_only):
+        if i < end and not step.characters.contains(codepoints[i], step.ascii_only):
             run_end = i
         current[i] = _TokenChoices()
         if step.minimum > run_end - i:
@@ -807,7 +860,7 @@ def _repeat_matches(
 
 def _match_token_steps(
     steps: List[_TokenStep], start_step: Int, stop_step: Int,
-    codepoints: List[Int], boundaries: List[Bool], ascii_only: Bool,
+    codepoints: List[Int], boundaries: List[UInt8],
     mut suffix: List[_TokenChoices], mut current: List[_TokenChoices], mut reachable: List[Int],
 ):
     var end = len(codepoints)
@@ -823,7 +876,7 @@ def _match_token_steps(
             for _ in range(step.minimum):
                 var previous = suffix.copy()
                 _match_token_steps(
-                    steps, group_start, k, codepoints, boundaries, ascii_only,
+                    steps, group_start, k, codepoints, boundaries,
                     suffix, current, reachable,
                 )
                 if suffix == previous:
@@ -837,13 +890,13 @@ def _match_token_steps(
             var last_branch = len(step.branch_offsets) - 2
             _match_token_steps(
                 steps, step.branch_offsets[last_branch], step.branch_offsets[last_branch + 1],
-                codepoints, boundaries, ascii_only, suffix, current, reachable,
+                codepoints, boundaries, suffix, current, reachable,
             )
             for branch in range(last_branch - 1, -1, -1):
                 var branch_matches = continuation.copy()
                 _match_token_steps(
                     steps, step.branch_offsets[branch], step.branch_offsets[branch + 1],
-                    codepoints, boundaries, ascii_only, branch_matches, current, reachable,
+                    codepoints, boundaries, branch_matches, current, reachable,
                 )
                 for i in range(end + 1):
                     if branch_matches[i].first.end >= 0:
@@ -853,8 +906,9 @@ def _match_token_steps(
             k = step.branch_offsets[0]
             continue
         if step.kind == _TokenStep.REPEAT:
-            _repeat_matches(step, codepoints, ascii_only, suffix, current, reachable)
+            _repeat_matches(step, codepoints, suffix, current, reachable)
         else:
+            var word_mode = _PATTERN_ASCII if step.ascii_only else _PATTERN_UNICODE
             for i in range(end + 1):
                 var choices = suffix[i]
                 if step.kind == _TokenStep.CAPTURE_START:
@@ -869,8 +923,8 @@ def _match_token_steps(
                     if choices.nonempty.end >= 0 and choices.nonempty.capture_end < 0:
                         choices.nonempty.capture_end = i
                 elif (
-                    (step.kind == _TokenStep.BOUNDARY and not boundaries[i])
-                    or (step.kind == _TokenStep.NON_BOUNDARY and boundaries[i])
+                    (step.kind == _TokenStep.BOUNDARY and (boundaries[i] & word_mode) == 0)
+                    or (step.kind == _TokenStep.NON_BOUNDARY and (boundaries[i] & word_mode) != 0)
                     or (step.kind == _TokenStep.DOCUMENT_START and i != 0)
                     or (step.kind == _TokenStep.DOCUMENT_END and i != end)
                     or (step.kind == _TokenStep.END_OR_FINAL_NEWLINE and i < end_anchor_start)
@@ -883,17 +937,20 @@ def _match_token_steps(
 
 
 def _match_token_pattern(
-    document: String, steps: List[_TokenStep], ascii_only: Bool, has_capture: Bool,
+    document: String, steps: List[_TokenStep], has_capture: Bool,
 ) -> List[String]:
     var codepoints = List[Int]()
     var offsets: List[Int] = [0]
-    var boundaries = List[Bool]()
+    var boundaries = List[UInt8]()
     var offset = 0
-    var previous_word = False
+    var previous_word = UInt8(0)
     for scalar in document.codepoints():
         var cp = Int(scalar)
-        var word = _category_contains(ord("w"), cp, ascii_only)
-        boundaries.append(word != previous_word)
+        var word = UInt8(0)
+        if _is_word(cp):
+            word = _PATTERN_ASCII | _PATTERN_UNICODE if cp < 128 else _PATTERN_UNICODE
+        # A changed membership bit marks a boundary in that character mode.
+        boundaries.append(word ^ previous_word)
         previous_word = word
         codepoints.append(cp)
         offset += _utf8_width(cp)
@@ -908,7 +965,7 @@ def _match_token_pattern(
         var terminal = _TokenMatch()
         terminal.end = i
         suffix[i] = _TokenChoices(terminal)
-    _match_token_steps(steps, 0, len(steps), codepoints, boundaries, ascii_only, suffix, current, reachable)
+    _match_token_steps(steps, 0, len(steps), codepoints, boundaries, suffix, current, reachable)
 
     var tokens = List[String]()
     var start = 0
@@ -934,13 +991,11 @@ def _match_token_pattern(
 struct DocumentTokenizer(Copyable, Movable):
     var callback: Optional[TextTokenizer]
     var _steps: Optional[List[_TokenStep]]
-    var _ascii_only: Bool
     var _has_capture: Bool
 
     def __init__(out self, callback: Optional[TextTokenizer]):
         self.callback = callback
         self._steps = None
-        self._ascii_only = False
         self._has_capture = False
 
     def __init__(out self, pattern: String) raises:
@@ -949,36 +1004,25 @@ struct DocumentTokenizer(Copyable, Movable):
             return
         var bytes = pattern.as_bytes()
         var start = 0
-        var unicode_mode = False
-        var dotall = False
-        var multiline = False
-        var verbose = False
+        var flags = UInt8(0)
         while True:
-            _skip_pattern_trivia(bytes, start, verbose)
+            _skip_pattern_trivia(bytes, start, (flags & _PATTERN_VERBOSE) != 0)
             if _pattern_byte(bytes, start) != ord("(") or _pattern_byte(bytes, start + 1) != ord("?"):
                 break
             var i = start + 2
-            var flag = _pattern_byte(bytes, i)
-            while flag in (ord("a"), ord("u"), ord("s"), ord("m"), ord("x")):
-                i += 1
-                flag = _pattern_byte(bytes, i)
-            if i == start + 2 or flag in (ord(":"), ord("-")):
+            var enabled = _take_pattern_flags(bytes, i)
+            var terminator = _pattern_byte(bytes, i)
+            if enabled == 0 or terminator in (ord(":"), ord("-")):
                 break
-            if flag != ord(")"):
+            if terminator != ord(")"):
                 raise Error("NotImplementedError: unsupported word token_pattern flags")
-            for j in range(start + 2, i):
-                flag = Int(bytes[j])
-                self._ascii_only |= flag == ord("a")
-                unicode_mode |= flag == ord("u")
-                dotall |= flag == ord("s")
-                multiline |= flag == ord("m")
-                verbose |= flag == ord("x")
+            flags |= enabled
             start = i + 1
-        if self._ascii_only and unicode_mode:
+        if (flags & _PATTERN_CHARACTER_MODES) == _PATTERN_CHARACTER_MODES:
             raise Error("ValueError: token_pattern flags 'a' and 'u' are incompatible")
         var steps = List[_TokenStep]()
         _parse_token_group(
-            pattern, start, steps, self._has_capture, dotall, multiline, verbose, require_close=False,
+            pattern, start, steps, self._has_capture, flags, require_close=False,
         )
         self._steps = steps^
 
@@ -986,7 +1030,7 @@ struct DocumentTokenizer(Copyable, Movable):
         if self.callback:
             return self.callback.value()(document)
         if self._steps:
-            return _match_token_pattern(document, self._steps.value(), self._ascii_only, self._has_capture)
+            return _match_token_pattern(document, self._steps.value(), self._has_capture)
         return _default_word_tokens(document)
 
 

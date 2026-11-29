@@ -63,8 +63,8 @@ def affine(X: NDArray[DType.float64], kw: Optional[Affine]) raises -> NDArray[DT
 
 var ft = FunctionTransformer(Elementwise[root](), Elementwise[square](), validate=True)
 var Xt = ft.fit_transform(X)                # check_inverse runs inside fit
-if ft.inverse_check_warning_:               # sklearn would emit a UserWarning
-    print(ft.inverse_check_warning_.value())
+for warning in ft.fit_warnings:
+    print(warning.category, warning.message)
 var scaled = FunctionTransformer(KwArrayFn[affine](), kw_args=Affine(2.0, 1.0))
 scaled.set_params(kw_args=Affine(3.0, 0.0))  # like sklearn's dict update
 var named = FunctionTransformer(feature_names_out="one-to-one")
@@ -164,10 +164,12 @@ names in order if `validate=True`.
   `inverse_transform` returns `NDArray[F.InDType]`. An identity inverse, or an
   `inverse_func` that returns another dtype, raises `TypeError` there. sklearn
   would return the array unchanged, but the trait fixes the return type.
-* **Warnings.** Moxie has no warning channel. When the check_inverse round trip
-  fails, `fit` completes like sklearn and stores sklearn's exact UserWarning
-  text in `inverse_check_warning_: Optional[String]`. Every fit resets it to
-  None, so the result is never silently reported as a success.
+* **Warnings.** A successful fit whose inverse check finds a mismatch records
+  sklearn's exact `UserWarning` category and message in `fit_warnings`, following
+  the [shared fit warning contract](../../../../docs/interfaces.md#fit-warnings).
+  `inverse_check_warning_: Optional[String]` also exposes the message. A
+  successful fit without a mismatch clears both fields. Failed fits and
+  inference preserve the previous warning record.
 * **feature_names_out callables** receive only `input_features`. sklearn also
   passes the transformer, usually to read `kw_args`. A Moxie names callable
   keeps such configuration in its own fields (`AppendNames(count)` in the
@@ -209,7 +211,7 @@ with the NumPy callable sklearn receives:
 * 12 error checks: validation, feature-count, parameter, identity
   `kw_args`, bool check_inverse and names errors
 
-Outputs, inverse outputs, `n_features_in_`, warning text and names are
+Outputs, inverse outputs, `n_features_in_`, warning categories and messages, and names are
 compared exactly. The one exception is log1p/expm1 output, compared with
 rtol 1e-9 (Float64) and 2e-6 (Float32). Mojo 1.0's `std.math.log1p` differs
 from NumPy's libm by up to about 3e-10 relative in Float64. That is a property

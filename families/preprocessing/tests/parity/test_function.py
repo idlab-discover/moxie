@@ -5,7 +5,7 @@ identity (func=None), affine with kw_args, column add/drop, Float64->Float32
 cast, sqrt/round, x*(1+delta) perturbations, an inverse that corrupts negative
 values (exercising the X[::max(1, n // 100)] subsample), integer doubling and
 boolean negation. Outputs, inverse outputs, n_features_in_, the check_inverse
-warning (sklearn UserWarning vs native inverse_check_warning_), feature names
+warning categories and messages, feature names
 and error cases are compared on Float64 and Float32, including strided views.
 
 Tolerances: exact (rtol 0) wherever both sides perform the same IEEE
@@ -36,18 +36,19 @@ def expect(case, name, value, kind='exact'):
 
 
 def sk(fn):
-    """Run an sklearn callable; return (result, warning texts) or an error string."""
+    """Run an sklearn callable; return the result and warning records, or an error string and an empty list."""
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter('always')
         try:
             result = fn()
         except Exception as e:  # noqa: BLE001 - mirrored as a native error
             return f'Error: {type(e).__name__}: {e}', []
-    return result, [str(w.message) for w in caught if issubclass(w.category, UserWarning)]
+    return result, [field for w in caught for field in (w.category.__name__, str(w.message))]
 
 
 d.prelude(f'''
 from std.math import sqrt, round, log1p, expm1
+from moxie.warnings import FitWarning
 from moxie.preprocessing._function_transformer import (
     Identity, Elementwise, ArrayFn, KwArrayFn, NamesFn, NoKwArgs,
 )
@@ -169,10 +170,11 @@ def fortran[d: DType](x: NDArray[d]) raises -> NDArray[d]:
 def emit_nfi(name: String, value: Optional[Int]):
     emit_int(name, value.value() if value else -1)
 
-def emit_warning(name: String, value: Optional[String]):
-    print("S", name, 1 if value else 0)
-    if value:
-        print(value.value())
+def emit_warning(name: String, warnings: List[FitWarning]):
+    print("S", name, 2 * len(warnings))
+    for warning in warnings:
+        print(warning.category)
+        print(warning.message)
 ''')
 
 
@@ -198,7 +200,7 @@ emit_nfi("nfi", ft.n_features_in_)
 emit("inverse", ft.inverse_transform(X))
 emit("reversed", ft.transform(reversed_rows(X)))
 emit("fortran", ft.transform(fortran(X)))
-emit_warning("warning", ft.inverse_check_warning_)'''
+emit_warning("warning", ft.fit_warnings)'''
         d.case(tag, body)
         est = P.FunctionTransformer(validate=validate)
         expect(tag, 'unfitted', est.transform(X))
@@ -250,10 +252,10 @@ var ft = FunctionTransformer({nf}, {ni}, validate={validate})
 var Xt = ft.fit_transform(X)
 emit("t", Xt)
 emit("inv", ft.inverse_transform(Xt))
-emit_warning("warning", ft.inverse_check_warning_)
+emit_warning("warning", ft.fit_warnings)
 ft.set_params(check_inverse=False)
 ft.fit(X)
-emit_warning("warning_off", ft.inverse_check_warning_)''')
+emit_warning("warning_off", ft.fit_warnings)''')
         est = P.FunctionTransformer(pf, pi, validate=validate)
         (Xt, warns) = sk(lambda: est.fit_transform(X))
         expect(case, 't', Xt, kind)
@@ -268,7 +270,7 @@ for n in (99, 150, 199, 200, 250, 1000, 1001):
     case = f'subsample_{n}'
     d.case(case, f'''var ft = FunctionTransformer(Identity[DType.float64](), Elementwise[corrupt_negative]())
 ft.fit({d.input(Y)})
-emit_warning("warning", ft.inverse_check_warning_)''')
+emit_warning("warning", ft.fit_warnings)''')
     est = P.FunctionTransformer(lambda X: X, lambda X: np.where(X < 0, X + 1.0, X))
     expect(case, 'warning', sk(lambda: est.fit(Y))[1], 'names')
 
@@ -280,12 +282,12 @@ var ft = FunctionTransformer(KwArrayFn[affine](), KwArrayFn[unaffine](), kw_args
 var Xt = ft.fit_transform(X)
 emit("t", Xt)
 emit("inv", ft.inverse_transform(Xt))
-emit_warning("warning", ft.inverse_check_warning_)
+emit_warning("warning", ft.fit_warnings)
 ft.set_params(kw_args=AffineKw(3.0, 1.0))
 emit("updated", ft.transform(X))
-emit_warning("warning_updated", ft.inverse_check_warning_)
+emit_warning("warning_updated", ft.fit_warnings)
 ft.fit(X)
-emit_warning("warning_refit", ft.inverse_check_warning_)
+emit_warning("warning_refit", ft.fit_warnings)
 var params = ft.get_params()
 params.kw_args = None
 ft.set_params(params)
@@ -310,7 +312,7 @@ var Xt = ft.fit_transform(X)
 emit("t", Xt)
 emit("inv", ft.inverse_transform(Xt))
 emit_nfi("nfi", ft.n_features_in_)
-emit_warning("warning", ft.inverse_check_warning_)
+emit_warning("warning", ft.fit_warnings)
 emit_names("names", ft.get_feature_names_out())
 var given: List[String] = ["a", "b", "c"]
 emit_names("names_given", ft.get_feature_names_out(given^))''')
@@ -329,7 +331,7 @@ var ft = FunctionTransformer(Elementwise[to_f32](), Elementwise[to_f64]())
 var Xt = ft.fit_transform(X)
 emit("t", Xt)
 emit("inv", ft.inverse_transform(Xt))
-emit_warning("warning", ft.inverse_check_warning_)''')
+emit_warning("warning", ft.fit_warnings)''')
 est = P.FunctionTransformer(lambda X: X.astype(np.float32), lambda X: X.astype(np.float64))
 (Xt, warns) = sk(lambda: est.fit_transform(X))
 expect('cast', 't', Xt)
@@ -342,7 +344,7 @@ var ft = FunctionTransformer(Elementwise[double_int](), Elementwise[half_int](),
 var Xt = ft.fit_transform(X)
 emit("t", Xt)
 emit("inv", ft.inverse_transform(Xt))
-emit_warning("warning", ft.inverse_check_warning_)''')
+emit_warning("warning", ft.fit_warnings)''')
 est = P.FunctionTransformer(lambda X: 2 * X, lambda X: X // 2, validate=True)
 (Xt, warns) = sk(lambda: est.fit_transform(Xi))
 expect('ints', 't', Xt)

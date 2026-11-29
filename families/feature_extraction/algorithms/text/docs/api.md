@@ -121,13 +121,16 @@ UTF-32 (`"utf-32"` or `"utf32"`),
 explicit little-endian UTF-32 (`"utf-32-le"` or `"utf-32le"`),
 explicit big-endian UTF-32 (`"utf-32-be"` or `"utf-32be"`),
 ASCII (`"ascii"` or `"us-ascii"`), ISO-8859 parts 1–11 and 13–16,
-Windows-1250 through Windows-1258, Shift_JIS and CP932. ISO-8859 names include
-`"iso8859-7"`, `"iso-8859-7"` and the CPython 3.14.7 aliases such as `"greek"`,
-`"thai"` and `"latin-1"` for ISO-8859-1. Each Windows code page accepts three name
-forms, such as `"cp1250"`, `"windows-1250"` or `"1250"`.
+Windows-1250 through Windows-1258, Shift_JIS, CP932, GBK and GB2312.
+ISO-8859 names include `"iso8859-7"`, `"iso-8859-7"` and CPython 3.14.7 aliases
+such as `"greek"`, `"thai"` and `"latin-1"` for ISO-8859-1. Each Windows code page
+accepts three name forms, such as `"cp1250"`, `"windows-1250"` or `"1250"`.
 Shift_JIS accepts CPython aliases such as `"sjis"`. Windows CP932 accepts
 aliases such as `"ms932"` and `"windows-31j"`, and preserves the Windows-specific
 character mappings.
+GBK accepts aliases such as `"cp936"` and `"ms936"`. GB2312 accepts aliases
+such as `"euc-cn"` and `"chinese"`. Each codec preserves its own mappings
+for punctuation and extension characters.
 These names are case-insensitive and accept underscores in place of hyphens.
 UTF-8-SIG strips one leading byte-order mark per document. UTF-16 and UTF-32
 use and strip one leading byte-order mark if present. They use native byte
@@ -139,10 +142,10 @@ follow Microsoft's version 2.01 mappings. For each undefined byte,
 `"ignore"` skips it, and `"replace"` emits U+FFFD.
 Windows-1258 combining marks are preserved by decoding. Configured
 preprocessing still applies afterward.
-For Shift_JIS and CP932, `"strict"` reports the lead byte's offset for a
-malformed pair. With `"ignore"` or `"replace"`, decoding consumes the lead
-byte and retries the second byte as the start of the next character. A
-truncated final lead byte is also treated as a single invalid byte.
+For Shift_JIS, CP932, GBK and GB2312, `"strict"` reports the first byte's
+offset for a malformed pair. With `"ignore"` or `"replace"`, decoding consumes
+the first byte and retries the second byte as the start of the next character.
+A truncated final lead byte is also treated as a single invalid byte.
 [CPython codec sources](https://github.com/python/cpython/tree/v3.14.7/Lib/encodings)
 [Microsoft Windows mapping tables](https://www.unicode.org/Public/MAPPINGS/VENDORS/MICSFT/WINDOWS/)
 Use `decode(Span(bytes))` to decode a single byte sequence. String content
@@ -421,6 +424,11 @@ The Shift_JIS and CP932 comparator checks every single byte and byte pair,
 seeded longer sequences, all three error modes, codec aliases, and both
 vectorizers with bytes, filenames and open handles. Regenerate the tables with
 the locked Python and `algorithms/text/tools/generate_shift_jis.py`.
+Run `algorithms/text/tests/gbk_parity.py` with the text child's `tools` on
+`PYTHONPATH` to run the same exhaustive byte and vectorizer checks for GBK
+and GB2312. Regenerate their tables by running
+`algorithms/text/tools/generate_gbk.py` with the output path as its argument
+under the locked Python.
 Run `algorithms/text/tests/named_escape_parity.py` with the text child's
 `tools` directory on `PYTHONPATH` and the Unicode 16.0.0
 `NameAliases.txt` and `DerivedName.txt` paths as positional arguments.

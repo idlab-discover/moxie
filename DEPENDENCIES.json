@@ -3431,6 +3431,9 @@
         "moxie.feature_extraction._count_vectorizer": {
           "file": "algorithms/text/src/moxie/feature_extraction/_count_vectorizer.mojo"
         },
+        "moxie.feature_extraction._gbk": {
+          "file": "algorithms/text/src/moxie/feature_extraction/_gbk.mojo"
+        },
         "moxie.feature_extraction._image_contracts": {
           "file": "src/moxie/feature_extraction/_image_contracts.mojo"
         },

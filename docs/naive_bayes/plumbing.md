@@ -43,12 +43,14 @@ contracts at the external numerics owner remain unchanged.
 Class labels come from Moxie's shared `moxie._labels` (`moxie/shared/labels`,
 consumed live from Moxie HEAD): sorted domains, Int64 codes, `type_of_target` and
 `check_classification_targets`. The family adds only single-output adapters
-implementing `ClassDomain`: `IntListDomain` for the preserved List[Int] target, `NumericDomain[label]` for `NDArray[int64 | float32 |
-float64]` targets and `StringDomain` for rank-one `StringTarget`. Each provides
-`from_classes` (sklearn `unique_labels`), `check_target` (rank one plus target
-kind; returns the length), `encode` (rejects unseen labels), `decode`,
+implementing `ClassDomain`: `IntListDomain` for the preserved List[Int] target,
+`NumericDomain[label]` for `NDArray[bool | int64 | float32 | float64]` targets and
+`StringDomain` for `StringTarget`. The numeric and string domains accept
+vectors and single-column matrices and produce vectors. Each provides
+`from_classes` (sklearn `unique_labels`), `check_target` (validates shape and kind
+and returns the row count), `encode` (rejects unseen labels), `decode`,
 `n_classes`, `same_classes`, `equal_at`, `empty_target` and owned `class_values`. Continuous, NaN or infinite
-targets and rank-two targets raise. `Labels` remains `List[Int]` for the
+targets and unsupported shapes raise. `Labels` remains `List[Int]` for the
 preserved List estimators; `int_classes(domain)` returns an Int64 domain as a
 List[Int].
 

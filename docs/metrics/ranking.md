@@ -141,6 +141,56 @@ python tests/metrics/precision_recall_display_parity.py \
     builds/metrics/precision-recall-display/display builds/metrics/precision-recall-display/svg
 ```
 
+## DET curve display
+
+`DetCurveDisplay` renders one binary detection error tradeoff curve as a
+native SVG. The horizontal axis shows false positive rate and the vertical
+axis shows false negative rate. Both axes use the standard normal quantile
+scale with percentage ticks.
+
+```mojo
+from moxie.metrics import DetCurveDisplay
+
+var display = DetCurveDisplay.from_predictions(y_test, y_score)
+display.figure_.value().savefig("det.svg")
+```
+
+The factories accept the same target representations and optional Float64
+sample weights as `det_curve`. They require two observed classes and prune
+intermediate thresholds by default. Set `drop_intermediate=False` to keep
+them. Use `pos_label` for string labels and numeric domains outside the
+usual binary conventions. `from_estimator(estimator, X, y)` uses the second
+fitted class by default. The default `response_method="auto"` prefers
+available probabilities and uses decision margins otherwise. Choosing the
+first class uses the first probability column or negates the margins.
+
+For precomputed rates, construct `DetCurveDisplay(fpr=..., fnr=...)` with
+Float64 vectors or one-column matrices of equal length. It owns copies of
+the arrays and accepts an optional `name` and printable `pos_label`.
+`plot(name=...)` clips the stored rates to Float64 epsilon and one minus
+epsilon before rendering, as in scikit-learn. NaN coordinates break the
+line. Plots use fixed axes and native styling. Calling `plot` again
+replaces the optional `figure_` snapshot, which exposes `to_svg()` and
+`savefig("path.svg")`.
+
+The transform uses Numax's scalar `erfinv` and refines extreme tails against
+`erfc` using the original probability to recover precision lost in
+`1 - 2p`. Numax's direct `norm.ppf` currently imports MAX tensor helpers
+that require a newer tile-tensor API than the locked toolchain provides.
+The parity test checks clipped endpoints, NaN gaps, percentage ticks and
+transformed curve points within `1e-10` absolute in standard normal units.
+
+After [assembling dependencies](#validation), build the probe with the locked
+toolchain and run the comparison with pinned scikit-learn and Matplotlib.
+
+```bash
+mkdir -p builds/metrics/det-display
+mojo build -O1 --fp-mode=contract=off -I builds/deps \
+    tests/metrics/det_curve_display.mojo -o builds/metrics/det-display/det_curve_display
+python tests/metrics/det_curve_display_parity.py \
+    builds/metrics/det-display/det_curve_display builds/metrics/det-display/det_curve_display_svg
+```
+
 ## Confusion counts at thresholds
 
 `confusion_matrix_at_thresholds` returns a named record whose five vectors

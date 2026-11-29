@@ -53,6 +53,9 @@
         "moxie.metrics._confusion_display": {
           "file": "src/moxie/metrics/_confusion_display.mojo"
         },
+        "moxie.metrics._det_display": {
+          "file": "src/moxie/metrics/_det_display.mojo"
+        },
         "moxie.metrics._discounted_gain": {
           "file": "src/moxie/metrics/_discounted_gain.mojo"
         },
@@ -810,6 +813,8 @@
             "ConfusionMatrixDisplay": "moxie.metrics._confusion_display",
             "ConfusionMatrixFigure": "moxie.metrics._confusion_display",
             "DetCurve": "moxie.metrics._ranking",
+            "DetCurveDisplay": "moxie.metrics._det_display",
+            "DetCurveFigure": "moxie.metrics._det_display",
             "PrecisionRecallCurve": "moxie.metrics._ranking",
             "PrecisionRecallDisplay": "moxie.metrics._precision_recall_display",
             "PrecisionRecallFigure": "moxie.metrics._precision_recall_display",

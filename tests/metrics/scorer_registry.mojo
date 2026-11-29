@@ -113,7 +113,11 @@ def check_predictions() raises:
     var partitions = partition_names()
     for name in get_scorer_names():
         print("name_" + name)
-        if name in partitions:
+        if name in partitions or name in (
+            "explained_variance", "neg_max_error", "neg_mean_absolute_error",
+            "neg_mean_squared_error", "neg_median_absolute_error",
+            "neg_root_mean_squared_error", "r2",
+        ):
             continue
         if name in ("positive_likelihood_ratio", "neg_negative_likelihood_ratio"):
             var scorer = check_scoring(binary, scoring=name)
@@ -153,6 +157,13 @@ def check_predictions() raises:
         _ = get_scorer[Text]("f1").score(text, 0, text_truth, None)
     with assert_raises(contains="binary or multiclass targets"):
         _ = get_scorer[Multilabel]("matthews_corrcoef").score(multilabel, 0, matrix, None)
+
+    var integer_y = array[DType.int64]([2, -1, 3, 0], [4])
+    var integer_model = Multilabel(array[DType.int64]([3, -1, 4, 1], [4]))
+    var integer_scorer = get_scorer[Multilabel, DType.float32]("neg_mean_squared_error")
+    print("int64_neg_mean_squared_error", integer_scorer.score(integer_model, 0, integer_y, weights.view()))
+    with assert_raises(contains="dense regression targets"):
+        _ = get_scorer[Text]("r2").score(text, 0, text_truth, None)
 
     print("default_accuracy", ClassificationScorer[Binary]().score(binary, 0, truth, None))
     for invalid in ["", "unknown", "Accuracy", "f1_binary", "precision_macro_extra"]:

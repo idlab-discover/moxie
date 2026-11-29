@@ -1884,6 +1884,7 @@
           "moxie": {},
           "moxie.metrics": {
             "ClassificationScorer": "moxie.model_selection._classification_scoring",
+            "NamedScorer": "moxie.model_selection._classification_scoring",
             "get_scorer": "moxie.model_selection._classification_scoring",
             "get_scorer_names": "moxie.model_selection._classification_scoring",
             "MetricScorer": "moxie.model_selection._scorer_factory",

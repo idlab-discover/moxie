@@ -49,6 +49,9 @@
         "moxie.metrics._log_loss": {
           "file": "src/moxie/metrics/_log_loss.mojo"
         },
+        "moxie.metrics._regression": {
+          "file": "src/moxie/metrics/_regression.mojo"
+        },
         "moxie.metrics._ranking": {
           "file": "src/moxie/metrics/_ranking.mojo"
         },
@@ -291,6 +294,7 @@
           "moxie": {},
           "moxie.metrics": {
             "ClassificationScorer": "moxie.model_selection._classification_scoring",
+            "NamedScorer": "moxie.model_selection._classification_scoring",
             "get_scorer": "moxie.model_selection._classification_scoring",
             "get_scorer_names": "moxie.model_selection._classification_scoring",
             "MetricScorer": "moxie.model_selection._scorer_factory",

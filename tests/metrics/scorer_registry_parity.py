@@ -1,4 +1,4 @@
-"""Compare native label scorer lookup and weighted CV to pinned scikit-learn."""
+"""Compare native scorer lookup and classification CV to pinned scikit-learn."""
 
 import argparse
 from pathlib import Path
@@ -409,6 +409,7 @@ def main():
     args = parser.parse_args()
     verify_oracle(scoring=True, log_loss=True, ranking=True)
     verify_oracle(clustering=True)
+    verify_oracle(regression=True)
 
     expected_names = [
         name for name in get_scorer_names()
@@ -417,16 +418,32 @@ def main():
         or name in PROBABILITY_NAMES | BRIER_NAMES | ROC_NAMES | DECISION_NAMES | LIKELIHOOD_NAMES
         or name.split("_")[0] in {"f1", "jaccard", "precision", "recall"}
     ]
+    regression_names = {
+        "explained_variance", "neg_max_error", "neg_mean_absolute_error",
+        "neg_mean_squared_error", "neg_median_absolute_error",
+        "neg_root_mean_squared_error", "r2",
+    }
+    expected_registry = [
+        name for name in get_scorer_names()
+        if name in expected_names or name in regression_names
+    ]
     decision_scores, expected_warnings = decision_ranking_scores()
     likelihood_warnings = ["UndefinedMetricWarning: positive_likelihood_ratio is ill-defined."] * 2
     actual = native_output(args.registry, expected_warnings=likelihood_warnings + expected_warnings)
     actual_names = [key.removeprefix("name_") for key in actual if key.startswith("name_")]
-    np.testing.assert_equal(actual_names, expected_names)
+    np.testing.assert_equal(actual_names, expected_registry)
     scores = {key: value for key, value in actual.items() if not key.startswith("name_")}
     expected = (
         named_scores(expected_names) | probability_scores() | roc_auc_scores()
         | decision_scores | partition_scores()
     )
+    expected["int64_neg_mean_squared_error"] = [
+        get_scorer("neg_mean_squared_error")(
+            FixedPrediction(np.array([3, -1, 4, 1], dtype=np.int64)),
+            None, np.array([2, -1, 3, 0], dtype=np.int64),
+            sample_weight=np.arange(1, 5, dtype=np.float32),
+        ),
+    ]
     cv = cv_scores() | multiclass_cv_scores()
     partition_cv = partition_cv_scores()
     probability_keys = {
@@ -443,7 +460,7 @@ def main():
     compare(scores, values)
     aliases = check_existing_aliases(args.aliases)
     print(
-        f"Matched {len(expected_names)} registry names, {len(expected)} direct scores, "
+        f"Matched {len(expected_registry)} registry names, {len(expected)} direct scores, "
         f"{sum(map(len, cv.values()))} weighted CV scores, "
         f"{sum(map(len, likelihood_cv.values()))} unweighted likelihood-ratio CV scores, "
         f"{sum(map(len, partition_cv.values()))} unweighted partition CV scores, "

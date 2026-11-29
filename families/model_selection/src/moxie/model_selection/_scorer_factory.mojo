@@ -10,7 +10,7 @@ from moxie.base import (
     SupervisedScorer,
 )
 from moxie.model_selection._classification_scoring import (
-    ClassificationScorer,
+    NamedScorer,
     get_scorer,
 )
 from moxie.model_selection._evaluation import EstimatorScore, TypedScorer
@@ -123,10 +123,10 @@ def check_scoring[
 ](
     estimator: E,
     scoring: String,
-) raises -> ClassificationScorer[
+) raises -> NamedScorer[
     E, weight_dtype
 ]:
-    """Resolve a registered classification scoring name."""
+    """Resolve a registered scoring name."""
     return get_scorer[E, weight_dtype](scoring)
 
 
@@ -188,9 +188,9 @@ def check_scoring[
 ](
     estimator: E,
     scoring: List[String],
-) raises -> MultiMetricScorer[ClassificationScorer[E, weight_dtype]]:
+) raises -> MultiMetricScorer[NamedScorer[E, weight_dtype]]:
     """Resolve a nonempty list of distinct registry names in order."""
-    var scorers = List[ClassificationScorer[E, weight_dtype]]()
+    var scorers = List[NamedScorer[E, weight_dtype]]()
     for name in scoring:
         scorers.append(get_scorer[E, weight_dtype](name))
     return MultiMetricScorer(scoring.copy(), scorers^)
@@ -201,10 +201,10 @@ def check_scoring[
 ](
     estimator: E,
     scoring: Dict[String, String],
-) raises -> MultiMetricScorer[ClassificationScorer[E, weight_dtype]]:
+) raises -> MultiMetricScorer[NamedScorer[E, weight_dtype]]:
     """Resolve aliased registry names in mapping iteration order."""
     var names = List[String]()
-    var scorers = List[ClassificationScorer[E, weight_dtype]]()
+    var scorers = List[NamedScorer[E, weight_dtype]]()
     for entry in scoring.items():
         names.append(entry.key.copy())
         scorers.append(get_scorer[E, weight_dtype](entry.value))

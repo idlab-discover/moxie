@@ -1395,6 +1395,18 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
         _ = self._fit_named(X, y)
         return self
 
+    def fit[origin: MutOrigin, x_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input, y: ColumnTable[Self.dtype],
+    ) raises -> ref[self] Self:
+        """Fit with target columns in table order."""
+        return self.fit(X, y._numeric_input())
+
+    def fit[origin: MutOrigin, x_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: ColumnTable[Self.dtype], y: ColumnTable[Self.dtype],
+    ) raises -> ref[self] Self:
+        """Fit with target columns in table order."""
+        return self.fit(X, y._numeric_input())
+
     def _fit_named(mut self, X: ColumnTable[Self.dtype], y: Self.Target) raises -> Self.Input:
         var values = X._numeric_input()
         var names = X.schema().names.copy()
@@ -1691,6 +1703,18 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
         var values = self._named_workspace(X)
         return self.transform_inplace(values, y)
 
+    def transform(
+        self, X: Self.Input, y: ColumnTable[Self.dtype],
+    ) raises -> Self.PairedTransform:
+        """Use the target columns in table order."""
+        return self.transform(X, y._numeric_input())
+
+    def transform(
+        self, X: ColumnTable[Self.dtype], y: ColumnTable[Self.dtype],
+    ) raises -> Self.PairedTransform:
+        """Use the target columns in table order."""
+        return self.transform(X, y._numeric_input())
+
     def transform(self, X: Self.Input) raises -> Self.Transformed:
         """x_scores = ((X - x_mean) / x_std) @ x_rotations_, shape (n, k)."""
         self._check_inference_input(X)
@@ -1763,6 +1787,18 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
         """fit(X, y) followed by the paired transform(X, y)."""
         _ = self.fit(X, y)
         return self.transform(X, y)
+
+    def fit_transform(
+        mut self, X: Self.Input, y: ColumnTable[Self.dtype],
+    ) raises -> Self.PairedTransform:
+        """Use the target columns in table order."""
+        return self.fit_transform(X, y._numeric_input())
+
+    def fit_transform(
+        mut self, X: ColumnTable[Self.dtype], y: ColumnTable[Self.dtype],
+    ) raises -> Self.PairedTransform:
+        """Use the target columns in table order."""
+        return self.fit_transform(X, y._numeric_input())
 
     def fit_transform_x_inplace(
         mut self, mut X: Self.Input, mut y: Self.Target,
@@ -1941,6 +1977,24 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
         check_consistent_length(y_true.shape[0], pred.shape[0])
         var pred2 = as_target_matrix(pred)
         return r2_score(y_true, pred2, sample_weight)
+
+    def score(
+        self,
+        X: Self.Input,
+        y: ColumnTable[Self.dtype],
+        sample_weight: Optional[Self.SampleWeight] = None,
+    ) raises -> Float64:
+        """Score against targets in table order."""
+        return self.score(X, y._numeric_input(), sample_weight)
+
+    def score(
+        self,
+        X: ColumnTable[Self.dtype],
+        y: ColumnTable[Self.dtype],
+        sample_weight: Optional[Self.SampleWeight] = None,
+    ) raises -> Float64:
+        """Score against targets in table order."""
+        return self.score(X, y._numeric_input(), sample_weight)
 
     def get_n_features_in(self) raises -> Int:
         """scikit-learn's `n_features_in_` (InputFeatureCount); raises before fit."""

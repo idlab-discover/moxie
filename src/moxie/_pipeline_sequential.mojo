@@ -17,7 +17,7 @@ from moxie.base import (
     UnsupervisedScorer, WeightedUnsupervisedScorer,
 )
 from moxie._pipeline import (
-    validate_names, _ProjectionCopyRoutingPipeline, _TrainingCopyRouter,
+    validate_names, _ProjectionCopyPipeline, _ProjectionCopyRoutingPipeline, _TrainingCopyRouter,
     _fit_transform_with_training_copy, _has_independent_dense_copy,
     _project_step_with_copy, _resolve_copy_request, _resolve_projection_step,
     _validate_copy_metadata, _TrainingCopyWeightRouter, _fit_transform_weight_router,
@@ -706,7 +706,7 @@ struct Pipeline[
   Copyable where conforms_to(P, Copyable) and conforms_to(E, Copyable),
   TransformerMixin where conforms_to(E, TransformerMixin),
   TransformingPipeline where conforms_to(E, TransformerMixin),
-  _ProjectionCopyRoutingPipeline where conforms_to(E, TransformerMixin) and (
+  _ProjectionCopyPipeline where conforms_to(E, TransformerMixin) and (
       conforms_to(P, TransformCopyRequestProvider) or conforms_to(P, _ProjectionCopyRoutingPipeline)
       or conforms_to(E, TransformCopyRequestProvider) or conforms_to(E, _ProjectionCopyRoutingPipeline)
       or conforms_to(P, MutableTransformCopyRequestProvider) or conforms_to(E, MutableTransformCopyRequestProvider)
@@ -1579,6 +1579,20 @@ struct Pipeline[
         _validate_copy_metadata("transform", len(metadata), len(accepted), unset)
         var index = 0
         return self._project_with_copy(X, requests, index)
+
+    def transform_inplace(
+        self, mut X: Self.Input, *, metadata: Dict[String, Bool],
+    ) raises -> Self.Transformed where conforms_to(Self, _ProjectionCopyPipeline):
+        """Transform while allowing a requesting first step to mutate X."""
+        if len(metadata) == 0:
+            return self.transform(X)
+        check_is_fitted(self)
+        var accepted = Set[String]()
+        var requests = List[Optional[Bool]]()
+        var unset = self._resolve_projection_copy[True](metadata, accepted, requests)
+        _validate_copy_metadata("transform_inplace", len(metadata), len(accepted), unset)
+        var index = 0
+        return self._project_mutable_with_copy(X, requests, index)
 
     def _resolve_projection_copy[mutable_input: Bool = False](
         self, metadata: Dict[String, Bool], mut accepted: Set[String],
@@ -3006,7 +3020,7 @@ struct TransformerPipeline[
     _PipelineOutputConfiguration where _SupportsOutputConfiguration[P] or _SupportsOutputConfiguration[E],
     _OutputProjectionCopyPipeline where _RoutesOutputProjectionCopy[P, E],
     _LabeledProjectionCopyPipeline where _RoutesTableProjectionCopy[P, E],
-    _ProjectionCopyRoutingPipeline where conforms_to(E, TransformerMixin) and (
+    _ProjectionCopyPipeline where conforms_to(E, TransformerMixin) and (
         conforms_to(P, TransformCopyRequestProvider) or conforms_to(P, _ProjectionCopyRoutingPipeline)
         or conforms_to(E, TransformCopyRequestProvider) or conforms_to(E, _ProjectionCopyRoutingPipeline)
         or conforms_to(P, MutableTransformCopyRequestProvider) or conforms_to(E, MutableTransformCopyRequestProvider)
@@ -4470,6 +4484,20 @@ struct TransformerPipeline[
         _validate_copy_metadata("transform", len(metadata), len(accepted), unset)
         var index = 0
         return self._project_with_copy(X, requests, index)
+
+    def transform_inplace(
+        self, mut X: Self.Input, *, metadata: Dict[String, Bool],
+    ) raises -> Self.Transformed where conforms_to(Self, _ProjectionCopyPipeline):
+        """Transform while allowing a requesting first step to mutate X."""
+        if len(metadata) == 0:
+            return self.transform(X)
+        check_is_fitted(self)
+        var accepted = Set[String]()
+        var requests = List[Optional[Bool]]()
+        var unset = self._resolve_projection_copy[True](metadata, accepted, requests)
+        _validate_copy_metadata("transform_inplace", len(metadata), len(accepted), unset)
+        var index = 0
+        return self._project_mutable_with_copy(X, requests, index)
 
     def _resolve_projection_copy[mutable_input: Bool = False](
         self, metadata: Dict[String, Bool], mut accepted: Set[String],

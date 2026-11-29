@@ -163,6 +163,18 @@ trait _ProjectionCopyRoutingPipeline(TransformerMixin):
         ...
 
 
+trait _ProjectionCopyPipeline(_ProjectionCopyRoutingPipeline):
+    def transform(
+        self, X: Self.Input, *, metadata: Dict[String, Bool],
+    ) raises -> Self.Transformed:
+        ...
+
+    def transform_inplace(
+        self, mut X: Self.Input, *, metadata: Dict[String, Bool],
+    ) raises -> Self.Transformed:
+        ...
+
+
 trait _LabeledProjectionCopyRoutingPipeline(LabeledTransform):
     def _resolve_labeled_projection_copy[mutable_input: Bool = False](
         self, metadata: Dict[String, Bool], mut accepted: Set[String],

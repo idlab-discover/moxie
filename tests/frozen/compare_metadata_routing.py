@@ -465,6 +465,14 @@ def main():
         projected_output_observations["frozen_pipeline_output_input"] = mutable_query.ravel()
         projected_output_observations["frozen_pipeline_output_scores"] = frame.to_numpy().ravel()
 
+        final_projection.set_output(transform="default")
+        dense_query = np.array([[2.0], [6.0]])
+        dense = wrapped.transform(dense_query, projection_copy=False, final_copy=True)
+        assert dense.dtype == np.float64
+        assert dense.shape == dense_query.shape
+        projected_output_observations["frozen_pipeline_dense_scores"] = dense.ravel()
+        projected_output_observations["frozen_pipeline_dense_inplace_input"] = dense_query.ravel()
+
         model = GaussianNB().set_partial_fit_request(
             classes="batch_classes", sample_weight="batch_weights"
         )

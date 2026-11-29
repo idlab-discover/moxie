@@ -510,16 +510,25 @@ with `make_union[DType.float32](...)`.
 ```mojo
 from moxie.pipeline import make_pipeline, make_union
 var pipe = make_pipeline(StandardScaler(), SVC())   # "standardscaler", "svc"
+var pcr = make_pipeline(StandardScaler(), PCA(n_components=2), LinearRegression())
 var union = make_union(PCA(n_components=1), StandardScaler(), PCA(n_components=2))
 # branches "pca-1", "standardscaler", "pca-2"
 ```
 
-**Mojo adaptations:** sklearn's variadic `*steps` is a fixed-arity overload
-set (two pipeline steps; two or three union branches), because each step has
-its own static type. Longer pipelines nest `Pipeline` explicitly, choosing the
-inner names. `memory`, `transform_input` and `verbose` are not accepted
-because Pipeline does not implement them. Four naming cases compare exactly
-with the pinned factories.
+The three-argument overload takes two transformers and a supervised predictor.
+It assigns automatic names across all three arguments and returns a
+`Pipeline[A, Pipeline[B, E]]`. The inner pipeline is the outer step named
+`tail` (or `tail-1` if the first step is named `tail`). In the example,
+`pcr.estimator.named_step[PCA[]]("pca")` borrows PCA and
+`params.estimator.transformer.n_components` accesses its typed parameter.
+Step counts, slices and qualified parameter keys follow that nesting.
+The [PCR parity test](../../tests/pipeline/three_step_parity.py) compares held-out
+predictions, training scores, a clone refitted with one component, leaf names
+and input feature counts against pinned scikit-learn in Float32 and Float64.
+
+Mojo uses fixed-arity overloads because each step has its own static type.
+Other sequences can nest typed pipelines explicitly. Pipeline does not implement
+`memory`, `transform_input` or `verbose`.
 
 ## Supervised predictors with transforms
 

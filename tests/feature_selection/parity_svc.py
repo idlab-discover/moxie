@@ -87,7 +87,7 @@ def fixture(dtype, labels, selector_type, svc, typed_coefficients):
             "comptime E = DenseFeatureImportance[Model, dtype, coefficients=coefficients]",
         ])
     elif model_name == "NuSVC":
-        lines.append(f"comptime E = NuSVCImportance[{label}]")
+        lines.append(f"comptime E = NuSVCImportance[{label}, dtype]")
     else:
         lines.append(f"comptime E = SVCImportance[{label}, dtype]")
     lines.append("def main() raises:")
@@ -159,6 +159,8 @@ def fixture(dtype, labels, selector_type, svc, typed_coefficients):
     exact("fitted.classes_()", reference.estimator_.classes_)
     # Read outputs before the next sklearn fit replaces the bridge's native state.
     dump('fitted.importances("coef_")', reference.estimator_.coef_.astype(dtype), "dtype")
+    if model_name == "NuSVC":
+        dump('fitted.selection_importances("coef_")', reference.estimator_.coef_, "DType.float64")
     component = "fitted" if name == "SelectFromModel" else "selector"
     predictor = reference.estimator_ if component == "fitted" else reference
     exact(f"{component}.predict(X)", predictor.predict(X))
@@ -216,7 +218,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     variants = parser.add_mutually_exclusive_group()
     variants.add_argument("--typed-coefficients", action="store_true", help="test the generic Float64 SVC adapter")
-    variants.add_argument("--nu-svc", action="store_true", help="test the public Float64 NuSVC adapter")
+    variants.add_argument("--nu-svc", action="store_true", help="test the public Float32 and Float64 NuSVC adapter")
     args = parser.parse_args()
     warnings.filterwarnings("ignore", category=FutureWarning, module="sklearn")
     svc, selector_types = pinned_estimators("NuSVC" if args.nu_svc else "SVC")
@@ -224,7 +226,9 @@ def main():
     count = 0
     datasets = [(np.float64, [2**53 + 1, 2**53])]
     if not args.typed_coefficients:
-        datasets.append((np.float64 if args.nu_svc else np.float32, ["é", "alpha", "z"]))
+        datasets.append((np.float32, ["é", "alpha", "z"]))
+    if args.nu_svc:
+        datasets.append((np.float64, ["é", "alpha", "z"]))
     prefix = "nu-" if args.nu_svc else ("typed-" if args.typed_coefficients else "")
     for selector_type in selector_types:
         for dtype, labels in datasets:

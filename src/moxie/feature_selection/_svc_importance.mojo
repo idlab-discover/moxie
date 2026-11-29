@@ -1,4 +1,4 @@
-"""Coefficient adapter for the native dense linear-kernel SVC."""
+"""Coefficient adapters for native dense linear-kernel SVM classifiers."""
 
 import numojo as nm
 from moxie.base import (
@@ -18,11 +18,13 @@ def _nu_svc_coefficients[Label: Copyable & Comparable & Deinitable](
     return model.coef_()
 
 
-comptime NuSVCImportance[Label: Copyable & Comparable & Deinitable = Float64] = (
-    DenseFeatureImportance[
-        NuSVC[Label], DType.float64, coefficients=_nu_svc_coefficients[Label],
-    ]
-)
+comptime NuSVCImportance[
+    Label: Copyable & Comparable & Deinitable = Float64,
+    dt: DType = DType.float64,
+] = DenseFeatureImportance[
+    NuSVC[Label], dt, coefficient_dtype=DType.float64,
+    coefficients=_nu_svc_coefficients[Label], promote_float32_input=dt == DType.float32,
+]
 
 
 struct SVCImportance[

@@ -159,6 +159,14 @@ def _run[dtype: DType]() raises:
     elif layout == "flat":
         features = input.reshape(nm.Shape(rows * columns))
 
+    if layout == "strided" and parameter == "w" and count > 0:
+        var backing = nm.zeros[DType.float64](nm.Shape(2 * count))
+        for i in range(count):
+            backing.unsafe_set(2 * (count - 1 - i), parameter_values.item(i))
+        parameter_values = backing.view_with_layout(
+            nm.Shape(count), nm.Strides(-2), 2 * (count - 1),
+        )
+
     var metric_params = Optional[Metric[DType.float64]]()
     if metric == "minkowski" or metric == "p":
         var weights = Optional[nm.NDArray[DType.float64]]()

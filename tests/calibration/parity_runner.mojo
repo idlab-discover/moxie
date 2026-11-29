@@ -29,6 +29,7 @@ from moxie.calibration_serialization import (
     CalibratedFrozenCategoricalNBClassifierCVSchema,
     CalibratedFrozenComplementNBClassifierCVSchema,
     CalibratedFrozenGaussianNBClassifierCVSchema,
+    CalibratedFrozenGaussianNBFloat32ClassifierCVSchema,
     CalibratedFrozenLDAClassifierCVSchema,
     CalibratedFrozenMultinomialNBClassifierCVSchema,
     CalibratedFrozenQDAClassifierCVSchema,
@@ -479,7 +480,7 @@ def main() raises:
             elif kind == "production_frozen_gaussian32":
                 var estimator = GaussianNB[dtype=DType.float32]()
                 _ = estimator.fit(train_x.astype[DType.float32](), labels)
-                compare_production(
+                compare_serialized[CalibratedFrozenGaussianNBFloat32ClassifierCVSchema](
                     adapt_classifier(FrozenEstimator(estimator^)),
                     x, y, w, q, expected, fields, context,
                 )

@@ -176,7 +176,13 @@ def barnes_hut_objective[dtype: DType]() raises:
         if args[5] == "nan_euclidean":
             n_jobs = Int(String(args[8]))
             if len(args) > 9:
-                params = TSNEMetricParams[dtype](missing_values=Float64(String(args[9])))
+                var missing_values: Optional[Float64] = None
+                if len(args) > 10:
+                    missing_values = Float64(String(args[10]))
+                var squared: Optional[Bool] = None
+                if args[9] != "default":
+                    squared = args[9] == "squared"
+                params = TSNEMetricParams[dtype](squared=squared, missing_values=missing_values)
         elif args[5] == "cosine":
             n_jobs = Int(String(args[8]))
         else:

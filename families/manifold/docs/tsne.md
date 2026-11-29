@@ -96,13 +96,15 @@ marker in the input dtype. They compute squared distances as if missing entries
 were zero, subtract both missing-feature corrections in the input dtype,
 clamp negative roundoff to zero and rescale by the ratio of total features to
 common features. The corrections can round differently in opposite directions,
-so both methods compute ordered distances. By default
-the metric takes the square root before t-SNE's outer square. Exact
-t-SNE skips the square root with `squared=True` and requires every pair to
-share a present feature. Barnes–Hut ranks undefined distances after defined
-ones and raises if any row has too few defined neighbors for its fixed-k
-query. This matches the reference's selection of finite candidates and
-reports insufficient overlap as a native `ValueError`. The input is borrowed,
+so both methods compute ordered distances. By default the metric takes the
+square root before t-SNE's outer square. With
+`TSNEMetricParams[dtype](squared=True)`, both methods skip the square root.
+The perplexity search then receives the square of the rescaled squared
+distance. Exact t-SNE requires every pair to share a present feature.
+Barnes–Hut ranks undefined distances after defined ones and raises if any row
+has too few defined neighbors for its fixed-k query. This matches the reference's
+selection of finite candidates and reports insufficient overlap as a native
+`ValueError`. The input is borrowed,
 and the calculation uses one Float64 norm per row plus constant scratch
 space per pair. Numax's `linalg.blas.dot`
 requires a static feature length. Its `linalg.blas.matmul` would require
@@ -367,7 +369,8 @@ The corresponding fits allow absolute errors of
 Barnes–Hut `nan_euclidean` tests compare probabilities and fitted coordinates
 for both dtypes and worker counts, including asymmetric cancellation,
 a rounded Float32 marker, and a pair with no shared feature that falls
-outside the selected neighbors. The fits allow absolute errors of `5e-6`
+outside the selected neighbors. They cover the default and both explicit
+values of `squared`. The fits allow absolute errors of `5e-6`
 in KL and `5e-5` in coordinates for Float32 tree and optimizer rounding.
 The native contracts exercise strided inputs and failed worker calls.
 SciPy, NumPy and scikit-learn are used in validation only.

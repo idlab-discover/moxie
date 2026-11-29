@@ -730,8 +730,6 @@ def squared_nan_euclidean_contract[dtype: DType]() raises:
     with assert_raises(contains="finite nonnegative squared distances"):
         _ = model.fit(X)
     assert_equal(model.kl_divergence_, fitted_kl)
-    with assert_raises(contains="squared requires"):
-        _ = model.set_params(method="barnes_hut").fit(X)
 
 
 def unsquared_nan_euclidean_contract[dtype: DType]() raises:
@@ -766,7 +764,7 @@ def masked_euclidean_rounding_contract[dtype: DType]() raises:
     assert_equal(at(X, 1, 1), Float64(0))
 
 
-def barnes_hut_nan_euclidean_contract[dtype: DType]() raises:
+def barnes_hut_nan_euclidean_contract[dtype: DType](squared: Bool) raises:
     var backing = zeros[dtype](Shape(8, 4))
     var X = backing.view_with_layout(Shape(8, 2), NDArrayStrides(4, -2), 3)
     var marker = Scalar[dtype](-8.1)
@@ -775,16 +773,19 @@ def barnes_hut_nan_euclidean_contract[dtype: DType]() raises:
         X.unsafe_set(row * 4 - 2, Scalar[dtype](row * row))
     X.unsafe_set(-2, marker)
     X.unsafe_set(4, marker)
-    var model = TSNE[dtype](
-        metric="nan_euclidean", metric_params=TSNEMetricParams[dtype](missing_values=-8.1),
-        perplexity=1, init="random", random_state=17, max_iter=260,
-    )
     var contiguous = zeros[dtype](X.shape)
     for row in range(8):
         for feature in range(2):
             contiguous.unsafe_set(row * 2 + feature, at(X, row, feature).cast[dtype]())
+
+    var model = TSNE[dtype](
+        metric="nan_euclidean",
+        metric_params=TSNEMetricParams[dtype](missing_values=-8.1, squared=squared),
+        perplexity=1, init="random", random_state=17, max_iter=260,
+    )
     var expected = model.fit_transform(contiguous)
     var params = model.get_params()
+    assert_equal(params.metric_params.value().squared.or_else(not squared), squared)
     params.n_jobs = 2
     _ = model.set_params(params)
     var actual = model.fit_transform(X)
@@ -793,7 +794,7 @@ def barnes_hut_nan_euclidean_contract[dtype: DType]() raises:
     assert_equal(at(X, 0, 1), Float64(marker))
     assert_equal(at(X, 1, 0), Float64(marker))
 
-    # Row zero now has no defined distances and cannot supply four neighbors.
+    # Row zero has no defined distances once all other rows lack feature zero.
     for row in range(1, 8):
         X.unsafe_set(row * 4, marker)
     var fitted_kl = model.kl_divergence_
@@ -973,8 +974,9 @@ def main() raises:
     unsquared_nan_euclidean_contract[DType.float64]()
     masked_euclidean_rounding_contract[DType.float32]()
     masked_euclidean_rounding_contract[DType.float64]()
-    barnes_hut_nan_euclidean_contract[DType.float32]()
-    barnes_hut_nan_euclidean_contract[DType.float64]()
+    for squared in [False, True]:
+        barnes_hut_nan_euclidean_contract[DType.float32](squared)
+        barnes_hut_nan_euclidean_contract[DType.float64](squared)
     cosine_contract[DType.float32](1e-7)
     cosine_contract[DType.float64](1e-16)
     weighted_boolean_contract[DType.float32]()

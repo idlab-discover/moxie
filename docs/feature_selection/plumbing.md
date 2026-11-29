@@ -74,8 +74,9 @@ Policies preserve score arrays. Results move into learned state; borrowed caller
 arrays require a deep copy before retention. The model-based owner adapts real
 fitted estimator attributes (coef_ preferred by `auto`, then feature_importances_)
 to ImportanceProvider, and owns abs/norm/square aggregation. RFE reuses that owner.
-Native typed providers replace Python attribute-path reflection/callable dispatch;
-no shared trait forces all estimators to expose importances. CV wrappers consume
+Native typed providers and compile-time coefficient accessors replace Python
+attribute-path reflection and dynamic callable dispatch. Shared estimator
+traits leave importance export optional. CV wrappers consume
 model_selection.validation's split, clone, scoring and aggregation contracts;
 this family defines no competing fold engine or CV result container. Resolve
 those actual interfaces from the completed dependency before implementing wrappers.

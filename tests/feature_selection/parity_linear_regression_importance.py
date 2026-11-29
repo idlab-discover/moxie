@@ -62,7 +62,7 @@ def pinned_estimators(regressor_name):
     return regressor, (model.SelectFromModel, elimination.RFE, elimination.RFECV)
 
 
-def fixture(dtype, multioutput, regressor, selectors):
+def fixture(dtype, multioutput, regressor, selectors, typed_coefficients=False):
     svr = regressor.__name__ == "LinearSVR"
     rng = np.random.default_rng(146)
     X = rng.normal(size=(24, 4)).astype(dtype)
@@ -107,7 +107,11 @@ def fixture(dtype, multioutput, regressor, selectors):
             add("print(0)")
             add(f"print({expression})")
         else:
-            reference_dtype = dtype if array_dtype == "dtype" else np.float64
+            reference_dtype = (
+                dtype if array_dtype == "dtype"
+                or (array_dtype == "Adapter.selection_importance_dtype" and multioutput)
+                else np.float64
+            )
             assert np.asarray(values).dtype == reference_dtype
             add(f"dump[{array_dtype}]({expression})")
         expected[key] = np.asarray(values)
@@ -147,6 +151,40 @@ def fixture(dtype, multioutput, regressor, selectors):
         add("var prefit = SelectFromModel(direct.copy(), prefit=True)")
         add("direct.model.coef_.fill(0.0)")
         exact("prefit.get_support()[List[Bool]]", prefit_reference.get_support())
+    elif typed_coefficients:
+        options = {}
+        accessor = "coefficients" if multioutput else "wide_coefficients"
+        coefficient_dtype = "dtype" if multioutput else "DType.float64"
+        adapter = (
+            f"DenseFeatureImportance[E, dtype, coefficient_dtype={coefficient_dtype}, "
+            f"coefficients={accessor}]"
+        )
+        add(f"comptime Adapter = {adapter}")
+        add(f"comptime assert Adapter.selection_importance_dtype == {coefficient_dtype}")
+        model = "Adapter(E())"
+        add(f"var direct = {model}")
+        add('with assert_raises(contains="NotFittedError"):')
+        add("    _ = direct.selection_importances()")
+        add("_ = direct.fit(X, y, sample_weight=weights)")
+        add("assert_false(clone(direct).__sklearn_is_fitted__())")
+        exact("direct.n_features()", X.shape[1])
+        add('with assert_raises(contains="expects auto or coef_"):')
+        add('    _ = direct.importances("feature_importances_")')
+        direct_reference = regressor().fit(X, y, sample_weight=weights)
+        add('var exported = direct.importances("coef_")')
+        dump("direct:input-dtype-export", "exported", direct_reference.coef_)
+        add("exported.fill(0.0)")
+        add("var prefit = SelectFromModel(direct.copy(), prefit=True)")
+        exact("prefit.get_support()[List[Bool]]",
+              selectors[0](direct_reference, prefit=True).get_support())
+        if not multioutput:
+            add("comptime L1 = DenseFeatureImportance[Lasso[dtype], dtype, "
+                "coefficients=lasso_coefficients, l1_default=lasso_default]")
+            add("var l1 = SelectFromModel(L1(Lasso[dtype](alpha=1e6)))")
+            add("_ = l1.fit(X, y.copy())")
+            # The pinned SelectFromModel uses 1e-5 for Lasso. All coefficients are zero.
+            exact("l1.threshold_()", 1e-5)
+            exact("l1.get_support()[List[Bool]]", [False] * X.shape[1])
     else:
         options = {}
         model = f"E({regressor.__name__}[dtype]())"
@@ -154,7 +192,8 @@ def fixture(dtype, multioutput, regressor, selectors):
         ("sfm", f"SelectFromModel({model})", {}, True),
         ("rfe", f'RFE({model}, n_features_to_select=FeatureCount(2), importance_getter="coef_")',
          {"n_features_to_select": 2, "importance_getter": "coef_"}, True),
-        ("rfecv", f"RFECV[DenseSupervisedCV[E, dtype]]({model}, cv=SequentialCV(3))",
+        ("rfecv", f"RFECV[DenseSupervisedCV[{'Adapter' if typed_coefficients else 'E'}, dtype]]"
+         f"({model}, cv=SequentialCV(3))",
          {"cv": 3}, False),
     )
     for (name, constructor, selection_options, weighted), selector in zip(cases, selectors, strict=True):
@@ -179,6 +218,10 @@ def fixture(dtype, multioutput, regressor, selectors):
             add(f"{name}_fitted.model.coef_[nm.Item(0)] = 12345.0")
             dump(f"{name}:owned-coef", f"{name}.estimator_().selection_importances()",
                  reference.estimator_.coef_, "DType.float64")
+        elif typed_coefficients:
+            native_dtype = dtype if multioutput else np.float64
+            dump(f"{name}:coef", f'{name}_fitted.selection_importances("coef_")',
+                 reference.estimator_.coef_.astype(native_dtype), "Adapter.selection_importance_dtype")
         else:
             dump(f"{name}:coef", f'{name}_fitted.importances("coef_")', reference.estimator_.coef_)
         if name == "sfm":
@@ -208,11 +251,12 @@ def main():
     models = parser.add_mutually_exclusive_group()
     models.add_argument("--bayesian-ridge", action="store_true")
     models.add_argument("--linear-svr", action="store_true")
+    models.add_argument("--typed-coefficients", action="store_true")
     args = parser.parse_args()
     model, stem = (
         ("LinearSVR", "linear-svr") if args.linear_svr else
         ("BayesianRidge", "bayesian-ridge") if args.bayesian_ridge else
-        ("LinearRegression", "linear-regression")
+        ("LinearRegression", "typed-coefficients" if args.typed_coefficients else "linear-regression")
     )
     output = ROOT / "builds" / f"{stem}-importance-parity"
     regressor, selectors = pinned_estimators(model)
@@ -220,13 +264,35 @@ def main():
     targets = [False, True] if model == "LinearRegression" else [False]
     for dtype in (np.float32, np.float64):
         name = np.dtype(dtype).name
-        fixtures = [fixture(dtype, multi, regressor, selectors) for multi in targets]
+        fixtures = [fixture(dtype, multi, regressor, selectors, args.typed_coefficients)
+                    for multi in targets]
         source = output / f"{name}.mojo"
         binary = source.with_suffix("")
-        header = HEADER + f"\ncomptime dtype = DType.{name}\ncomptime E = {model}Importance[dtype]\n"
+        header = HEADER + f"\ncomptime dtype = DType.{name}\n"
+        if args.typed_coefficients:
+            header += """\
+from moxie.feature_selection import DenseFeatureImportance
+from moxie.linear_model import Lasso
+
+comptime E = LinearRegression[dtype]
+
+def coefficients(model: E) raises -> nm.NDArray[dtype]:
+    return model.coef_.copy()
+
+def wide_coefficients(model: E) raises -> nm.NDArray[DType.float64]:
+    return model.coef_.astype[DType.float64]()
+
+def lasso_coefficients(model: Lasso[dtype]) raises -> nm.NDArray[dtype]:
+    return model.coef_.copy()
+
+def lasso_default(model: Lasso[dtype]) -> Bool:
+    return True
+"""
+        else:
+            header += f"comptime E = {model}Importance[dtype]\n"
         main_body = "def main() raises:\n" + "".join(f"    check_{int(multi)}()\n" for multi in targets)
         source.write_text("\n\n".join([header, *(code for code, _, _ in fixtures), main_body]))
-        flags = ["-O1", "--fp-mode=contract=off"] if args.linear_svr else ["-O3"]
+        flags = ["-O1", "--fp-mode=contract=off"] if args.linear_svr or args.typed_coefficients else ["-O3"]
         subprocess.run(compiler_command([
             "mojo", "build", *flags, "-I", ROOT / "builds/deps", source, "-o", binary,
         ]), check=True)

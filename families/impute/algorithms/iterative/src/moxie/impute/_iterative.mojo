@@ -8,7 +8,12 @@ from std.math import abs, inf, isfinite, sqrt
 from std.builtin.sort import sort
 from std.memory import ArcPointer, Pointer
 from std.utils import Variant
-from moxie.base import Predictor, SupervisedEstimator
+from moxie.base import Predictor, SupervisedEstimator, WeightedSupervisedEstimator
+from moxie.metadata_routing import (
+    FitMetadataRequestProvider,
+    FitScoreMetadataRequestProvider,
+    SampleWeightRequest,
+)
 from moxie._feature_metadata import FeatureNamesOut
 from moxie._random import RandomState, check_random_state
 from moxie.linear_model._bayes import BayesianRidge
@@ -260,6 +265,10 @@ struct IterativeImputer[
     comptime Transformed = Self.Input
     comptime Params = IterativeParams[Self.dtype, Self.R]
     comptime Step = ImputationStep[Self.R]
+    comptime _FitWeight = Self.R.SampleWeight if conforms_to(
+        Self.R, WeightedSupervisedEstimator
+    ) else NoneType
+    comptime _FitRegressor = def(mut Self.R, Self.R.Input, Self.R.Target) raises -> None
 
     var _params: Self.Params
     var initial_imputer_: SimpleImputer[Self.dtype]
@@ -433,6 +442,33 @@ struct IterativeImputer[
         else:
             raise Error("ValueError: a custom regressor type requires an estimator")
 
+    def get_metadata_routing(self) -> Optional[SampleWeightRequest]:
+        """Return the configured regressor's fit request."""
+        if self._params.estimator:
+            ref estimator = self._params.estimator.value()
+            comptime if conforms_to(Self.R, WeightedSupervisedEstimator):
+                comptime if conforms_to(Self.R, FitScoreMetadataRequestProvider):
+                    return estimator.get_metadata_routing().fit.copy()
+                elif conforms_to(Self.R, FitMetadataRequestProvider):
+                    return estimator.get_metadata_routing()
+        return None
+
+    def _route_fit(
+        self, metadata: Dict[String, Self._FitWeight],
+    ) raises -> Optional[Self._FitWeight] where conforms_to(
+        Self._FitWeight, Copyable & Deinitable
+    ):
+        if len(metadata) == 0:
+            return None
+        if len(metadata) != 1:
+            raise Error("TypeError: IterativeImputer.fit got unexpected metadata keys")
+        var request = self.get_metadata_routing()
+        if request:
+            var routed = request.value().route(metadata)
+            if routed:
+                return routed^
+        raise Error("TypeError: IterativeImputer.fit got unexpected metadata keys")
+
     def _initial_mask(
         self, original_mask: nm.NDArray[DType.bool],
     ) raises -> nm.NDArray[DType.bool]:
@@ -453,9 +489,9 @@ struct IterativeImputer[
             return append_indicator(filled, original_mask, self.initial_imputer_._layout)
         return filled^
 
-    def _fit_step(
+    def _fit_step[F: Self._FitRegressor](
         self, X: Self.Input, mask: nm.NDArray[DType.bool],
-        feature: Int, neighbors: List[Int],
+        feature: Int, neighbors: List[Int], fit_regressor: F,
     ) raises -> Self.Step:
         var rows = List[Int]()
         for i in range(X.shape[0]):
@@ -466,7 +502,7 @@ struct IterativeImputer[
         for i in range(len(rows)):
             target.unsafe_set(i, X.unsafe_get(rows[i] * X.shape[1] + feature))
         var estimator = self._new_regressor()
-        _ = estimator.fit(rebind[Self.R.Input](train), rebind[Self.R.Target](target))
+        fit_regressor(estimator, rebind[Self.R.Input](train), rebind[Self.R.Target](target))
         return Self.Step(feature, neighbors, estimator^, X.shape[1])
 
     @staticmethod
@@ -542,8 +578,9 @@ struct IterativeImputer[
         else:
             raise Error("ValueError: sample_posterior requires an IterativePosteriorRegressor")
 
-    def _iterate(
-        mut self, mut filled: Self.Input, mask: nm.NDArray[DType.bool], mut rng: Optional[RandomState],
+    def _iterate[F: Self._FitRegressor](
+        mut self, mut filled: Self.Input, mask: nm.NDArray[DType.bool],
+        mut rng: Optional[RandomState], fit_regressor: F,
     ) raises:
         var width = filled.shape[1]
         if self._params.max_iter == 0 or width <= 1:
@@ -579,7 +616,7 @@ struct IterativeImputer[
                 var neighbors = _neighbors(
                     width, feature, self._params.n_nearest_features, weights, rng,
                 )
-                var step = self._fit_step(filled, mask, feature, neighbors)
+                var step = self._fit_step(filled, mask, feature, neighbors, fit_regressor)
                 self._apply_step(filled, mask, step, rng)
                 self.imputation_sequence_.append(step^)
             self.n_iter_ = iteration + 1
@@ -612,18 +649,54 @@ struct IterativeImputer[
         _ = self.fit_transform(X, y)
         return self
 
+    def fit[origin: MutOrigin, x_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input, y: Optional[Self.Target] = None,
+        *, metadata: Dict[String, Self._FitWeight],
+    ) raises -> ref[self] Self where conforms_to(Self._FitWeight, Copyable & Deinitable):
+        _ = self.fit_transform(X, y, metadata=metadata)
+        return self
+
     def fit_named(
         mut self, X: Self.Input, feature_names: List[String], y: Optional[Self.Target] = None,
     ) raises:
-        _ = self._fit_transform(X, Optional(feature_names.copy()))
+        _ = self._fit_transform(X, Optional(feature_names.copy()), Self._fit_unweighted)
+
+    def fit_named(
+        mut self, X: Self.Input, feature_names: List[String], y: Optional[Self.Target] = None,
+        *, metadata: Dict[String, Self._FitWeight],
+    ) raises where conforms_to(Self._FitWeight, Copyable & Deinitable):
+        _ = self._fit_transform_routed(X, Optional(feature_names.copy()), metadata)
 
     def fit_transform(
         mut self, X: Self.Input, y: Optional[Self.Target] = None,
     ) raises -> Self.Transformed:
-        return self._fit_transform(X, None)
+        return self._fit_transform(X, None, Self._fit_unweighted)
 
-    def _fit_transform(
+    def fit_transform(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+        *, metadata: Dict[String, Self._FitWeight],
+    ) raises -> Self.Transformed where conforms_to(Self._FitWeight, Copyable & Deinitable):
+        return self._fit_transform_routed(X, None, metadata)
+
+    @staticmethod
+    def _fit_unweighted(mut estimator: Self.R, X: Self.R.Input, y: Self.R.Target) raises:
+        _ = estimator.fit(X, y)
+
+    def _fit_transform_routed(
         mut self, X: Self.Input, names: Optional[List[String]],
+        metadata: Dict[String, Self._FitWeight],
+    ) raises -> Self.Transformed where conforms_to(Self._FitWeight, Copyable & Deinitable):
+        var weight = self._route_fit(metadata)
+        comptime if conforms_to(Self.R, WeightedSupervisedEstimator):
+            if weight:
+                def fit_weighted(mut estimator: Self.R, X: Self.R.Input, y: Self.R.Target) raises {imm weight}:
+                    _ = estimator.fit(X, y, sample_weight=rebind[Self.R.SampleWeight](weight.value()))
+
+                return self._fit_transform(X, names, fit_weighted)
+        return self._fit_transform(X, names, Self._fit_unweighted)
+
+    def _fit_transform[F: Self._FitRegressor](
+        mut self, X: Self.Input, names: Optional[List[String]], fit_regressor: F,
     ) raises -> Self.Transformed:
         self._validate_params()
         var next = Self(self._params.copy())
@@ -652,7 +725,7 @@ struct IterativeImputer[
                 rng = RandomState(self._params.random_state.value())
         # Lease the default stream only around draws, so an inner estimator
         # can draw from that stream during its own fit or predict.
-        next._iterate(filled, mask, rng)
+        next._iterate(filled, mask, rng, fit_regressor)
         if rng and self._params.sample_posterior:
             next._posterior_stream = _PosteriorStream(rng.value().copy())
         if not rng:
@@ -715,16 +788,41 @@ struct IterativeImputer[
         _ = self.fit_transform(X, y)
         return self
 
+    def fit[input_dtype: DType, origin: MutOrigin, x_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: nm.NDArray[input_dtype],
+        y: Optional[Self.Target] = None, *, metadata: Dict[String, Self._FitWeight],
+    ) raises -> ref[self] Self where (
+        input_dtype.is_integral() and conforms_to(Self._FitWeight, Copyable & Deinitable)
+    ):
+        _ = self.fit_transform(X, y, metadata=metadata)
+        return self
+
     def fit_named[input_dtype: DType](
         mut self, X: nm.NDArray[input_dtype], feature_names: List[String],
         y: Optional[Self.Target] = None,
     ) raises where input_dtype.is_integral():
         self.fit_named(Self._promote_integer_input(X), feature_names, y)
 
+    def fit_named[input_dtype: DType](
+        mut self, X: nm.NDArray[input_dtype], feature_names: List[String],
+        y: Optional[Self.Target] = None, *, metadata: Dict[String, Self._FitWeight],
+    ) raises where (
+        input_dtype.is_integral() and conforms_to(Self._FitWeight, Copyable & Deinitable)
+    ):
+        self.fit_named(Self._promote_integer_input(X), feature_names, y, metadata=metadata)
+
     def fit_transform[input_dtype: DType](
         mut self, X: nm.NDArray[input_dtype], y: Optional[Self.Target] = None,
     ) raises -> Self.Transformed where input_dtype.is_integral():
         return self.fit_transform(Self._promote_integer_input(X), y)
+
+    def fit_transform[input_dtype: DType](
+        mut self, X: nm.NDArray[input_dtype], y: Optional[Self.Target] = None,
+        *, metadata: Dict[String, Self._FitWeight],
+    ) raises -> Self.Transformed where (
+        input_dtype.is_integral() and conforms_to(Self._FitWeight, Copyable & Deinitable)
+    ):
+        return self.fit_transform(Self._promote_integer_input(X), y, metadata=metadata)
 
     def transform[input_dtype: DType](
         self, X: nm.NDArray[input_dtype],

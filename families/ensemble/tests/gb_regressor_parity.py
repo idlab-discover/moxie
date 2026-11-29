@@ -9,6 +9,7 @@ import numpy as np
 from numpy.testing import assert_allclose, assert_array_equal
 from sklearn.ensemble import GradientBoostingRegressor
 from sklearn.exceptions import NotFittedError
+from sklearn.tree import DecisionTreeRegressor
 from threadpoolctl import threadpool_limits
 
 
@@ -28,10 +29,14 @@ class Case:
     features: bool = False
     zero: bool = False
     stop: int = -1
+    custom_init: bool = False
 
     def fixture(self):
-        fields = [self.loss, *self.X.shape, self.stages, self.seed, self.mode,
-                  int(self.weight is not None), self.warm, int(self.features), int(self.zero), self.stop]
+        fields = [
+            self.loss, *self.X.shape, self.stages, self.seed, self.mode,
+            int(self.weight is not None), self.warm, int(self.features),
+            int(self.zero), self.stop, int(self.custom_init),
+        ]
         for array in (self.X, self.y, self.weight):
             if array is not None:
                 fields.extend(np.asarray(array, dtype=np.float64).ravel().view(np.int64))
@@ -61,6 +66,9 @@ class Case:
             seed = None
         if rng is not None:
             rng.standard_normal()  # Keep a cached Gaussian live during boosting.
+        init = "zero" if self.zero else None
+        if self.custom_init:
+            init = DecisionTreeRegressor(max_depth=1, random_state=17)
         model = GradientBoostingRegressor(
             loss=self.loss, n_estimators=self.warm or self.stages,
             learning_rate=0.25, alpha=0.75, max_depth=2, random_state=seed,
@@ -70,7 +78,7 @@ class Case:
             max_features="sqrt" if self.features else None,
             max_leaf_nodes=3 if self.features else None,
             min_samples_leaf=0.1 if self.features else 1,
-            init="zero" if self.zero else None,
+            init=init,
         )
         model.fit(
             self.X, self.y, sample_weight=self.weight, monitor=None if self.warm else callback,
@@ -91,6 +99,11 @@ def cases():
     weight = rng.uniform(0.5, 2.0, len(X))
     for mode, warm, stop in ((0, 0, 0), (1, 0, 2), (1, 2, 4), (2, 0, 99), (3, 0, 1)):
         yield Case("squared_error", X, signal, weight, 8, 50, mode, warm=warm, stop=stop)
+
+    for loss in ("squared_error", "absolute_error", "huber", "quantile"):
+        for mode, warm in ((0, 0), (1, 3), (2, 0), (3, 2)):
+            yield Case(loss, X, signal, weight if mode else None, 8, 50, mode,
+                       warm=warm, custom_init=True)
 
     for mode in (4, 5, 6, 7, 8, 11):
         yield Case("squared_error", X, signal, weight, 8, 50, mode, stop=99)
@@ -149,7 +162,10 @@ def compare(case, lines):
     assert (stages, n_features, max_features, trees_per_stage, n_oob) == (
         model.n_estimators_, p, model.max_features_, model.n_trees_per_iteration_, len(oob)
     )
-    baseline = 0.0 if case.zero else model.init_.constant_.item()
+    if case.custom_init:
+        baseline = model.init_.predict(case.X)
+    else:
+        baseline = 0.0 if case.zero else model.init_.constant_.item()
     total = 0
     maximum = 0.0
 
@@ -227,11 +243,13 @@ def main():
             raise AssertionError(
                 f"{case.loss} seed={case.seed} mode={case.mode} weighted={case.weight is not None}"
                 f" warm={case.warm} features={case.features} zero={case.zero} stop={case.stop}"
+                f" custom_init={case.custom_init}"
             ) from exc
         leaves += n_leaves
         values += n_values
         maximum = max(maximum, error)
     assert next(lines, None) is None
+    print(f"PASS {sum(case.custom_init for case in fixtures)} custom initial estimator cases")
     print(f"PASS {sum(bool(case.mode & 12) for case in fixtures)} shared RNG states")
     print(f"PASS {sum(case.stop >= 0 for case in fixtures)} pinned-reference monitor traces")
     print(f"PASS {len(fixtures)} cases, {leaves:,} exact leaves and {values:,} floating comparisons"

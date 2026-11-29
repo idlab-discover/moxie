@@ -21,12 +21,12 @@ accepts NaNs and returns a Float64 matrix of leaf IDs in sample and stage
 order.
 
 The regressor supports squared error, absolute error, Huber and quantile
-losses. It starts from the fitted loss-dependent constant or `init="zero"`
-and builds a native squared-error decision tree on each negative gradient,
-reusing the prepared Float32 feature matrix. For the three nonsquared
-losses it replaces the terminal values with the loss-specific residual
-updates. An integer `random_state` reproduces row subsampling, tree
-splitter seeds and holdout selection. `n_iter_no_change` enables holdout
+losses. It starts from a fitted loss-dependent constant, `init="zero"`, or
+predictions from a custom regressor. It builds a native squared-error
+decision tree on each negative gradient, reusing the prepared Float32
+feature matrix. For the three nonsquared losses it replaces the terminal
+values with the loss-specific residual updates. An integer `random_state`
+reproduces row subsampling, tree splitter seeds and holdout selection. `n_iter_no_change` enables holdout
 early stopping. Warm starts retain the fitted initializer, trees, and
 boosting RNG. To extend a fit, use `set_params(n_estimators=...)` or update
 the typed `GradientBoostingRegressorParams` record. `clone` keeps only
@@ -78,8 +78,42 @@ continue its sequence, including any draws made between fits. Switching between
 borrowed and constructor-configured streams requires a fresh fit. Estimator
 copies and clones carry no reference to a caller-owned stream. Failed fits
 preserve fitted model state. Draws already made from caller-owned or global
-streams remain consumed. The shared default stream holds an exclusive lease
-during the fit, so a monitor that needs randomness can use its own stream.
+streams remain consumed. Stage fitting holds an exclusive lease on the
+shared default stream. A monitor that needs randomness can use its own
+stream.
+
+## Custom initial estimators
+
+```mojo
+from moxie.ensemble import GradientBoostingRegressor
+from moxie.tree import DecisionTreeRegressor
+
+var model = GradientBoostingRegressor(
+    init=DecisionTreeRegressor(max_depth=1, random_state=17),
+    n_estimators=50, random_state=42,
+)
+_ = model.fit(X, y, sample_weight=weights)
+var fitted_init = model.initial_estimator_()
+```
+
+Pass a `DecisionTreeRegressor[DType.float32]` directly as `init`. To use a
+different copyable native estimator implementing `SupervisedEstimator` and
+`Predictor`, specify `GradientBoostingRegressor[feature_dtype, Initializer]`.
+Its input must be a
+dense Float32 or Float64 array. It receives a Float64 target vector and
+returns a Float64 vector or single-column matrix with one finite prediction
+per row. Like scikit-learn, boosting rounds features to Float32 before the
+initializer sees them. Mojo then widens the rounded matrix for a Float64
+initializer. Explicit sample weights require the initializer's weighted-fit
+trait with a dense Float64 or Float32 vector.
+
+The booster clones the supplied configuration and fits its own initializer
+on the training rows. With early stopping, those rows exclude the validation
+split. Warm starts reuse the fitted initializer. Access an owned copy through
+`initial_estimator_()`. The existing `init_()` scalar accessor is for the
+built-in constant modes. A custom initializer manages its own random state,
+and the regressor releases the process-wide stream between holdout selection
+and stage fitting so the initializer can use that stream during fit.
 
 ## Named feature tables
 
@@ -154,7 +188,8 @@ with the locked toolchain on `PATH` and its `share/max` as `MODULAR_HOME`.
 The check compiles the public estimator and the directly affected pipeline
 composition, then compares stage counts, leaf IDs, staged predictions,
 training and OOB histories, R², importances and monitor traces to the pinned
-reference.
+reference. Custom-initializer cases use a decision stump with all four
+losses and exercise unweighted, weighted, warm-start, and holdout fits.
 Floating values use absolute and relative tolerance of `1e-12` for
 reduction-order rounding. Stage counts and leaf IDs must match exactly.
 

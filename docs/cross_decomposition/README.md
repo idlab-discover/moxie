@@ -180,6 +180,9 @@ arrays and matrix-backed tables are normalized in their input dtype.
 Tables with individually stored columns use a gathered workspace and
 retain their values and storage dtypes. Passing `copy=True` or `copy=None`
 preserves both inputs. PLSSVD borrows both inputs for paired inference.
+Paired inference checks and projects X before reading the target columns.
+For PLSRegression, PLSCanonical and CCA, `copy=False` can therefore leave a
+writable X normalized even if target validation fails.
 
 `fit_inplace(X, y)` and the paired in-place training projections accept a
 mutable target table with either feature input. Use `fit_transform_inplace`

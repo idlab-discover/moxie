@@ -86,6 +86,14 @@ def check_mutable_inference(records, reference, x, y):
                 ):
                     check_values(encoded, block, tolerance, f"{name},{case}")
                 comparisons += 1
+            visible_x = x.astype(dtype)
+            text_target = pd.DataFrame({"label": ["a", "b", "c", "d"]})
+            with np.testing.assert_raises_regex(ValueError, "could not convert string"):
+                model.transform(visible_x, text_target, copy=False)
+            case = f"invalid_target_after_x,{dtype}"
+            encoded, = records.pop((name, case))
+            check_values(encoded, visible_x, tolerance, f"{name},{case}")
+            comparisons += 1
     return comparisons
 
 

@@ -63,8 +63,10 @@ See the [shared sample-weight contract](../../interfaces.md#sample-weight-reques
 
 Scoring predicts first, checks sample counts across the target, prediction
 and optional weights, then validates the arrays before comparing output
-counts. Pass weights as a one-dimensional Float64 array. To express a
-constant weight, fill that array with the desired value. Rank-zero array
+counts. Direct calls accept one-dimensional Float32 or Float64 weight arrays.
+Float32 weights are widened before calculating R². Generic scoring and routed
+score metadata use Float64 weights. To express a constant weight, fill a
+one-dimensional array with the desired value. Rank-zero array
 errors report the minimum supported rank. For a named target, scoring checks
 sample counts before gathering columns in table order. Text and categorical
 columns raise the native table's numeric type error.

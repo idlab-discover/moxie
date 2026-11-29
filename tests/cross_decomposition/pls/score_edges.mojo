@@ -1,7 +1,7 @@
 from moxie.compose import ColumnTable
 from moxie.cross_decomposition import CCA, PLSCanonical, PLSRegression
 from moxie.cross_decomposition._pls import _PLS
-from numojo import NDArray, Shape
+from numojo import NDArray, NDArrayStrides, Shape
 
 
 def emit_score[flavor: Int, x_dtype: DType, y_dtype: DType](
@@ -168,8 +168,54 @@ def check_mixed_score[y_dtype: DType, flavor: Int, x_dtype: DType](
     print(prefix + "target_table|" + String(model.score(X, targets)))
     print(prefix + "feature_table|" + String(model.score(features, y, weights^)))
 
+    # The logical weights occupy every second element in reverse order.
+    var backing = NDArray[DType.float32](Shape(9))
+    for i in range(9):
+        backing.unsafe_set(i, Float64("nan").cast[DType.float32]())
+    for row in range(4):
+        backing.unsafe_set(7 - 2 * row, Float32(0.1 * Float64(row + 1)))
+    var weights32 = backing.view_with_layout(Shape(4), NDArrayStrides(-2), 7)
+    print(prefix + "array_f32_weights|" + String(model.score(X, y, weights32)))
+    print(prefix + "tables_f32_weights|" + String(model.score(features, targets, sample_weight=weights32)))
+    print(prefix + "target_table_f32_weights|" + String(model.score(X, targets, weights32)))
+    print(prefix + "feature_table_f32_weights|" + String(model.score(features, y, weights32)))
+
     y.unsafe_set(0, Float64("nan").cast[y_dtype]())
     emit_score(model, case_prefix + "invalid_target", X, y)
+
+
+def check_float32_weight_errors[flavor: Int](var model: _PLS[flavor]) raises:
+    var X = NDArray[DType.float64](Shape(3, 1))
+    var y = NDArray[DType.float64](Shape(3))
+    var weights = NDArray[DType.float32](Shape(3))
+    for row in range(3):
+        X.unsafe_set(row, Float64(row - 1))
+        y.unsafe_set(row, 4.0 * Float64(row - 1))
+        weights.unsafe_set(row, Float32(row - 1))
+    _ = model.fit(X, y)
+    var scalar = NDArray[DType.float32](Shape())
+    var short_weights = weights.view_with_layout(Shape(2), NDArrayStrides(1), 0)
+    var column = weights.reshape(Shape(3, 1))
+    var nonfinite = weights.copy()
+    nonfinite.unsafe_set(1, Float64("inf").cast[DType.float32]())
+    var zero = NDArray[DType.float32](Shape(3))
+    for row in range(3):
+        zero.unsafe_set(row, 0.0)
+    var cases = [
+        ("f32_scalar", scalar^),
+        ("f32_short", short_weights^),
+        ("f32_column", column^),
+        ("f32_nonfinite", nonfinite^),
+        ("f32_all_zero", zero^),
+        ("f32_cancelling", weights^),
+    ]
+    for test_case in cases:
+        ref name = test_case[0]
+        try:
+            var score = model.score(X, y, sample_weight=test_case[1])
+            print(model.name() + "|" + name + "|" + String(score))
+        except error:
+            print(model.name() + "|" + name + "|" + String(error))
 
 
 def main() raises:
@@ -185,3 +231,6 @@ def main() raises:
     check_mixed_score[DType.float64](PLSRegression[DType.float32](n_components=1))
     check_mixed_score[DType.float64](PLSCanonical[DType.float32](n_components=1))
     check_mixed_score[DType.float64](CCA[DType.float32](n_components=1))
+    check_float32_weight_errors(PLSRegression(n_components=1))
+    check_float32_weight_errors(PLSCanonical(n_components=1))
+    check_float32_weight_errors(CCA(n_components=1))

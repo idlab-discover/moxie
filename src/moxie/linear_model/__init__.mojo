@@ -9,6 +9,8 @@ from moxie.linear_model._coordinate_descent import Lasso
 from moxie.linear_model._coordinate_descent import LassoParams
 from moxie.linear_model._base import LinearClassifier
 from moxie.linear_model._least_angle import LeastAnglePathResult, lars_path, lars_path_gram
+from moxie.linear_model._lars_cv import LarsCV, LassoLarsCV, LeastAngleCVParams
+from moxie.linear_model._linear_cv import LinearCV
 from moxie.linear_model._lars_estimator import Lars, LassoLars, LeastAngleParams
 from moxie.linear_model._lasso_lars_ic import LassoLarsIC, LassoLarsICParams
 from moxie.linear_model._least_squares import LinearRegression

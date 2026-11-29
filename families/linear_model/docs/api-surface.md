@@ -15,6 +15,7 @@
 | OrthogonalMatchingPursuitCV, OrthogonalMatchingPursuitCVParams, OMPCV | [Cross-validated OMP](../algorithms/omp/docs/api.md#orthogonalmatchingpursuitcv) |
 | lars_path, lars_path_gram, LeastAnglePathResult | [Dense least-angle paths](../algorithms/lars/docs/api.md) |
 | Lars, LassoLars, LeastAngleParams | [Dense least-angle regressors](../algorithms/lars/docs/api.md#lars-and-lassolars) |
+| LarsCV, LassoLarsCV, LeastAngleCVParams, LinearCV | [Cross-validated least-angle paths](../algorithms/lars/docs/api.md#larscv-and-lassolarscv) |
 | LassoLarsIC, LassoLarsICParams | [Information-criterion selection](../algorithms/lars/docs/api.md#lassolarsic) |
 
 The capability traits `LinearRegressor`, `LinearClassifier`,

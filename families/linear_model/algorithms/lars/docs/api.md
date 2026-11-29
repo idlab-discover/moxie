@@ -147,6 +147,49 @@ the sample count. Numax's `linalg.blas.matvec` requires static dimensions.
 Its dynamic `linalg.blas.matmul` delegates to MAX, whose single-column
 CPU kernel requires padding for partial lanes on the locked toolchain.
 
+## LarsCV and LassoLarsCV
+
+`LarsCV` and `LassoLarsCV` fit one dense Float32 or Float64 target.
+Pass a vector or a one-column matrix. Each fold fits a path and interpolates
+held-out residuals on the sorted union of fold alphas. The grid uses the
+reference's integer stride for `max_n_alphas`, so its length can exceed
+that setting. The first minimum of mean fold MSE determines the full-data
+refit's `alpha_`. `LassoLarsCV(positive=True)` also constrains the fold and
+full-data paths to nonnegative coefficients.
+
+`cv=None` runs five unshuffled folds. Use `LinearCV(3)` for a fold count,
+`LinearCV(KFold(...))` for a configured KFold, and `LinearCV(index_splits)`
+for a list of explicit train/test indices. `LinearCV.from_cursor(...)`
+captures other native splits, including splits built with caller-supplied
+metadata. The fold column order is preserved in `mse_path_`. `n_jobs=None`
+runs one worker, positive values set the maximum worker count, and negative
+values count back from the logical CPU count as in scikit-learn.
+
+`precompute=None` selects a Gram matrix on tall folds and tall full-data
+designs. Use `True` or `False` to choose the Gram or direct path. The
+separate `gram` keyword copies a full-data Gram matrix for the final refit.
+Fits with a supplied matrix automatically choose the fold solver from each
+fold's shape and record a warning. Both `copy_X` settings preserve caller
+arrays and feature order. One-column targets are accepted directly. The
+parameter record retains `verbose`. Read path diagnostics in fold and refit
+order through `fit_warnings`.
+
+`cv_alphas_`, the selected scalar `alpha_`, `alphas_`, `coef_`,
+`coef_path_`, and predictions use the feature dtype. `mse_path_` is
+Float64 with shape `(cv_alphas_.size, folds)`. `active_` is an index
+list, `n_iter_` is an integer, and `intercept_` is a length-one vector.
+`LeastAngleCVParams` and keyword `set_params` configure both estimators.
+Use the record to clear optional settings. Clones keep configuration
+and failed refits preserve learned state. Fits are unweighted, while
+`score` accepts weights for R².
+
+Held-out residuals use the approved NuMojo rank-2 product over the fold's
+coefficient path. Numax's static matvec cannot consume runtime fold and
+path dimensions, and its dynamic MAX matmul requires padding for
+single-column partial CPU lanes on the locked toolchain. Fold storage
+holds one residual per held-out sample and path knot. Interpolated residuals
+are reduced to MSE without allocating a sample-by-CV-grid matrix.
+
 ## Focused validation
 
 Run these checks from the repository root with the locked Mojo 1.0 / MAX 26.5 environment active.
@@ -189,3 +232,17 @@ The direct-fit oracle enables copying to preserve feature order during
 criterion evaluation. On the full rank-deficient Float32 case, rounding
 changes the number and values of near-zero knots. The suite compares the
 stable prefix, selected model and predictions for that case.
+
+```sh
+python families/linear_model/tools/check.py lars_cv-test
+python families/linear_model/tools/check.py lars_cv-parity-only
+```
+
+Cross-validation parity compares the grid, per-fold MSE, selected alpha,
+refit path and predictions, active-set order, warnings and weighted scores
+against the pinned revision. The tolerances are `2e-4` for Float32 and
+`2e-10` for Float64, absolute and relative, to allow rounding in centering,
+path solves, matrix products and residual reductions. On the full Float32
+diabetes paths, near-dependent columns amplify rounding. The LarsCV fold
+MSE uses `3e-3` and the LassoLarsCV refit coefficient path uses `4e-4`.
+Selection and predictions use the standard checks.

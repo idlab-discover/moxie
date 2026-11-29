@@ -196,12 +196,19 @@ struct _LeastAngle[lasso: Bool, dtype: DType](Copyable, LinearRegressor):
 
     def _fit(mut self, X: Self.Input, y: Self.Target, Xy: Optional[Self.Target]) raises:
         ref config = self._params
-        var method = "lasso" if Self.lasso else "lar"
         var iterations = config.max_iter if Self.lasso else config.n_nonzero_coefs
         var alpha = config.alpha if Self.lasso else 0.0
-        var positive = Self.lasso and config.positive
         if not Self.lasso and iterations < 1:
             raise Error("ValueError: n_nonzero_coefs must be positive")
+        self._fit_at(X, y, Xy, iterations, alpha)
+
+    def _fit_at(
+        mut self, X: Self.Input, y: Self.Target, Xy: Optional[Self.Target],
+        iterations: Int, alpha: Float64,
+    ) raises:
+        ref config = self._params
+        var method = "lasso" if Self.lasso else "lar"
+        var positive = Self.lasso and config.positive
         _validate_path_options[Self.dtype](
             iterations, alpha, method, config.eps, positive, allow_zero_eps=True,
         )

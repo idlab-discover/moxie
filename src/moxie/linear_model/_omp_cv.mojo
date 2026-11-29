@@ -6,14 +6,14 @@ from max.algorithm import parallelize
 from numojo import NDArray, Shape
 from std.math import isfinite
 from std.sys import num_logical_cores
-from std.utils import Variant
 
-from moxie.model_selection._indices import IndexArray, IndexSplit, SplitCursor
+from moxie.model_selection._indices import IndexSplit
 from moxie.model_selection._split import KFold, select_rows
 from moxie.utils.validation import check_is_fitted
 
 from ._base import LinearRegressor
 from ._contracts import validate_xy
+from ._linear_cv import LinearCV
 from ._linear_base import (
     canonical_coef,
     check_finite,
@@ -28,52 +28,7 @@ from ._omp import orthogonal_mp
 from ._omp_estimator import OrthogonalMatchingPursuit
 
 
-struct OMPCV(Copyable, Movable):
-    """OMP fold configuration: a fold count, KFold or explicit index pairs."""
-
-    comptime _Pairs = List[Tuple[IndexArray, IndexArray]]
-    var _value: Variant[Int, KFold, Self._Pairs]
-
-    @implicit
-    def __init__(out self, n_splits: Int):
-        self._value = n_splits
-
-    @implicit
-    def __init__(out self, var splitter: KFold):
-        self._value = splitter^
-
-    @implicit
-    def __init__(out self, splits: List[IndexSplit]) raises:
-        var pairs = Self._Pairs()
-        for i in range(len(splits)):
-            ref split = splits[i]
-            pairs.append((split.train.copy(), split.test.copy()))
-        self._value = pairs^
-
-    @staticmethod
-    def from_cursor[C: SplitCursor & Deinitable](var cursor: C) raises -> Self:
-        """Materialize folds from a native splitter with caller-supplied metadata."""
-        return Self(_collect_splits(cursor^))
-
-    def _splits(self, n_samples: Int) raises -> List[IndexSplit]:
-        if self._value.isa[Self._Pairs]():
-            var splits = List[IndexSplit]()
-            for pair in self._value[Self._Pairs]:
-                splits.append(IndexSplit(pair[0].copy(), pair[1].copy()))
-            return splits^
-        if self._value.isa[KFold]():
-            return _collect_splits(self._value[KFold].split(n_samples))
-        return _collect_splits(KFold(self._value[Int]).split(n_samples))
-
-
-def _collect_splits[C: SplitCursor & Deinitable](var cursor: C) raises -> List[IndexSplit]:
-    var splits = List[IndexSplit]()
-    while True:
-        var split = cursor.next()
-        if not split:
-            break
-        splits.append(split.take())
-    return splits^
+comptime OMPCV = LinearCV
 
 
 @fieldwise_init
@@ -240,7 +195,7 @@ struct OrthogonalMatchingPursuitCV[dtype: DType = DType.float64](
         var splits = (
             self._params.cv.value()._splits(X.shape[0])
             if self._params.cv
-            else _collect_splits(KFold().split(X.shape[0]))
+            else LinearCV(KFold())._splits(X.shape[0])
         )
         if len(splits) == 0:
             raise Error("ValueError: OMP CV requires at least one split")

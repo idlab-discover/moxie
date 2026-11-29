@@ -3,7 +3,8 @@
 `SelectFromModel` fits a cloned estimator or reads a prefitted one, then selects
 features by their importances. It delegates optimization to the wrapped model.
 The family supplies adapters for the live dense Lasso, ElasticNet, LinearRegression,
-BayesianRidge, Ridge, RidgeClassifier, LinearSVC, linear-kernel SVC,
+BayesianRidge, Ridge, RidgeClassifier, MultiTaskLasso, MultiTaskElasticNet,
+LinearSVC, linear-kernel SVC,
 LogisticRegression, DecisionTreeClassifier, RandomForest and ExtraTrees classifiers
 and regressors, and IncrementalPCA implementations.
 Both Float32 and Float64 features are supported.
@@ -83,6 +84,31 @@ An adapter with importances in a different dtype from its inputs can declare
 `selection_importance_dtype` and override `selection_importances(getter)` for
 `SelectFromModel`, `RFE`, and `RFECV`. The recursive selectors square and rank
 importances in that dtype.
+
+### Multi-task regressors
+
+Wrap `MultiTaskLasso` in `MultiTaskLassoImportance` or
+`MultiTaskElasticNet` in `MultiTaskElasticNetImportance`. The same
+adapter works with SelectFromModel, RFE, and
+`RFECV[DenseSupervisedCV[Adapter, Adapter.dtype]]`. Features, matrix targets,
+predictions, and optional sample-weight vectors share the model's Float32 or
+Float64 dtype. The adapter owns the model and returns a copy of its
+`(tasks, features)` coefficient matrix for `"auto"` and `"coef_"`.
+
+SelectFromModel aggregates each column across targets using `norm_order`.
+Its default threshold is `1e-5` for MultiTaskLasso and the mean importance
+for MultiTaskElasticNet, including when `l1_ratio=1`. RFE and RFECV sum
+the squared coefficients across targets when ranking columns.
+
+After assembling `builds/deps`, run
+`python tests/feature_selection/parity_multitask_importance.py` in the pinned
+oracle environment. The runner checks masks and rankings exactly for both
+models and both dtypes. It also checks strided inputs, weighted fits and
+scores, and serial and parallel RFECV. It compares numerical outputs with
+`rtol=5e-5, atol=3e-6` for Float32 and `rtol=3e-8, atol=2e-9` for Float64
+to account for solver and reduction rounding.
+
+### Feature-importance providers
 
 `DenseFeatureImportance[Estimator, dtype](model)` adapts supervised dense
 estimators implementing [`FeatureImportancesProvider`](../interfaces.md#shared-contract).

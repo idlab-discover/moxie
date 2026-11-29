@@ -55,6 +55,11 @@ use family-owned NuMojo storage. Memory is O(np+n+p) for independent solves and
 O(np+nk+pk) for joint multiclass; the implementation never forms an n-by-n Gram
 matrix or a p-by-p Hessian.
 
+All three logistic solvers use Numax Float64 `exp` and `log` in the existing
+LIBLINEAR formulas. The three-iteration parity fixture checks coefficients
+and intercepts against pinned sklearn with absolute tolerance 2e-14 to allow
+rounding differences from reduction order and platform math.
+
 Train-time shared row norms and scalar math can change rounding and stopping
 trajectories. Full solves compare coefficients/intercepts at rtol 2e-5,
 atol 2e-6 (edge cases 5e-5 / 3e-6), and objectives at 1e-8. Smooth and L1 KKT

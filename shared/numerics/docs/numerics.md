@@ -105,7 +105,7 @@ remaining imports from tracking PR #10 part 5:
 | --- | --- |
 | Cluster | K-means++ local-trial count. |
 | Preprocessing | Unused scaler `log` import. |
-| SVM | Liblinear logistic optimization and an unused one-class SVM `log` import. |
+| SVM | Unused one-class SVM `log` import. |
 
 ## Validation
 

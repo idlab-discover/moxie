@@ -121,10 +121,12 @@ to keep the original array available or `y^` to transfer it.
 Fit sorts observations by X, then by y. Duplicate X values are replaced by
 their weighted mean targets and total weights, using the reference absolute
 resolution tolerance of `1e-15` (Float64) or `1e-6` (Float32), measured
-from each group's first X. A stack-based
-PAVA solver pools adjacent violating blocks to their weighted mean. Interior
-points of constant fitted plateaus are removed while retaining both endpoints
-needed for interpolation.
+from each group's first X. The PAVA solver follows SciPy's pooling order.
+It merges violating observations ahead of the current block before merging
+earlier blocks, retaining the Float64 weighted sum during both steps.
+Float32 results round back to the estimator dtype before applying bounds.
+The estimator removes interior points from constant plateaus and retains both
+endpoints for interpolation.
 
 For `increasing="auto"`, average ranks handle ties. Direction is determined
 from all original samples, before weight filtering. Zero rank correlation
@@ -307,8 +309,9 @@ for in-place fitting and typed configuration differences.
 validation, clone/copy ownership, repeat fits, 1-D and one-column equivalence,
 strided arrays, direction, bounds, weighted R², and native persistence.
 `pixi run python tools/isotonic_checks.py parity` compares deterministic
-Float64 and Float32 cases, including Float32 R² underflow and overflow,
-extreme interpolation and scalar and multidimensional `f_` queries in both dtypes,
+Float64 and Float32 cases, including cancellation in pooled blocks, Float32
+R² underflow and overflow, extreme interpolation and scalar and multidimensional
+`f_` queries in both dtypes,
 both public helpers with Lists and NDArrays, default and labeled transform
 output, scaler pipeline predictions, labeled tables and weighted scoring,
 scoring dense column targets with and without weights directly and through a

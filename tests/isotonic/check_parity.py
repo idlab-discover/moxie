@@ -241,6 +241,15 @@ def main():
         np.testing.assert_allclose(expected, independent, rtol=2e-12, atol=2e-12)
         add("kernel", y, w, low, high, increasing, expected)
 
+    def pooling_cancellation():
+        # After the large pair cancels, the next two observations must enter
+        # the same running sum before the preceding block is merged.
+        y = np.array([1e16, 2**54, -(2**54), -1, -1, -1e16], dtype=dtype)
+        x = np.arange(len(y), dtype=dtype)
+        for increasing, targets in ((True, y), (False, y[::-1])):
+            kernel(targets, increasing=increasing)
+            estimator(x, targets, direction=increasing, query=[0, 2.5, 5])
+
     def estimator(x, y, w=None, low=None, high=None, direction=True, mode="clip",
                   query=None, score=False, restored_mode=None, score_data=None):
         score = score or score_data is not None
@@ -459,6 +468,7 @@ def main():
     fit_warnings()
     score_warnings()
     score_reductions()
+    pooling_cancellation()
     routing_requests()
     serialized_requests()
     estimator_tags()
@@ -531,6 +541,7 @@ def main():
     fit_warnings()
     score_warnings()
     score_reductions()
+    pooling_cancellation()
     routing_requests()
     serialized_requests()
     estimator_tags()

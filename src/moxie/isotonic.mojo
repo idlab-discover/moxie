@@ -272,26 +272,52 @@ def isotonic_regression(
             raise Error(
                 "ValueError: isotonic_regression weights must be positive"
             )
-    var means = List[Float64]()
-    var masses = List[Float64]()
-    var starts = List[Int]()
-    for i in range(len(y)):
-        var j = i if increasing else len(y) - 1 - i
-        means.append(y[j])
-        masses.append(weights[j])
-        starts.append(i)
-        while len(means) > 1:
-            var last = len(means) - 1
-            if means[last - 1] < means[last]:
-                break
-            var mass = masses[last - 1] + masses[last]
-            means[last - 1] = (
-                means[last - 1] * masses[last - 1] + means[last] * masses[last]
-            ) / mass
-            masses[last - 1] = mass
+    var n = len(y)
+    var means: List[Float64] = [y[0 if increasing else n - 1]]
+    var masses: List[Float64] = [weights[0 if increasing else n - 1]]
+    var starts: List[Int] = [0]
+    var i = 1
+    # Busing's forward-then-backward PAVA as used by SciPy 1.18.1.
+    while i < n:
+        var j = i if increasing else n - 1 - i
+        var mean = y[j]
+        var mass = weights[j]
+        var start = i
+        var last = len(means) - 1
+        if means[last] >= mean:
+            var weighted_sum = masses[last] * means[last] + mass * mean
+            mass += masses[last]
+            mean = weighted_sum / mass
+            start = starts[last]
             _ = means.pop()
             _ = masses.pop()
             _ = starts.pop()
+
+            # Repair violations with unread observations before earlier blocks.
+            # Retain the running sum through both steps to preserve rounding.
+            while i + 1 < n:
+                var next = i + 1 if increasing else n - 2 - i
+                if not (mean >= y[next]):
+                    break
+                i += 1
+                weighted_sum += weights[next] * y[next]
+                mass += weights[next]
+                mean = weighted_sum / mass
+            while len(means) > 0:
+                last = len(means) - 1
+                if not (means[last] >= mean):
+                    break
+                weighted_sum += masses[last] * means[last]
+                mass += masses[last]
+                mean = weighted_sum / mass
+                start = starts[last]
+                _ = means.pop()
+                _ = masses.pop()
+                _ = starts.pop()
+        means.append(mean)
+        masses.append(mass)
+        starts.append(start)
+        i += 1
     var result = y.copy()
     for block in range(len(means)):
         var end = starts[block + 1] if block + 1 < len(means) else len(y)

@@ -32,11 +32,11 @@ _ = model.fit(X, y)
 ```
 
 Moxie uses an explicit adapter where sklearn accepts a classifier's numeric
-targets directly. `BinaryAdapter` infers the component's `List[Int]`,
-`List[Int8]`, `List[Int16]`, `List[Int32]`, `List[Int64]`, `List[Float32]`,
-`List[Float64]`, `List[String]`, `List[moxie.dummy.Label]`, rank-one
-`StringTarget`, or `NDArray` with Boolean, signed or unsigned 8-, 16-, 32- or
-64-bit integer, Float32 or Float64 elements.
+targets directly. `BinaryAdapter` infers the component's `List` of `Bool`,
+`Int`, signed or unsigned 8-, 16-, 32- or 64-bit integers, `Float32`,
+`Float64`, `String` or `moxie.dummy.Label`. It also accepts rank-one
+`StringTarget` or `NDArray` with Boolean, signed or unsigned 8-, 16-, 32-
+or 64-bit integer, Float32 or Float64 elements.
 It converts each rank-one Int64 component target to an owned native target and
 converts the component's predictions back to a rank-one Int64 array. It
 accepts 0/1 codes for class indicators and -1/+1 codes for signed output codes.
@@ -44,6 +44,9 @@ Boolean targets represent 0/1 as `False`/`True`. Boolean and unsigned integer
 targets accept only 0/1. A `-1` in the target or incremental class declaration
 raises before fitting or updating the component. These dtypes work with
 probability-based OutputCode components such as GaussianNB, which use 0/1 codes.
+Use `BinaryAdapter(LinearSVC[Bool]())` or `BinaryAdapter(LinearSVC[UInt8]())`
+with OvR and OvO. For LinearSVC-based OutputCode with mixed code columns,
+choose a signed code domain such as the default Float64.
 The outer wrapper encodes and restores arbitrary supported labels, including
 strings. Any class weights configured on the underlying estimator refer to
 the binary codes.

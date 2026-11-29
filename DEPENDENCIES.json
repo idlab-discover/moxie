@@ -3454,6 +3454,9 @@
         "moxie.feature_extraction._count_vectorizer": {
           "file": "algorithms/text/src/moxie/feature_extraction/_count_vectorizer.mojo"
         },
+        "moxie.feature_extraction._euc_jp": {
+          "file": "algorithms/text/src/moxie/feature_extraction/_euc_jp.mojo"
+        },
         "moxie.feature_extraction._gbk": {
           "file": "algorithms/text/src/moxie/feature_extraction/_gbk.mojo"
         },

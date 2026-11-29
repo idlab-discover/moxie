@@ -6,6 +6,7 @@ from std.collections import Set
 from std.io import FileHandle
 
 from moxie.feature_extraction._big5 import big5_byte_pairs
+from moxie.feature_extraction._euc_jp import JIS_X_0208, JIS_X_0212
 from moxie.feature_extraction._gbk import GB18030_BMP_RANGES, chinese_byte_tables
 from moxie.feature_extraction._iso8859 import iso8859_extensions
 from moxie.feature_extraction._korean import (
@@ -1630,6 +1631,8 @@ def decode_bytes(bytes: Span[UInt8, _], encoding: String, errors: String) raises
             return _decode_multibyte[True](
                 bytes, encoding, errors, tables[1], single_bytes=tables[0],
             )
+        if codec in ("euc-jp", "eucjp", "ujis", "u-jis"):
+            return _decode_euc_jp(bytes, encoding, errors)
         var chinese = chinese_byte_tables(codec)
         if chinese:
             var tables = chinese.value()
@@ -1648,10 +1651,54 @@ def decode_bytes(bytes: Span[UInt8, _], encoding: String, errors: String) raises
         raise Error(
             "NotImplementedError: text decoding supports UTF-8, UTF-8-SIG,"
             " UTF-16, UTF-32, ASCII, ISO-8859 parts 1–11 and 13–16,"
-            " Windows-1250 through Windows-1258, Shift_JIS, CP932, GBK, GB2312,"
+            " Windows-1250 through Windows-1258, Shift_JIS, CP932, EUC-JP, GBK, GB2312,"
             " GB18030, Big5, CP950, EUC-KR and CP949"
         )
     return _decode_utf8(bytes, encoding, errors, ascii_only)
+
+
+def _decode_euc_jp(bytes: Span[UInt8, _], encoding: String, errors: String) raises -> String:
+    var output = List[UInt8](capacity=len(bytes))
+    var offset = 0
+    while offset < len(bytes):
+        var first = Int(bytes[offset])
+        if first < 0x80:
+            output.append(bytes[offset])
+            offset += 1
+            continue
+
+        var width = 3 if first == 0x8F else 2
+        var codepoint = 0xFFFF
+        if len(bytes) - offset < width:
+            # CPython checks the available length before validating any byte.
+            width = len(bytes) - offset
+        else:
+            var second = Int(bytes[offset + 1])
+            if first == 0x8E:
+                if 0xA1 <= second <= 0xDF:
+                    codepoint = 0xFEC0 + second
+            else:
+                var table = JIS_X_0208
+                var row = first
+                var column = second
+                if first == 0x8F:
+                    table = JIS_X_0212
+                    row = second
+                    column = Int(bytes[offset + 2])
+                if 0xA1 <= row <= 0xFE and 0xA1 <= column <= 0xFE:
+                    var index = (row - 0xA1) * 94 + column - 0xA1
+                    codepoint = _read_codepoint[4](table.as_bytes(), index)
+            if codepoint == 0xFFFF:
+                width = 1
+
+        if codepoint != 0xFFFF:
+            _append_codepoint(output, codepoint)
+        elif errors == "strict":
+            raise Error(t"UnicodeDecodeError: invalid {encoding} at byte {offset}")
+        elif errors == "replace":
+            _append_codepoint(output, 0xFFFD)
+        offset += width
+    return String(from_utf8=Span(output))
 
 
 def _decode_gb18030_scalar(first: Int, second: Int, third: Int, fourth: Int) -> Int:

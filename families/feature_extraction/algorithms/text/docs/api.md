@@ -121,7 +121,7 @@ UTF-32 (`"utf-32"` or `"utf32"`),
 explicit little-endian UTF-32 (`"utf-32-le"` or `"utf-32le"`),
 explicit big-endian UTF-32 (`"utf-32-be"` or `"utf-32be"`),
 ASCII (`"ascii"` or `"us-ascii"`), ISO-8859 parts 1–11 and 13–16,
-Windows-1250 through Windows-1258, Shift_JIS, CP932, GBK, GB2312, GB18030,
+Windows-1250 through Windows-1258, Shift_JIS, CP932, EUC-JP, GBK, GB2312, GB18030,
 Big5, CP950, EUC-KR and CP949.
 ISO-8859 names include `"iso8859-7"`, `"iso-8859-7"` and CPython 3.14.7 aliases
 such as `"greek"`, `"thai"` and `"latin-1"` for ISO-8859-1. Each Windows code page
@@ -129,6 +129,8 @@ accepts three name forms, such as `"cp1250"`, `"windows-1250"` or `"1250"`.
 Shift_JIS accepts CPython aliases such as `"sjis"`. Windows CP932 accepts
 aliases such as `"ms932"` and `"windows-31j"`, and preserves the Windows-specific
 character mappings.
+EUC-JP accepts `"eucjp"`, `"ujis"` and `"u-jis"`. It supports half-width
+katakana, two-byte JIS X 0208 characters and three-byte JIS X 0212 characters.
 GBK accepts aliases such as `"cp936"` and `"ms936"`. GB2312 accepts aliases
 such as `"euc-cn"` and `"chinese"`. GB18030 also accepts `"gb18030-2000"`
 and decodes four-byte sequences, including supplementary characters, using
@@ -156,6 +158,10 @@ reports the first byte's offset for a malformed pair. With `"ignore"` or
 `"replace"`, decoding consumes the first byte and retries the second as the
 start of the next character.
 A truncated final lead byte is also treated as a single invalid byte.
+EUC-JP retries from the byte following an illegal sequence's first byte.
+If the input ends before the expected sequence width, `"ignore"` skips the
+whole suffix and `"replace"` emits one U+FFFD. In both cases, `"strict"`
+raises a Mojo error containing the zero-based starting byte offset.
 EUC-KR applies the same recovery to a malformed eight-byte sequence.
 A suffix of fewer than eight bytes starting with `A4 D4` is consumed together.
 `"ignore"` skips it and `"replace"` emits one U+FFFD.
@@ -424,6 +430,7 @@ python families/feature_extraction/algorithms/text/tests/named_capture_parity.py
 python families/feature_extraction/algorithms/text/tests/windows_parity.py
 python families/feature_extraction/algorithms/text/tests/iso8859_parity.py
 python families/feature_extraction/algorithms/text/tests/shift_jis_parity.py
+python families/feature_extraction/algorithms/text/tests/euc_jp_parity.py
 python families/feature_extraction/algorithms/text/tests/big5_parity.py
 python families/feature_extraction/algorithms/text/tests/korean_parity.py
 ```
@@ -453,6 +460,10 @@ The Shift_JIS and CP932 comparator checks every single byte and byte pair,
 seeded longer sequences, all three error modes, codec aliases, and both
 vectorizers with bytes, filenames and open handles. Regenerate the tables with
 the locked Python and `algorithms/text/tools/generate_shift_jis.py`.
+The EUC-JP comparator additionally checks all three-byte sequences that start
+with `8F`. Regenerate the JIS plane tables with
+`algorithms/text/tools/generate_euc_jp.py` under the locked Python, passing
+the output path as its argument.
 Run `algorithms/text/tests/gbk_parity.py` and
 `algorithms/text/tests/gb18030_parity.py` after assembly for the same
 exhaustive byte and vectorizer checks. The GB18030 comparator also covers

@@ -83,6 +83,9 @@
         "moxie.serialization": {
           "file": "src/moxie/serialization.mojo"
         },
+        "moxie.metadata_routing": {
+          "file": "src/moxie/metadata_routing.mojo"
+        },
         "moxie._feature_metadata": {
           "file": "src/moxie/_feature_metadata.mojo"
         },

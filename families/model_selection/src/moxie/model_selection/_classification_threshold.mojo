@@ -17,7 +17,7 @@ comptime _NumericLabelDType[E: ClassifierClasses] = (
     E.ClassLabelDType if conforms_to(E, NumericClassifierClasses) else DType.int64
 )
 comptime _ThresholdLabel[E: ClassifierClasses] = (
-    String if E.Target == List[String] or E.Target == StringTarget else Scalar[_NumericLabelDType[E]]
+    Scalar[_NumericLabelDType[E]] if conforms_to(E, NumericClassifierClasses) else String
 )
 
 
@@ -53,8 +53,7 @@ struct FixedThresholdClassifier[E: ClassifierClasses & Deinitable](
     comptime _Labels = NDArray[Self.ClassLabelDType]
     comptime _Label = _ThresholdLabel[Self.E]
     comptime _UsesStringTarget = Self.Target == StringTarget
-    comptime _UsesString = Self.Target == List[String] or Self._UsesStringTarget
-    comptime _ListLabel = String if Self.Target == List[String] else Int
+    comptime _ListLabel = Int if Self.Target == List[Int] else Self._Label
     comptime _UsesList = Self.Target == List[Self._ListLabel]
     comptime Params = FixedThresholdParams[Self.E]
     comptime Probabilities where conforms_to(
@@ -73,16 +72,18 @@ struct FixedThresholdClassifier[E: ClassifierClasses & Deinitable](
         threshold: Optional[Float64] = None, var pos_label: Optional[Self._Label] = None,
         var response_method: String = "auto",
     ):
-        comptime assert Self._UsesString or (
-            conforms_to(Self.E, NumericClassifierClasses) and (
-                Self.Target == Self._Labels or (
-                    Self._UsesList and Self.ClassLabelDType == DType.int64
-                )
-            )
-        ), "Expected dense numeric targets, List[Int], List[String] or StringTarget"
+        comptime assert Self._UsesStringTarget or Self._UsesList or (
+            conforms_to(Self.E, NumericClassifierClasses) and Self.Target == Self._Labels
+        ), "Expected dense numeric arrays, numeric or string lists, or StringTarget"
         comptime assert Self.ClassLabelDType in (
             DType.int64, DType.float32, DType.float64,
         ), "Expected Int64, Float32 or Float64 labels"
+        comptime assert Self.Target != List[Int] or (
+            conforms_to(Self.E, NumericClassifierClasses)
+            and Self.ClassLabelDType == DType.int64
+        ), (
+            "Expected Int64 label selection for List[Int] targets"
+        )
         comptime assert Self.Input == NDArray[Self._InputDType], (
             "Expected Float32 or Float64 dense features"
         )
@@ -168,6 +169,14 @@ struct FixedThresholdClassifier[E: ClassifierClasses & Deinitable](
             if type_of_target(values) != "binary":
                 raise Error("ValueError: only binary classification is supported")
             rows = values.rows()
+        elif Self._UsesList and (
+            Self._ListLabel == Float32 or Self._ListLabel == Float64
+        ):
+            comptime dtype = Self.ClassLabelDType
+            ref values = rebind[List[Scalar[dtype]]](y)
+            rows = len(values)
+            if type_of_target(array[dtype](values, [rows])) != "binary":
+                raise Error("ValueError: only binary classification is supported")
         elif Self._UsesList:
             ref values = rebind[List[Self._ListLabel]](y)
             rows = len(values)
@@ -243,20 +252,19 @@ struct FixedThresholdClassifier[E: ClassifierClasses & Deinitable](
                     rebind_var[Self._Label](labels.get(0)),
                     rebind_var[Self._Label](labels.get(1)),
                 )
-        elif Self._UsesString:
-            var labels = rebind_var[List[String]](self.get_classes())
-            if len(labels) == 2:
-                return (
-                    rebind_var[Self._Label](labels[0].copy()),
-                    rebind_var[Self._Label](labels[1].copy()),
-                )
         elif Self._UsesList:
-            var labels = rebind_var[List[Int]](self.get_classes())
+            var labels = rebind_var[List[Self._ListLabel]](self.get_classes())
             if len(labels) == 2:
-                return (
-                    rebind[Self._Label](Int64(labels[0])),
-                    rebind[Self._Label](Int64(labels[1])),
-                )
+                comptime if Self._ListLabel == Int:
+                    return (
+                        rebind[Self._Label](Int64(rebind[Int](labels[0]))),
+                        rebind[Self._Label](Int64(rebind[Int](labels[1]))),
+                    )
+                else:
+                    return (
+                        rebind_var[Self._Label](labels[0].copy()),
+                        rebind_var[Self._Label](labels[1].copy()),
+                    )
         else:
             var labels = rebind_var[Self._Labels](self.get_classes())
             if labels.ndim == 1 and labels.size == 2:
@@ -292,23 +300,24 @@ struct FixedThresholdClassifier[E: ClassifierClasses & Deinitable](
                     score = -score
             return score >= cutoff
 
-        comptime if Self._UsesString:
-            var predicted = List[String](capacity=rows)
-            ref positive = rebind[String](positive_label)
-            ref negative = rebind[String](negative_label)
+        comptime if Self._UsesList or Self._UsesStringTarget:
+            var predicted = List[Self._ListLabel](capacity=rows)
+            var positive: Self._ListLabel
+            var negative: Self._ListLabel
+            comptime if Self._ListLabel == Int:
+                positive = rebind[Self._ListLabel](Int(rebind[Int64](positive_label)))
+                negative = rebind[Self._ListLabel](Int(rebind[Int64](negative_label)))
+            else:
+                positive = rebind[Self._ListLabel](positive_label).copy()
+                negative = rebind[Self._ListLabel](negative_label).copy()
             for row in range(rows):
                 predicted.append(positive.copy() if is_positive(row) else negative.copy())
             comptime if Self._UsesStringTarget:
-                return rebind_var[Self.Prediction](StringTarget(predicted))
+                return rebind_var[Self.Prediction](
+                    StringTarget(rebind_var[List[String]](predicted^))
+                )
             else:
                 return rebind_var[Self.Prediction](predicted^)
-        elif Self._UsesList:
-            var predicted = List[Int](capacity=rows)
-            var positive = Int(rebind[Int64](positive_label))
-            var negative = Int(rebind[Int64](negative_label))
-            for row in range(rows):
-                predicted.append(positive if is_positive(row) else negative)
-            return rebind_var[Self.Prediction](predicted^)
         else:
             var predicted = Self._Labels(Shape(rows))
             var positive = rebind[Scalar[Self.ClassLabelDType]](positive_label)
@@ -383,10 +392,18 @@ struct FixedThresholdClassifier[E: ClassifierClasses & Deinitable](
                 rebind[StringTarget](y), rebind_var[StringTarget](predicted^),
                 sample_weight=weights,
             )
-        elif Self._UsesList:
+        elif Self._UsesList and (Self._ListLabel == Int or Self._ListLabel == String):
             return accuracy_score(
                 rebind[List[Self._ListLabel]](y),
                 rebind_var[List[Self._ListLabel]](predicted^), sample_weight=weights,
+            )
+        elif Self._UsesList:
+            comptime dtype = Self.ClassLabelDType
+            ref actual = rebind[List[Scalar[dtype]]](y)
+            var estimates = rebind_var[List[Scalar[dtype]]](predicted^)
+            return accuracy_score(
+                array[dtype](actual, [len(actual)]),
+                array[dtype](estimates, [len(estimates)]), sample_weight=weights,
             )
         else:
             return accuracy_score(

@@ -2,13 +2,15 @@
 
 from moxie._labels import StringTarget
 from moxie.base import (
-    ClassifierClasses, ClassifierMixin, NumericClassifierClasses, WeightedSupervisedEstimator, clone,
+    ClassifierClasses, ClassifierMixin, DecisionFunction, NumericClassifierClasses,
+    ProbabilityPredictor, WeightedSupervisedEstimator, clone,
 )
 from moxie.discriminant_analysis import LinearDiscriminantAnalysis
 from moxie.frozen import FrozenEstimator
 from moxie.linear_model import LogisticRegression
 from moxie.model_selection import FixedThresholdClassifier
 from moxie.naive_bayes import GaussianNB, StringDomain
+from moxie.svm import LinearSVC
 from numojo import Item, NDArray, NDArrayStrides, Shape
 from std.testing import assert_equal, assert_false, assert_raises, assert_true
 
@@ -238,6 +240,80 @@ def gaussian_string_target_cases[dtype: DType]() raises:
     print("gaussian-frozen", String(dtype), " ".join(snapshot.values()))
 
 
+def linear_svc_cases() raises:
+    var X = fixture[DType.float64]([-3.0, -2.0, -1.0, 1.0, 2.0, 3.0], matrix=True)
+    var test = fixture[DType.float64]([-3.0, -1.0, 0.0, 1.0, 3.0], matrix=True)
+    var y: List[Float64] = [-3, -3, -3, 7, 7, 7]
+    var flipped: List[Float64] = [7, 7, 7, -3, -3, -3]
+    var truth: List[Float64] = [-3, -3, -3, 7, 7]
+    var weights = fixture[DType.float64]([1.0, 1.0, 5.0, 2.0, 1.0])
+    var model = FixedThresholdClassifier(LinearSVC(fit_intercept=False))
+    comptime assert conforms_to(type_of(model), DecisionFunction)
+    comptime assert not conforms_to(type_of(model), ProbabilityPredictor)
+    comptime assert conforms_to(type_of(model), NumericClassifierClasses)
+    comptime assert type_of(model).ClassLabelDType == DType.float64
+    with assert_raises(contains="NotFittedError"):
+        _ = model.predict(test)
+
+    var predicted: List[Float64] = model.fit(X, y).predict(test)
+    assert_equal(predicted[2], 7.0)
+    assert_false(model.estimator.__sklearn_is_fitted__())
+    assert_false(clone(model).__sklearn_is_fitted__())
+    var classes = model.classes_()
+    assert_equal(classes, [-3.0, 7.0])
+    classes[0] = 10.0
+    assert_equal(model.classes_()[0], -3.0)
+    var decision = model.decision_function(test)
+    assert_equal(decision.ndim, 1)
+    assert_equal(decision.size, 5)
+    assert_equal(decision[Item(2)], 0.0)
+    print("linear-svc-classes", "float64", model.classes_())
+    print("linear-svc-auto", "float64", predicted)
+    print("linear-svc-weighted-score", "float64", model.score(test, truth, weights^))
+
+    _ = model.set_params(pos_label=Float64(-3), response_method=String("decision_function"))
+    assert_equal(model.predict(test)[2], -3.0)
+    print("linear-svc-first-auto", "float64", model.predict(test))
+    _ = model.set_params(threshold=0.9)
+    print("linear-svc-first-cutoff", "float64", model.predict(test))
+    _ = model.set_params(response_method=String("predict_proba"))
+    with assert_raises(contains="does not provide the requested response_method"):
+        _ = model.predict(test)
+    _ = model.set_params(response_method=String("auto"))
+    var previous = model.predict(test)
+    var multiclass: List[Float64] = [-3, -3, 0, 0, 7, 7]
+    with assert_raises(contains="only binary classification"):
+        _ = model.fit(X, multiclass)
+    var continuous: List[Float64] = [-3.5, -3.5, -3.5, 7, 7, 7]
+    with assert_raises(contains="only binary classification"):
+        _ = model.fit(X, continuous)
+    assert_equal(model.predict(test), previous)
+    print("linear-svc-refit", "float64", model.fit(X, flipped).predict(test))
+    var frozen = FixedThresholdClassifier(
+        FrozenEstimator(model.estimator_.value().copy()), threshold=0.9, pos_label=Float64(-3),
+    )
+    _ = frozen.fit(X, y)
+    print("linear-svc-frozen", "float64", clone(frozen).predict(test))
+
+    comptime SingleSVC = LinearSVC[Float32]
+    var single = FixedThresholdClassifier(
+        SingleSVC(), pos_label=rebind[Scalar[SingleSVC.ClassLabelDType]](Float32(-3)),
+    )
+    var single_y: List[Float32] = [-3, -3, -3, 7, 7, 7]
+    var single_predicted: List[Float32] = single.fit(X, single_y).predict(X)
+    assert_equal(single_predicted, single_y)
+    assert_equal(single.score(X, single_y), 1.0)
+
+    comptime IntegerSVC = LinearSVC[Int64]
+    var integer = FixedThresholdClassifier(
+        IntegerSVC(), pos_label=rebind[Scalar[IntegerSVC.ClassLabelDType]](Int64(-3)),
+    )
+    var integer_y: List[Int64] = [-3, -3, -3, 7, 7, 7]
+    var integer_predicted: List[Int64] = integer.fit(X, integer_y).predict(X)
+    assert_equal(integer_predicted, integer_y)
+    assert_equal(integer.score(X, integer_y), 1.0)
+
+
 def main() raises:
     logistic_cases[DType.float32]()
     logistic_cases[DType.float64]()
@@ -245,3 +321,4 @@ def main() raises:
     string_label_cases()
     gaussian_string_target_cases[DType.float32]()
     gaussian_string_target_cases[DType.float64]()
+    linear_svc_cases()

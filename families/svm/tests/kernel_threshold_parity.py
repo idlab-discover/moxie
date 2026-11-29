@@ -4,9 +4,11 @@ import ast
 from pathlib import Path
 import subprocess
 import sys
+import warnings
 
 import numpy as np
-from sklearn.metrics import _classification, _scorer
+from sklearn.exceptions import UndefinedMetricWarning
+from sklearn.metrics import _classification, _ranking, _scorer
 from sklearn.model_selection import (
     FixedThresholdClassifier,
     TunedThresholdClassifierCV,
@@ -23,7 +25,7 @@ def main(executable):
     assert subprocess.check_output(
         ["git", "-C", REFERENCE, "rev-parse", "HEAD"], text=True
     ).strip() == REVISION
-    for module in (_classification_threshold, _classification, _scorer, _base, _classes):
+    for module in (_classification_threshold, _classification, _ranking, _scorer, _base, _classes):
         source = Path(*module.__name__.split(".")).with_suffix(".py")
         expected = subprocess.check_output(["git", "-C", REFERENCE, "show", f"{REVISION}:{source}"])
         assert Path(module.__file__).read_bytes() == expected, module.__file__
@@ -95,12 +97,14 @@ def main(executable):
     )
 
     binary_labels = np.repeat(np.array([0, 1], dtype=np.int32), 4)
-    for scoring in ("neg_brier_score", "d2_brier_score"):
-        model = TunedThresholdClassifierCV(
-            LinearSVC(dual=False, random_state=0, tol=1e-9), scoring=scoring,
-            response_method="decision_function", cv=2, thresholds=np.array([-0.5, 0.0, 0.5]),
-            store_cv_results=True,
-        ).fit(X, binary_labels)
+    for scoring in ("neg_brier_score", "d2_brier_score", "neg_log_loss", "d2_log_loss_score", "top_k_accuracy"):
+        with warnings.catch_warnings():
+            warnings.filterwarnings("ignore", message=r"'k' \(2\)", category=UndefinedMetricWarning)
+            model = TunedThresholdClassifierCV(
+                LinearSVC(dual=False, random_state=0, tol=1e-9), scoring=scoring,
+                response_method="decision_function", cv=2, thresholds=np.array([-0.5, 0.0, 0.5]),
+                store_cv_results=True,
+            ).fit(X, binary_labels)
         prefix = f"linear-svc-int32-{scoring}"
         np.testing.assert_allclose(
             actual[f"{prefix}-scores"], model.cv_results_["scores"], rtol=0, atol=1e-15,
@@ -136,7 +140,7 @@ def main(executable):
     assert actual["nu-svc-proba-enabled-after-fit"] == hasattr(nu_svc, "predict_proba")
     nu_svc.set_params(probability=False)
     assert actual["nu-svc-proba-disabled-after-fit"] == hasattr(nu_svc, "predict_proba")
-    print("PASS pinned sklearn fixed and Int32 tuned thresholds, Brier scores, feature counts and probability availability")
+    print("PASS pinned sklearn fixed and Int32 tuned thresholds, named threshold objectives, feature counts and probability availability")
 
 
 if __name__ == "__main__":

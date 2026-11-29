@@ -77,6 +77,13 @@ maximizes the Brier skill score. Both accept `score_weights` and evaluate
 the hard labels at each cutoff as probabilities, matching scikit-learn.
 Use numeric labels 0 and 1 for these objectives. String labels and hard
 predictions outside the probability range raise during fit.
+`"neg_log_loss"` and `"d2_log_loss_score"` also interpret the hard predictions
+as probabilities and accept `score_weights`. Use labels 0 and 1, or string
+labels that parse to those probabilities. Non-numeric strings and predictions
+outside [0, 1] raise during fit. Float32 labels retain Float32 clipping bounds.
+`"top_k_accuracy"` accepts numeric labels and `score_weights`. It uses `k=2`,
+so with two observed classes every valid cutoff scores 1, the metric warns,
+and the tuner selects the first cutoff in the shared grid.
 The unweighted names are `positive_likelihood_ratio`,
 `neg_negative_likelihood_ratio`, `adjusted_mutual_info_score`,
 `adjusted_rand_score`, `completeness_score`, `fowlkes_mallows_score`,
@@ -136,8 +143,10 @@ python families/model_selection/tests/threshold_fit_parity.py builds/test_thresh
 
 The fixture checks learned cutoffs, curve scores, refitted responses and
 predictions. It uses absolute tolerance `2e-12` for Float64 calculations to
-allow rounding in fitting and interpolation. Explicit Float32 cutoffs are
-compared exactly after widening. Predictions are checked exactly.
+allow rounding in fitting and interpolation. Float32-label log-loss scores
+allow `2e-6` because the native log metric accumulates Float64 log terms and
+scikit-learn rounds those terms to Float32. Explicit Float32 cutoffs are compared
+exactly after widening. Predictions are checked exactly.
 
 The composition check compares tuned cutoffs, scores and predictions over
 an SVC pipeline and a grid search whose winners change probability availability

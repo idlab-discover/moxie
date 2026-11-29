@@ -213,6 +213,28 @@ def named_scoring_cases(
         _ = model.set_params(params).fit(X, y)
     assert_equal(model.best_threshold_(), cutoff)
 
+    params.scoring = "top_k_accuracy"
+    with assert_raises(contains="requires numeric predicted labels"):
+        _ = model.set_params(params).fit(X, y)
+    assert_equal(model.best_threshold_(), cutoff)
+
+    var numeric_text = StringTarget(["0", "0", "1", "0", "1", "1",
+                                     "0", "1", "0", "1", "0", "1"])
+    for name in ["neg_log_loss", "d2_log_loss_score"]:
+        params.scoring = name.copy()
+        _ = model.set_params(params).fit(X, numeric_text, score_weights=weights.copy())
+        var key = "named_string_" + name
+        var fitted_cutoff = model.best_threshold_()
+        emit(key, model.cv_results_(), fitted_cutoff, model.best_score_())
+        var response = model.predict_proba(X)
+        var labels = model.predict(X)
+        for row in range(numeric_text.rows()):
+            print(key + "_refit", response[Item(row, 1)])
+            print(key + "_predict", Int(labels.get(row) == "1"))
+        with assert_raises():
+            _ = model.fit(X, y, score_weights=weights.copy())
+        assert_equal(model.best_threshold_(), fitted_cutoff)
+
 
 def binary_scoring_cases(
     X: NDArray[DType.float64], weights: NDArray[DType.float64], grid: NDArray[DType.float32],
@@ -266,7 +288,7 @@ def binary_scoring_cases(
         _ = model.fit(X, array[DType.int64]([2, 2, 7, 2, 7, 7, 2, 7, 2, 7, 2, 7], [12]))
 
     var zero_one = array[DType.int64]([0, 0, 1, 0, 1, 1, 0, 1, 0, 1, 0, 1], [12])
-    for name in ["neg_brier_score", "d2_brier_score"]:
+    for name in ["neg_brier_score", "d2_brier_score", "neg_log_loss", "d2_log_loss_score", "top_k_accuracy"]:
         params.scoring = name.copy()
         _ = model.set_params(params).fit(X, zero_one, score_weights=weights.copy())
         var key = "named_" + name
@@ -277,9 +299,30 @@ def binary_scoring_cases(
         for row in range(zero_one.size):
             print(key + "_refit", response[Item(row, 1)])
             print(key + "_predict", labels[Item(row)])
-        with assert_raises(contains="y_proba values must be finite and in [0, 1]"):
-            _ = model.fit(X, y, score_weights=weights.copy())
-        assert_equal(model.best_threshold_(), cutoff)
+        if name != "top_k_accuracy":
+            with assert_raises(contains="y_proba values must be finite and in [0, 1]"):
+                _ = model.fit(X, y, score_weights=weights.copy())
+            assert_equal(model.best_threshold_(), cutoff)
+        else:
+            assert_equal(cutoff, Float64(grid[Item(0)]))
+            assert_equal(model.best_score_(), 1.0)
+
+    var float_labels = array[DType.float32]([0, 0, 1, 0, 1, 1, 0, 1, 0, 1, 0, 1], [12])
+    var float_model = TunedThresholdClassifierCV(
+        GaussianNB[NumericDomain[DType.float32]](), cv=StratifiedKFold(3), scoring="neg_log_loss",
+        thresholds=grid.copy(), store_cv_results=True,
+    )
+    var float_params = float_model.get_params()
+    for name in ["neg_log_loss", "d2_log_loss_score"]:
+        float_params.scoring = name.copy()
+        _ = float_model.set_params(float_params).fit(X, float_labels, score_weights=weights.copy())
+        var key = "named_float32_" + name
+        emit(key, float_model.cv_results_(), float_model.best_threshold_(), float_model.best_score_())
+        var response = float_model.predict_proba(X)
+        var labels = float_model.predict(X)
+        for row in range(float_labels.size):
+            print(key + "_refit", response[Item(row, 1)])
+            print(key + "_predict", labels[Item(row)])
 
 
 def splitter_cases(

@@ -5,34 +5,15 @@ from std.math import isfinite
 from std.sys import argv
 from std.testing import assert_equal, assert_true
 
-from numojo import Item, Shape
+from numojo import Item
 from moxie.model_selection import ErrorPolicy, ParameterGrid, RandomizedSearchCV
 from moxie.pipeline import make_pipeline
 from parity_io import ResultLine
+from text_corpus import load_documents
 from text_search_support import (
-    Candidate, Classifier, Documents, Labels, NgramRange, TextSearchAdapter,
+    Candidate, Classifier, NgramRange, TextSearchAdapter,
     Vectorizer, check_refit, emit_cv,
 )
-
-
-def load_documents(path: String) raises -> Tuple[Documents, Labels]:
-    var content: String
-    with open(path, "r") as source:
-        content = source.read()
-    var documents = Documents()
-    var targets = List[Int64]()
-    for line in content.split("\n"):
-        if line == "":
-            continue
-        var fields = line.split("\t")
-        if len(fields) != 2:
-            raise Error("Expected a label and document separated by a tab")
-        targets.append(Int64(atol(fields[0])))
-        documents.append(String(fields[1]))
-    var labels = Labels(Shape(len(targets)))
-    for i in range(len(targets)):
-        labels[Item(i)] = targets[i]
-    return (documents^, labels^)
 
 
 def main() raises:

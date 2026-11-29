@@ -7,15 +7,8 @@ import subprocess
 
 import numpy as np
 
+from text_corpus import load_data, write_documents
 from text_grid_parity import SEARCH, SPLIT, candidate_values, io, nb, pipeline, search, split, text
-
-
-def load_data():
-    source = "sklearn/datasets/_twenty_newsgroups.py"
-    io.verify_reference([source])
-    dataset = io.load_pinned(source, name="sklearn.datasets._moxie_pinned_newsgroups")
-    io.pinned_code(dataset.fetch_20newsgroups, source)
-    return dataset.fetch_20newsgroups
 
 
 def prepare_split(fetch, data_home, subset):
@@ -30,11 +23,7 @@ def prepare_split(fetch, data_home, subset):
     assert data.target_names == ["alt.atheism", "talk.religion.misc"]
     assert len(data.data) == {"train": 857, "test": 570}[subset]
     path = data_home / f"{subset}.tsv"
-    # These separators all delimit words under the default token pattern.
-    separators = str.maketrans("\t\r\n", "   ")
-    with path.open("w", encoding="utf-8") as output:
-        for label, document in zip(data.target, data.data, strict=True):
-            output.write(f"{label}\t{document.translate(separators)}\n")
+    write_documents(path, data)
     return data, path
 
 

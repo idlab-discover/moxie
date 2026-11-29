@@ -436,6 +436,39 @@ mojo build -O3 --fp-mode=contract=off -I builds/deps -I tests/compose/support \
   builds/nb-text-randomized builds/20newsgroups
 ```
 
+#### Document classification on 20 Newsgroups
+
+The [document classification runner](../../tests/naive_bayes/composition/test_text_document_classification.mojo)
+reproduces the gallery's ComplementNB run after removing headers, footers and
+quotes. It fits on 2,034 documents across four categories and evaluates on all
+1,353 held-out documents. The native Pipeline takes a `List[String]` and an
+Int64 label array. Its TF–IDF step produces a dense Float64 array, and the
+classifier returns Int64 predictions and Float64 probabilities in fitted
+class order.
+
+```mojo
+var classifier = make_pipeline(
+    TfidfVectorizer(
+        sublinear_tf=True, max_df=Float64(0.5), min_df=5, stop_words=String("english"),
+    ),
+    ComplementNB[NumericDomain[DType.int64]](alpha=0.1),
+)
+```
+
+The pinned comparison checks vocabulary and class order, all held-out
+predictions, and accuracy exactly. It allows `1e-11` absolute probability
+error for rounding from dense and sparse reductions.
+
+```sh
+mojo build -O3 --fp-mode=contract=off -I builds/deps -I tests/compose/support \
+  -I tests/naive_bayes/composition \
+  tests/naive_bayes/composition/test_text_document_classification.mojo \
+  -o builds/nb-text-document-classification
+"${SKLEARN_PYTHON:-builds/naive-bayes-reference-env/bin/python}" \
+  tests/naive_bayes/composition/text_document_classification_parity.py \
+  builds/nb-text-document-classification builds/20newsgroups
+```
+
 ## Named dense inputs
 
 All five classifiers accept an owned [ColumnTable](../compose/named-columns.md)

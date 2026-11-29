@@ -158,8 +158,16 @@ and reports `n_components_ = min + 1` with fewer rows in `components_`;
 inversion lemma, so in degenerate fits (`noise_variance_` ~ 1e-33, e.g.
 `n_components="mle"` on square random data) `score` is `-inf` where sklearn
 returns a huge finite value; and `tol=inf` is rejected.
-Feature-name inference needs a labeled input type; `feature_names_in_` remains
-absent for native arrays.
+PCA accepts a numeric `ColumnTable[dtype]` for `fit`, `fit_transform`,
+`transform`, `score_samples` and `score`. A successful named fit records the
+ordered column names in `feature_names_in_`; a successful array fit clears
+them. Named inference and explicit `get_feature_names_out(input_features)`
+must match the fitted names in order. Array inference uses the positional
+feature count, and switching between named and positional input at inference
+does not emit a warning. Projections return native arrays with output names
+`pca0`, `pca1`, and so on. Named inputs are borrowed and preserve table
+contents. Use an explicit mutable array and an in-place method for
+`copy=False`. Saved PCA models retain the fitted names.
 
 Validation executes the actual local sklearn PCA/base/extmath method bodies
 with NumPy validation plumbing, rather than substituting an installed PCA.
@@ -172,12 +180,14 @@ and Jacobi/LAPACK rounding; degenerate bases are compared by subspace.
 
 ## Validation record
 
-The runtime backend passed **369 cases** against the pinned local source,
+The runtime backend passed **377 cases** against the pinned local source,
 including 58 dense-ARPACK cases (tall, wide, k from 1 to min-1 and omitted,
 whitening, copy=False) compared with the reference's `scipy.sparse.linalg.svds`.
 The driver checks output dtypes and exercises public `fit` and `fit_transform`,
 anisotropic and rank-deficient MLE, covariance centering with a large mean,
 and the strict fractional variance threshold.
+Named-table cases compare input and output names exactly and reuse the same
+dtype-specific numerical tolerances for projections and scores.
 
 The compile-time Numax backend passed **368 cases**, covering nine training shapes
 in both dtypes. Both backends pass the native lifecycle/ownership contracts.

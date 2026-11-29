@@ -1,6 +1,7 @@
 """Native command-line driver for differential PCA validation."""
 from std.sys import argv
 from numojo import NDArray, Shape, zeros
+from moxie.compose._table import ColumnTable
 from moxie.decomposition import PCA
 from moxie.decomposition._pca import ComponentCount, IteratedPower
 from moxie.decomposition._pca_backend import PCABackend, RuntimePCABackend
@@ -32,7 +33,17 @@ def evaluate[dtype: DType, Backend: PCABackend = RuntimePCABackend]() raises:
     var mode = args[14]
     for i in range(m * p): x.unsafe_set(i, SIMD[dtype, 1](Float64(args[15 + i])))
     var original = x.copy()
-    if mode == "fit":
+    var named = mode == "named_fit" or mode == "named_fit_transform"
+    var names = List[String]()
+    if named:
+        for j in range(p):
+            names.append("feature" + String(j))
+        var table = ColumnTable(x, names)
+        if mode == "named_fit":
+            _ = model.fit(table)
+        else:
+            emit("fit_transform", model.fit_transform(table))
+    elif mode == "fit":
         _ = model.fit(x)
     elif mode == "fit_transform":
         emit("fit_transform", model.fit_transform(x))
@@ -52,15 +63,29 @@ def evaluate[dtype: DType, Backend: PCABackend = RuntimePCABackend]() raises:
     emit("variance", model.explained_variance_.value())
     emit("ratio", model.explained_variance_ratio_.value())
     emit("singular", model.singular_values_.value())
-    var projected = model.transform(original)
+    var projected: NDArray[dtype]
+    if named:
+        var table = ColumnTable(original, names)
+        projected = model.transform(table)
+        for j in range(p):
+            print("input_name_" + String(j), model.feature_names_in_.value()[j])
+        var output_names = model.get_feature_names_out(names.copy())
+        for j in range(len(output_names)):
+            print("output_name_" + String(j), output_names[j])
+        if args[9] == "score":
+            emit("score_samples", model.score_samples(table))
+            print("score", model.score(table))
+    else:
+        projected = model.transform(original)
     emit("transform", projected)
     emit("inverse", model.inverse_transform(projected))
     emit("covariance", model.get_covariance())
     emit("input", x)
     if args[9] == "score":
         emit("precision", model.get_precision())
-        emit("score_samples", model.score_samples(original))
-        print("score", model.score(original))
+        if not named:
+            emit("score_samples", model.score_samples(original))
+            print("score", model.score(original))
 
 
 def main() raises:

@@ -160,7 +160,16 @@ are implementation details, not additional public sklearn estimators.
 ## Classifier adapter
 
 Pass `adapt_classifier(estimator)` to `CalibratedClassifierCV`. The adapter
-supports all five Naive Bayes classifiers, `LogisticRegression`, and the default
+accepts dense classifiers that implement `NumericClassifierClasses` with
+numeric array targets, Float32 or Float64 array features, and decision scores
+or probabilities in either floating dtype.
+For example, pass `adapt_classifier(RidgeClassifier())` to calibrate
+decision scores or `adapt_classifier(GaussianProcessClassifier())` to
+calibrate probabilities. Fitted classes come from `get_classes()` in
+response-column order. Ordinary calibration uses the Float64 integral-label
+interface described below.
+
+The adapter also supports all five Naive Bayes classifiers and the default
 type specialization of `SVC`. For `LinearDiscriminantAnalysis` and
 `QuadraticDiscriminantAnalysis`, use Float32 or Float64 features with the
 default `Int` label type and covariance type. The adapter widens Float32
@@ -1092,7 +1101,12 @@ materialized splits, missing classes, default minority-class splits, and
 explicit KFold and seeded shuffled KFold and StratifiedKFold. Production
 classifier cases load GaussianNB, LDA, QDA and LogisticRegression from the
 same revision and check binary and multiclass class order, predictions and
-probabilities. SVC, GaussianNB, MultinomialNB, ComplementNB, BernoulliNB,
+probabilities. The ordered-class adapter fixture checks weighted pooled
+Float32 RidgeClassifier and ensemble GaussianProcessClassifier against the
+same revision. It compares class order, predictions and accuracy exactly
+and uses an absolute probability tolerance of `5e-6` for differences in
+solver precision and sigmoid optimizer stopping criteria.
+SVC, GaussianNB, MultinomialNB, ComplementNB, BernoulliNB,
 CategoricalNB, LDA and QDA cases exercise native round trips for all three
 calibration methods in ensemble and pooled modes. The weighted ComplementNB
 cases use `norm=True`.

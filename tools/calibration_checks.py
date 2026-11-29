@@ -75,6 +75,8 @@ def parity(run):
     run(python, TESTS / 'check_string_list_labels.py', ROOT / 'builds/tests/calibration/test_string_list_labels')
     run(python, TESTS / 'check_logistic_adapter.py', ROOT / 'builds/tests/calibration/test_logistic_adapter')
     run(python, TESTS / 'check_discriminant_adapter.py', ROOT / 'builds/tests/calibration/test_discriminant_adapter')
+    run(python, TESTS / 'check_numeric_classifier_adapter.py',
+        ROOT / 'builds/tests/calibration/test_numeric_classifier_adapter')
     matplotlib_test = TESTS / 'matplotlib/test_matplotlib.mojo'
     binary = ROOT / 'builds/calibration-matplotlib/test_matplotlib'
     binary.parent.mkdir(parents=True, exist_ok=True)

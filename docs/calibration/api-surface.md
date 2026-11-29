@@ -10,11 +10,12 @@ Native estimator and split types are `CalibratedClassifier`,
 calibrator preserves native numeric arrays and lists. The string calibrator
 uses `StringTarget` and supports bases that fit on `StringTarget` or
 `List[String]`. `adapt_classifier` builds a
-`ClassifierCalibrationAdapter` for supported production classifiers and frozen dense classifiers that expose
-ordered numeric classes. `FrozenCalibrationEstimator` bridges frozen handles
-whose child already implements `CalibrationEstimator`. Native display types
-are `CalibrationDisplayEstimator`, `CalibrationAxes`, `CalibrationFigure` and
-`CalibrationLine`.
+`ClassifierCalibrationAdapter` for supported production classifiers, dense
+classifiers with ordered numeric array classes, and frozen dense classifiers
+that expose ordered numeric classes. `FrozenCalibrationEstimator` bridges
+frozen handles whose child already implements `CalibrationEstimator`. Native
+display types are `CalibrationDisplayEstimator`, `CalibrationAxes`,
+`CalibrationFigure` and `CalibrationLine`.
 
 `moxie.calibration_matplotlib.plot_matplotlib` renders a native display on
 Matplotlib axes and accepts a Python dictionary of line properties.

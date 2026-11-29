@@ -52,7 +52,10 @@ after building the family test binaries. This also checks the four scikit-learn
 wrappers with named DataFrame inputs, including rejection of renamed columns.
 Mixed numeric tables use Float32, Float64, Int64 and Boolean columns. The
 named oracle compares all four wrappers' predictions and both classifiers'
-probabilities exactly on that fixture.
+probabilities exactly on that fixture. Run
+`python tests/multioutput/parity.py --string-labels` after building
+`test_string_labels` to compare independent string-label predictions, class
+order, probabilities, subset accuracy, and incremental predictions exactly.
 Side-by-side notebooks for the gallery examples live in `notebooks/multioutput/`.
 The classifier-chain notebook uses dense logistic regression for independent
 fits and the ten-chain probability ensemble, with seeded synthetic count data
@@ -82,7 +85,7 @@ Use the experimental [native model file API](../serialization.md) with a
 `RegressorChainSchema` or `ClassifierChainSchema` from
 `moxie.multioutput_serialization`. Supply the component type and its schema at
 compile time. Specify the wrapper's feature and target dtypes when they differ
-from the defaults. For example, use
+from the defaults. Classifier archives use numeric class vectors. For example, use
 `MultiOutputClassifierSchema[DummyClassifier[], DummyClassifierSchema[]]`
 for a Float64-input `DummyClassifier` with Int64 targets.
 

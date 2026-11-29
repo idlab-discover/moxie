@@ -10,7 +10,7 @@ from moxie.base import (BaseEstimator, SupervisedEstimator, Predictor, Probabili
     DecisionFunction, LogProbabilityPredictor, IncrementalClassifier, IncrementalRegressor,
     WeightedSupervisedEstimator, WeightedIncrementalClassifier, WeightedIncrementalRegressor,
     ClassifierMixin, EstimatorTags, EstimatorTagsProvider, InputTags, clone)
-from moxie._labels import encode_column
+from moxie._labels import StringTarget, encode_column
 from moxie.dummy import Label
 from moxie.compose._table import ColumnTable
 from moxie.metadata_routing import (
@@ -292,31 +292,28 @@ def _fit_component[E: SupervisedEstimator, dtype: DType, label: DType](
     mut model: E, X: NDArray[dtype], target: NDArray[label],
     weights: Optional[NDArray[DType.float64]] = None,
 ) raises:
-    comptime if conforms_to(E, WeightedSupervisedEstimator):
-        comptime if E.SampleWeight == List[Float64]:
-            if weights:
-                ref sample_weight = weights.value()
-                if sample_weight.ndim != 1 or sample_weight.shape[0] != X.shape[0]:
-                    raise Error("ValueError: sample weights must be a vector with one value per sample")
     comptime if E.Target == NDArray[label]:
-        _fit_native_component(model, rebind[E.Input](X), rebind[E.Target](target), weights)
+        _fit_native_component(model, rebind[E.Input](X), rebind[E.Target](target), weights, X.shape[0])
     else:
         comptime NativeLabel = (
             Label if E.Target == List[Label] else Int if E.Target == List[Int] else Scalar[label]
         )
         var native_target = _list_target[NativeLabel, label](target)
         _fit_native_component(
-            model, rebind[E.Input](X), rebind[E.Target](native_target), weights,
+            model, rebind[E.Input](X), rebind[E.Target](native_target), weights, X.shape[0],
         )
 
 
 def _fit_native_component[E: SupervisedEstimator](
-    mut model: E, X: E.Input, target: E.Target, weights: Optional[NDArray[DType.float64]],
+    mut model: E, X: E.Input, target: E.Target,
+    weights: Optional[NDArray[DType.float64]], rows: Int,
 ) raises:
     if weights:
         ref sample_weight = weights.value()
         comptime if conforms_to(E, WeightedSupervisedEstimator):
             comptime if E.SampleWeight == List[Float64]:
+                if sample_weight.ndim != 1 or sample_weight.shape[0] != rows:
+                    raise Error("ValueError: sample weights must be a vector with one value per sample")
                 var native_weights = sample_weight.tolist()
                 _ = model.fit(X, target, sample_weight=rebind[E.SampleWeight](native_weights))
             elif E.SampleWeight == NDArray[DType.float32]:
@@ -920,7 +917,12 @@ struct MultiOutputRegressor[E: SupervisedEstimator & Predictor & Deinitable, dty
         _check_column_names(X, self.feature_names_in_)
         return self.score(X._numeric_input(), y, sample_weight)
 
-struct MultiOutputClassifier[E: SupervisedEstimator & Predictor & Deinitable, dtype: DType = DType.float64, label: DType = DType.int64](
+struct MultiOutputClassifier[
+    E: SupervisedEstimator & Predictor & Deinitable,
+    dtype: DType = DType.float64,
+    label: DType = DType.int64,
+    string_labels: Bool = False,
+](
     MultiOutputClassifierAPI,
     EstimatorTagsProvider,
     Copyable where conforms_to(E, Copyable),
@@ -938,9 +940,19 @@ struct MultiOutputClassifier[E: SupervisedEstimator & Predictor & Deinitable, dt
     ),
     MultiOutputProbability where conforms_to(E, ProbabilityPredictor),
 ):
-    comptime Classes = List[NDArray[Self.label]]
+    comptime ClassVector = List[String] if Self.string_labels else NDArray[Self.label]
+    comptime Classes = List[Self.ClassVector]
+    # Each supported single-output target is owned and deinitializable.
+    comptime _NativeTarget = (
+        StringTarget if Self.E.Target == StringTarget
+        else List[String] if Self.E.Target == List[String]
+        else List[Label] if Self.E.Target == List[Label]
+        else List[Int] if Self.E.Target == List[Int]
+        else List[Scalar[Self.label]] if Self.E.Target == List[Scalar[Self.label]]
+        else NDArray[Self.label]
+    )
     comptime Input = NDArray[Self.dtype]
-    comptime Target = NDArray[Self.label]
+    comptime Target = StringTarget if Self.string_labels else NDArray[Self.label]
     comptime Prediction = Self.Target
     comptime Probabilities = List[NDArray[DType.float64]]
     comptime SampleWeight = NDArray[DType.float64]
@@ -949,23 +961,31 @@ struct MultiOutputClassifier[E: SupervisedEstimator & Predictor & Deinitable, dt
     var estimator: Self.E
     var n_jobs: Optional[Int]
     var estimators_: List[Self.E]
-    var classes_: List[NDArray[Self.label]]
+    var classes_: Self.Classes
     var n_features_in_: Optional[Int]
     var feature_names_in_: Optional[List[String]]
 
     def __init__(out self, var estimator: Self.E, *, n_jobs: Optional[Int] = None) raises:
         comptime assert Self.dtype in (DType.float32, DType.float64), "features must use Float32 or Float64"
         comptime assert Self.E.Input == Self.Input, "component Input must match feature dtype"
-        comptime assert (
-            Self.E.Target == Self.Target or Self.E.Target == List[Scalar[Self.label]]
-            or (Self.label == DType.int64 and Self.E.Target == List[Int])
-            or (Self.E.Target == List[Label] and Self.label in (DType.int64, DType.float32, DType.float64))
-        ), "component target must use the wrapper label dtype as an NDArray or a compatible List"
+        comptime if Self.string_labels:
+            comptime assert (
+                Self.E.Target == StringTarget or Self.E.Target == List[String]
+                or Self.E.Target == List[Label]
+            ), (
+                "string classifier components must use StringTarget, List[String], or List[Label]"
+            )
+        else:
+            comptime assert (
+                Self.E.Target == Self.Target or Self.E.Target == List[Scalar[Self.label]]
+                or (Self.label == DType.int64 and Self.E.Target == List[Int])
+                or (Self.E.Target == List[Label] and Self.label in (DType.int64, DType.float32, DType.float64))
+            ), "component target must use the wrapper label dtype as an NDArray or a compatible List"
         comptime assert Self.E.Prediction == Self.E.Target, "component prediction and target types must match"
         self.estimator = estimator^
         self.n_jobs = n_jobs
         self.estimators_ = List[Self.E]()
-        self.classes_ = List[NDArray[Self.label]]()
+        self.classes_ = Self.Classes()
         self.n_features_in_ = None
         self.feature_names_in_ = None
 
@@ -1076,24 +1096,84 @@ struct MultiOutputClassifier[E: SupervisedEstimator & Predictor & Deinitable, dt
         self.feature_names_in_ = names^
         return self
 
+    @staticmethod
+    def _output_count(y: Self.Target, rows: Int) raises -> Int:
+        comptime if Self.string_labels:
+            ref labels = rebind[StringTarget](y)
+            if labels.rank() != 2:
+                raise Error("ValueError: multioutput targets must have rank 2")
+            if rows <= 0 or labels.rows() != rows or labels.columns() <= 0:
+                raise Error("ValueError: nonempty targets must match sample count")
+            return labels.columns()
+        else:
+            ref labels = rebind[NDArray[Self.label]](y)
+            validate_targets(labels, rows)
+            _finite(labels)
+            return labels.shape[1]
+
+    @staticmethod
+    def _target_column(y: Self.Target, j: Int) raises -> Self.ClassVector:
+        comptime if Self.string_labels:
+            ref labels = rebind[StringTarget](y)
+            var values = List[String](capacity=labels.rows())
+            for i in range(labels.rows()):
+                values.append(labels.get(i, j))
+            return rebind_var[Self.ClassVector](values^)
+        else:
+            return rebind_var[Self.ClassVector](target_column(rebind[NDArray[Self.label]](y), j))
+
+    @staticmethod
+    def _class_values(values: Self.ClassVector) raises -> Self.ClassVector:
+        comptime if Self.string_labels:
+            ref strings = rebind[List[String]](values)
+            if len(strings) == 0:
+                raise Error("ValueError: class labels must be a nonempty vector")
+            var encoded = encode_column(StringTarget(strings))
+            return rebind_var[Self.ClassVector](encoded.classes.copy())
+        else:
+            return rebind_var[Self.ClassVector](_classes(rebind[NDArray[Self.label]](values)))
+
+    @staticmethod
+    def _component_target(var column: Self.ClassVector) raises -> Self._NativeTarget:
+        comptime if Self.E.Target == Self.ClassVector:
+            return rebind_var[Self._NativeTarget](column^)
+        elif Self.string_labels:
+            ref strings = rebind[List[String]](column)
+            comptime if Self.E.Target == StringTarget:
+                return rebind_var[Self._NativeTarget](StringTarget(strings))
+            else:
+                var tagged = List[Label](capacity=len(strings))
+                for value in strings:
+                    tagged.append(Label(value))
+                return rebind_var[Self._NativeTarget](tagged^)
+        else:
+            comptime NativeLabel = (
+                Label if Self.E.Target == List[Label] else Int if Self.E.Target == List[Int] else Scalar[Self.label]
+            )
+            return rebind_var[Self._NativeTarget](
+                _list_target[NativeLabel, Self.label](rebind[NDArray[Self.label]](column)),
+            )
+
     def _fit(mut self, X: Self.Input, y: Self.Target, sample_weight: Optional[Self.SampleWeight]) raises:
         _features(X)
-        validate_targets(y, X.shape[0])
-        _finite(y)
-        var workers = output_workers(self.n_jobs, y.shape[1])
-        var models = clone_outputs(self.estimator, y.shape[1])
-        var class_slots = List[Optional[Self.Target]](length=y.shape[1], fill=None)
+        var outputs = Self._output_count(y, X.shape[0])
+        var workers = output_workers(self.n_jobs, outputs)
+        var models = clone_outputs(self.estimator, outputs)
+        var class_slots = List[Optional[Self.ClassVector]](length=outputs, fill=None)
         var class_ptr = class_slots.unsafe_ptr()
 
         def fit_one(mut model: Self.E, j: Int) raises {X, y, sample_weight, class_ptr}:
-            var target = target_column(y, j)
+            var column = Self._target_column(y, j)
             # Each fit owns the class slot for its target column.
-            class_ptr[unsafe_offset=j] = _classes(target)
-            _fit_component(model, X, target, sample_weight)
+            class_ptr[unsafe_offset=j] = Self._class_values(column)
+            var target = Self._component_target(column^)
+            _fit_native_component(
+                model, rebind[Self.E.Input](X), rebind[Self.E.Target](target), sample_weight, X.shape[0],
+            )
 
         fit_outputs(models, fit_one, workers)
-        var classes = List[Self.Target]()
-        for j in range(len(class_slots)):
+        var classes = Self.Classes(capacity=outputs)
+        for j in range(outputs):
             classes.append(class_slots[j].take())
         self.estimators_ = models^
         self.classes_ = classes^
@@ -1102,21 +1182,66 @@ struct MultiOutputClassifier[E: SupervisedEstimator & Predictor & Deinitable, dt
 
     def predict(self, X: Self.Input) raises -> Self.Prediction:
         self._check(X)
-        var columns = List[Self.Target]()
-        for j in range(len(self.estimators_)):
-            columns.append(_prediction_vector[Self.E.Prediction, Self.label](
-                self.estimators_[j].predict(rebind[Self.E.Input](X)),
-            ))
-        var result = stack_predictions(columns)
-        if result.shape[0] != X.shape[0]:
-            raise Error("ValueError: component prediction sample count differs")
-        return result^
+        comptime if Self.string_labels:
+            var rows = X.shape[0]
+            var outputs = len(self.estimators_)
+            var columns = List[List[String]](capacity=outputs)
+            for model in self.estimators_:
+                var values = model.predict(rebind[Self.E.Input](X))
+                var column = List[String]()
+                comptime if Self.E.Prediction == StringTarget:
+                    var labels = rebind_var[StringTarget](values^)
+                    if labels.rank() != 1:
+                        raise Error("ValueError: component prediction must have rank 1")
+                    column = labels.values()
+                elif Self.E.Prediction == List[String]:
+                    column = rebind_var[List[String]](values^)
+                else:
+                    var tagged = rebind_var[List[Label]](values^)
+                    for value in tagged:
+                        if value.kind != 2:
+                            raise Error("ValueError: component must predict string labels")
+                        column.append(value.text.copy())
+                if len(column) != rows:
+                    raise Error("ValueError: component prediction sample count differs")
+                columns.append(column^)
+            var flat = List[String]()
+            for i in range(rows):
+                for j in range(outputs):
+                    flat.append(columns[j][i].copy())
+            return rebind_var[Self.Prediction](StringTarget(flat, rows, outputs))
+        else:
+            var columns = List[NDArray[Self.label]]()
+            for model in self.estimators_:
+                columns.append(_prediction_vector[Self.E.Prediction, Self.label](
+                    model.predict(rebind[Self.E.Input](X)),
+                ))
+            var result = stack_predictions(columns)
+            if result.shape[0] != X.shape[0]:
+                raise Error("ValueError: component prediction sample count differs")
+            return rebind_var[Self.Prediction](result^)
 
     def score(self, X: Self.Input, y: Self.Target, sample_weight: Optional[Self.SampleWeight] = None) raises -> Float64:
         if sample_weight:
             raise Error("ValueError: MultiOutputClassifier.score does not accept sample_weight")
         var prediction = self.predict(X)
-        return _score[Self.label, True](y, prediction, sample_weight)
+        comptime if Self.string_labels:
+            ref labels = rebind[StringTarget](y)
+            ref predicted = rebind[StringTarget](prediction)
+            if Self._output_count(y, X.shape[0]) != predicted.columns():
+                raise Error("ValueError: score target shape differs from predictions")
+            var matches = 0
+            for i in range(labels.rows()):
+                for j in range(labels.columns()):
+                    if predicted.get(i, j) != labels.get(i, j):
+                        break
+                else:
+                    matches += 1
+            return Float64(matches) / Float64(labels.rows())
+        else:
+            return _score[Self.label, True](
+                rebind[NDArray[Self.label]](y), rebind[NDArray[Self.label]](prediction), sample_weight,
+            )
 
     def predict_proba(self, X: Self.Input) raises -> List[NDArray[DType.float64]] where conforms_to(Self.E, ProbabilityPredictor):
         """Float64 per-output probabilities: component values are kept exactly."""
@@ -1125,12 +1250,17 @@ struct MultiOutputClassifier[E: SupervisedEstimator & Predictor & Deinitable, dt
         for j in range(len(self.estimators_)):
             var probability = self.estimators_[j].predict_proba(rebind[Self.E.Input](X))
             var dense = _probability_matrix[Self.E.Probabilities, DType.float64](probability^)
-            if dense.ndim != 2 or dense.shape[0] != X.shape[0] or dense.shape[1] != self.classes_[j].shape[0]:
+            var classes: Int
+            comptime if Self.string_labels:
+                classes = len(rebind[List[String]](self.classes_[j]))
+            else:
+                classes = rebind[NDArray[Self.label]](self.classes_[j]).shape[0]
+            if dense.ndim != 2 or dense.shape[0] != X.shape[0] or dense.shape[1] != classes:
                 raise Error("ValueError: probability shape must match samples and classes")
             result.append(dense^)
         return result^
 
-    def partial_fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target, classes: Optional[List[Self.Target]] = None) raises -> ref[self] Self where conforms_to(Self.E, IncrementalClassifier):
+    def partial_fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target, classes: Optional[Self.Classes] = None) raises -> ref[self] Self where conforms_to(Self.E, IncrementalClassifier):
         _features(X, self.n_features_in_)
         self._partial_fit[weighted=False](X, y, classes, None)
         return self
@@ -1161,46 +1291,33 @@ struct MultiOutputClassifier[E: SupervisedEstimator & Predictor & Deinitable, dt
         mut self, X: Self.Input, y: Self.Target, classes: Optional[Self.Classes], weights: W,
     ) raises where conforms_to(Self.E, IncrementalClassifier):
         comptime assert Self.E.Classes == Self.E.Target, "component classes and target types must match"
-        validate_targets(y, X.shape[0])
-        _finite(y)
-        var workers = output_workers(self.n_jobs, y.shape[1])
+        var outputs = Self._output_count(y, X.shape[0])
+        var workers = output_workers(self.n_jobs, outputs)
         var first_fit = not self.__sklearn_is_fitted__()
-        if not first_fit and y.shape[1] != len(self.estimators_):
+        if not first_fit and outputs != len(self.estimators_):
             raise Error("ValueError: partial_fit output count differs from fit")
-        if classes and len(classes.value()) != y.shape[1]:
+        if classes and len(classes.value()) != outputs:
             raise Error("ValueError: supply one class vector per output")
         if first_fit and not classes:
             raise Error("ValueError: first partial_fit requires classes for every output")
 
-        var values = List[Self.Target]()
+        var values = Self.Classes()
         if classes:
             ref class_vectors = classes.value()
-            for j in range(y.shape[1]):
-                values.append(_classes(class_vectors[j]))
+            for j in range(outputs):
+                values.append(Self._class_values(class_vectors[j]))
 
         def fit_one(mut model: Self.E, j: Int) raises {X, y, classes, weights}:
-            var column = target_column(y, j)
-            comptime if Self.E.Target == Self.Target:
-                var known: Optional[Self.Target] = None
-                if classes:
-                    known = classes.value()[j].copy()
-                _partial_fit_classifier_link[weighted=weighted](
-                    model, rebind[Self.E.Input](X), column, known, weights,
-                )
-            else:
-                comptime NativeLabel = (
-                    Label if Self.E.Target == List[Label] else Int if Self.E.Target == List[Int] else Scalar[Self.label]
-                )
-                var known: Optional[List[NativeLabel]] = None
-                if classes:
-                    known = _list_target[NativeLabel, Self.label](classes.value()[j])
-                var native_column = _list_target[NativeLabel, Self.label](column)
-                _partial_fit_classifier_link[weighted=weighted](
-                    model, rebind[Self.E.Input](X), native_column, known, weights,
-                )
+            var target = Self._component_target(Self._target_column(y, j))
+            var known: Optional[Self._NativeTarget] = None
+            if classes:
+                known = Self._component_target(classes.value()[j].copy())
+            _partial_fit_classifier_link[weighted=weighted](
+                model, rebind[Self.E.Input](X), target, known, weights,
+            )
 
         partial_fit_outputs(
-            self.estimators_, self.estimator, first_fit, y.shape[1], fit_one, workers,
+            self.estimators_, self.estimator, first_fit, outputs, fit_one, workers,
         )
         if classes:
             self.classes_ = values^

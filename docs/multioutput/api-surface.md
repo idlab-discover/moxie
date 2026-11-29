@@ -25,6 +25,23 @@ Use explicit type parameters `[Component, dtype, label]` for other numeric
 feature/target dtypes. Regression targets default to the feature dtype;
 classification targets default to Int64.
 
+Use `MultiOutputClassifier[Component, string_labels=True]` with native string
+labels. Fit and score take a rank-two `StringTarget` with row-major values.
+Prediction returns the same container, and `classes_` holds one sorted
+`List[String]` per output. Components take a rank-one `StringTarget`,
+`List[String]`, or Dummy's tagged `List[Label]`. For incremental components,
+pass the complete class lists as `List[List[String]]` on the first update.
+
+```mojo
+from moxie.dummy import DummyClassifier
+from moxie.multioutput import MultiOutputClassifier, StringTarget
+
+var labels = StringTarget(["blue", "low", "red", "high"], 2, 2)
+var model = MultiOutputClassifier[DummyClassifier[], string_labels=True](DummyClassifier())
+_ = model.fit(X, labels)  # X has two rows
+var prediction = model.predict(X)
+```
+
 All four wrappers accept a [`ColumnTable`](../compose/named-columns.md)
 whose matrix dtype matches the wrapper's input dtype. Pass it to `fit`
 and to prediction, score, and response methods. The two independent
@@ -82,7 +99,8 @@ shared, read-only inputs. Inference traverses the components serially.
 
 `partial_fit` exists only when the component has the appropriate incremental
 trait. A classifier's first incremental fit requires
-`classes=List[NDArray[label]]`, one complete class vector per output.
+one complete class vector per output. Numeric classifiers take
+`List[NDArray[label]]` and string classifiers take `List[List[String]]`.
 A successful first incremental fit publishes all components together.
 Subsequent calls update components in place, so a failing call can leave
 some components updated. When multiple parallel tasks fail, the wrapper

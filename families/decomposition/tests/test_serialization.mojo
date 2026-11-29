@@ -428,6 +428,7 @@ def test_kernel_pca[dtype: DType](path: String) raises:
     save_model[Schema](model, path)
     var unfitted = load_model[Schema](path)
     assert_equal(dumps(Schema.encode(model)), dumps(Schema.encode(unfitted)))
+    assert_true(not unfitted.feature_names_in_)
     assert_equal(unfitted.kernel_params.value()["unused"], 3.5)
     assert_equal(unfitted.iterated_power[Int], 3)
     assert_equal(unfitted.n_jobs.value(), -1)
@@ -441,6 +442,8 @@ def test_kernel_pca[dtype: DType](path: String) raises:
     save_model[Schema](model, path)
     var restored = load_model[Schema](path)
     assert_equal(dumps(Schema.encode(model)), dumps(Schema.encode(restored)))
+    assert_equal(Schema.encode(restored).schema_version, 1)
+    assert_true(not restored.feature_names_in_)
     assert_equal(restored.gamma.value(), 0.25)
     assert_equal(restored.gamma_, 0.1)
     assert_equal(restored.iterated_power[String], String("auto"))
@@ -465,7 +468,7 @@ def test_kernel_pca[dtype: DType](path: String) raises:
     assert_true(not roundtrip.dual_coef_)
 
     var archive = Schema.encode(restored)
-    archive.schema_version = 2
+    archive.schema_version = 3
     with assert_raises(contains="unsupported estimator type or state schema"):
         _ = Schema.decode(archive)
     archive.schema_version = 1
@@ -475,6 +478,30 @@ def test_kernel_pca[dtype: DType](path: String) raises:
     restored.eigenvalues_.value().unsafe_set(0, -1)
     with assert_raises(contains="invalid value in eigenvalues_"):
         _ = Schema.encode(restored)
+
+    var names: List[String] = ["first", "second", "third"]
+    var table = ColumnTable(X, names)
+    var named = KernelPCA[dtype](2, kernel="rbf", fit_inverse_transform=True)
+    var embedding = named.fit_transform(table)
+    save_model[Schema](named, path)
+    var loaded = load_model[Schema](path)
+    assert_equal(loaded.feature_names_in_.value(), names)
+    same_array(loaded.transform(table), named.transform(table))
+    same_array(loaded.inverse_transform(embedding), named.inverse_transform(embedding))
+    with assert_raises(contains="feature names should match"):
+        _ = loaded.transform(ColumnTable(X, ["second", "first", "third"]))
+    var named_archive = Schema.encode(loaded)
+    assert_equal(named_archive.schema_version, 2)
+    assert_equal(dumps(named_archive), dumps(Schema.encode(named)))
+    _ = named_archive.manifest.pop()
+    with assert_raises(contains="ModelFormatError: truncated section"):
+        _ = Schema.decode(named_archive)
+    loaded.feature_names_in_.value()[1] = "first"
+    with assert_raises(contains="feature names must be unique"):
+        _ = Schema.encode(loaded)
+    unfitted.feature_names_in_ = names.copy()
+    with assert_raises(contains="invalid KernelPCA feature name count"):
+        _ = Schema.encode(unfitted)
 
 
 def positive_training_data[dtype: DType]() raises -> NDArray[dtype]:
@@ -744,6 +771,11 @@ def main() raises:
         test_minibatch_nmf[DType.float32](path)
         test_minibatch_nmf[DType.float64](path)
         print("PASS: NMF and MiniBatchNMF serialization in Float32 and Float64")
+        return
+    if len(argv()) == 3 and argv()[2] == "kernel_pca":
+        test_kernel_pca[DType.float32](path)
+        test_kernel_pca[DType.float64](path)
+        print("PASS: KernelPCA serialization in Float32 and Float64")
         return
     test_pca[DType.float32](path)
     test_pca[DType.float64](path)

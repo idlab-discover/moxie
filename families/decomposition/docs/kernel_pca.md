@@ -48,6 +48,16 @@ pipeline step.
 Strided inputs are accepted and copied. Inputs and prior fitted snapshots are
 not mutated. Typed parameter records and named set_params updates are supported.
 
+`fit`, `fit_transform`, and `transform` also accept numeric
+`ColumnTable[dtype]` inputs. A table fit records `feature_names_in_` in
+column order. This includes precomputed kernels, whose columns identify
+training samples. Named inference after a named fit requires the same names
+and order, and supplied `get_feature_names_out(input_features)` must match.
+An array refit clears the names. Inference across input forms matches columns
+positionally without sklearn's warning. Individually added numeric columns
+are materialized in table order and cast to the table dtype. Projections and
+inverse transforms use native arrays.
+
 Mojo restrictions: `copy_X=False` raises because fitted snapshots must be owned;
 callable kernels, Python metadata routing and non-native output containers are
 unavailable. Named kernels ignore kernel_params as sklearn does. n_jobs is
@@ -73,3 +83,7 @@ comparisons allow four times those tolerances for propagation through the solve.
 Positive nondegenerate eigenvector signs/order are compared directly. These
 checks establish the tested dense modes, not full sklearn compatibility or a
 performance claim.
+Run `python families/decomposition/tests/kernel_pca/parity.py --named` from the
+repository root with pandas installed and the family driver built to include
+eight additional cases covering named fit and held-out inference, serialization,
+precomputed kernels, inverse maps, and empty embeddings.

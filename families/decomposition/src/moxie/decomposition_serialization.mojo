@@ -1081,14 +1081,24 @@ struct _KernelPCAState(Movable):
 
 
 struct KernelPCASchema[dtype: DType = DType.float64](ModelSchema):
-    """Version 1 of dense KernelPCA state, including centering and inverse maps."""
+    """Dense KernelPCA state. Version 2 includes learned input names."""
 
     comptime Model = KernelPCA[Self.dtype]
     comptime _type_id = "moxie.decomposition.KernelPCA"
 
     @staticmethod
+    def _validate_names(state: _KernelPCAState, names: List[String]) raises:
+        if not state.fitted or len(names) != state.features:
+            raise Error("ModelSchemaError: invalid KernelPCA feature name count")
+        var seen = Dict[String, Bool]()
+        for name in names:
+            if name in seen:
+                raise Error("ModelSchemaError: KernelPCA feature names must be unique")
+            seen[name] = True
+
+    @staticmethod
     def encode(model: Self.Model) raises -> ModelArchive:
-        var archive = ModelArchive(Self._type_id, 1)
+        var archive = ModelArchive(Self._type_id, 2 if model.feature_names_in_ else 1)
         var writer = BinaryWriter()
         writer.uint(UInt64(dtype_code[Self.dtype]()))
         _write_optional_int(writer, model.n_components)
@@ -1127,6 +1137,12 @@ struct KernelPCASchema[dtype: DType = DType.float64](ModelSchema):
             rank, model.gamma_, model._kernel_all, Bool(model.dual_coef_))
         state.validate()
         state.write(writer)
+        if model.feature_names_in_:
+            ref names = model.feature_names_in_.value()
+            Self._validate_names(state, names)
+            writer.uint(UInt64(len(names)))
+            for name in names:
+                writer.string(name)
         archive.manifest = writer^.finish()
         _write_array(archive, "eigenvalues_", model.eigenvalues_, state.fitted, [state.rank])
         _write_array(archive, "eigenvectors_", model.eigenvectors_, state.fitted, [state.samples, state.rank])
@@ -1138,7 +1154,8 @@ struct KernelPCASchema[dtype: DType = DType.float64](ModelSchema):
 
     @staticmethod
     def decode(archive: ModelArchive) raises -> Self.Model:
-        archive.expect(Self._type_id, 1)
+        var named = archive.schema_version == 2
+        archive.expect(Self._type_id, 2 if named else 1)
         archive.validate()
         var reader = BinaryReader(archive.manifest)
         _check_dtype[Self.dtype](reader)
@@ -1163,8 +1180,17 @@ struct KernelPCASchema[dtype: DType = DType.float64](ModelSchema):
         model.copy_X = reader.boolean()
         model.n_jobs = _read_optional_int(reader)
         var state = _KernelPCAState.read(reader)
-        reader.finish()
         state.validate()
+        if named:
+            var count = reader.count(reader.remaining() // 8)
+            if not state.fitted or count != state.features:
+                raise Error("ModelSchemaError: invalid KernelPCA feature name count")
+            var names = List[String](capacity=count)
+            for _ in range(count):
+                names.append(reader.string())
+            Self._validate_names(state, names)
+            model.feature_names_in_ = names^
+        reader.finish()
         _check_arrays(archive, state.fitted, 4 + 2 * Int(state.has_inverse))
         model.n_features_in_ = state.features
         model.gamma_ = state.gamma

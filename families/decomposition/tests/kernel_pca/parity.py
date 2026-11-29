@@ -1,4 +1,5 @@
 """Differential checks against pinned _kernel_pca.py, including held-out rows."""
+import os
 import sys
 import warnings
 from pathlib import Path
@@ -8,24 +9,38 @@ from sklearn.model_selection import train_test_split
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'support'))
 from oracle import ROOT, REVISION, load_pinned, run_native, assert_close
 module = load_pinned('sklearn/decomposition/_kernel_pca.py')
+DRIVER = Path(os.environ.get("MOXIE_KERNEL_PCA_DRIVER", ROOT / "builds/kernel_pca_driver"))
 count = 0
 
 
 def compare(x, y, k=3, kernel='rbf', solver='dense', inverse=False, remove=False, gamma=.2, power=4, subspace=False,
-            alpha=1.0, degree=3, coef0=1.0):
+            alpha=1.0, degree=3, coef0=1.0, *, named=False):
     global count
     m = module.KernelPCA(k, kernel=kernel, eigen_solver=solver, fit_inverse_transform=inverse,
                         remove_zero_eig=remove, gamma=gamma, random_state=42, iterated_power=power if power >= 0 else "auto",
                         alpha=alpha, degree=degree, coef0=coef0)
+    train_input, held_input = x, y
+    if named:
+        import pandas as pd
+
+        columns = [f"feature{i}" for i in range(x.shape[1])]
+        train_input = pd.DataFrame(x, columns=columns)
+        held_input = pd.DataFrame(y, columns=columns)
     with warnings.catch_warnings():
         warnings.simplefilter('ignore')
-        z = m.fit_transform(x)
-        test = m.transform(y)
-    got = run_native(ROOT / 'builds/kernel_pca_driver', x.dtype, [x,y], k or 0, kernel, solver,
-                     int(inverse), int(remove), 42, gamma if gamma is not None else -1, power, alpha, degree, coef0)
+        z = m.fit_transform(train_input)
+        test = m.transform(held_input)
+    got = run_native(DRIVER, x.dtype, [x, y], k or 0, kernel, solver, int(inverse), int(remove),
+                     42, gamma if gamma is not None else -1, power, alpha, degree, coef0,
+                     *(["named"] if named else []))
     tol = 2e-7 if x.dtype == np.float64 else 8e-4
-    label = f'{x.dtype} {x.shape} {kernel} {solver} {k=} {inverse=} {remove=} {power=} {alpha=} {degree=} {coef0=}'
-    train_projection = m.transform(x)
+    label = f'{x.dtype} {x.shape} {kernel} {solver} {k=} {inverse=} {remove=} {power=} {alpha=} {degree=} {coef0=} {named=}'
+    train_projection = m.transform(train_input)
+    if named:
+        for kind, expected_names in (
+            ("input", m.feature_names_in_), ("output", m.get_feature_names_out(columns))
+        ):
+            assert [got[f"{kind}_name_{i}"] for i in range(len(expected_names))] == list(expected_names), label
 
     def check_projection(key, expected):
         shape = tuple(got[key + suffix].item() for suffix in ("_rows", "_columns"))
@@ -88,6 +103,11 @@ for dtype in (np.float64, np.float32):
     compare(x[:1], y[:1], k=None, gamma=None)
     compare(x[:1], y, k=1, remove=True, solver="randomized", power=-1)
     compare(x, y[:1], k=3, gamma=None, inverse=True)
+    if "--named" in sys.argv:
+        compare(x, y, kernel="linear", named=True)
+        compare(x, y[:1], gamma=None, inverse=True, named=True)
+        compare(x @ x.T, y @ x.T, kernel="precomputed", named=True)
+        compare(np.zeros_like(x), np.zeros_like(y), k=None, kernel="linear", named=True)
 compare(rng.normal(size=(201,3)),rng.normal(size=(2,3)),k=2,kernel='linear',solver='auto')
 # The gallery uses a 750-by-750 centered RBF kernel and fits a pre-image.
 # Compare the whole retained subspace so clustered tail eigenvectors can rotate.

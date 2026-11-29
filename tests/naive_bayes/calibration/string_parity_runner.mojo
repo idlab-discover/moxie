@@ -1,10 +1,21 @@
 """Compare calibrated Naive Bayes with native StringTarget labels."""
 import numojo as nm
+from std.sys import argv
 from std.testing import assert_equal, assert_false, assert_raises
 from moxie._labels import StringTarget
 from moxie.base import ClassifierClasses, ProbabilityPredictor, clone
 from moxie.calibration import CalibratedStringClassifierCV
+from moxie.calibration_serialization import (
+    CalibratedStringBernoulliNBSchema, CalibratedFrozenStringBernoulliNBSchema,
+    CalibratedStringCategoricalNBSchema, CalibratedFrozenStringCategoricalNBSchema,
+    CalibratedStringComplementNBSchema, CalibratedFrozenStringComplementNBSchema,
+    CalibratedStringGaussianNBSchema, CalibratedFrozenStringGaussianNBSchema,
+    CalibratedStringMultinomialNBSchema, CalibratedFrozenStringMultinomialNBSchema,
+)
 from moxie.frozen import FrozenEstimator
+from moxie.serialization import (
+    BinaryReader, BinaryWriter, ModelSchema, dumps, load_model, loads, save_model,
+)
 from moxie.naive_bayes import (
     BernoulliNB, CategoricalNB, ComplementNB, GaussianNB, MultinomialNB, StringDomain,
 )
@@ -31,7 +42,19 @@ def indices(values: StringTarget, vocabulary: List[String]) raises -> nm.NDArray
     return result^
 
 
-def compare[E: ClassifierClasses & ProbabilityPredictor & Copyable & Deinitable, dtype: DType](
+def round_trip[Schema: ModelSchema, E: ClassifierClasses & Deinitable](
+    model: CalibratedStringClassifierCV[E],
+) raises -> CalibratedStringClassifierCV[E]:
+    var wire = dumps(Schema.encode(rebind[Schema.Model](model)))
+    var restored = rebind_var[CalibratedStringClassifierCV[E]](Schema.decode(loads(wire)))
+    assert_equal(dumps(Schema.encode(rebind[Schema.Model](restored))), wire)
+    return restored^
+
+
+def compare[
+    E: ClassifierClasses & ProbabilityPredictor & Copyable & Deinitable, dtype: DType,
+    Schema: ModelSchema, FrozenSchema: ModelSchema,
+](
     estimator: E, name: String, fixture: Fixture, vocabulary: List[String],
 ) raises where E.Target == StringTarget and E.Input == nm.NDArray[dtype]:
     var X = fixture.array[DType.float64]("X")
@@ -51,11 +74,19 @@ def compare[E: ClassifierClasses & ProbabilityPredictor & Copyable & Deinitable,
     var base = clone(estimator)
     _ = base.fit(rebind[E.Input](train), rebind[E.Target](train_y))
 
-    for method in ["sigmoid", "isotonic"]:
+    for method in ["sigmoid", "isotonic", "temperature"]:
         var model = CalibratedStringClassifierCV(estimator.copy(), method=method, cv=2, n_jobs=2)
+        model = round_trip[Schema, _](model)
+        assert_equal(model.get_params().method, method)
+        assert_equal(model.get_params().n_jobs.value(), 2)
         with assert_raises(contains="NotFittedError"):
             _ = model.predict(query)
         _ = model.fit(X, y, sample_weight=weights.copy())
+        var restored = round_trip[Schema, _](model)
+        assert_equal(restored.predict_proba(query).tolist(), model.predict_proba(query).tolist())
+        assert_equal(restored.get_classes().values(), model.get_classes().values())
+        assert_equal(restored.predict(query).values(), model.predict(query).values())
+        model = restored^
         var result = ResultLine(String(name, "/", fixture.id, "/", method))
         result.add("classes", indices(model.get_classes(), vocabulary))
         result.add("predictions", indices(model.predict(query), vocabulary))
@@ -65,7 +96,15 @@ def compare[E: ClassifierClasses & ProbabilityPredictor & Copyable & Deinitable,
 
         var frozen = FrozenEstimator(base.copy())
         var calibrated = CalibratedStringClassifierCV(frozen.copy(), method=method, cv=2)
+        calibrated = round_trip[FrozenSchema, _](calibrated)
+        assert_false(calibrated.__sklearn_is_fitted__())
+        assert_equal(calibrated.get_params().estimator.__sklearn_is_fitted__(), True)
         _ = calibrated.fit(X, y, sample_weight=weights.copy())
+        var restored_frozen = round_trip[FrozenSchema, _](calibrated)
+        assert_equal(restored_frozen.predict_proba(query).tolist(), calibrated.predict_proba(query).tolist())
+        assert_equal(restored_frozen.get_classes().values(), calibrated.get_classes().values())
+        assert_equal(restored_frozen.predict(query).values(), calibrated.predict(query).values())
+        calibrated = restored_frozen^
         var frozen_result = ResultLine(String(name, "/", fixture.id, "/", method, "/frozen"))
         frozen_result.add("classes", indices(calibrated.get_classes(), vocabulary))
         frozen_result.add("predictions", indices(calibrated.predict(query), vocabulary))
@@ -106,14 +145,69 @@ def check_fit_lifecycle(fixture: Fixture, vocabulary: List[String]) raises:
     assert_equal(model.predict(query).values(), expected)
 
 
+def check_invalid_archive(fixture: Fixture, vocabulary: List[String]) raises:
+    comptime Schema = CalibratedStringGaussianNBSchema[]
+    var model = CalibratedStringClassifierCV(GaussianNB[StringDomain](), cv=2)
+    _ = model.fit(
+        fixture.array[DType.float64]("X"),
+        labels(fixture.array[DType.int64]("y"), vocabulary),
+    )
+    var path = String(argv()[1]) + ".moxie"
+    save_model[Schema](model, path)
+    var restored = load_model[Schema](path)
+    var query = fixture.array[DType.float64]("query")
+    assert_equal(restored.predict(query).values(), model.predict(query).values())
+
+    var archive = Schema.encode(model)
+    with assert_raises(contains="unsupported estimator type or state schema"):
+        _ = CalibratedStringBernoulliNBSchema[].decode(archive)
+    with assert_raises(contains="unsupported estimator type or state schema"):
+        _ = CalibratedStringGaussianNBSchema[DType.float32].decode(archive)
+    with assert_raises(contains="unsupported estimator type or state schema"):
+        _ = CalibratedFrozenStringGaussianNBSchema[].decode(archive)
+
+    # Replace the first label while preserving rank, count and sort order.
+    var reader = BinaryReader(Span(archive.manifest))
+    assert_equal(reader.count(2), 2)
+    _ = reader.string()
+    var writer = BinaryWriter()
+    writer.uint(2)
+    writer.string("aardvark")
+    writer.raw(reader.take(reader.remaining()))
+    var corrupted = archive.copy()
+    corrupted.manifest = writer^.finish()
+    with assert_raises(contains="previously unseen label"):
+        _ = Schema.decode(loads(dumps(corrupted)))
+
+    model.classes_.set(0, "aardvark")
+    with assert_raises(contains="string calibration fold class order mismatch"):
+        _ = Schema.encode(model)
+
+
 def main() raises:
     var vocabulary: List[String] = ["éclair", "ant", "zebra"]
     for line in fixture_lines():
         var fixture = Fixture(line)
-        compare[GaussianNB[StringDomain], DType.float64](GaussianNB[StringDomain](), "GaussianNB", fixture, vocabulary)
-        compare[MultinomialNB[StringDomain], DType.float64](MultinomialNB[StringDomain](), "MultinomialNB", fixture, vocabulary)
-        compare[ComplementNB[StringDomain, DType.float32], DType.float32](ComplementNB[StringDomain, DType.float32](), "ComplementNB", fixture, vocabulary)
-        compare[BernoulliNB[StringDomain], DType.float64](BernoulliNB[StringDomain](), "BernoulliNB", fixture, vocabulary)
-        compare[CategoricalNB[StringDomain, DType.float32], DType.float32](CategoricalNB[StringDomain, DType.float32](), "CategoricalNB", fixture, vocabulary)
+        compare[
+            GaussianNB[StringDomain], DType.float64,
+            CalibratedStringGaussianNBSchema[], CalibratedFrozenStringGaussianNBSchema[],
+        ](GaussianNB[StringDomain](), "GaussianNB", fixture, vocabulary)
+        compare[
+            MultinomialNB[StringDomain], DType.float64,
+            CalibratedStringMultinomialNBSchema[], CalibratedFrozenStringMultinomialNBSchema[],
+        ](MultinomialNB[StringDomain](), "MultinomialNB", fixture, vocabulary)
+        compare[
+            ComplementNB[StringDomain, DType.float32], DType.float32,
+            CalibratedStringComplementNBSchema[DType.float32], CalibratedFrozenStringComplementNBSchema[DType.float32],
+        ](ComplementNB[StringDomain, DType.float32](), "ComplementNB", fixture, vocabulary)
+        compare[
+            BernoulliNB[StringDomain], DType.float64,
+            CalibratedStringBernoulliNBSchema[], CalibratedFrozenStringBernoulliNBSchema[],
+        ](BernoulliNB[StringDomain](), "BernoulliNB", fixture, vocabulary)
+        compare[
+            CategoricalNB[StringDomain, DType.float32], DType.float32,
+            CalibratedStringCategoricalNBSchema[DType.float32], CalibratedFrozenStringCategoricalNBSchema[DType.float32],
+        ](CategoricalNB[StringDomain, DType.float32](), "CategoricalNB", fixture, vocabulary)
         if fixture.id == "binary":
             check_fit_lifecycle(fixture, vocabulary)
+            check_invalid_archive(fixture, vocabulary)

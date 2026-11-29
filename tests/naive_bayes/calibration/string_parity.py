@@ -71,7 +71,7 @@ for name, dtype in models.items():
         query = arrays["query"].astype(dtype)
         query_y = vocabulary[arrays["query_y"]]
         base = classifier().fit(arrays["train"].astype(dtype), vocabulary[arrays["train_y"]])
-        for method in ["sigmoid", "isotonic"]:
+        for method in ["sigmoid", "isotonic", "temperature"]:
             for suffix, estimator in [("", classifier()), ("/frozen", frozen.FrozenEstimator(base))]:
                 key = f"{name}/{case}/{method}{suffix}"
                 reference = calibration.CalibratedClassifierCV(estimator, method=method, cv=2)
@@ -80,8 +80,9 @@ for name, dtype in models.items():
                 io.close(native["classes"], [label_ids[v] for v in reference.classes_], 0, 0, key)
                 io.close(native["predictions"], [label_ids[v] for v in reference.predict(query)], 0, 0, key)
                 io.close(native["score"], reference.score(query, query_y, sample_weight=arrays["query_weights"]), 0, 0, key)
-                # Sigmoid permits solver rounding. Isotonic only allows reduction rounding.
-                tolerance = 1e-7 if method == "sigmoid" else 1e-12
+                # Sigmoid and temperature allow optimizer rounding.
+                # Isotonic only allows reduction and interpolation rounding.
+                tolerance = 1e-12 if method == "isotonic" else 1e-7
                 error = io.close(native["probabilities"], reference.predict_proba(query), 0, tolerance, key)
                 print(f"PASS {key} (max probability error {error:.3g})")
 assert not actual, actual.keys()

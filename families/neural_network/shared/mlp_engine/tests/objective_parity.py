@@ -8,6 +8,13 @@ from types import SimpleNamespace
 
 import numpy as np
 
+try:
+    from threadpoolctl import threadpool_info
+except ImportError:
+    # The engine-only environment can validate the native order without BLAS introspection.
+    def threadpool_info():
+        return []
+
 ROOT = Path(__file__).resolve().parents[1]
 ORACLE = ROOT.parents[4] / "scikit-learn"
 REVISION = "4358542a1bd39af2e7e1cbace8b9fed067473c5b"
@@ -286,6 +293,28 @@ def main():
                 actual[offset:offset + 2], expected, err_msg=f"L2 loss, {dtype=}, {grouped=}",
             )
             offset += 2
+    zen_order = any(
+        pool["internal_api"] == "openblas" and pool.get("architecture") in ("Zen", "Haswell")
+        for pool in threadpool_info()
+    )
+    norms = ((15, 0), (16, 12), (17, 12), (31, 12), (32, 28), (33, 28), (173, 148))
+    for size, small_squares in norms:
+        # The zero data loss and unit penalty scale isolate sklearn's np.dot.
+        coefs = np.ones(size, dtype=np.float64)
+        coefs[0] = 2**27
+        expected = float(2**54 + small_squares)
+        np.testing.assert_array_equal(
+            actual[offset:offset + 2], [small_squares, small_squares],
+            err_msg=f"Float64 L2, {size=}",
+        )
+        oracle = np.dot(coefs, coefs)
+        if zen_order:
+            np.testing.assert_equal(expected, oracle, err_msg=f"Float64 L2 oracle, {size=}")
+        else:
+            # Each product is exact. Allow a rounding error per addition
+            # when the reference uses a different BLAS reduction tree.
+            np.testing.assert_allclose(expected, oracle, rtol=size * np.finfo(np.float64).eps, atol=0)
+        offset += 2
     for dtype, precision in ((np.float32, 24), (np.float64, 53)):
         large = 2**precision
         pattern = np.array([large, 1, -large, 1], dtype=dtype)
@@ -320,6 +349,8 @@ def main():
     print("PASS 72 weighted and unweighted Float32 and Float64 bias gradient reductions against pinned sklearn")
     print("PASS 40 weighted and unweighted Float32 and Float64 regression loss reductions against pinned sklearn")
     print("PASS 8 Float32 and Float64 per-layer regularized loss reductions against pinned sklearn")
+    print("PASS 14 dense and strided Float64 coefficient norms against the pinned L2 dot"
+          + (" exactly" if zen_order else " within the BLAS reduction bound"))
     print("PASS 20 weighted objectives and 2 zero-sum cases against pinned sklearn")
     print("PASS 24 Float32 and Float64 softmax maximum probabilities against pinned sklearn")
 

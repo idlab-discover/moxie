@@ -10,7 +10,10 @@ from ._model_importance import DenseFeatureImportance, SelectionEstimator, Incre
 from ._linear_model_importance import BayesianRidgeImportance, LassoImportance, ElasticNetImportance, LinearRegressionImportance
 from ._ridge_importance import RidgeImportance
 from ._ridge_cv_importance import RidgeCVImportance
-from ._coordinate_cv_importance import ElasticNetCVImportance, LassoCVImportance
+from ._coordinate_cv_importance import (
+    ElasticNetCVImportance, LassoCVImportance,
+    MultiTaskElasticNetCVImportance, MultiTaskLassoCVImportance,
+)
 from ._selector_mixin import SelectorMixin
 from ._rfe import RFE, RFEParams, FeatureCount
 

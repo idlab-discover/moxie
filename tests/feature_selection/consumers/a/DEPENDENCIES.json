@@ -233,6 +233,8 @@
             "RidgeCVImportance": "moxie.feature_selection._ridge_cv_importance",
             "ElasticNetCVImportance": "moxie.feature_selection._coordinate_cv_importance",
             "LassoCVImportance": "moxie.feature_selection._coordinate_cv_importance",
+            "MultiTaskElasticNetCVImportance": "moxie.feature_selection._coordinate_cv_importance",
+            "MultiTaskLassoCVImportance": "moxie.feature_selection._coordinate_cv_importance",
             "LogisticRegressionCVImportance": "moxie.feature_selection._logistic_cv_importance",
             "LogisticRegressionImportance": "moxie.feature_selection._logistic_importance"
           },
@@ -244,6 +246,8 @@
             "CoordinateCVParams": "moxie.linear_model._coordinate_cv",
             "ElasticNetCV": "moxie.linear_model._coordinate_cv",
             "LassoCV": "moxie.linear_model._coordinate_cv",
+            "MultiTaskLassoCV": "moxie.linear_model._coordinate_cv",
+            "MultiTaskElasticNetCV": "moxie.linear_model._coordinate_cv",
             "LogisticRegressionCV": "moxie.linear_model._logistic_cv",
             "LogisticRegressionCVScorer": "moxie.linear_model._logistic_cv",
             "LogisticRegression": "moxie.linear_model._logistic",

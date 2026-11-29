@@ -20,6 +20,8 @@ sample_weight)`: explicit init, one run, algorithm='lloyd', max_iter=300,
 tol=1e-4 scaled by the column variance, single-threaded accumulation.
 """
 from moxie._feature_metadata import FeatureNamesOut as NativeFeatureNamesOut
+from moxie.base import LabeledTransformer
+from moxie.compose._table import ColumnTable
 from numojo import NDArray, Shape
 from std.math import sqrt, isinf, isnan, inf
 from moxie._random import RandomState, check_random_state
@@ -240,7 +242,9 @@ def _contains(options: List[String], value: String) -> Bool:
 # Estimator
 
 
-struct KBinsDiscretizer[dtype: DType = DType.float64, out_dtype: DType = dtype](Preprocessor, Copyable, NativeFeatureNamesOut):
+struct KBinsDiscretizer[dtype: DType = DType.float64, out_dtype: DType = dtype](
+    Preprocessor, Copyable, NativeFeatureNamesOut, LabeledTransformer,
+):
     """Bin continuous data into intervals.
 
     `dtype` is the input dtype. `out_dtype` is sklearn's `dtype` argument, the
@@ -253,6 +257,8 @@ struct KBinsDiscretizer[dtype: DType = DType.float64, out_dtype: DType = dtype](
     comptime Input = NDArray[Self.dtype]
     comptime Target = NDArray[Self.dtype]
     comptime Transformed = NDArray[Self.out_dtype]
+    comptime TableInput = ColumnTable[Self.dtype]
+    comptime LabeledOutput = ColumnTable[Self.out_dtype]
     var n_bins: Int
     var n_bins_per_feature: Optional[List[Int]]
     var encode: String
@@ -712,7 +718,56 @@ struct KBinsDiscretizer[dtype: DType = DType.float64, out_dtype: DType = dtype](
         _ = self.fit(X, sample_weight=sample_weight)
         return self.transform(X)
 
+    def fit[origin: MutOrigin](
+        ref[origin] self, X: Self.TableInput, y: Optional[Self.Target] = None,
+    ) raises -> ref[self] Self:
+        _ = self.fit_named(X.values(), X.schema().names, y)
+        return self
+
+    def fit[origin: MutOrigin](
+        ref[origin] self, X: Self.TableInput, *, sample_weight: NDArray[Self.dtype],
+    ) raises -> ref[self] Self:
+        ref values = X.values()
+        var names = X.schema().names.copy()
+        _ = self.fit(values, sample_weight=sample_weight)
+        self.feature_names_in_ = names^
+        return self
+
+    def fit_transform_table(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> Self.LabeledOutput:
+        _ = self.fit(X, y)
+        return self.transform_table(X)
+
+    def fit_transform_table(
+        mut self, X: Self.TableInput, y: Optional[Self.Target] = None,
+    ) raises -> Self.LabeledOutput:
+        _ = self.fit(X, y)
+        return self.transform_table(X.values())
+
+    def fit_transform_table(
+        mut self, X: Self.Input, *, sample_weight: NDArray[Self.dtype],
+    ) raises -> Self.LabeledOutput:
+        _ = self.fit(X, sample_weight=sample_weight)
+        return self.transform_table(X)
+
+    def fit_transform_table(
+        mut self, X: Self.TableInput, *, sample_weight: NDArray[Self.dtype],
+    ) raises -> Self.LabeledOutput:
+        _ = self.fit(X, sample_weight=sample_weight)
+        return self.transform_table(X.values())
+
     # -- transforms ---------------------------------------------------------
+
+    def transform_table(self, X: Self.Input) raises -> Self.LabeledOutput:
+        """Return owned bin codes or dense one-hot columns with feature names."""
+        return Self.LabeledOutput(self.transform(X), self.get_feature_names_out())
+
+    def transform_table(self, X: Self.TableInput) raises -> Self.LabeledOutput:
+        check_fitted(self.__sklearn_is_fitted__(), _OWNER)
+        if self.feature_names_in_ and X.schema().names != self.feature_names_in_.value():
+            raise Error("ValueError: feature names must match feature_names_in_ in order")
+        return self.transform_table(X.values())
 
     def _bin(self, value: Scalar[Self.out_dtype], j: Int) raises -> Int:
         """`np.searchsorted(bin_edges_[j][1:-1], value, side='right')`."""

@@ -15,6 +15,11 @@ import warnings
 
 import numpy as np
 
+try:
+    import pandas as pd
+except ImportError:
+    pd = None  # The standalone preprocessing environment has no pandas dependency.
+
 from harness import Driver, oracle
 
 sk = oracle()
@@ -250,6 +255,57 @@ d.case('ord_index', f'''var est = KBinsDiscretizer(4, encode="ordinal", strategy
 est.fit({d.input(X)})
 emit("inv", est.inverse_transform({d.input(codes)}))''')
 
+# Labeled output uses the fitted names and output dtype, including expansion
+# from the actual bin counts when a constant feature keeps only one bin.
+for input_dtype, output_dtype in ((np.float32, np.float64), (np.float64, np.float32)):
+    X = np.array([[0, 1], [1, 1], [2, 1], [4, 1], [7, 1], [9, 1]], dtype=input_dtype)
+    Xt = np.array([[8, 1], [1.5, 1], [-1, 1]], dtype=input_dtype)
+    weights = np.array([1, 1, 1, 2, 5, 8], dtype=input_dtype)
+    names = ['length', 'constant']
+    for encode in ('ordinal', 'onehot-dense'):
+        tag = f'labeled_{encode}_{output_dtype.__name__}'
+        ref = KBinsDiscretizer([3, 2], encode=encode, dtype=output_dtype)
+        if pd is not None:
+            ref.set_output(transform='pandas')
+            train = pd.DataFrame(X, columns=names, index=[9, 3, 5, 1, 2, 7])
+            test = pd.DataFrame(Xt, columns=names, index=[6, 8, 0])
+        else:
+            train, test = X, Xt
+        dense = ref.fit_transform(X)
+        dense_names = list(ref.get_feature_names_out())
+        named = ref.fit_transform(train)
+        named_names = list(named.columns) if pd is not None else list(ref.get_feature_names_out(names))
+        ref.fit(train, sample_weight=weights)
+        weighted = ref.transform(train)
+        inference = ref.transform(test)
+        assert not np.array_equal(np.asarray(weighted), np.asarray(named))
+        d.case(tag, f"""
+var X = {d.input(X)}
+var train = ColumnTable(X, {d.strings(names)})
+var test = ColumnTable({d.input(Xt)}, {d.strings(names)})
+var model = KBinsDiscretizer[{MOJO[input_dtype]}, {MOJO[output_dtype]}](
+    List[Int]([3, 2]), encode="{encode}",
+)
+var dense = model.fit_transform_table(X)
+var named = model.fit_transform_table(train)
+var weighted = model.fit_transform_table(train, sample_weight={d.input(weights)})
+var inference = model.transform_table(test)
+emit("dense", dense.values())
+emit("named", named.values())
+emit("weighted", weighted.values())
+emit("inference", inference.values())
+emit_names("dense_names", dense.schema().names)
+emit_names("named_names", named.schema().names)
+emit_names("weighted_names", weighted.schema().names)
+emit_names("inference_names", inference.schema().names)
+""")
+        for key, result, columns in (
+            ('dense', dense, dense_names), ('named', named, named_names),
+            ('weighted', weighted, named_names), ('inference', inference, named_names),
+        ):
+            expect(tag, key, np.asarray(result), 'typed')
+            expect(tag, key + '_names', list(result.columns) if pd is not None else columns, 'names')
+
 # ---- errors ------------------------------------------------------------------
 errors = []  # (name, native statement, sklearn callable or None, needle)
 
@@ -309,7 +365,9 @@ for name, stmt, sk, needle in cases:
 d.case('errors', '\n'.join(body))
 assert sk_raises(lambda: KBinsDiscretizer(3, encode='onehot-dense').fit(gauss).inverse_transform(Z))
 
-out = d.run(imports='from moxie.preprocessing import KBinsDiscretizer\nfrom moxie._random import RandomState')
+out = d.run(imports='''from moxie.preprocessing import KBinsDiscretizer
+from moxie._random import RandomState
+from moxie.compose._table import ColumnTable''')
 for case, name, expected, kind in checks:
     got = out.get(case, {})
     if 'error' in got:

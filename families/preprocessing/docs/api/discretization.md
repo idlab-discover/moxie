@@ -72,7 +72,23 @@ does; one-hot input selects the first maximal column and raises for all-zero
 feature blocks.
 
 Learned attributes: `bin_edges_`, `n_bins_` (Int64), `n_features_in_`,
-`feature_names_in_` (set by `fit_named`).
+`feature_names_in_` (set by `fit_named` or a table fit).
+
+## Labeled output
+
+Call `fit_transform_table(X)` or `transform_table(X)` to return an owned
+`ColumnTable[out_dtype]` with the columns from `get_feature_names_out()`.
+These methods accept a homogeneous numeric `ColumnTable[dtype]` or an
+`NDArray[dtype]`. Fitting a table records its column names and requires the
+same names in the same order for table inference. An array fit uses generated
+names such as `x0`. Both table and array inputs to `fit_transform_table`
+accept `sample_weight=weights` with a rank-one input-dtype array. You can also
+call `fit(table, sample_weight=weights)` followed by `transform_table`.
+
+The methods select the native output type explicitly where scikit-learn uses
+`set_output(transform="pandas")`. Native tables preserve row order, use
+positional rows, require unique column names, and copy the transformed values
+into table storage.
 
 ### Local 1-D k-means
 
@@ -144,8 +160,11 @@ weighted quantile (both methods, zero and integer weights), weighted uniform
 `n_bins`; both output dtypes; column-major and reversed-row inputs; scalar
 weights; feature names; subsampling with two seeds, with and without weights,
 and a borrowed RandomState over two fits; empty-cluster relocation; refits and
-ordinal inverse indexing. 25 error cases cover parameter validation, `n_bins`
-arrays, weights, k-means sample counts, NaN, unfitted use, feature counts and
-inverse shapes/indices. The oracle runs with `OMP_NUM_THREADS=1`; its k-means
-is loaded from the wheel's compiled `sklearn.cluster`, whose sources the test
-verifies are identical between sklearn 1.9.1 and the pinned revision.
+ordinal inverse indexing. Labeled parity checks dense ordinal and one-hot
+output against pandas for array and named inputs, weighted fits, and both
+Float32-to-Float64 and Float64-to-Float32 configurations. 25 error cases cover
+parameter validation, `n_bins` arrays, weights, k-means sample counts, NaN,
+unfitted use, feature counts and inverse shapes/indices. The oracle runs with
+`OMP_NUM_THREADS=1` and loads k-means from the wheel's compiled
+`sklearn.cluster`. The test verifies that the cluster sources are identical
+between sklearn 1.9.1 and the pinned revision.

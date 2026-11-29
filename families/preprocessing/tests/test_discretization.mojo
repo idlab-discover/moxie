@@ -2,7 +2,8 @@
 from numojo import NDArray, Shape, zeros
 from std.math import isnan
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
-from moxie.base import clone
+from moxie.base import LabeledTransformer, clone
+from moxie.compose._table import ColumnTable
 from moxie._random import RandomState
 from moxie.preprocessing import Preprocessor, KBinsDiscretizer
 from moxie.preprocessing._discretization import KBinsDiscretizerParams
@@ -11,6 +12,12 @@ from moxie.preprocessing._discretization import KBinsDiscretizerParams
 def generic_transform[P: Preprocessor](model: P, X: P.Input) raises -> P.Transformed:
     # Compile-time trait conformance plus generic dispatch.
     return model.transform(X)
+
+
+def generic_fit_transform_table[P: LabeledTransformer](
+    mut model: P, X: P.Input, y: Optional[P.Target],
+) raises -> P.LabeledOutput:
+    return model.fit_transform_table(X, y)
 
 
 def data(rows: Int, cols: Int) raises -> NDArray[DType.float64]:
@@ -204,6 +211,54 @@ def test_sample_weight() raises:
         _ = model.fit(X, sample_weight=w)
 
 
+def test_labeled_output() raises:
+    var X = data(10, 2)
+    var table = ColumnTable(X, ["a", "b"])
+    var wrong_order = ColumnTable(X, ["b", "a"])
+    var w = zeros[DType.float64](Shape(10))
+    for i in range(10):
+        w.unsafe_set(i, Float64(i + 1))
+    var model = KBinsDiscretizer[DType.float64, DType.float32](
+        3, encode="ordinal", strategy="uniform",
+    )
+    with assert_raises(contains="NotFittedError"):
+        _ = model.transform_table(table)
+    var generated = generic_fit_transform_table(model, X, None)
+    assert_equal(generated.schema().names, List[String](["x0", "x1"]))
+    assert_equal(
+        model.transform_table(table).schema().names, generated.schema().names,
+    )
+
+    var fitted = model.fit_transform_table(table, sample_weight=w)
+    assert_equal(fitted.schema().names, List[String](["a", "b"]))
+    var fresh = clone(model)
+    with assert_raises(contains="NotFittedError"):
+        _ = fresh.transform_table(X)
+    with assert_raises(contains="feature names must match feature_names_in_ in order"):
+        _ = model.transform_table(wrong_order)
+    with assert_raises(contains="sample_weight.shape"):
+        _ = model.fit(wrong_order, sample_weight=zeros[DType.float64](Shape(1)))
+    assert_equal(model.transform_table(X).schema().names, fitted.schema().names)
+
+    var mixed = table.copy()
+    mixed.add_numeric("id", zeros[DType.int64](Shape(10)))
+    with assert_raises(contains="mixed ColumnTable"):
+        _ = model.fit(mixed)
+
+    var fitted_copy = model.copy()
+    var weighted_array = model.fit_transform_table(X, sample_weight=w)
+    assert_equal(weighted_array.schema().names, generated.schema().names)
+    assert_equal(fitted_copy.transform_table(table).schema().names, fitted.schema().names)
+    var values = fitted.values().copy()
+    _ = model.fit(data(12, 2))
+    for i in range(values.size):
+        assert_equal(fitted.values().unsafe_get(i), values.unsafe_get(i))
+
+    var sparse = KBinsDiscretizer()
+    with assert_raises(contains="sparse"):
+        _ = sparse.fit_transform_table(table)
+
+
 def main() raises:
     test_params_and_clone()
     test_defaults_and_sparse()
@@ -213,4 +268,5 @@ def main() raises:
     test_random_state()
     test_fit_warning_lifecycle()
     test_sample_weight()
+    test_labeled_output()
     print("PASS discretization contracts: params, clone, sparse default, validation, refit, dtypes, random_state, fit warnings, sample_weight")

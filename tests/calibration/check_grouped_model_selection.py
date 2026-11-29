@@ -13,21 +13,29 @@ import compose_parity_io as io
 
 split_path = "sklearn/model_selection/_split.py"
 selection_path = "sklearn/model_selection/_validation.py"
+search_path = "sklearn/model_selection/_search.py"
 calibration_path = "sklearn/calibration.py"
 nb_path = "sklearn/naive_bayes.py"
 validation_path = "sklearn/utils/validation.py"
 io.verify_reference([
-    split_path, selection_path, calibration_path, nb_path, validation_path,
+    split_path, selection_path, search_path, calibration_path, nb_path, validation_path,
     "sklearn/utils/_metadata_requests.py",
 ])
 
 split = io.load_pinned(split_path, register=True)
-selection = io.load_pinned(selection_path)
+selection = io.load_pinned(selection_path, register=True)
+search = io.load_pinned(search_path)
 calibration = io.load_pinned(calibration_path)
 validation = io.load_pinned(validation_path)
 selection._check_method_params = validation._check_method_params
+search._check_method_params = validation._check_method_params
 calibration._check_method_params = validation._check_method_params
 gaussian_nb = io.load_pinned(nb_path).GaussianNB
+assert search._fit_and_score is selection._fit_and_score
+io.pinned_code(search.GridSearchCV.fit, search_path)
+io.pinned_code(search.RandomizedSearchCV.fit, search_path)
+io.pinned_code(selection.validation_curve, selection_path)
+io.pinned_code(selection.learning_curve, selection_path)
 io.pinned_code(selection.cross_validate, selection_path)
 io.pinned_code(selection.cross_val_predict, selection_path)
 io.pinned_code(calibration.CalibratedClassifierCV.fit, calibration_path)
@@ -56,14 +64,19 @@ params = {
 }
 
 
+def model_and_splitter():
+    model = calibration.CalibratedClassifierCV(
+        gaussian_nb().set_fit_request(sample_weight="train_weight"),
+        cv=split.GroupKFold(2).set_split_request(groups="inner_groups"),
+    ).set_fit_request(sample_weight="calibration_weight")
+    model.set_score_request(sample_weight="score_weight")
+    outer = split.GroupKFold(3).set_split_request(groups="outer_groups")
+    return model, outer
+
+
 def reference_outputs(features):
     with config_context(enable_metadata_routing=True):
-        model = calibration.CalibratedClassifierCV(
-            gaussian_nb().set_fit_request(sample_weight="train_weight"),
-            cv=split.GroupKFold(2).set_split_request(groups="inner_groups"),
-        ).set_fit_request(sample_weight="calibration_weight")
-        model.set_score_request(sample_weight="score_weight")
-        outer = split.GroupKFold(3).set_split_request(groups="outer_groups")
+        model, outer = model_and_splitter()
         result = selection.cross_validate(
             model, features, y, cv=outer,
             params={**params, "score_weight": 1.0 + rows % 11},
@@ -106,3 +119,60 @@ def compare(features, label, atol, rtol):
 compare(X, mode, atol=1e-7, rtol=1e-7)
 if mode == "string":
     compare(X.astype(np.float32), "string, Float32 reference", atol=6e-5, rtol=0)
+
+
+def observed(tag):
+    return np.array([fields[1:] for fields in records if fields[0] == tag], dtype=float)
+
+
+def compare_search_and_curves():
+    methods = ["sigmoid", "isotonic"]
+    score_weights = {"score_weight": 1.0 + rows % 11}
+    routed = {**params, **score_weights}
+    with config_context(enable_metadata_routing=True):
+        model, outer = model_and_splitter()
+        grid = search.GridSearchCV(
+            model, {"method": methods}, cv=outer, return_train_score=True, error_score="raise",
+        ).fit(X, y, **routed)
+        random = search.RandomizedSearchCV(
+            model, {"method": ["isotonic"]}, n_iter=1, random_state=13, cv=outer,
+            return_train_score=True, error_score="raise",
+        ).fit(X, y, **routed)
+        for tag, fitted in [("grid", grid), ("random", random)]:
+            expected = [
+                [fitted.cv_results_[f"split{fold}_{kind}_score"][candidate]
+                 for kind in ("train", "test")]
+                for candidate in range(len(fitted.cv_results_["params"]))
+                for fold in range(fitted.n_splits_)
+            ]
+            np.testing.assert_allclose(observed(tag), expected, atol=2e-15, rtol=0)
+            result_tag = "best" if tag == "grid" else "random_best"
+            np.testing.assert_allclose(
+                observed(result_tag), [[fitted.best_index_, fitted.score(X, y, **score_weights)]],
+                atol=2e-15, rtol=0,
+            )
+        refit = grid.predict_proba(X)
+        np.testing.assert_allclose(observed("refit"), refit, atol=1e-7, rtol=1e-7)
+
+        train, test = selection.validation_curve(
+            model, X, y, param_name="method", param_range=methods, cv=outer,
+            params=routed, error_score="raise",
+        )
+        np.testing.assert_allclose(
+            observed("validation"), np.column_stack((train.ravel(), test.ravel())), atol=2e-15, rtol=0,
+        )
+        sizes, train, test = selection.learning_curve(
+            model, X, y, train_sizes=[0.5, 1.0], cv=outer, params=routed, error_score="raise",
+        )
+        np.testing.assert_array_equal(observed("size").ravel(), sizes)
+        np.testing.assert_allclose(
+            observed("learning"), np.column_stack((train.ravel(), test.ravel())), atol=2e-15, rtol=0,
+        )
+
+    error = np.max(np.abs(observed("refit") - refit))
+    print(f"PASS grouped search and curves ({mode}): 42 weighted fold scores, both best indices "
+          f"and weighted refit scores, 2 training sizes, and {refit.size} refit probabilities "
+          f"(max absolute error {error:.3g})")
+
+
+compare_search_and_curves()

@@ -30,7 +30,10 @@ record to each base fit.
 The model-selection adapters are `CalibratedCVAdapter`,
 `CalibratedNumericCVAdapter` and `CalibratedStringCVAdapter`. They preserve
 label dtype and route fit and score weights through cross-validation and both
-parameter searches.
+parameter searches. The corresponding `GroupedCalibratedCVAdapter`,
+`GroupedCalibratedNumericCVAdapter`, and `GroupedCalibratedStringCVAdapter`
+use `GroupedCalibrationMetadata` to route inner groups and weights through
+cross-validation, both searches, and validation and learning curves.
 
 See [the family guide](family.md) for supported inputs, examples and explicit
 differences from Python scikit-learn. No public operation uses an opaque

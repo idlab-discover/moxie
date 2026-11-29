@@ -22,13 +22,13 @@ from ._calibration_cv import (
 )
 from ._calibration_estimator import CalibrationEstimator
 from .model_selection import (
-    DefaultCVAdapter,
     IndexArray,
     IndexSplit,
     PredictionAdapter,
     RoutedPredictionAdapter,
     RoutedSearchScoringAdapter,
     RoutedStringPredictionAdapter,
+    SearchAdapter,
     SplitLabels,
     StringPredictionAdapter,
     StratifiedKFold,
@@ -400,11 +400,12 @@ struct _GroupedCalibrationAccuracy[
 
 struct GroupedCalibratedCVAdapter[
     E: CalibrationEstimator, feature_dtype: DType = DType.float64,
-](DefaultCVAdapter, PredictionAdapter):
+](SearchAdapter, PredictionAdapter):
     """Slice inner calibration groups and fit weights on each outer training fold."""
 
     comptime _Dense = CalibratedCVAdapter[Self.E, Self.feature_dtype]
     comptime Input = Self._Dense.Input
+    comptime Value = CalibrationSearchValue
     comptime Scorer = _GroupedCalibrationAccuracy[
         CalibratedClassifierCV[Self.E], Array, Self.feature_dtype,
     ]
@@ -415,6 +416,11 @@ struct GroupedCalibratedCVAdapter[
 
     def __init__(out self, estimator: Self.Scorer.Estimator, X: Self.Input):
         self = Self(estimator)
+
+    def configure(
+        self, mut estimator: Self.Scorer.Estimator, params: Dict[String, Self.Value],
+    ) raises:
+        Self._Dense().configure(estimator, params)
 
     def n_samples(self, X: Self.Input, y: Array) raises -> Int:
         return Self._Dense().n_samples(X, y)
@@ -444,6 +450,10 @@ struct GroupedCalibratedCVAdapter[
 
     def default_scorer(self) -> Self.Scorer:
         return Self.Scorer()
+
+    def split_target(self, y: Array) raises -> IndexArray:
+        """Encode vector or single-column labels for an explicit splitter."""
+        return Self._Dense().split_target(y)
 
     def default_cv(self, X: Self.Input, y: Array) raises -> List[IndexSplit]:
         return Self._Dense().default_cv(X, y)
@@ -704,12 +714,13 @@ struct CalibratedStringCVAdapter[
 struct GroupedCalibratedNumericCVAdapter[
     E: ClassifierClasses & Deinitable, label_dtype: DType = DType.int64,
     feature_dtype: DType = DType.float64,
-](DefaultCVAdapter, PredictionAdapter):
+](SearchAdapter, PredictionAdapter):
     """Pass inner calibration groups and weights through CV with native numeric labels."""
 
     comptime _Dense = CalibratedNumericCVAdapter[Self.E, Self.label_dtype, Self.feature_dtype]
     comptime _Model = CalibratedNumericClassifierCV[Self.E, Self.label_dtype]
     comptime Input = Self._Dense.Input
+    comptime Value = CalibrationSearchValue
     comptime Target = Self._Dense.Target
     comptime Scorer = _GroupedCalibrationAccuracy[
         Self._Model, Self.Target, Self.feature_dtype,
@@ -721,6 +732,11 @@ struct GroupedCalibratedNumericCVAdapter[
 
     def __init__(out self, estimator: CalibratedNumericClassifierCV[Self.E, Self.label_dtype], X: Self.Input):
         self = Self(estimator)
+
+    def configure(
+        self, mut estimator: Self.Scorer.Estimator, params: Dict[String, Self.Value],
+    ) raises:
+        Self._Dense().configure(estimator, params)
 
     def n_samples(self, X: Self.Input, y: Self.Target) raises -> Int:
         return Self._Dense().n_samples(X, y)
@@ -761,12 +777,13 @@ struct GroupedCalibratedNumericCVAdapter[
 
 struct GroupedCalibratedStringCVAdapter[
     E: ClassifierClasses & Deinitable, feature_dtype: DType = DType.float64,
-](DefaultCVAdapter, StringPredictionAdapter):
+](SearchAdapter, StringPredictionAdapter):
     """Pass inner calibration groups and weights through CV with native string labels."""
 
     comptime _Dense = CalibratedStringCVAdapter[Self.E, Self.feature_dtype]
     comptime _Model = CalibratedStringClassifierCV[Self.E]
     comptime Input = Self._Dense.Input
+    comptime Value = CalibrationSearchValue
     comptime Target = StringTarget
     comptime Scorer = _GroupedCalibrationAccuracy[
         Self._Model, Self.Target, Self.feature_dtype,
@@ -777,6 +794,11 @@ struct GroupedCalibratedStringCVAdapter[
 
     def __init__(out self, estimator: CalibratedStringClassifierCV[Self.E], X: Self.Input):
         self = Self(estimator)
+
+    def configure(
+        self, mut estimator: Self.Scorer.Estimator, params: Dict[String, Self.Value],
+    ) raises:
+        Self._Dense().configure(estimator, params)
 
     def n_samples(self, X: Self.Input, y: Self.Target) raises -> Int:
         return Self._Dense().n_samples(X, y)

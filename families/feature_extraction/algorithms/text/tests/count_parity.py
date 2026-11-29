@@ -437,6 +437,22 @@ def main():
             len(cases), reference, class_docs, class_docs[::-1], inspect=class_docs,
             token_pattern=pattern, lowercase=False, ngram_range=(1, 2),
         ))
+    category_docs = [
+        "", "a42 ٣٤ β_² Ⅳ½", "123-٤５\tx_y\nÉ",
+        "🯰 𐒡 𐐀 😺—é7", "a\u2003b\u2028猫", "-_7\\word",
+    ]
+    for pattern in (
+        r"\d+", r"(?a)\d+", r"\b(\D{1,3}?)\b", r"(?a)\D+",
+        r"\s+", r"(?a)\s+", r"\S{1,3}", r"(?a)\S+",
+        r"\W+?", r"(?a)\W+", r"[\w-]+", r"(?a)[\w-]+",
+        r"(?u)\b([^\D_]{,3}?)\b", r"(?a)\b([^\D_]{,3}?)\b",
+        r"[\sβ-δ]+", r"(?a)[\sβ-δ]+", r"[^-\w]+",
+        r"[\W\w]*?", r"[\\d]+", r"[\d\s\w\d]+",
+    ):
+        cases.append(mojo_case(
+            len(cases), reference, category_docs, category_docs[::-1], inspect=category_docs,
+            token_pattern=pattern, lowercase=False, ngram_range=(1, 2),
+        ))
     char_train = ["A\tB\t\t猫 😺", "É Éİ 👩‍🔬", "中国 中国", "  X ", ""]
     char_query = ["x the	this", "猫 😺", ""]
     for analyzer in ("char", "char_wb"):

@@ -127,6 +127,13 @@ def main():
         {"token_pattern": r"[^à-ö]+?", "binary": True},
     ])
     cases = [mojo_case(i, reference, train, query, **params) for i, params in enumerate(settings)]
+    category_train = ["tea 1٣ 1٣ café", "Fullwidth １２ and Ⅳ", "coffee 123\t7"]
+    category_query = ["CAFÉ 1٣ 7", "٢a Ⅳ", ""]
+    for pattern in (r"\d+", r"(?a)[\d_]+", r"[\w-]+", r"(?u)\S+?", r"[^\D]+"):
+        cases.append(mojo_case(
+            len(cases), reference, category_train, category_query,
+            token_pattern=pattern, ngram_range=(1, 2),
+        ))
     train_files, query_files = file_fixtures("utf-8")
     cases.append(mojo_case(
         len(cases), reference, train_files, query_files,

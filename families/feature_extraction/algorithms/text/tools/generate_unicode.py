@@ -75,6 +75,7 @@ def main():
     tables = {
         "WORD_RANGES": ranges(lambda cp: chr(cp).isalnum() or cp == 0x5F),
         "WHITESPACE_RANGES": ranges(lambda cp: chr(cp).isspace()),
+        "DECIMAL_RANGES": ranges(lambda cp: chr(cp).isdecimal()),
         "CASED_RANGES": ranges(lambda cp: context[cp] == "cased"),
         "CASE_IGNORABLE_RANGES": ranges(lambda cp: context[cp] == "ignorable"),
         "LOWERCASE_PAIRS": lowercase(),

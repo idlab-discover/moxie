@@ -151,6 +151,20 @@ def check_errors_and_extremes[dtype: DType]() raises:
     assert_equal(grad.unsafe_get(3), -1)
 
 
+def dump_logistic_tails[dtype: DType]() raises:
+    comptime overflow = -88.72283935546875 if dtype == DType.float32 else -710.0
+    comptime finite = -88.72283172607422 if dtype == DType.float32 else -709.0
+    var logits: List[Float64] = [overflow, finite, -2, 0, 2, -finite, -overflow]
+    var X = zeros[dtype](Shape(len(logits), 1))
+    for i in range(len(logits)):
+        X.unsafe_set(i, Scalar[dtype](logits[i]))
+    var params = allocate[dtype](LayerLayout([1, 1]))
+    params.coefs[0].unsafe_set(0, 1)
+    var probabilities = forward(X, params, "identity", "logistic")
+    for i in range(probabilities.size):
+        print(Float64(probabilities.unsafe_get(i)))
+
+
 def main() raises:
     check_errors_and_extremes[DType.float32]()
     check_errors_and_extremes[DType.float64]()
@@ -159,3 +173,5 @@ def main() raises:
         for kind in range(5):
             check[DType.float32](hidden, kind)
             check[DType.float64](hidden, kind)
+    dump_logistic_tails[DType.float32]()
+    dump_logistic_tails[DType.float64]()

@@ -97,8 +97,23 @@ def main():
                         err_msg=f"{hidden=}, {kind=}, {dtype=}, {block=}",
                     )
                     offset = end
+    for dtype, overflow, finite, tolerance in [
+        (np.float32, -88.72283935546875, -88.72283172607422, 5e-7),
+        (np.float64, -710, -709, 6e-16),
+    ]:
+        expected = np.array([overflow, finite, -2, 0, 2, -finite, -overflow], dtype=dtype)
+        reference["inplace_logistic"](expected)
+        end = offset + len(expected)
+        # A zero absolute tolerance distinguishes exact zero from a subnormal
+        # probability and keeps nonzero tails on their own relative scale.
+        np.testing.assert_allclose(
+            actual[offset:end], expected.astype(np.float64),
+            rtol=tolerance, atol=0, err_msg=f"logistic saturation in {dtype}",
+        )
+        offset = end
     assert offset == len(actual)
     print("PASS 40 dense forward/gradient fixtures, weighted and unweighted, against pinned sklearn")
+    print("PASS Float32 and Float64 logistic saturation against pinned sklearn")
 
 
 if __name__ == "__main__":

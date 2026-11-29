@@ -55,7 +55,23 @@ def main():
             actual[f"{name}-score"], model.score(query, truth, sample_weight=weights),
             rtol=0, atol=1e-15,
         )
-    print("PASS pinned sklearn fixed-threshold parity for SVC and NuSVC")
+
+    svc = SVC(kernel="linear")
+    assert actual["svc-proba-default"] == hasattr(svc, "predict_proba")
+    svc.set_params(probability=False)
+    assert actual["svc-proba-explicit-false"] == hasattr(svc, "predict_proba")
+    svc.fit(X, y).set_params(probability=True)
+    assert actual["svc-proba-enabled-after-fit"] == hasattr(svc, "predict_proba")
+
+    nu_svc = NuSVC(kernel="linear", random_state=23)
+    assert actual["nu-svc-proba-default"] == hasattr(nu_svc, "predict_proba")
+    nu_svc.set_params(probability=True)
+    assert actual["nu-svc-proba-enabled-before-fit"] == hasattr(nu_svc, "predict_proba")
+    nu_svc.fit(X, y)
+    assert actual["nu-svc-proba-enabled-after-fit"] == hasattr(nu_svc, "predict_proba")
+    nu_svc.set_params(probability=False)
+    assert actual["nu-svc-proba-disabled-after-fit"] == hasattr(nu_svc, "predict_proba")
+    print("PASS pinned sklearn fixed-threshold and probability availability parity for SVC and NuSVC")
 
 
 if __name__ == "__main__":

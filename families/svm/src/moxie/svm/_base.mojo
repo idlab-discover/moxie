@@ -14,7 +14,9 @@ trait SupportVectorClassifier(ClassifierMixin, DecisionFunction):
 
 
 trait ProbabilisticSVC(LogProbabilityPredictor, SupportVectorClassifier):
-    pass
+    def has_predict_proba(self) raises -> Bool:
+        """Return whether the current configuration exposes probability methods."""
+        return True
 
 
 trait SupportVectorRegressor(RegressorMixin):

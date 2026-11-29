@@ -106,7 +106,8 @@ Here `y` is a `List[Float64]` containing the two labels `-3` and `7`.
 For SVC or NuSVC with probabilities disabled, select `decision_function`
 explicitly. The current threshold wrapper's `auto` mode detects the
 compile-time probability trait. Set `probability=True` if using `auto` with
-probability thresholds.
+probability thresholds. SVM consumers choosing a response themselves can use
+`ProbabilisticSVC.has_predict_proba()` to check the current configuration.
 
 From the repository root, build `families/svm/tests/test_kernel_threshold.mojo`
 using the same commands as the LinearSVC composition test, then run

@@ -4,7 +4,7 @@ from moxie.base import NumericClassifierClasses, clone
 from moxie.calibration import adapt_classifier
 from moxie.frozen import FrozenEstimator
 from moxie.model_selection import FixedThresholdClassifier
-from moxie.svm import NuSVC, SVC
+from moxie.svm import NuSVC, Probability, ProbabilisticSVC, SVC
 from numojo import Item, NDArray, Shape
 from std.testing import assert_equal, assert_false, assert_raises, assert_true
 
@@ -16,6 +16,15 @@ def column(values: List[Float64]) raises -> Dense:
     for i in range(len(values)):
         result[Item(i, 0)] = values[i]
     return result^
+
+
+def check_probability[E: ProbabilisticSVC & Deinitable](
+    estimator: E, phase: String, expected: Bool,
+) raises:
+    var available = estimator.has_predict_proba()
+    assert_equal(available, expected)
+    assert_equal(clone(estimator).has_predict_proba(), expected)
+    print(phase, 1 if available else 0)
 
 
 def main() raises:
@@ -35,6 +44,20 @@ def main() raises:
 
     var labels: List[Float64] = [-3, -3, -3, -3, 7, 7, 7, 7]
     var truth: List[Float64] = [-3, -3, -3, 7, 7]
+    var fitted = SVC(kernel="linear")
+    check_probability(fitted, "svc-proba-default", False)
+    _ = fitted.set_params(probability=Probability(False))
+    check_probability(fitted, "svc-proba-explicit-false", False)
+    _ = fitted.fit(X, labels)
+    _ = fitted.set_params(probability=Probability(True))
+    check_probability(fitted, "svc-proba-enabled-after-fit", True)
+    with assert_raises(contains="NotFittedError"):
+        _ = fitted.predict_proba(query)
+    _ = fitted.set_params(probability=Probability(False))
+    var adapter = adapt_classifier(FrozenEstimator(fitted^))
+    assert_true(adapter.__sklearn_is_fitted__())
+    assert_true(adapter._builtin_reader)
+
     var svc = FixedThresholdClassifier(
         SVC(kernel="linear", tol=1e-9), threshold=0.6,
         pos_label=Float64(-3), response_method="decision_function",
@@ -55,20 +78,26 @@ def main() raises:
     with assert_raises(contains="predict_proba"):
         _ = svc.predict(query)
 
-    var fitted = SVC(kernel="linear")
-    _ = fitted.fit(X, labels)
-    var adapter = adapt_classifier(FrozenEstimator(fitted^))
-    assert_true(adapter.__sklearn_is_fitted__())
-    assert_true(adapter._builtin_reader)
-
     var nu_labels: List[Int] = [-3, -3, -3, -3, 7, 7, 7, 7]
     var nu_truth: List[Int] = [-3, -3, -3, 7, 7]
+    check_probability(NuSVC[Int](), "nu-svc-proba-default", False)
+    var nu_child = NuSVC[Int](kernel="linear", nu=0.5, probability=True, random_state=23, tol=1e-9)
+    check_probability(nu_child, "nu-svc-proba-enabled-before-fit", True)
+    with assert_raises(contains="NotFittedError"):
+        _ = nu_child.predict_proba(query)
     var nu_svc = FixedThresholdClassifier(
-        NuSVC[Int](kernel="linear", nu=0.5, probability=True, random_state=23, tol=1e-9),
-        threshold=0.8,
+        nu_child^, threshold=0.8,
     )
     _ = nu_svc.fit(X, nu_labels)
     assert_equal(nu_svc.classes_(), [-3, 7])
     print("nu-svc-classes", nu_svc.classes_())
     print("nu-svc-labels", nu_svc.predict(query))
     print("nu-svc-score", nu_svc.score(query, nu_truth, weights^))
+
+    var calibrated = NuSVC[Int](kernel="linear", probability=True, random_state=23)
+    _ = calibrated.fit(X, nu_labels)
+    check_probability(calibrated, "nu-svc-proba-enabled-after-fit", True)
+    _ = calibrated.set_params(probability=Probability(False))
+    check_probability(calibrated, "nu-svc-proba-disabled-after-fit", False)
+    with assert_raises(contains="AttributeError"):
+        _ = calibrated.predict_log_proba(query)

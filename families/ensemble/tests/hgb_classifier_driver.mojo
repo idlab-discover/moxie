@@ -67,6 +67,8 @@ def _run_case[origin: ImmOrigin](fields: List[StringSpan[origin]]) raises:
         String("roc_auc"), String("roc_auc_ovr"), String("roc_auc_ovr_weighted"),
         String("roc_auc_ovo"), String("roc_auc_ovo_weighted"), String("average_precision"),
         String("top_k_accuracy"),
+        String("jaccard"), String("jaccard_macro"), String("jaccard_micro"),
+        String("jaccard_weighted"),
     ]
     params.scoring = scorers[scoring].copy()
     if categories:

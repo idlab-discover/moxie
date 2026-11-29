@@ -18,6 +18,7 @@ from moxie.metrics import (
     average_precision_score,
     balanced_accuracy_score,
     f1_score,
+    jaccard_score,
     precision_score,
     recall_score,
     roc_auc_score,
@@ -69,7 +70,7 @@ def _stopping_metric(scoring: String) raises -> Tuple[String, String]:
         return (String(scoring.split("_weighted")[0]), "weighted")
     var parts = scoring.split("_")
     var metric = String(parts[0])
-    if metric in ("f1", "precision", "recall"):
+    if metric in ("f1", "precision", "recall", "jaccard"):
         if len(parts) == 1:
             return (metric^, "binary")
         if len(parts) == 2:
@@ -1052,6 +1053,12 @@ struct HistGradientBoostingClassifier[
         var positive = Self._positive_one(classes) if average == "binary" else Int64(-1)
         if average == "binary" and loss._n_classes <= 2 and positive == -1:
             raise Error("ValueError: pos_label=1 must be one of the fitted classes")
+        if scoring == "jaccard":
+            return jaccard_score(
+                sample.targets, prediction, average=average,
+                pos_label=positive if average == "binary" else Int64(1),
+                sample_weight=sample.weights,
+            )
         if scoring == "f1":
             return f1_score(
                 sample.targets, prediction, average=average, pos_label=positive,

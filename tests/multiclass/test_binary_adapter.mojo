@@ -40,7 +40,7 @@ def check_labels[
 ]() raises:
     comptime Adapter = BinaryAdapter[LinearSVC[Label]]
     comptime zero_one = Label == Bool or label_dtype in (
-        DType.uint8, DType.uint16, DType.uint32, DType.uint64,
+        DType.bool, DType.uint8, DType.uint16, DType.uint32, DType.uint64,
     )
     comptime assert conforms_to(Adapter, DecisionFunction)
     comptime assert not conforms_to(Adapter, ProbabilityPredictor)
@@ -586,6 +586,7 @@ def main() raises:
     check_labels[Int64, DType.int64]()
     check_labels[String]()
     check_labels[Bool]()
+    check_labels[Scalar[DType.bool], DType.bool]()
     check_labels[UInt8, DType.uint8]()
     check_labels[UInt16, DType.uint16]()
     check_labels[UInt32, DType.uint32]()

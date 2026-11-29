@@ -43,6 +43,8 @@ def main():
     with np.testing.assert_raises_regex(ValueError, "square"):
         gram_ovo.fit(X, y)
     gram_ovo.fit(X @ X.T, y)
+    boolean = NuSVC(kernel="linear", nu=0.25, random_state=0, tol=1e-8)
+    boolean.fit(X, y == -3)
 
     output = subprocess.check_output([ROOT / "builds/test_nu_svc_multiclass"], text=True)
     actual = np.array([int(line) for line in output.splitlines()])
@@ -54,10 +56,13 @@ def main():
                 ovo.classes_, ovo.predict(query),
                 *gram_ovo.pairwise_indices_,
                 gram_ovo.classes_, gram_ovo.predict(query @ X.T),
+                boolean.predict(query),
+                ovr.classes_, ovr.predict(query),
+                ovo.classes_, ovo.predict(query),
             )
         ),
     )
-    print("PASS pinned sklearn NuSVC OvR and OvO labels and precomputed OvO pair indices")
+    print("PASS pinned sklearn NuSVC Boolean predictions, OvR/OvO labels, and precomputed OvO pair indices")
 
 
 if __name__ == "__main__":

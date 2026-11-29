@@ -1,6 +1,6 @@
 """NuSVC copy and dense multiclass composition contracts."""
 
-from numojo import Item, NDArray, Shape
+from numojo import Item, NDArray, Shape, array
 from std.testing import assert_equal, assert_false, assert_raises, assert_true
 
 from moxie.base import clone
@@ -37,6 +37,35 @@ def check_copy(X: Dense) raises:
 def emit_labels(y: Labels) raises:
     for i in range(y.size):
         print(y[Item(i)])
+
+
+def check_boolean_component(X: Dense, y: Labels, query: Dense) raises:
+    var estimator = NuSVC[Scalar[DType.bool]](
+        kernel="linear", nu=0.25, random_state=0, tol=1e-8,
+    )
+    var binary = BinaryAdapter(estimator.copy())
+    var codes = Labels(Shape(y.size))
+    for i in range(y.size):
+        codes[Item(i)] = 1 if y[Item(i)] == -3 else 0
+    _ = binary.fit(X, codes)
+    var native_classes: List[Scalar[DType.bool]] = binary.estimator.get_classes()
+    assert_equal(native_classes, [False, True])
+    var classes = binary.get_classes()
+    assert_equal(classes[Item(0)], Int64(0))
+    assert_equal(classes[Item(1)], Int64(1))
+    var signed = array[DType.int64]([-1, 1], [2])
+    with assert_raises(contains="Boolean component targets require binary codes 0/1"):
+        _ = binary.fit(X, signed)
+    emit_labels(binary.predict(query))
+
+    var ovr = OneVsRestClassifier(BinaryAdapter(estimator.copy()))
+    var ovo = OneVsOneClassifier(BinaryAdapter(estimator^))
+    _ = ovr.fit(X, y)
+    _ = ovo.fit(X, y)
+    emit_labels(ovr.classes_)
+    emit_labels(ovr.predict(query))
+    emit_labels(ovo.classes_)
+    emit_labels(ovo.predict(query))
 
 
 def main() raises:
@@ -85,3 +114,5 @@ def main() raises:
         emit_labels(pair)
     emit_labels(precomputed.classes_)
     emit_labels(precomputed.predict(query_gram))
+
+    check_boolean_component(X, y, query)

@@ -1,5 +1,6 @@
-from moxie.linear_model import MultiTaskElasticNet, MultiTaskLasso
+from moxie.linear_model import MultiTaskElasticNet, MultiTaskLasso, enet_path
 from moxie.linear_model._multitask import _MultiTask
+from numojo import NDArray, Shape, zeros
 from parity_io import Fixture, ResultLine, fixture_lines, report_error
 
 
@@ -47,10 +48,51 @@ def fit_and_report[lasso: Bool, dtype: DType](mut model: _MultiTask[lasso, dtype
 
 
 def run[dtype: DType](case_data: Fixture) raises:
+    if case_data.has("path"):
+        path[dtype](case_data)
+        return
     if case_data.flag("lasso"):
         evaluate[dtype, True](case_data)
     else:
         evaluate[dtype, False](case_data)
+
+
+def path[dtype: DType](case_data: Fixture) raises:
+    var alphas = Optional[NDArray[DType.float64]]()
+    if case_data.has("alphas"):
+        alphas = case_data.array[DType.float64]("alphas")
+    var initial = Optional[NDArray[dtype]]()
+    if case_data.has("initial"):
+        initial = case_data.array[dtype]("initial")
+    var gram = Optional[NDArray[dtype]]()
+    var cross = Optional[NDArray[dtype]]()
+    if case_data.has("gram"):
+        gram = case_data.array[dtype]("gram")
+        cross = case_data.array[dtype]("cross")
+    var result = enet_path(
+        case_data.array[dtype]("X"), case_data.array[dtype]("y"),
+        l1_ratio=case_data.number("ratio"),
+        n_alphas=case_data.integer("n_alphas"), alphas=alphas^,
+        coef_init=initial^, gram=gram^, Xy=cross^, return_n_iter=True,
+        positive=case_data.flag("positive"),
+        max_iter=case_data.integer("max_iter"), tol=1e-5,
+        early_stopping=case_data.flag("early_stopping"),
+        selection="random" if case_data.flag("random") else "cyclic",
+        random_state=24,
+    )
+    var report = ResultLine(case_data.id)
+    report.add("alphas", result.alphas)
+    report.add("coefs", result.coefs.reshape(Shape(result.coefs.size)))
+    report.integer("tasks", result.coefs.shape[0])
+    report.integer("features", result.coefs.shape[1])
+    report.integer("candidates", result.coefs.shape[2])
+    report.add("gaps", result.dual_gaps)
+    ref counts = result.n_iters.value()
+    var iterations = zeros[DType.float64](Shape(len(counts)))
+    for i in range(len(counts)):
+        iterations.unsafe_set(i, Float64(counts[i]))
+    report.add("iterations", iterations)
+    report.emit()
 
 
 def main() raises:

@@ -24,9 +24,11 @@ def main():
     )
     pinned_code(reference.MultiTaskElasticNet.fit, SOURCE)
     pinned_code(reference.MultiTaskLasso.__init__, SOURCE)
+    pinned_code(reference.enet_path, SOURCE)
     rng = np.random.default_rng(8281)
     fixtures = []
     expected = {}
+    expected_paths = {}
     rejected = set()
 
     def add(bits, cls, params, X, y, weights=None, refit=None, reject=False):
@@ -73,6 +75,39 @@ def main():
             model.n_iter_, not any(issubclass(w.category, ConvergenceWarning) for w in diagnostics),
         )
 
+    def add_path(bits, X, y, ratio, mode):
+        label = f"multitask-path-{len(fixtures)}"
+        params = dict(
+            path=1, ratio=ratio, n_alphas=6, max_iter=2 if mode == "capped" else 1000,
+            random=int(mode in ("random", "capped")), positive=int(mode == "positive"),
+            early_stopping=int(mode != "forced"),
+        )
+        arrays = dict(X=X, y=y)
+        if mode in ("explicit", "capped"):
+            arrays["alphas"] = np.array([0.1, 0.8, 0.1, 0.3], dtype=np.float64)
+            arrays["initial"] = np.full((y.shape[1], X.shape[1]), 0.1, dtype=X.dtype)
+        if mode == "gram":
+            arrays["gram"] = X.T @ X
+            arrays["cross"] = X.T @ y
+        fixtures.append(case_line(label, bits, params, arrays))
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", ConvergenceWarning)
+            try:
+                result = reference.enet_path(
+                    X, y, l1_ratio=ratio, alphas=arrays.get("alphas", params["n_alphas"]),
+                    coef_init=arrays["initial"].copy() if "initial" in arrays else None,
+                    precompute=arrays.get("gram", False), Xy=arrays.get("cross"),
+                    positive=bool(params["positive"]), max_iter=params["max_iter"], tol=1e-5,
+                    early_stopping=bool(params["early_stopping"]), random_state=24,
+                    selection="random" if params["random"] else "cyclic", return_n_iter=True,
+                )
+            except ValueError:
+                assert mode == "positive" or ratio == 0 and mode == "generated"
+                rejected.add(label)
+                return
+        assert result[1].dtype == X.dtype
+        expected_paths[label] = (bits, mode, params["max_iter"], result)
+
     for dtype in (np.float32, np.float64):
         bits = np.dtype(dtype).itemsize * 8
         for n_rows, features, tasks in ((31, 7, 3), (11, 16, 4), (6, 1, 2), (9, 5, 1)):
@@ -84,6 +119,11 @@ def main():
             y = (X @ W + rng.normal(scale=0.2, size=(n_rows, tasks)) + 3).astype(dtype)
             weights = rng.uniform(0.1, 2, n_rows).astype(dtype)
             weights[0] = 0
+            for mode in ("generated", "explicit", "random", "capped", "gram", "forced", "positive"):
+                add_path(bits, X, y, 0.6, mode)
+            add_path(bits, X, np.zeros_like(y), 1.0, "generated")
+            add_path(bits, X, y, 0.0, "explicit")
+            add_path(bits, X, y, 0.0, "generated")
             for cls, ratio in (
                 (reference.MultiTaskLasso, None),
                 (reference.MultiTaskElasticNet, 0.35),
@@ -126,7 +166,7 @@ def main():
         text=True, capture_output=True, check=True,
     )
     results = parse_results(process.stdout)
-    assert results.keys() == expected.keys() | rejected
+    assert results.keys() == expected.keys() | expected_paths.keys() | rejected
     worst = {32: {}, 64: {}}
     iteration_differences = {32: 0, 64: 0}
     for label, (bits, params, oracle, n_iter, converged) in expected.items():
@@ -144,9 +184,27 @@ def main():
 
     for label in rejected:
         assert results[label].get("error", "").startswith("ValueError"), (label, results[label])
-    print(f"PASS: {len(expected)} multi-task fits and {len(rejected)} rejections against sklearn {REVISION}")
+    path_errors = {32: {}, 64: {}}
+    for label, (bits, mode, max_iter, oracle) in expected_paths.items():
+        result = results[label]
+        assert "error" not in result, (label, result)
+        tolerance = 3e-5 if bits == 32 else 2e-10
+        shape = tuple(int(result[key]) for key in ("tasks", "features", "candidates"))
+        result["coefs"] = result["coefs"].reshape(shape)
+        for key, value in zip(("alphas", "coefs", "gaps"), oracle[:3], strict=True):
+            error = close(result[key], value, tolerance, tolerance, f"{label} {mode} {key}")
+            path_errors[bits][key] = max(path_errors[bits].get(key, 0), error)
+        counts = result["iterations"]
+        assert counts.shape == np.shape(oracle[3])
+        assert np.all((0 <= counts) & (counts <= max_iter))
+        if mode == "forced":
+            assert np.all(counts >= 1)
+        if mode == "capped" or not np.any(oracle[3]):
+            np.testing.assert_array_equal(counts, oracle[3], err_msg=label)
+    print(f"PASS: {len(expected)} multi-task fits, {len(expected_paths)} paths and {len(rejected)} rejections against sklearn {REVISION}")
     for bits, errors in worst.items():
         print(f"Float{bits}: max absolute errors {errors}; differing n_iter_ in {iteration_differences[bits]} fits")
+        print(f"Float{bits} paths: max absolute errors {path_errors[bits]}")
 
 
 if __name__ == "__main__":

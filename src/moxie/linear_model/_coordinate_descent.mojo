@@ -15,13 +15,14 @@ from moxie.linear_model._linear_base import (
     compact_vector, compact_matrix, gram_matrix, transpose_product,
 )
 from moxie.linear_model._cd_fast import (
-    CoordinateResult, _CoordinateDesign, coordinate_descent, coordinate_descent_gram,
+    CoordinateResult, _CoordinateDesign, _MultiTaskDesign, coordinate_descent,
+    coordinate_descent_gram,
 )
 
 
 @fieldwise_init
 struct CoordinatePathResult[dtype: DType](Movable):
-    """Single-target regularization path with coefficients in columns."""
+    """Regularization path with the alpha axis last."""
 
     var alphas: NDArray[DType.float64]
     var coefs: NDArray[Self.dtype]
@@ -93,7 +94,7 @@ def enet_path[dtype: DType](
     selection: String = "cyclic",
     random_state: Optional[Int] = None,
 ) raises -> CoordinatePathResult[dtype]:
-    """Fit a warm-started elastic-net path on a matrix and vector target."""
+    """Fit a warm-started elastic-net path for vector or matrix targets."""
     if not isfinite(l1_ratio) or l1_ratio < 0 or l1_ratio > 1:
         raise Error("ValueError: l1_ratio must be in [0, 1]")
     if not isfinite(eps) or eps <= 0 or n_alphas < 1:
@@ -105,8 +106,21 @@ def enet_path[dtype: DType](
 
     var random = _random_selection(selection, random_state)
     validate_xy(X, y)
-    if y.ndim != 1:
-        raise Error("ValueError: coordinate solver needs vector y")
+    if y.ndim == 2:
+        if positive:
+            raise Error("ValueError: positive=True requires a vector target")
+        if gram:
+            _ = _prepare_gram(X, False, gram)
+        if Xy:
+            ref cross = Xy.value()
+            if cross.ndim != 2 or cross.shape[0] != X.shape[1] or cross.shape[1] != y.shape[1]:
+                raise Error("ValueError: Xy must have shape (n_features, n_tasks)")
+            check_finite(cross, "Xy", "coordinate_descent")
+        var use_cross = Bool(gram) or precompute.or_else(X.shape[0] > X.shape[1])
+        return _multitask_path(
+            X, y, l1_ratio, eps, n_alphas, alphas, Xy, use_cross, coef_init,
+            return_n_iter, max_iter, tol, early_stopping, random, random_state,
+        )
     var n = Float64(X.shape[0])
     var p = X.shape[1]
     var start: NDArray[dtype]
@@ -188,6 +202,60 @@ def enet_path[dtype: DType](
     return CoordinatePathResult[dtype](grid^, coefs^, gaps^, counts^)
 
 
+def _multitask_path[dtype: DType](
+    X: NDArray[dtype], y: NDArray[dtype], l1_ratio: Float64, eps: Float64,
+    n_alphas: Int, alphas: Optional[NDArray[DType.float64]],
+    Xy: Optional[NDArray[dtype]], use_cross: Bool,
+    coef_init: Optional[NDArray[dtype]], return_n_iter: Bool, max_iter: Int,
+    tol: Float64, early_stopping: Bool, random: Bool, random_state: Optional[Int],
+) raises -> CoordinatePathResult[dtype]:
+    check_finite(X, "X", "coordinate_descent")
+    check_finite(y, "y", "coordinate_descent")
+    var samples = Float64(X.shape[0])
+    var features = X.shape[1]
+    var tasks = y.shape[1]
+    var start: NDArray[dtype]
+    if coef_init:
+        ref initial = coef_init.value()
+        if initial.ndim != 2 or initial.shape[0] != tasks or initial.shape[1] != features:
+            raise Error("ValueError: initial coefficients must have shape (n_tasks, n_features)")
+        check_finite(initial, "initial", "coordinate_descent")
+        start = compact_matrix(initial)
+    else:
+        start = zeros[dtype](Shape(tasks, features))
+
+    var design = _MultiTaskDesign(X, y)
+    var alpha_max = Float64(0)
+    if not alphas:
+        var largest = design.max_correlation(Xy) if use_cross else design.max_correlation(None)
+        alpha_max = largest / (samples * l1_ratio)
+    var grid = _path_alphas(alphas, n_alphas, alpha_max, eps)
+    var count = grid.shape[0]
+    var coefs = zeros[dtype](Shape(tasks, features, count))
+    var gaps = zeros[DType.float64](Shape(count))
+    var iterations = List[Int]()
+    var rng = Optional[RandomStateHandle[MutUntrackedOrigin]]()
+    if random:
+        rng = check_random_state(random_state)
+    for i in range(count):
+        var alpha = grid.unsafe_get(i)
+        var seed = Optional[UInt32]()
+        if random:
+            seed = UInt32(rng.value()[].randint(2147483647))
+        var solved = design.solve(
+            start, Scalar[dtype](alpha * l1_ratio * samples),
+            Scalar[dtype](alpha * (1 - l1_ratio) * samples),
+            max_iter, Scalar[dtype](tol), seed, early_stopping=early_stopping,
+        )
+        for j in range(start.size):
+            coefs.unsafe_set(j * count + i, start.unsafe_get(j))
+        gaps.unsafe_set(i, solved.dual_gap / samples)
+        if return_n_iter:
+            iterations.append(solved.iterations)
+    var counts = Optional[List[Int]](iterations^) if return_n_iter else None
+    return CoordinatePathResult[dtype](grid^, coefs^, gaps^, counts^)
+
+
 def lasso_path[dtype: DType](
     X: NDArray[dtype],
     y: NDArray[dtype],
@@ -207,7 +275,7 @@ def lasso_path[dtype: DType](
     selection: String = "cyclic",
     random_state: Optional[Int] = None,
 ) raises -> CoordinatePathResult[dtype]:
-    """Fit a warm-started Lasso path on a matrix and vector target."""
+    """Fit a warm-started Lasso path for vector or matrix targets."""
     return enet_path(
         X, y, l1_ratio=1, eps=eps, n_alphas=n_alphas, alphas=alphas,
         precompute=precompute, gram=gram, Xy=Xy, coef_init=coef_init,

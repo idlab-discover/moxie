@@ -415,10 +415,12 @@ weights in the same `metadata` dictionary.
 
 When a separate training transform, such as a frozen StandardScaler, requests
 `copy`, pass its alias in a third dictionary, for example
-`copy_metadata={"scaler_copy": False}`. This works with supervised `fit` and
-dense `fit_transform`, including a frozen step inside the numeric column
-branch or a nested pipeline prefix. The borrowed training table retains its
-values.
+`copy_metadata={"scaler_copy": False}`. All four supervised training methods
+accept the three dictionaries together, including a frozen step inside the
+numeric column branch or a nested pipeline prefix. The borrowed training
+table retains its values. `fit_transform_table` returns a native labeled
+table, and `fit_transform_output` uses the container selected by
+`set_output`.
 
 ## Native model persistence
 

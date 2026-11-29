@@ -87,7 +87,7 @@ if __name__ == '__main__':
             binary = check.executable(source)
             binary.parent.mkdir(parents=True, exist_ok=True)
             check.run('mojo', 'build', '-O3', '--fp-mode=contract=off', '-I', DEPS,
-                      '-I', TESTS, source, '-o', binary)
+                      '-I', TESTS, '-I', ROOT / 'tests/compose/support', source, '-o', binary)
     if action in ('test', 'test-only'):
         test(check.run, check.executable)
     elif action in ('parity', 'parity-only'):

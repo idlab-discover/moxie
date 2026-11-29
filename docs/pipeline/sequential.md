@@ -807,7 +807,7 @@ the requested output. Both dictionaries are validated before training, and
 the final step receives the cross-fitted training features. See the
 [grouped mixed-table LDA example](../discriminant_analysis/api.md#grouped-mixed-table-training).
 
-Supervised `fit` and dense `fit_transform` also accept a
+All four supervised training methods also accept
 `copy_metadata: Dict[String, Bool]` alongside both dictionaries. For example,
 a mixed-table transformer can send row groups to a TargetEncoder while a
 numeric branch routes copy flags to a frozen scaler and sample weights to its

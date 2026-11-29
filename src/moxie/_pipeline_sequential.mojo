@@ -1225,6 +1225,20 @@ struct Pipeline[
         var index = 0
         return self._project_output_with_copy(X, requests, index)
 
+    def transform_output_inplace(
+        self, mut X: Self.Input, *, metadata: Dict[String, Bool],
+    ) raises -> Self.TransformOutput where conforms_to(Self, _OutputProjectionCopyRoutingPipeline):
+        """Return the selected output, allowing a requesting first step to mutate X."""
+        if len(metadata) == 0:
+            return self.transform_output(X)
+        check_is_fitted(self)
+        var accepted = Set[String]()
+        var requests = List[Optional[Bool]]()
+        var unset = self._resolve_output_projection_copy[True](metadata, accepted, requests)
+        _validate_copy_metadata("transform_output_inplace", len(metadata), len(accepted), unset)
+        var index = 0
+        return self._project_output_mutable_with_copy(X, requests, index)
+
     def _resolve_output_projection_copy[mutable_input: Bool = False](
         self, metadata: Dict[String, Bool], mut accepted: Set[String],
         mut requests: List[Optional[Bool]],
@@ -1349,6 +1363,20 @@ struct Pipeline[
         _validate_copy_metadata("transform_table", len(metadata), len(accepted), unset)
         var index = 0
         return self._project_table_with_copy(X, requests, index)
+
+    def transform_table_inplace(
+        self, mut X: Self.Input, *, metadata: Dict[String, Bool],
+    ) raises -> Self.LabeledOutput where conforms_to(Self, _LabeledProjectionCopyRoutingPipeline):
+        """Return the labeled output, allowing a requesting first step to mutate X."""
+        if len(metadata) == 0:
+            return self.transform_table(X)
+        check_is_fitted(self)
+        var accepted = Set[String]()
+        var requests = List[Optional[Bool]]()
+        var unset = self._resolve_labeled_projection_copy[True](metadata, accepted, requests)
+        _validate_copy_metadata("transform_table_inplace", len(metadata), len(accepted), unset)
+        var index = 0
+        return self._project_mutable_table_with_copy(X, requests, index)
 
     def _resolve_labeled_projection_copy[mutable_input: Bool = False](
         self, metadata: Dict[String, Bool], mut accepted: Set[String],

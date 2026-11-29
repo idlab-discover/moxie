@@ -275,6 +275,13 @@ var training = pipe.set_output(transform="table").fit_transform_output(X, y)
 var validation = pipe.transform_output(X_validation)
 ```
 
+When a fitted PLS model wrapped in `FrozenEstimator` is the pipeline's first
+step, use `transform_output_inplace` or `transform_table_inplace` to permit
+normalization of the caller's mutable query array. Set the PLS transform
+request before freezing it and pass the requested key with value `False`
+in the pipeline's `metadata` dictionary. The ordinary projection methods
+preserve the caller's query by using an independent workspace for that flag.
+
 For a direct X-only training projection, pass `Optional(y.copy())` to
 `fit_transform_output` with either an array or a named `ColumnTable`. A target
 is required. The array overload implements `ConfigurableTransformOutput` on all

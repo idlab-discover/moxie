@@ -161,7 +161,20 @@ def check_mutable_projection_prefix(records):
                     records[key], table.to_numpy().ravel(), rtol=1e-10, atol=1e-10, err_msg=key,
                 )
             np.testing.assert_array_equal(query, x)
-    print(f"PASS pinned mutable PLS prefix parity with {REVISION} (four projections)")
+
+            # Use the fitted tail directly so PLS receives the caller's array.
+            first_query = reference[0].transform(x)
+            first_table = reference[-1].transform(first_query, prefix_copy=copy, final_copy=not copy)
+            assert first_table.columns.tolist() == ["plsregression0"]
+            for method in ("Table", "Output"):
+                key = f"FirstPrefix{method}_{copy}"
+                np.testing.assert_allclose(
+                    records[key], first_table.to_numpy().ravel(), rtol=1e-10, atol=1e-10, err_msg=key,
+                )
+            np.testing.assert_allclose(
+                records[f"FirstPrefixInput_{copy}"], first_query.ravel(), rtol=1e-10, atol=1e-10,
+            )
+    print(f"PASS pinned mutable PLS prefix parity with {REVISION} (eight projections and two input states)")
 
 
 def main(runner):

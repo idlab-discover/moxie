@@ -18,6 +18,7 @@ from moxie.metadata_routing import FitScoreMetadataRequestProvider, SampleWeight
 from ._contracts import (
     ProbabilisticEstimatorAdapter,
     ScoringEstimatorAdapter,
+    DirectScoreWeightEstimatorAdapter,
     ScoreWeightEstimatorAdapter,
     score_weight_list,
 )
@@ -63,6 +64,7 @@ struct ClassifierAdapter[
     ProbabilisticEstimatorAdapter,
     PredictingEstimatorAdapter where conforms_to(E, Predictor),
     ScoringEstimatorAdapter where conforms_to(E, SupervisedScorer),
+    DirectScoreWeightEstimatorAdapter where conforms_to(E, SupervisedScorer),
     ScoreWeightEstimatorAdapter where conforms_to(E, SupervisedScorer & FitScoreMetadataRequestProvider),
     LogProbabilityEstimatorAdapter where conforms_to(E, LogProbabilityPredictor),
     DecisionEstimatorAdapter where conforms_to(E, DecisionFunction),
@@ -316,9 +318,7 @@ struct ClassifierAdapter[
 
     def score_with_weights(
         self, X: Self.Input, y: List[Self.Label], sample_weight: Optional[Self.Input],
-    ) raises -> Float64 where conforms_to(
-        Self.E, SupervisedScorer & FitScoreMetadataRequestProvider
-    ):
+    ) raises -> Float64 where conforms_to(Self.E, SupervisedScorer):
         comptime if Self._Weight == List[Float64]:
             if not sample_weight:
                 return self.score(X, y)

@@ -1775,9 +1775,11 @@ def neighbors_classifier_case(training):
 
 
 TREE_IMPORTS = '''
+from moxie.metadata_routing import FitScoreMetadataRequestProvider
 from moxie.pipeline import make_pipeline
 from moxie.preprocessing import StandardScaler
 from moxie.tree import DecisionTreeClassifier
+from numojo import NDArrayStrides
 
 def tree_classes[dtype: DType](
     estimator: DecisionTreeClassifier[label_dtype=dtype],
@@ -1788,8 +1790,13 @@ def tree_classes[dtype: DType](
 '''
 
 
-def tree_classifier_case(training, label_dtype):
+def tree_classifier_cases(training):
     tree = reference('sklearn.tree._moxie_reference_classes', 'sklearn/tree/_classes.py')
+    for label_dtype in ('int64', 'float32', 'float64'):
+        yield tree_classifier_case(training, tree, label_dtype)
+
+
+def tree_classifier_case(training, tree, label_dtype):
     X = np.array([[-3], [-2], [-2], [-2], [-2], [-1], [0], [1], [2], [3]], dtype=np.float32)
     query = np.array([[-3], [-2], [0], [1], [3]], dtype=np.float32)
     y = [7, 7, 3, 7, 7, -1, 3, -1, 11, 11]
@@ -1801,6 +1808,12 @@ def tree_classifier_case(training, label_dtype):
     ).fit(X, y)
     fitted = model[-1]
     assert fitted.termination_condition_ == 'all_labeled'
+    weights = np.array([1., 9., 2., 4., 8.], dtype=np.float32)
+    transformed = model[0].transform(query)
+    weighted_score = fitted.estimator_.score(transformed, truth, sample_weight=weights)
+    assert weighted_score != model.score(query, truth)
+    with np.testing.assert_raises(ValueError):
+        fitted.estimator_.score(transformed, truth, sample_weight=weights[:, None])
     probabilities = model.predict_proba(query)
     assert np.any((probabilities > 0) & (probabilities < 1))
     refit = sklearn.base.clone(model).fit(X, refit_y)
@@ -1826,10 +1839,12 @@ def tree_classifier_case(training, label_dtype):
         classes = targets
 
     lines = [f'@no_inline\ndef {name}() raises:'] + array('X', X, 'float32') + array('query', query, 'float32')
+    lines += array('weight_buffer', np.column_stack((np.full_like(weights, -99), weights)), 'float32')
     lines += [
         f'    comptime Tree = DecisionTreeClassifier[label_dtype=DType.{label_dtype}]',
         f'    var base = {base}(Tree(random_state=0), tree_classes[DType.{label_dtype}])',
         '    var model = SelfTrainingClassifier(base^)',
+        '    comptime assert not conforms_to(type_of(model), FitScoreMetadataRequestProvider)',
         '    var pipe = make_pipeline(StandardScaler[DType.float32](), model^)',
         f'    var y = {targets(y)}',
         f'    var refit_y = {targets(refit_y)}',
@@ -1844,8 +1859,23 @@ def tree_classifier_case(training, label_dtype):
         '    for i in range(len(expected)):',
         '        assert_equal(pipe.estimator.transduction_[i].value(), expected[i])',
         f'    assert_equal(pipe.predict(query), {labels(model.predict(query))})',
-        f'    assert_equal(pipe.score(query, {targets(truth)}), {literal(model.score(query, truth))})',
+        f'    var truth = {targets(truth)}',
+        f'    assert_equal(pipe.score(query, truth), {literal(model.score(query, truth))})',
+        f'    var weights = weight_buffer.view_with_layout(Shape({len(weights)}), NDArrayStrides(2), 1)',
+        f'    assert_equal(pipe.score(query, truth, sample_weight=weights.view()), {literal(weighted_score)})',
+        '    with assert_raises(contains="ValueError"):',
+        '        _ = pipe.score(query, truth, sample_weight=weight_buffer.view())',
     ]
+    if label_dtype != 'int64':
+        lines += [
+            '    var transformed = pipe.transformer.transform(query)',
+            f'    var raw_truth = {labels(truth)}',
+            f'    assert_equal(pipe.estimator.score(transformed, raw_truth, sample_weight=weights.view()), {literal(weighted_score)})',
+            '    var missing_truth = truth.copy()',
+            '    missing_truth[0] = None',
+            '    with assert_raises(contains="requires a label for every row"):',
+            '        _ = pipe.score(query, missing_truth, sample_weight=weights.view())',
+        ]
     lines += check_array('pipe.predict_proba(query)', probabilities, 0.0)
     lines += ['    var log_proba = pipe.predict_log_proba(query)']
     for i, value in enumerate(model.predict_log_proba(query).ravel()):
@@ -1866,6 +1896,7 @@ def tree_classifier_case(training, label_dtype):
     lines += [
         '    _ = cloned.fit(X, y)',
         f'    assert_equal(cloned.get_classes(), {classes(model.classes_)})',
+        f'    assert_equal(cloned.score(query, truth, sample_weight=weights.view()), {literal(weighted_score)})',
     ]
     return name, '\n'.join(lines)
 
@@ -1964,8 +1995,7 @@ struct CallableRBF[dtype: DType](DenseAffinity, Copyable, Movable):
         result.check_returncode()
         return
     if tree_classifier:
-        names, fixtures = zip(*(tree_classifier_case(training, dtype)
-                                for dtype in ('int64', 'float32', 'float64')))
+        names, fixtures = zip(*tree_classifier_cases(training))
         assemble(ROOT)
         result = run_batch('tree_classifier', preamble + TREE_IMPORTS, names, fixtures)
         (OUT / 'tree_classifier.log').write_text(result.stdout + result.stderr)
@@ -2209,9 +2239,9 @@ struct CallableRBF[dtype: DType](DenseAffinity, Copyable, Movable):
     source.append(code)
     cases.append(name)
     batches['neighbors_classifier'] = len(cases)
-    name, code = tree_classifier_case(training)
-    source.append(code)
-    cases.append(name)
+    for name, code in tree_classifier_cases(training):
+        source.append(code)
+        cases.append(name)
     batches['tree_classifier'] = len(cases)
     if named_inputs:
         import pandas

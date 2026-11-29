@@ -147,10 +147,13 @@ on that estimator. `verbose=True` still prints self-training progress.
 Adapters implement `ProbabilisticEstimatorAdapter` from `_contracts`.
 `PredictingEstimatorAdapter`, `LogProbabilityEstimatorAdapter`, and
 `DecisionEstimatorAdapter` from `_self_training` enable the corresponding
-methods; `ScoringEstimatorAdapter` enables delegated scoring. Missing capabilities
-are unavailable at compile time. The wrapper does not replace a base estimator's
-prediction rule with probability argmax. Probability rows and columns are checked;
-training probabilities must be finite and in `[0,1]` and are never renormalized.
+methods. `ScoringEstimatorAdapter` enables delegated scoring.
+`DirectScoreWeightEstimatorAdapter` enables explicit `sample_weight` arguments.
+Score metadata routing requires `ScoreWeightEstimatorAdapter` and the base's
+score request. Capability-specific methods require the corresponding adapter
+trait at compile time. Prediction follows the base estimator's prediction rule.
+Self-training checks probability rows and columns and uses the supplied values
+directly. Training probabilities must be finite and in `[0,1]`.
 
 `GaussianNBAdapter[dtype]` selects the feature and GaussianNB state dtype. It
 supports prediction, probabilities, log probabilities, and scoring.
@@ -506,7 +509,8 @@ pattern with the tree's target type. For its default Float64 labels or for
 Use `NumericClassifierAdapter` for an Int64 tree with the integer sentinel.
 The tree's default feature dtype is Float32, so a preceding scaler should be
 `StandardScaler[DType.float32]()`. The adapter preserves the tree's Float64
-probability and log-probability matrices and delegates scoring.
+probability and log-probability matrices. Pass `sample_weight=weights` directly
+to `score` on the self-training wrapper or its pipeline.
 
 For a native supervised base with probability inference and no `predict`
 method, pass both a class reader and a probability reader to
@@ -605,8 +609,13 @@ Float32 feature pipelines ending in self-training with multiclass decision
 trees against pinned sklearn. It covers Int64, Float32, and Float64 tree
 labels. The floating-point cases decode the oracle's smallest class as
 `-1` to verify that tagged targets preserve it as a class. The fixtures check
-exact classes, probabilities from leaf counts, predictions, score and
+exact classes, probabilities from leaf counts, predictions, scores and
 self-training state, including cloning and refitting with different classes.
+The pipelines accept explicit Float32 `sample_weight` arrays. The generic
+adapter widens them to the tree scorer's Float64 type and preserves the logical
+order of strided views. The weighted oracle calls sklearn's fitted tree scorer
+directly because passing weights through sklearn self-training requires metadata
+routing.
 Finite log probabilities allow 1e-12 absolute error for logarithm rounding.
 Log probabilities for zero counts match exactly as negative infinity.
 

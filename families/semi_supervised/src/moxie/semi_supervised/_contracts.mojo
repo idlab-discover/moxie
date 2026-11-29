@@ -142,13 +142,15 @@ trait ScoringEstimatorAdapter(ProbabilisticEstimatorAdapter):
         ...
 
 
-trait ScoreWeightEstimatorAdapter(ScoringEstimatorAdapter):
-    """Delegate score weights and expose the base classifier's score request."""
-
-    def score_weight_request(self) -> SampleWeightRequest:
-        ...
-
+trait DirectScoreWeightEstimatorAdapter(ScoringEstimatorAdapter):
+    """Delegate an explicit sample_weight argument to the base classifier."""
     def score_with_weights(
         self, X: Self.Input, y: List[Self.Label], sample_weight: Optional[Self.Input],
     ) raises -> Float64:
+        ...
+
+
+trait ScoreWeightEstimatorAdapter(DirectScoreWeightEstimatorAdapter):
+    """Also expose the base classifier's score request for metadata routing."""
+    def score_weight_request(self) -> SampleWeightRequest:
         ...

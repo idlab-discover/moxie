@@ -63,10 +63,12 @@ with floating-point scalar aliases can declare `False` explicitly so Mojo
 1.0 resolves the target type in generic callers such as pipelines.
 
 `ScoringEstimatorAdapter` optionally adds delegated `score(X, y)`.
-`ScoreWeightEstimatorAdapter` extends it with `score_with_weights(X, y, weights)`
-and an owned `score_weight_request()` from the base classifier's configuration.
-Self-training exposes this score request to a parent pipeline and delegates
-resolved weights to the fitted adapter. The fit request stays unset.
+`DirectScoreWeightEstimatorAdapter` extends it with
+`score_with_weights(X, y, weights)` for explicit `sample_weight` arguments.
+`ScoreWeightEstimatorAdapter` also supplies an owned `score_weight_request()`
+from the base classifier's configuration. Self-training exposes this request
+to a parent pipeline and delegates resolved weights to the fitted adapter.
+The fit request stays unset.
 `PredictingEstimatorAdapter`, `LogProbabilityEstimatorAdapter`, and
 `DecisionEstimatorAdapter` optionally add their namesake methods. An adapter
 need not expose unsupported methods. Self-training checks its own fitted state,

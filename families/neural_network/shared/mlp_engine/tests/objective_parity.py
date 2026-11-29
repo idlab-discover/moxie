@@ -131,10 +131,32 @@ def main():
             np.signbit(observed[zero_mask]), np.signbit(expected[zero_mask]),
         )
         offset = end
+    for dtype in (np.float32, np.float64):
+        target = dtype(1e25)
+        targets = np.array([target, target, 0, 0, 1, 1, 0], dtype=dtype)
+        estimates = np.array([
+            np.nextafter(target, dtype(np.inf)), np.nextafter(target, dtype(-np.inf)),
+            0, 1, 0, np.inf, np.inf,
+        ], dtype=dtype)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            expected_loss = [
+                reference["poisson_loss"](y.reshape(1, 1), p.reshape(1, 1))
+                for y, p in zip(targets, estimates, strict=True)
+            ]
+        end = offset + 2 * len(targets)
+        observed = actual[offset:end].reshape(-1, 2)
+        np.testing.assert_array_equal(
+            observed[:, 0], expected_loss, err_msg=f"Poisson loss in {dtype}",
+        )
+        np.testing.assert_array_equal(
+            observed[:, 1], estimates - targets, err_msg=f"Poisson delta in {dtype}",
+        )
+        offset = end
     assert offset == len(actual)
     print("PASS 40 dense forward/gradient fixtures, weighted and unweighted, against pinned sklearn")
     print("PASS Float32 and Float64 logistic saturation against pinned sklearn")
     print("PASS Float32 and Float64 hidden logistic and ReLU edges against pinned sklearn")
+    print("PASS Float32 and Float64 Poisson loss and residual edges against pinned sklearn")
 
 
 if __name__ == "__main__":

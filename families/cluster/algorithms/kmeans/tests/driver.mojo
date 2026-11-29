@@ -1,6 +1,6 @@
 import numojo as nm
 from std.sys import argv
-from moxie.cluster import KMeans, kmeans_plusplus, k_means
+from moxie.cluster import KMeans, KMeansSchema, kmeans_plusplus, k_means
 from moxie.cluster._kmeans import KMeansInit, KMeansNInit
 from moxie._random import RandomState
 
@@ -45,6 +45,7 @@ def run[dtype: DType]() raises:
         if runs: n_init = KMeansNInit(runs)
         var model = KMeans[dtype](k, init=init^, n_init=n_init^, max_iter=maximum, tol=tolerance, algorithm=mode)
         _ = model.fit(x, random_state=rng, sample_weight=w.view())
+        model = KMeansSchema[dtype].decode(KMeansSchema[dtype].encode(model))
         print("META", model.n_iter_, model.inertia_, model.score(x, sample_weight=w.view()))
         var predicted = model.predict(x)
         var transformed = model.transform(x)

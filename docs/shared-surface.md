@@ -73,8 +73,11 @@ include Euclidean, Manhattan, cosine, haversine and missing-aware Euclidean,
 plus matching-row Euclidean, Manhattan and cosine distances.
 [Dense pairwise kernels](metrics/pairwise.md#kernel-matrices) include the eight
 named kernels, string dispatch, precomputed matrices, and native callbacks.
-Remaining work includes additional pairwise distances and silhouette options,
-`consensus_score`, and display objects.
+[Bicluster consensus](metrics/clustering.md#bicluster-consensus) uses Jaccard
+similarity or a typed callback. The [confusion matrix display](metrics/classification.md#confusion-matrix-display)
+renders native SVG from predictions or a fitted classifier. Remaining work
+includes additional pairwise distances, silhouette options, and the other
+metric displays.
 
 ## `sklearn.datasets`
 

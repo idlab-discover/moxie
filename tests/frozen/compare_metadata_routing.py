@@ -219,6 +219,25 @@ def main():
             key = f"first_mutable_view_{np.dtype(dtype).name}_scores"
             projection_copy_observations[key] = result.ravel()
 
+        union = reference_pipeline.FeatureUnion(
+            [("scores", Frozen(projection)), ("scale", Frozen(scaler)), ("raw", "passthrough")],
+            transformer_weights={"scores": 0.5},
+        )
+        view = np.array([[99, 2], [99, 6]], dtype=np.float64)[::-1, 1:]
+        routed = process_routing(
+            union, "transform", projection_copy=False, scale_copy=True,
+        )
+        assert routed.scores.transform == {"copy": False}
+        assert routed.scale.transform == {"copy": True}
+        reference = union.transform(view, projection_copy=True, scale_copy=True)
+        # The sequential sklearn union shares X across branches.
+        shared_view = view.copy()
+        shared_result = union.transform(shared_view, projection_copy=False, scale_copy=True)
+        np.testing.assert_array_equal(shared_view.ravel(), [2.0, -2.0])
+        np.testing.assert_array_equal(shared_result[:, -1], shared_view.ravel())
+        np.testing.assert_array_equal(reference[:, -1], view.ravel())
+        projection_copy_observations["feature_union_float64_scores"] = reference.ravel()
+
         classifier = reference_pipeline.make_pipeline(
             FitOnlyScaler(with_std=False),
             reference_pipeline.make_pipeline(clone(nested_projection), LDA()),

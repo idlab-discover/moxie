@@ -2,13 +2,18 @@
 """Dense FeatureUnion with typed, recursively composed branch ownership."""
 from numojo import NDArray, Shape, zeros
 from numojo.routines.manipulation import _concatenate_list
+from std.collections import Set
 from std.iter import downcast
 from std.time import perf_counter_ns
 from moxie.base import (
     TransformerMixin, FitTransformer, SupervisedEstimator, UnsupervisedEstimator, clone,
 )
 from moxie._feature_metadata import FeatureNamesOut as UnionFeatureNames, InputFeatureCount
-from moxie._pipeline import CompositionStep, PairParams, StepMode, validate_names, check_union_rows
+from moxie._pipeline import (
+    CompositionStep, PairParams, StepMode, validate_names, check_union_rows,
+    _ProjectionCopyRoutingPipeline, _project_step_with_copy,
+    _resolve_projection_step, _validate_copy_metadata,
+)
 
 comptime UnionWeights = Optional[Dict[String, Float64]]
 
@@ -32,6 +37,16 @@ trait UnionBranches(CompositionStep):
     ) raises: ...
     def transform_branches(self, X: NDArray[Self.dtype], weights: UnionWeights,
                            mut outputs: List[NDArray[Self.dtype]]) raises: ...
+    def _resolve_branch_copy(
+        self, metadata: Dict[String, Bool], mut accepted: Set[String],
+        mut requests: List[Optional[Bool]],
+    ) raises -> Bool:
+        return False
+    def _transform_branches_with_copy(
+        self, X: NDArray[Self.dtype], weights: UnionWeights,
+        mut outputs: List[NDArray[Self.dtype]], requests: List[Optional[Bool]], mut index: Int,
+    ) raises:
+        self.transform_branches(X, weights, outputs)
     def feature_names(self, input_features: Optional[List[String]], prefix: Bool) raises -> List[String]: ...
 
 
@@ -162,6 +177,19 @@ struct UnionStep[dtype_: DType, E: TransformerMixin & Deinitable](
     def transform_branches(self, X: NDArray[Self.dtype], weights: UnionWeights,
                            mut outputs: List[NDArray[Self.dtype]]) raises:
         var output = rebind_var[NDArray[Self.dtype]](self.estimator.transform(rebind[Self.E.Input](X)))
+        _collect(self.name, output^, weights, outputs)
+    def _resolve_branch_copy(
+        self, metadata: Dict[String, Bool], mut accepted: Set[String],
+        mut requests: List[Optional[Bool]],
+    ) raises -> Bool:
+        return _resolve_projection_step(self.estimator, metadata, accepted, requests)
+    def _transform_branches_with_copy(
+        self, X: NDArray[Self.dtype], weights: UnionWeights,
+        mut outputs: List[NDArray[Self.dtype]], requests: List[Optional[Bool]], mut index: Int,
+    ) raises:
+        var output = rebind_var[NDArray[Self.dtype]](
+            _project_step_with_copy(self.estimator, rebind[Self.E.Input](X), requests, index),
+        )
         _collect(self.name, output^, weights, outputs)
     def feature_names(self, input_features: Optional[List[String]], prefix: Bool) raises -> List[String]:
         comptime if conforms_to(Self.E, UnionFeatureNames):
@@ -321,6 +349,22 @@ struct UnionPair[A: UnionBranches, B: UnionBranches](
                            mut outputs: List[NDArray[Self.dtype]]) raises:
         self.first.transform_branches(X, weights, outputs)
         self.second.transform_branches(rebind[NDArray[Self.B.dtype]](X), weights, rebind[List[NDArray[Self.B.dtype]]](outputs))
+    def _resolve_branch_copy(
+        self, metadata: Dict[String, Bool], mut accepted: Set[String],
+        mut requests: List[Optional[Bool]],
+    ) raises -> Bool:
+        var first_unset = self.first._resolve_branch_copy(metadata, accepted, requests)
+        var second_unset = self.second._resolve_branch_copy(metadata, accepted, requests)
+        return first_unset or second_unset
+    def _transform_branches_with_copy(
+        self, X: NDArray[Self.dtype], weights: UnionWeights,
+        mut outputs: List[NDArray[Self.dtype]], requests: List[Optional[Bool]], mut index: Int,
+    ) raises:
+        self.first._transform_branches_with_copy(X, weights, outputs, requests, index)
+        self.second._transform_branches_with_copy(
+            rebind[NDArray[Self.B.dtype]](X), weights,
+            rebind[List[NDArray[Self.B.dtype]]](outputs), requests, index,
+        )
     def feature_names(self, input_features: Optional[List[String]], prefix: Bool) raises -> List[String]:
         var result = self.first.feature_names(input_features, prefix)
         _append_names(result, self.second.feature_names(input_features, prefix))
@@ -356,6 +400,7 @@ struct FeatureUnion[
 ](
     TransformerMixin, FitTransformer, UnsupervisedEstimator,
     UnionFeatureNames, UnionInputFeatures, InputFeatureCount,
+    _ProjectionCopyRoutingPipeline,
     Copyable where conforms_to(B, Copyable),
 ):
     comptime Input = NDArray[Self.B.dtype]
@@ -439,6 +484,35 @@ struct FeatureUnion[
         var outputs = List[Self.Input]()
         self.transformer_list.transform_branches(X, self.transformer_weights, outputs)
         return self._hstack(outputs, X.shape[0])
+    def transform(self, X: Self.Input, *, metadata: Dict[String, Bool]) raises -> Self.Transformed:
+        """Route transform copy requests to the active branches."""
+        if len(metadata) == 0:
+            return self.transform(X)
+        var accepted = Set[String]()
+        var requests = List[Optional[Bool]]()
+        var unset = self._resolve_projection_copy(metadata, accepted, requests)
+        _validate_copy_metadata("transform", len(metadata), len(accepted), unset, owner="FeatureUnion")
+        var index = 0
+        return self._project_with_copy(X, requests, index)
+    def _resolve_projection_copy[mutable_input: Bool = False](
+        self, metadata: Dict[String, Bool], mut accepted: Set[String],
+        mut requests: List[Optional[Bool]],
+    ) raises -> Bool:
+        return self.transformer_list._resolve_branch_copy(metadata, accepted, requests)
+    def _project_with_copy(
+        self, X: Self.Input, requests: List[Optional[Bool]], mut index: Int,
+    ) raises -> Self.Transformed:
+        self._validate(X)
+        var outputs = List[Self.Input]()
+        self.transformer_list._transform_branches_with_copy(
+            X, self.transformer_weights, outputs, requests, index,
+        )
+        return self._hstack(outputs, X.shape[0])
+    def _project_mutable_with_copy(
+        self, mut X: Self.Input, requests: List[Optional[Bool]], mut index: Int,
+    ) raises -> Self.Transformed:
+        # Each branch must see the original values even when the parent owns X.
+        return self._project_with_copy(X, requests, index)
     def get_feature_names_out(self, input_features: Optional[List[String]] = None) raises -> List[String]:
         var result = self.transformer_list.feature_names(input_features, self.verbose_feature_names_out)
         if not self.verbose_feature_names_out:

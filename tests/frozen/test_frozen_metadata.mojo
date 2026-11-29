@@ -23,7 +23,10 @@ from moxie.metadata_routing import (
     TransformCopyRequestProvider,
 )
 from moxie.naive_bayes import GaussianNB
-from moxie.pipeline import Passthrough, Pipeline, TransformerPipeline, make_pipeline
+from moxie.pipeline import (
+    FeatureUnion, Passthrough, Pipeline, TransformerPipeline, UnionPair,
+    UnionSentinel, make_pipeline, union_step,
+)
 from moxie.preprocessing import StandardScaler
 from numojo import NDArray, NDArrayStrides, Shape, array
 
@@ -335,6 +338,33 @@ def check_first_mutable_transform_view[dtype: DType](observation: String) raises
     print(observation, scores[0], scores[1])
 
 
+def check_feature_union_copy() raises:
+    comptime dtype = DType.float64  # PLS always returns Float64 scores.
+    var X = array[dtype]([1, 3, 5, 7], [4, 1])
+    var y = array[dtype]([5, 11, 17, 23], [4])
+    var pls = PLSRegression[dtype](1, scale=False)
+    _ = pls.set_transform_request(copy="projection_copy").fit(X, y)
+    var scaler = StandardScaler[dtype](with_std=False)
+    _ = scaler.set_transform_request(copy="scale_copy").fit(X)
+    var weights: Dict[String, Float64] = {"scores": 0.5}
+    var union = FeatureUnion(UnionPair(
+        union_step[dtype]("scores", FrozenEstimator(pls^)),
+        UnionPair(
+            union_step[dtype]("scale", FrozenEstimator(scaler^)),
+            UnionSentinel[dtype]("raw"),
+        ),
+    ), transformer_weights=weights^)
+    var backing = array[dtype]([99, 2, 99, 6], [2, 2])
+    var query = backing.view_with_layout(Shape(2, 1), NDArrayStrides(-2, 1), 3)
+    var metadata = {"projection_copy": False, "scale_copy": True}
+    var result = union.transform(query, metadata=metadata).tolist()
+    assert_equal(result, union.transform(query).tolist())
+    var pipe = make_pipeline(Passthrough[NDArray[dtype]](), union^)
+    assert_equal(pipe.transform(query, metadata=metadata).tolist(), result)
+    assert_equal(backing.tolist(), [99, 2, 99, 6])
+    print("feature_union_float64_scores", result[0], result[1], result[2], result[3], result[4], result[5])
+
+
 def check_inverse_transform_request() raises:
     comptime assert not conforms_to(
         FrozenEstimator[IsotonicRegression[]], InverseTransformCopyRequestProvider
@@ -596,6 +626,7 @@ def main() raises:
     check_mutable_transform_request()
     check_first_mutable_transform_view[DType.float32]("first_mutable_view_float32_scores")
     check_first_mutable_transform_view[DType.float64]("first_mutable_view_float64_scores")
+    check_feature_union_copy()
     check_inverse_transform_request()
     check_predict_request()
     check_pipeline_predict_request()

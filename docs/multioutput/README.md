@@ -51,6 +51,11 @@ Build `test_chain_cv_warnings` and run
 `python tests/multioutput/parity.py --chain-cv-warnings` to compare warning
 categories, messages and order exactly for built-in stratified and
 unstratified chain CV.
+Build `test_shuffled_chain_cv` and run
+`python tests/multioutput/parity.py --shuffled-chain-cv` to compare shuffled
+KFold and StratifiedKFold with no splitter seed. The fixture compares chain
+orders, augmented training matrices, predictions, and subsequent default
+stream draws exactly across repeated fits.
 Mixed-dtype parity covers Float32 input with Float64 augmentation
 using Ridge and RidgeClassifier, with the same 1e-12 tolerance as the other
 Float64 Ridge cases. Fit metadata parity covers standard-name regression

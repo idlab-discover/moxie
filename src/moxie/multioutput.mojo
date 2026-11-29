@@ -672,7 +672,13 @@ struct _SplitterResponses[
         var smallest = Int(nm.min(counts))
         var n_splits = splitter.n_splits
         var rows = codes.size
-        var splits = _materialize_chain_folds(splitter.split(rows, codes^))
+        var cursor: StratifiedKFold.Splits
+        if splitter.shuffle and not splitter.random_state:
+            with check_random_state() as rng:
+                cursor = splitter.split(rows, codes, rng[])
+        else:
+            cursor = splitter.split(rows, codes^)
+        var splits = _materialize_chain_folds(cursor^)
         if smallest < n_splits:
             warnings.append(FitWarning("UserWarning", String(
                 "The least populated class in y has only ", smallest,
@@ -684,7 +690,13 @@ struct _SplitterResponses[
         self, cv: ChainCV, y: Self.Target, mut warnings: List[FitWarning],
     ) raises -> List[IndexSplit]:
         if cv.isa[KFold]():
-            return _materialize_chain_folds(cv[KFold].split(y.size))
+            ref splitter = cv[KFold]
+            if splitter.shuffle and not splitter.random_state:
+                var cursor: KFold.Splits
+                with check_random_state() as rng:
+                    cursor = splitter.split(y.size, rng[])
+                return _materialize_chain_folds(cursor^)
+            return _materialize_chain_folds(splitter.split(y.size))
         if cv.isa[StratifiedKFold]():
             return self._stratified_splits(cv[StratifiedKFold], self._split_labels(y), warnings)
         comptime if conforms_to(Self.E, ClassifierMixin):

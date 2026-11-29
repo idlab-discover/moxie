@@ -284,7 +284,7 @@ struct _FittedRegressor(Copyable, Movable):
 
 
 struct HistGradientBoostingRegressor[feature_dtype: DType = DType.float64](
-    EnsembleRegressor, WeightedSupervisedEstimator, StagedPredictor,
+    EnsembleRegressor, WeightedSupervisedEstimator, StagedPredictor, Copyable,
 ):
     """Histogram gradient boosting for dense numerical features."""
 

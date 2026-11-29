@@ -52,3 +52,7 @@ ensemble predictions, weighted R², and names on the diabetes dataset with
 scikit-learn `4358542a1bd39af2e7e1cbace8b9fed067473c5b`. Float64 tolerance is
 `rtol=1e-12, atol=1e-10` to allow rounding differences in linear solves and
 weighted reductions.
+
+The [voting regression gallery](../../../notebooks/ensemble/plot_voting_regressor.ipynb)
+compares the diabetes predictions from gradient boosting, a random forest,
+and linear regression, then checks uniform and weighted votes.

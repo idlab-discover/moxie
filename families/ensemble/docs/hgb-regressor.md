@@ -64,7 +64,9 @@ A fresh fit with early stopping disabled records empty histories.
 `get_params()` returns a typed copy. Edit the record and pass it to
 `set_params()` before refitting. Parameter updates leave fitted predictions
 available until a successful fit replaces them. `moxie.base.clone` makes an
-unfitted estimator. The current model survives a failed fit.
+unfitted estimator. `copy()` takes an independent fitted snapshot, and the
+estimator can be a member of a native `StackingRegressor`. The current model
+survives a failed fit.
 `n_iter_`, `n_trees_per_iteration_` and `n_features_in_` start at zero and
 describe the fitted state after fit. Verbose fit emits native progress lines.
 

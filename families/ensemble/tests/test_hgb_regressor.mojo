@@ -38,6 +38,8 @@ def test_fit_clone_and_parameter_changes() raises:
     var copied = clone(model)
     assert_equal(copied.get_params().max_iter, 4)
     assert_false(copied.__sklearn_is_fitted__())
+    var snapshot = model.copy()
+    assert_true(snapshot.__sklearn_is_fitted__())
     var params = model.get_params()
     params.max_iter = 1
     var before = model.predict(X)
@@ -48,6 +50,9 @@ def test_fit_clone_and_parameter_changes() raises:
     _ = model.fit(X, constant)
     assert_equal(model.n_iter_, 1)
     assert_equal(model.predict(X).unsafe_get(0), 12.0)
+    assert_equal(snapshot.get_params().max_iter, 4)
+    assert_equal(snapshot.n_iter_, 4)
+    assert_equal(snapshot.predict(X).unsafe_get(0), before.unsafe_get(0))
 
 
 def test_strided_float32_and_weighted_fit() raises:

@@ -106,7 +106,7 @@ def native(*args):
 def native_fit(X, init, *, operation="fit", components=2, metric="euclidean", max_iter=300,
                exaggeration=1, lr=2, min_grad=0, patience=300, seed=0, perplexity=4,
                method="exact", angle=0.5, feature_weights=None, n_jobs=None, centered=None,
-               squared=None):
+               squared=None, missing_values=None):
     path = matrix("X", X)
     dtype = init.dtype if isinstance(init, np.ndarray) else np.dtype("float32")
     init = matrix("init", init) if isinstance(init, np.ndarray) else init
@@ -119,6 +119,8 @@ def native_fit(X, init, *, operation="fit", components=2, metric="euclidean", ma
         options.append("centered" if centered else "uncentered")
     if squared is not None:
         options.append("squared" if squared else "unsquared")
+        if missing_values is not None:
+            options.append(missing_values)
     lines = native(operation, X.dtype, dtype, path, init, components, metric, max_iter,
                    exaggeration, lr, min_grad, patience, seed, perplexity, method, angle, *options).splitlines()
     if operation == "init":
@@ -280,7 +282,7 @@ def squared_l2_checks(reference):
                 distances = reference.pairwise_distances(data, metric="l2", n_jobs=jobs, squared=squared)
                 expected = (distances ** 2).astype(np.float32)
                 got = np.fromstring(native(
-                    "l2_distances", data.dtype, matrix("X", data), "l2", jobs,
+                    "squared_distances", data.dtype, matrix("X", data), "l2", jobs,
                     "squared" if squared else "unsquared",
                 ), sep="\n").reshape(expected.shape)
                 np.testing.assert_array_equal(got.astype(np.float32), expected)
@@ -292,6 +294,46 @@ def squared_l2_checks(reference):
                 coordinates = model.fit_transform(data)
                 iteration, kl, rate, features, got = native_fit(
                     data, init, metric="l2", max_iter=275, n_jobs=jobs, squared=squared,
+                )
+                assert (iteration, rate, features) == (model.n_iter_, model.learning_rate_, model.n_features_in_)
+                np.testing.assert_allclose(kl, model.kl_divergence_, atol=1e-6, rtol=0)
+                np.testing.assert_allclose(got, coordinates, atol=2e-5, rtol=0)
+
+
+def squared_nan_euclidean_checks(reference):
+    rng = np.random.RandomState(174)
+    X = rng.randint(-12, 13, size=(17, 4)) / 8
+    init = rng.normal(scale=0.1, size=(len(X), 2)).astype(np.float32)
+    for dtype in (np.float32, np.float64):
+        for marker in (None, -8.125):
+            data = X.astype(dtype)
+            params = {"squared": True}
+            marker_args = []
+            if marker is not None:
+                # Missing coordinates vary by row so pairs have two to four common features.
+                rows = np.arange(len(X) - 1)
+                data[rows, rows % X.shape[1]] = marker
+                params["missing_values"] = marker
+                marker_args.append(marker)
+            for jobs in (1, 2):
+                distances = reference.pairwise_distances(
+                    data, metric="nan_euclidean", n_jobs=jobs, **params,
+                )
+                expected = (distances ** 2).astype(np.float32)
+                got = np.fromstring(native(
+                    "squared_distances", data.dtype, matrix("X", data), "nan_euclidean",
+                    jobs, "squared", *marker_args,
+                ), dtype=np.float32, sep="\n").reshape(expected.shape)
+                np.testing.assert_array_equal(got, expected)
+                model = reference.TSNE(
+                    method="exact", metric="nan_euclidean", metric_params=params,
+                    n_jobs=jobs, init=init.copy(), perplexity=4, max_iter=275,
+                    early_exaggeration=1.0, learning_rate=2.0, min_grad_norm=0, random_state=0,
+                )
+                coordinates = model.fit_transform(data)
+                iteration, kl, rate, features, got = native_fit(
+                    data, init, metric="nan_euclidean", max_iter=275, n_jobs=jobs,
+                    squared=True, missing_values=marker,
                 )
                 assert (iteration, rate, features) == (model.n_iter_, model.learning_rate_, model.n_features_in_)
                 np.testing.assert_allclose(kl, model.kl_divergence_, atol=1e-6, rtol=0)
@@ -700,8 +742,10 @@ def main():
     with patch.object(reference, "pairwise_distances", pinned_pairwise.pairwise_distances):
         pairwise_worker_checks(reference)
         squared_l2_checks(reference)
+        squared_nan_euclidean_checks(reference)
     print("PASS: 10 exact n_jobs distance comparisons and 10 fits")
     print("PASS: 8 exact l2 squared-option distance matrices and 8 fits")
+    print("PASS: 8 exact nan_euclidean squared-option distance matrices and 8 fits")
     print(f"PASS: {fit_checks(reference)} explicit-initialization fits, including stopping edges")
     callable_count = metric_fit_checks(reference, "callable", weighted_distance, 5)
     print(f"PASS: {callable_count} exact and Barnes–Hut callable metric fits")

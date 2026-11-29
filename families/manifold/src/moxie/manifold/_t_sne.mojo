@@ -723,6 +723,36 @@ struct _ExactRatioDistance[input_dtype: DType](DenseMetric):
         return total if self._canberra else total / denominator
 
 
+@fieldwise_init
+struct _ExactSquaredNanEuclidean[input_dtype: DType](DenseMetric):
+    comptime dtype = Self.input_dtype
+    var missing_value: Float64
+
+    def validate_features(self, n_features: Int) raises:
+        if n_features <= 0:
+            raise Error("ValueError: empty feature space")
+
+    def distance(
+        self, x: NDArray[Self.dtype], i: Int, y: NDArray[Self.dtype], j: Int,
+    ) raises -> Float64:
+        var total: Float64 = 0
+        var common = 0
+        for feature in range(x.shape[1]):
+            var left = at(x, i, feature)
+            var right = at(y, j, feature)
+            if left != self.missing_value and right != self.missing_value:
+                var delta = left - right
+                total += delta * delta
+                common += 1
+        if common == 0:
+            return nan[DType.float64]()
+        # The pairwise function rescales the squared distances in the input dtype.
+        return Float64(
+            total.cast[Self.dtype]() / Scalar[Self.dtype](common)
+            * Scalar[Self.dtype](x.shape[1])
+        )
+
+
 def _metric[dtype: DType](
     name: String, options: Optional[TSNEMetricParams[dtype]], *, squared_euclidean: Bool = False,
 ) raises -> Metric[dtype]:
@@ -790,12 +820,17 @@ def _distance_jobs(n_jobs: Optional[Int]) raises -> Int:
     return jobs
 
 
+comptime _SQUARED_OPTION_ERROR = (
+    "ValueError: squared requires method='exact' and metric='l2', 'euclidean', or 'nan_euclidean'"
+)
+
+
 def _squared_distances[dtype: DType](
     X: NDArray[dtype], name: String, options: Optional[TSNEMetricParams[dtype]],
     *, n_jobs: Optional[Int] = None,
 ) raises -> NDArray[DType.float32]:
-    if options and Bool(options.value().squared) and name not in ["l2", "euclidean"]:
-        raise Error("ValueError: squared requires metric='l2' or 'euclidean' with method='exact'")
+    if options and Bool(options.value().squared) and name not in ["l2", "euclidean", "nan_euclidean"]:
+        raise Error(_SQUARED_OPTION_ERROR)
     var jobs = 1 if name in ["euclidean", "precomputed"] else _distance_jobs(n_jobs)
     var callback = _metric_callback(name, options)
     if callback:
@@ -860,6 +895,10 @@ def _squared_distances[dtype: DType](
             return _symmetric_squared_distances(squared_euclidean, X, name, jobs)
     var kernel = _metric(metric_name, options, squared_euclidean=True)
     kernel.validate_features(X.shape[1])
+    if name == "nan_euclidean" and options and options.value().squared.or_else(False):
+        # TSNE has already checked finite inputs, so a NaN sentinel matches no feature.
+        var squared_kernel = _ExactSquaredNanEuclidean[dtype](Float64(kernel.missing_values.cast[dtype]()))
+        return _symmetric_squared_distances(squared_kernel, X, name, jobs)
     kernel = kernel.self_query_metric(X)
     return _symmetric_squared_distances(kernel, X, name, jobs)
 
@@ -972,7 +1011,7 @@ def _neighbor_probabilities[dtype: DType](
     perplexity: Float64, verbose: Int = 0, *, n_jobs: Optional[Int] = None,
 ) raises -> List[_Pair]:
     if options and Bool(options.value().squared):
-        raise Error("ValueError: squared requires metric='l2' or 'euclidean' with method='exact'")
+        raise Error(_SQUARED_OPTION_ERROR)
     var jobs = _distance_jobs(n_jobs)
     var workers = 1 if name == "precomputed" else jobs
     var callback = _metric_callback(name, options)

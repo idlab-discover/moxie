@@ -592,6 +592,36 @@ def squared_l2_contract[dtype: DType]() raises:
     assert_equal(model.kl_divergence_, fitted_kl)
 
 
+def squared_nan_euclidean_contract[dtype: DType]() raises:
+    var X = zeros[dtype](Shape(6, 2))
+    for row in range(6):
+        X.unsafe_set(row * 2, Scalar[dtype](3 * row))
+        X.unsafe_set(row * 2 + 1, Scalar[dtype](-99 if row == 0 else row))
+    var options = Optional(TSNEMetricParams[dtype](missing_values=-99.0, squared=True))
+    var distances = _squared_distances(X, "nan_euclidean", options, n_jobs=2)
+    assert_equal(distances.unsafe_get(1), Float32(324))
+    assert_equal(distances.unsafe_get(6), Float32(324))
+    assert_equal(distances.unsafe_get(0), Float32(0))
+
+    var model = TSNE[dtype](
+        method="exact", metric="nan_euclidean", metric_params=options,
+        init="random", perplexity=2, random_state=17, max_iter=260,
+    )
+    _ = model.fit(X)
+    assert_equal(X.unsafe_get(1), Scalar[dtype](-99))
+    var fitted_kl = model.kl_divergence_
+    var fresh = clone(model)
+    assert_false(fresh.__sklearn_is_fitted__())
+    _ = fresh.fit(X)
+    assert_equal(fresh.kl_divergence_, fitted_kl)
+    X.unsafe_set(2, -99)
+    with assert_raises(contains="finite nonnegative squared distances"):
+        _ = model.fit(X)
+    assert_equal(model.kl_divergence_, fitted_kl)
+    with assert_raises(contains="squared requires"):
+        _ = model.set_params(method="barnes_hut").fit(X)
+
+
 def weighted_boolean_contract[dtype: DType]() raises:
     var X = zeros[dtype](Shape(6, 5))
     for row in range(6):
@@ -671,6 +701,8 @@ def main() raises:
     uncentered_correlation_contract[DType.float64]()
     squared_l2_contract[DType.float32]()
     squared_l2_contract[DType.float64]()
+    squared_nan_euclidean_contract[DType.float32]()
+    squared_nan_euclidean_contract[DType.float64]()
     weighted_boolean_contract[DType.float32]()
     weighted_boolean_contract[DType.float64]()
     for method in ["exact", "barnes_hut"]:

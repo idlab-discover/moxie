@@ -8,6 +8,7 @@ from moxie.model_selection import (
     IndexArray,
     IndexSplit,
     KFold,
+    PredictionAdapter,
     SearchAdapter,
     SearchScorer,
     select_rows,
@@ -88,12 +89,13 @@ struct IsotonicScorer[dtype: DType = DType.float64, list_inputs: Bool = False](
 
 
 struct IsotonicCVAdapter[dtype: DType = DType.float64, list_inputs: Bool = False](
-    SearchAdapter
+    SearchAdapter, PredictionAdapter
 ):
-    """Slice isotonic data for cross-validation and typed parameter search."""
+    """Adapt isotonic data for cross-validation and typed parameter search."""
 
     comptime Scorer = IsotonicScorer[Self.dtype, Self.list_inputs]
     comptime Value = IsotonicSearchValue
+    comptime PredictionDType = Self.dtype
     comptime _Vector = Self.Scorer.Vector
     comptime _Dense = Self.Scorer.Dense
 
@@ -206,6 +208,16 @@ struct IsotonicCVAdapter[dtype: DType = DType.float64, list_inputs: Bool = False
                 )
             else:
                 _ = estimator.fit(features, target)
+
+    def predict(
+        self, estimator: Self.Scorer.Estimator, X: Self.Scorer.Input,
+    ) raises -> NDArray[Self.PredictionDType]:
+        """Return rank-one predictions for the shared held-out row collector."""
+        comptime if Self.list_inputs:
+            var predicted = estimator.predict(rebind[Self._Vector](X))
+            return array(predicted, [len(predicted)])
+        else:
+            return estimator.predict(rebind[Self._Dense](X))
 
     def configure(
         self, mut estimator: Self.Scorer.Estimator, params: Dict[String, Self.Value]

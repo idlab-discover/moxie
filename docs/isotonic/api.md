@@ -224,6 +224,12 @@ direct-call diagnostics in place of Python warning filters.
   one-dimensional Lists. With Lists, predict or transform through
   `search.best_estimator_()`. The search object's forwarding methods use
   the estimator's NDArray trait types.
+- `cross_val_predict[IsotonicCVAdapter[]](model, X, y, IsotonicCVAdapter())`
+  returns one held-out prediction per sample in the original row order.
+  It returns a rank-one NDArray of the estimator dtype for both dense
+  and List inputs. Supply training weights with `fit_metadata`.
+  Use the default five-fold split, a `KFold` object, or explicit
+  `List[IndexSplit]` folds whose test indices partition the input.
 - `moxie.calibration` uses `IsotonicRegression` internally for
   `method="isotonic"`.
 - `make_pipeline(StandardScaler(), IsotonicRegression())` accepts
@@ -386,11 +392,11 @@ both public helpers with Lists and NDArrays, default and labeled transform
 output, scaler pipeline predictions, labeled tables and weighted scoring,
 scoring dense column targets with and without weights directly and through a
 scaler pipeline, interpolator reconstruction, validation edges, warning
-diagnostics, named CV and grid-search weights, and input tags, against the
-pinned Python modules and Cython tie engine. The scikit-learn
-support wheel and SciPy come from the locked Pixi environment. Float64 uses
-`atol=rtol=2e-12` and Float32 uses `atol=rtol=2e-6` to allow for differences
-in rounding and reduction order.
+diagnostics, named CV and grid-search weights, out-of-fold predictions,
+and input tags against the pinned Python modules and Cython tie engine.
+The scikit-learn support wheel and SciPy come from the locked Pixi environment.
+Float64 uses `atol=rtol=2e-12` and Float32 uses `atol=rtol=2e-6` to allow for
+differences in rounding and reduction order.
 Threshold counts, X thresholds, domain, direction, and NaN locations must match. Fixture generation
 and subprocess orchestration are test tooling only.
 

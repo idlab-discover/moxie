@@ -1,7 +1,13 @@
 """Isotonic CV/search parity fixtures from the pinned sklearn isotonic module."""
 
 from moxie.isotonic import IsotonicCVAdapter, IsotonicRegression, IsotonicSearchValue
-from moxie.model_selection import GridSearchCV, cross_val_score, cross_validate
+from moxie.model_selection import (
+    GridSearchCV,
+    KFold,
+    cross_val_predict,
+    cross_val_score,
+    cross_validate,
+)
 from numojo import NDArray, NDArrayStrides, Shape, array, zeros
 from std.math import abs
 from std.testing import assert_equal, assert_false, assert_raises, assert_true
@@ -168,6 +174,29 @@ def test_validation() raises:
     assert_true(model.y_max == Optional[Float64](1.0))
 
 
+def test_prediction_validation() raises:
+    comptime Adapter = IsotonicCVAdapter[]
+    var adapter = Adapter()
+    var model = IsotonicRegression(out_of_bounds="clip")
+    var X = array([0.0, 1.0, 2.0, 3.0, 4.0], [5, 1])
+    var y = array([0.0, 2.0, 4.0, 6.0, 8.0], [5])
+    _ = model.fit(X, y)
+    var predicted = cross_val_predict[Adapter](model, X, y, adapter)
+    assert_equal(predicted.tolist(), [2.0, 2.0, 4.0, 6.0, 6.0])
+    assert_equal(model.predict(X).tolist(), y.tolist())
+
+    var folds = adapter.default_cv(X, y)
+    _ = folds.pop()
+    with assert_raises(contains="test indices to partition samples"):
+        _ = cross_val_predict[Adapter](model, X, y, adapter, folds, None)
+    with assert_raises(contains="supports method='predict' only"):
+        _ = cross_val_predict[Adapter](model, X, y, adapter, method="predict_proba")
+    with assert_raises(contains="one value per sample"):
+        _ = cross_val_predict[Adapter](
+            model, X, y, adapter, cv=KFold(), fit_metadata=array([1.0], [1]),
+        )
+
+
 def test_named_metadata() raises:
     comptime Adapter = IsotonicCVAdapter[DType.float64, list_inputs=True]
     var adapter = Adapter()
@@ -223,5 +252,6 @@ def main() raises:
     var sw: List[Float32] = [5, 1, 9, 3, 6, 13, 8, 2, 4, 19]
     test_search[DType.float32, True](xs, ys, fw^, sw^)
     test_validation()
+    test_prediction_validation()
     test_named_metadata()
     print("PASS: isotonic model selection against pinned sklearn")

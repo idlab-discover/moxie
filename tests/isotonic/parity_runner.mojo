@@ -22,7 +22,7 @@ from moxie.isotonic import (
     isotonic_regression,
     check_increasing,
 )
-from moxie.model_selection import GridSearchCV, cross_val_score
+from moxie.model_selection import GridSearchCV, KFold, cross_val_predict, cross_val_score
 
 
 def vector[dtype: DType](text: String) raises -> List[Scalar[dtype]]:
@@ -176,6 +176,45 @@ def check_named_scorer[
     compare(actual, prediction, context + " refit", tolerance)
 
 
+def check_cv_predictions[dtype: DType](
+    x: List[Scalar[dtype]],
+    y: List[Scalar[dtype]],
+    weights: Optional[List[Scalar[dtype]]],
+    mode: String,
+    expected: List[Scalar[dtype]],
+    context: String,
+) raises:
+    comptime DenseAdapter = IsotonicCVAdapter[dtype]
+    comptime ListAdapter = IsotonicCVAdapter[dtype, list_inputs=True]
+    var model = IsotonicRegression[dtype](out_of_bounds=mode.copy())
+    var adapter = ListAdapter()
+    var folds = adapter.default_cv(x, y)
+    folds.reverse()
+    var list_prediction = cross_val_predict[ListAdapter](
+        model, x, y, adapter, folds, weights,
+    )
+    assert_equal(list_prediction.ndim, 1, context)
+    compare(list_prediction.tolist(), expected, context)
+
+    var target = array(y, [len(y)])
+    var dense_weights: Optional[NDArray[dtype]] = None
+    if weights:
+        ref values = weights.value()
+        dense_weights = array(values, [len(values)])
+    var vector_prediction = cross_val_predict[DenseAdapter](
+        model, array(x, [len(x)]), target, DenseAdapter(),
+        fit_metadata=dense_weights,
+    )
+    var column_prediction = cross_val_predict[DenseAdapter](
+        model, array(x, [len(x), 1]), target, DenseAdapter(),
+        cv=KFold(), fit_metadata=dense_weights,
+    )
+    assert_equal(vector_prediction.ndim, 1, context)
+    assert_equal(column_prediction.ndim, 1, context)
+    compare(vector_prediction.tolist(), expected, context)
+    compare(column_prediction.tolist(), expected, context)
+
+
 def run_cases[dtype: DType]() raises:
     # The comparator must reject finite/NaN mismatches in either direction.
     with assert_raises():
@@ -197,6 +236,15 @@ def run_cases[dtype: DType]() raises:
         var context = kind + " case " + String(count)
         if kind == "routing":
             check_routing[dtype](String(fields[1]), String(fields[2]), String(fields[3]), String(fields[4]))
+        elif kind == "model_selection_predict":
+            check_cv_predictions(
+                vector[dtype](String(fields[1])),
+                vector[dtype](String(fields[2])),
+                optional_vector[dtype](String(fields[3])),
+                String(fields[4]),
+                vector[dtype](String(fields[5])),
+                context,
+            )
         elif kind == "model_selection_aliases":
             comptime Adapter = IsotonicCVAdapter[dtype]
             var x = vector[dtype](String(fields[1]))

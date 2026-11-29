@@ -322,6 +322,46 @@ def matrix_covariance_priors() raises:
             _ = Schema.decode(loads(dumps(archive)))
 
 
+def invalid_stick_breaking_concentrations() raises:
+    comptime Schema = BayesianGaussianMixtureSchema[]
+    var model = BayesianGaussianMixture(
+        n_components=2, covariance_type="diag", random_state=7,
+    )
+    _ = model.fit(data[DType.float64]())
+    var path = "builds/mixture-bayesian-rejected-save.moxie"
+    save_model[Schema](model, path)
+    var original = Schema.encode(model)
+
+    # Scaling both concentrations at a stick leaves the weights unchanged.
+    # Test each invalid posterior independently of the weight check.
+    var first_a = model.weight_concentration_[0].unsafe_get(0)
+    var first_b = model.weight_concentration_[1].unsafe_get(0)
+    var last_a = model.weight_concentration_[0].unsafe_get(1)
+    var last_b = model.weight_concentration_[1].unsafe_get(1)
+    model.weight_concentration_[0].unsafe_set(0, first_a / 16)
+    model.weight_concentration_[1].unsafe_set(0, first_b / 16)
+    with assert_raises(contains="first concentration is below one"):
+        save_model[Schema](model, path)
+    var wrong = original.copy()
+    replace_array(wrong, "weight_concentration_a", [2], [first_a / 16, last_a])
+    replace_array(wrong, "weight_concentration_b", [2], [first_b / 16, last_b])
+    with assert_raises(contains="first concentration is below one"):
+        _ = Schema.decode(loads(dumps(wrong)))
+
+    model.weight_concentration_[0].unsafe_set(0, first_a)
+    model.weight_concentration_[1].unsafe_set(0, first_b)
+    model.weight_concentration_[0].unsafe_set(1, last_a * 32)
+    model.weight_concentration_[1].unsafe_set(1, last_b * 32)
+    with assert_raises(contains="second concentrations increase"):
+        save_model[Schema](model, path)
+    wrong = original.copy()
+    replace_array(wrong, "weight_concentration_a", [2], [first_a, last_a * 32])
+    replace_array(wrong, "weight_concentration_b", [2], [first_b, last_b * 32])
+    with assert_raises(contains="second concentrations increase"):
+        _ = Schema.decode(loads(dumps(wrong)))
+    assert_equal(dumps(Schema.encode(load_model[Schema](path))), dumps(original))
+
+
 def main() raises:
     unfitted_configuration()
     fitted_round_trips[DType.float32]()
@@ -329,4 +369,5 @@ def main() raises:
     pending_layout_changes()
     invalid_archives()
     matrix_covariance_priors()
+    invalid_stick_breaking_concentrations()
     print("PASS: BayesianGaussianMixture archive round trips and invalid state")

@@ -412,6 +412,18 @@ def _check_bayesian_state[dtype: DType](model: BayesianGaussianMixture[dtype]) r
     for concentration in model.weight_concentration_:
         check_shape(concentration, Shape(components))
         _check_bayesian_values(concentration, "weight concentration", 0.0)
+    if concentration_count == 2:
+        # Stick-breaking updates use 1 + count and prior + the count in the
+        # remaining sticks. The stored posterior can predate the resolved
+        # priors after a zero-iteration warm start.
+        var previous_b = inf[DType.float64]()
+        for index in range(components):
+            if _logical_value(model.weight_concentration_[0], index) < 1:
+                raise Error("ModelSchemaError: Dirichlet-process first concentration is below one")
+            var current_b = Float64(_logical_value(model.weight_concentration_[1], index))
+            if current_b > previous_b:
+                raise Error("ModelSchemaError: Dirichlet-process second concentrations increase")
+            previous_b = current_b
 
     _check_covariance_prior(model.covariance_prior_, kind, features)
 

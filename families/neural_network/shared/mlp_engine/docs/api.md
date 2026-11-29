@@ -35,17 +35,20 @@ outputs while using the unscaled residual in backpropagation. The engine
 preserves both behaviors. Cross-entropy clips probabilities in the
 loss, propagates NaN, and uses the original activations for the residual.
 It forms the log terms, applies sample weights and averages per output in
-the working dtype before summing the output losses. A row-order reduction
-uses one accumulator per output.
+the working dtype before summing the output losses. Single-output binary
+loss uses NumPy's contiguous pairwise reduction and allocates one scratch
+value per sample for batches of at least eight samples. Multioutput
+cross-entropy uses one row-order accumulator per output.
 
 Forward and backward matrix products use NuMojo rank-two `@`, including its
 vectorized CPU path. Numax's runtime-shape `numax.linalg.matmul` consumes
 `TensorLike` and returns `Dynamic` storage. The engine uses NuMojo directly
 to avoid converting these borrowed arrays to a second storage type at each layer.
-NuMojo can materialize transposes and strided operands. Bias reduction uses
-`moxie._dense.sum_axis2d`. Regression loss and regularization sums
-accumulate in Float64, while activations, residuals and gradient tensors
-retain the input dtype. Float64 logistic activation uses the same reciprocal as SciPy's
+NuMojo can materialize transposes and strided operands. Single-output Float64
+bias gradients use the same contiguous reduction as the binary loss. Other
+bias reductions use `moxie._dense.sum_axis2d`. Regression loss and
+regularization sums accumulate in Float64, while activations, residuals and
+gradient tensors retain the input dtype. Float64 logistic activation uses the same reciprocal as SciPy's
 `expit` with `numax.core.libm.exp`. Float32 retains the sign-split reciprocal
 and rounds to zero at the reference's overflow cutoff. Other exponential and
 logarithm evaluations use LLVM intrinsics for Float64 accuracy on the locked

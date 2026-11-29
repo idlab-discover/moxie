@@ -51,8 +51,9 @@ zero targets, and zero or infinite predictions.
 Cross-entropy probes compare the loss and residual exactly against the
 pinned reference in both dtypes for clipped binary probabilities, NaN,
 fractional binary targets, and weighted categorical and multilabel losses.
-The larger batch fixtures allow for differences in floating-point reduction
-order.
+Single-output binary loss also has exact weighted and unweighted probes
+around NumPy's pairwise reduction boundaries. Broader batch fixtures allow
+for differences in floating-point reduction order elsewhere in the objective.
 
 Single-output Float64 bias gradients sum residuals using NumPy's
 pairwise order along the sample axis. Exact probes against the pinned sklearn

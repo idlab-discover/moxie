@@ -3,7 +3,7 @@
 Adapted from scikit-learn (BSD-3-Clause; see LICENSES).
 """
 from numax.core.libm import exp as precise_exp
-from numojo import NDArray, Shape, transpose, zeros
+from numojo import NDArray, Shape, empty, transpose, zeros
 from std.math import clamp, isfinite, isnan, sqrt, tanh
 from std.sys import llvm_intrinsic
 from moxie._dense import sum_axis2d
@@ -240,10 +240,16 @@ def _loss_and_delta[dtype: DType, weight_origin: ImmOrigin](
     var width = prediction.shape[1]
     var total: Float64 = 0
     var cross_entropy = loss == "log_loss" or loss == "binary_log_loss"
-    var column_sums = List[Scalar[dtype]](length=width if cross_entropy else 0, fill=0)
+    # For a single output NumPy reduces along the contiguous sample axis.
+    var rows = prediction.shape[0]
+    var pairwise = loss == "binary_log_loss" and width == 1 and rows >= 8
+    var log_terms: Optional[NDArray[dtype]] = empty[dtype](Shape(rows)) if pairwise else None
+    var column_sums = List[Scalar[dtype]](
+        length=width if cross_entropy and not pairwise else 0, fill=0,
+    )
     # sklearn clips probabilities at machine epsilon in the reported loss.
     comptime epsilon = 1.1920928955078125e-7 if dtype == DType.float32 else 2.220446049250313e-16
-    for row in range(prediction.shape[0]):
+    for row in range(rows):
         var weight = SIMD[dtype, 1](1)
         if sample_weight:
             ref weights = sample_weight.value()[]
@@ -269,9 +275,16 @@ def _loss_and_delta[dtype: DType, weight_origin: ImmOrigin](
                 var log_term = _xlogy(target, p)
                 if loss == "binary_log_loss":
                     log_term += _xlogy(1 - target, 1 - p)
-                column_sums[j] += weight * log_term
+                if log_terms:
+                    log_terms.value().unsafe_set(row, weight * log_term)
+                else:
+                    column_sums[j] += weight * log_term
                 continue
             total += Float64(weight) * contribution
+    if log_terms:
+        var log_sum = Scalar[dtype](0) + _sum_contiguous(log_terms.value(), 0, rows)
+        var mean_sum = Scalar[dtype](0) + log_sum / normalizer.cast[dtype]()
+        return -Float64(mean_sum)
     if cross_entropy:
         var mean_sum: Scalar[dtype] = 0
         for column_sum in column_sums:
@@ -302,30 +315,30 @@ def _hidden_derivative[dtype: DType](
             delta.unsafe_set(i, 0)
 
 
-def _sum_contiguous_delta[dtype: DType](
-    delta: NDArray[dtype], start: Int, count: Int,
+def _sum_contiguous[dtype: DType](
+    values: NDArray[dtype], start: Int, count: Int,
 ) -> Scalar[dtype]:
     # NumPy 2.5.3 loops_utils.h.src, BSD-3-Clause (shared/random/LICENSES/NumPy.txt).
     # The eight lanes preserve the reference's addition order within each leaf.
     if count > 128:
         var midpoint = (count // 16) * 8
-        return _sum_contiguous_delta(delta, start, midpoint) + _sum_contiguous_delta(
-            delta, start + midpoint, count - midpoint,
+        return _sum_contiguous(values, start, midpoint) + _sum_contiguous(
+            values, start + midpoint, count - midpoint,
         )
     var total = Scalar[dtype](-0.0)
     var offset = 0
     if count >= 8:
-        var lanes = delta.unsafe_load[width=8](start)
+        var lanes = values.unsafe_load[width=8](start)
         var end = count - count % 8
         offset = 8
         while offset < end:
-            lanes += delta.unsafe_load[width=8](start + offset)
+            lanes += values.unsafe_load[width=8](start + offset)
             offset += 8
         total = ((lanes[0] + lanes[1]) + (lanes[2] + lanes[3])) + (
             (lanes[4] + lanes[5]) + (lanes[6] + lanes[7])
         )
     while offset < count:
-        total += delta.unsafe_get(start + offset)
+        total += values.unsafe_get(start + offset)
         offset += 1
     return total
 
@@ -409,7 +422,7 @@ def _loss_gradient[dtype: DType, weight_origin: ImmOrigin](
         # A single-output Float64 delta is contiguous along the sample axis,
         # where NumPy uses pairwise summation.
         if dtype == DType.float64 and delta.shape[1] == 1:
-            var total = Scalar[dtype](0) + _sum_contiguous_delta(delta, 0, delta.shape[0])
+            var total = Scalar[dtype](0) + _sum_contiguous(delta, 0, delta.shape[0])
             gradients.intercepts[layer].unsafe_set(0, total / normalizer.cast[dtype]())
         else:
             var bias_grad = sum_axis2d(delta, 0)

@@ -245,6 +245,34 @@ def dump_weighted_cross_entropy[dtype: DType, weight_origin: ImmOrigin](
         print(Float64(delta.unsafe_get(i)))
 
 
+def dump_binary_loss_reductions[dtype: DType]() raises:
+    comptime near_zero = 1.1920928955078125e-7 if dtype == DType.float32 else 2.220446049250313e-16
+    var sizes: List[Int] = [7, 8, 127, 128, 129, 173]
+    for rows in sizes:
+        var y = zeros[dtype](Shape(rows, 1))
+        var prediction = zeros[dtype](Shape(rows, 1))
+        var delta = zeros[dtype](Shape(rows, 1))
+        var weights = zeros[dtype](Shape(rows))
+        var weight_sum = 0
+        for row in range(rows):
+            prediction.unsafe_set(row, 0.5 if row % 8 == 0 else Scalar[dtype](near_zero))
+            var weight = 1 + row % 2
+            weights.unsafe_set(row, Scalar[dtype](weight))
+            weight_sum += weight
+        var no_weights: Optional[ImmPointer[NDArray[dtype], ImmStaticOrigin]] = None
+        print(_loss_and_delta(prediction, y, no_weights, Float64(rows), "binary_log_loss", delta))
+        dump_weighted_binary_loss(prediction, y, weights, Float64(weight_sum), delta)
+
+
+def dump_weighted_binary_loss[dtype: DType, weight_origin: ImmOrigin](
+    prediction: NDArray[dtype], y: NDArray[dtype],
+    ref[weight_origin] weights: NDArray[dtype], weight_sum: Float64,
+    mut delta: NDArray[dtype],
+) raises:
+    var sample_weight: Optional[ImmPointer[NDArray[dtype], weight_origin]] = Pointer(to=weights)
+    print(_loss_and_delta(prediction, y, sample_weight, weight_sum, "binary_log_loss", delta))
+
+
 def dump_bias_gradients() raises:
     comptime dtype = DType.float64
     var residuals: List[Float64] = [9007199254740992.0, 1, -9007199254740992.0, 1]
@@ -281,4 +309,6 @@ def main() raises:
     dump_poisson_loss_edges[DType.float64]()
     dump_cross_entropy_edges[DType.float32]()
     dump_cross_entropy_edges[DType.float64]()
+    dump_binary_loss_reductions[DType.float32]()
+    dump_binary_loss_reductions[DType.float64]()
     dump_bias_gradients()

@@ -243,7 +243,7 @@ def test_token_sequence_validation_and_snapshots() raises:
     assert_equal(model.get_feature_names_out(), ["document", "one", "sample"])
     assert_equal(tokenize("1st café 2nd café 3rd x"), ["café", "café"])
 
-    for pattern in ["(?:a|", "(?:a|b)+", "(?:\\w|a)", "(a", "a)"]:
+    for pattern in ["(?:a|", "(?:a|b)+", "(a", "a)"]:
         with assert_raises(contains="token_pattern"):
             _ = CountVectorizer(token_pattern=pattern).build_tokenizer()
 
@@ -269,6 +269,23 @@ def test_top_level_token_alternation() raises:
     assert_equal(literal("|a||"), ["|", "|", "|"])
     with assert_raises(contains="More than 1 capturing group in token pattern"):
         _ = CountVectorizer(token_pattern="(a)|(b)").build_tokenizer()
+
+
+def test_grouped_token_alternation() raises:
+    var backtrack = CountVectorizer(token_pattern="(?:a+(b)|(?:a+|é+))c").build_tokenizer()
+    assert_equal(backtrack("aaabc aaac ééc"), ["b", "", ""])
+
+    var capture = CountVectorizer(token_pattern="((?:ab|\\d+)|a+)b").build_tokenizer()
+    assert_equal(capture("ab abb 42b aaab"), ["a", "ab", "42", "aaa"])
+
+    var retry = CountVectorizer(token_pattern="(?:(\\b)|(?:a+?|é+))b??").build_tokenizer()
+    assert_equal(retry("ab"), ["", "", ""])
+
+    for pattern in ["(?:a|(?:b|c)", "(?:a|b))", "(?:[a-z]|b)+"]:
+        with assert_raises(contains="token_pattern"):
+            _ = CountVectorizer(token_pattern=pattern).build_tokenizer()
+    with assert_raises(contains="More than 1 capturing group in token pattern"):
+        _ = CountVectorizer(token_pattern="(?:(a)|(?:b|(c)))").build_tokenizer()
 
 
 def test_position_assertions() raises:
@@ -473,7 +490,7 @@ def test_open_file_lifecycle() raises:
 
 def test_count_tfidf_pipeline() raises:
     var pipeline = TransformerPipeline(
-        CountVectorizer(token_pattern="\\b[a-zé]{3,6}\\b"),
+        CountVectorizer(token_pattern="\\b(?:[a-zé]{3,6}|\\d+)\\b"),
         TfidfTransformer[DType.int64](norm=None),
     )
     var docs: List[String] = ["thé coffee oversized", "coffee coffee xx"]
@@ -495,6 +512,7 @@ def main() raises:
     test_bracket_class_snapshots_and_validation()
     test_token_sequence_validation_and_snapshots()
     test_top_level_token_alternation()
+    test_grouped_token_alternation()
     test_position_assertions()
     test_empty_token_pattern_matches()
     test_wildcard_and_line_modes()

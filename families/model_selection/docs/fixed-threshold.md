@@ -39,8 +39,26 @@ existing `estimator_` until another fit succeeds.
 The wrapper uses `ClassifierClasses` in `moxie.base` for fitted class order.
 It supports Float32 and Float64 features and responses. For numeric labels it
 uses `NumericClassifierClasses` with Int64, Float32, or Float64 array targets
-or `List[Int]` targets. `LogisticRegression` and integer-label
-`LinearDiscriminantAnalysis` implement that capability.
+or `List[Int]`, `List[Int64]`, `List[Float32]`, or `List[Float64]` targets.
+`LogisticRegression`, integer-label `LinearDiscriminantAnalysis`, and numeric
+`LinearSVC` implement that capability. The default `LinearSVC()` accepts
+`List[Float64]` labels, returns the same type from `classes_()` and `predict`,
+and selects its decision function in automatic mode. Pass
+`pos_label=Float64(...)` to select a specific class. For accuracy scoring,
+lists of Int64, Float32, and Float64 labels are materialized as two vectors
+in their original dtype for the shared metric. Fit checks floating-point
+lists for discrete binary labels through the same validator as array targets.
+
+With an explicit label specialization such as `LinearSVC[Float32]`, the locked
+Mojo compiler needs the estimator's dtype expression for a supplied
+`pos_label`.
+
+```mojo
+comptime SVC32 = LinearSVC[Float32]
+var model = FixedThresholdClassifier(
+    SVC32(), pos_label=rebind[Scalar[SVC32.ClassLabelDType]](Float32(-3)),
+)
+```
 
 A classifier with `List[String]` targets, such as
 `LinearDiscriminantAnalysis[L=String]`, accepts a String `pos_label` and
@@ -77,8 +95,9 @@ constructor estimator according to its usual unfitted-clone rule.
 public method forwarding, invalid targets, thresholds and response selection.
 `tests/frozen/compare_fixed_threshold.py` compares predictions and scores
 exactly with the threshold classifier loaded from scikit-learn revision
-`4358542a1bd39af2e7e1cbace8b9fed067473c5b`. The GaussianNB cases load their
-classifier from the same revision. The logistic regression and LDA cases use
-the installed scikit-learn package for those classifiers. The frozen gallery
+`4358542a1bd39af2e7e1cbace8b9fed067473c5b`. The GaussianNB and LinearSVC
+cases load their classifier source from the same revision. The logistic
+regression and LDA cases use the installed scikit-learn package for those
+classifiers. The frozen gallery
 compares the complete test-set predictions at a cutoff of 0.9 and the
 delegated probabilities.

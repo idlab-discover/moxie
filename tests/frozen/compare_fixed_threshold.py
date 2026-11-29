@@ -4,6 +4,7 @@ import importlib.util
 from pathlib import Path
 import subprocess
 import sys
+from unittest.mock import patch
 
 import numpy as np
 from numpy.testing import assert_array_equal
@@ -27,7 +28,7 @@ def load_reference(path, name):
     return module
 
 
-def expected(FixedThresholdClassifier, GaussianNB):
+def expected(FixedThresholdClassifier, GaussianNB, LinearSVC):
     for dtype in ("float32", "float64"):
         X = np.array([-4, -3, -2, -1, 1, 2, 3, 4], dtype=dtype)[:, None]
         y = np.array([-3] * 4 + [7] * 4, dtype=np.int64)
@@ -112,6 +113,24 @@ def expected(FixedThresholdClassifier, GaussianNB):
         frozen = FixedThresholdClassifier(FrozenEstimator(model.estimator_), pos_label="ant", threshold=0.8)
         yield "gaussian-frozen", dtype, clone(frozen.fit(X, y)).predict(test)
 
+    X = np.array([-3, -2, -1, 1, 2, 3], dtype=np.float64)[:, None]
+    test = np.array([-3, -1, 0, 1, 3], dtype=np.float64)[:, None]
+    y = np.array([-3, -3, -3, 7, 7, 7], dtype=np.float64)
+    truth = np.array([-3, -3, -3, 7, 7], dtype=np.float64)
+    weights = np.array([1, 1, 5, 2, 1], dtype=np.float64)
+    model = FixedThresholdClassifier(LinearSVC(fit_intercept=False)).fit(X, y)
+    yield "linear-svc-classes", "float64", model.classes_
+    yield "linear-svc-auto", "float64", model.predict(test)
+    yield "linear-svc-weighted-score", "float64", model.score(test, truth, sample_weight=weights)
+    model.set_params(pos_label=-3.0, response_method="decision_function")
+    yield "linear-svc-first-auto", "float64", model.predict(test)
+    model.set_params(threshold=0.9)
+    yield "linear-svc-first-cutoff", "float64", model.predict(test)
+    model.set_params(response_method="auto").fit(X, y[::-1])
+    yield "linear-svc-refit", "float64", model.predict(test)
+    frozen = FixedThresholdClassifier(FrozenEstimator(model.estimator_), pos_label=-3.0, threshold=0.9)
+    yield "linear-svc-frozen", "float64", clone(frozen.fit(X, y)).predict(test)
+
 
 def main():
     binary = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "builds/tests/frozen/test_fixed_threshold"
@@ -129,9 +148,14 @@ def main():
         "sklearn.model_selection._moxie_threshold",
     )
     naive_bayes = load_reference("sklearn/naive_bayes.py", "sklearn._moxie_naive_bayes")
+    svm_base = load_reference("sklearn/svm/_base.py", "sklearn.svm._moxie_base")
+    with patch.dict(sys.modules, {"sklearn.svm._base": svm_base}):
+        svm = load_reference("sklearn/svm/_classes.py", "sklearn.svm._moxie_classes")
     oracle = {
         (case, dtype): value
-        for case, dtype, value in expected(threshold.FixedThresholdClassifier, naive_bayes.GaussianNB)
+        for case, dtype, value in expected(
+            threshold.FixedThresholdClassifier, naive_bayes.GaussianNB, svm.LinearSVC,
+        )
     }
     assert actual.keys() == oracle.keys(), (actual.keys(), oracle.keys())
     for key, value in oracle.items():

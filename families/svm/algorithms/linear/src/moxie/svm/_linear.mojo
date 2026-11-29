@@ -2,7 +2,7 @@
 """Dense linear SVM presentation over the family LIBLINEAR owner."""
 import numojo as nm
 from std.math import isfinite, floor
-from moxie.base import ClassifierClasses, WeightedSupervisedEstimator
+from moxie.base import ClassifierClasses, NumericClassifierClasses, WeightedSupervisedEstimator
 from moxie.compose._table import ColumnTable
 from moxie.metadata_routing import (
     FitScoreMetadataRequest,
@@ -223,6 +223,8 @@ struct LinearSVCParams[Label: Copyable & Comparable & Deinitable = Float64](Copy
 struct LinearSVC[Label: Copyable & Comparable & Deinitable = Float64](
     SupportVectorClassifier, ClassifierClasses, Copyable,
     FitScoreMetadataRequestProvider, WeightedSupervisedEstimator,
+    NumericClassifierClasses where Label == Float64 or Label == Float32
+        or Label == Int64 or Label == Int,
 ):
     comptime Params = LinearSVCParams[Self.Label]
     comptime Input = Dense
@@ -230,6 +232,11 @@ struct LinearSVC[Label: Copyable & Comparable & Deinitable = Float64](
     comptime Target = List[Self.Label]
     comptime Prediction = List[Self.Label]
     comptime Decision = Dense
+    comptime ClassLabelDType = (
+        DType.float64 if Self.Label == Float64
+        else DType.float32 if Self.Label == Float32
+        else DType.int64
+    )
     var penalty: String
     var loss: String
     var multi_class: String

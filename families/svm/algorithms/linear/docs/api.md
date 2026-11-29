@@ -21,6 +21,9 @@ Inputs use `numojo.NDArray[float64]` or `[float32]`, samples in rows. Outputs,
 coefficients and intercepts are Float64. LinearSVC's default label type is
 Float64: target, `classes_` and prediction are `List[Float64]`, each a vector.
 `LinearSVC[String]` uses native string lists; `LinearSVC[Int]` uses integer lists.
+The Int, Int64, Float32, and Float64 label variants expose
+`NumericClassifierClasses` for compositions such as
+[`FixedThresholdClassifier`](../../../../model_selection/docs/fixed-threshold.md).
 Numeric NDArray targets also work with the default classifier and Float64 X.
 LinearSVR targets/predictions are rank-one arrays; its `coef_` is `(p,)`, versus
 LinearSVC's `(1,p)` or `(k,p)`. Binary decisions are `(n,)`; multiclass decisions

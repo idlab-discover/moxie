@@ -205,16 +205,21 @@ def main():
             np.signbit(observed[zero_mask]), np.signbit(expected[zero_mask]),
         )
         offset = end
-    edges = [-0.0, 0.0, -np.inf, np.inf, np.nan]
-    grid = np.arange(-1000, 1001, dtype=np.float64) / 127
-    expected = np.concatenate((edges, grid))
-    reference["inplace_tanh"](expected)
-    end = offset + len(expected)
-    observed = actual[offset:end]
-    np.testing.assert_array_equal(observed[:5], expected[:5])
-    np.testing.assert_array_equal(np.signbit(observed[:2]), np.signbit(expected[:2]))
-    np.testing.assert_array_max_ulp(observed[5:], expected[5:], maxulp=2)
-    offset = end
+    float32_tanh_dispatch = np.lib.introspect.opt_func_info(func_name="^tanh$")["tanh"]["ff"]["current"]
+    for dtype, radius in ((np.float32, 2000), (np.float64, 1000)):
+        edges = np.array([-0.0, 0.0, -np.inf, np.inf, np.nan], dtype=dtype)
+        grid = np.arange(-radius, radius + 1, dtype=dtype) / dtype(127)
+        expected = np.concatenate((edges, grid))
+        reference["inplace_tanh"](expected)
+        end = offset + len(expected)
+        observed = actual[offset:end].astype(dtype)
+        np.testing.assert_array_equal(observed[:5], expected[:5])
+        np.testing.assert_array_equal(np.signbit(observed[:2]), np.signbit(expected[:2]))
+        if dtype == np.float32 and float32_tanh_dispatch in ("X86_V3", "X86_V4"):
+            np.testing.assert_array_equal(observed[5:], expected[5:])
+        else:
+            np.testing.assert_array_max_ulp(observed[5:], expected[5:], maxulp=2)
+        offset = end
     for dtype in (np.float32, np.float64):
         target = dtype(1e25)
         targets = np.array([target, target, 0, 0, 1, 1, 0], dtype=dtype)
@@ -389,7 +394,7 @@ def main():
     print("PASS 40 dense forward/gradient fixtures, weighted and unweighted, against pinned sklearn")
     print("PASS Float32 and Float64 logistic saturation against pinned sklearn")
     print("PASS 129 Float32 and 2001 Float64 logistic values against pinned sklearn exactly")
-    print("PASS 2001 Float64 tanh values within 2 ULP of pinned sklearn and 5 edge values exactly")
+    print("PASS 4001 Float32 and 2001 Float64 tanh values against pinned sklearn, plus exact edge values")
     print("PASS Float32 and Float64 hidden logistic and ReLU edges against pinned sklearn")
     print("PASS Float32 and Float64 Poisson loss and residual edges against pinned sklearn")
     print("PASS Float32 and Float64 classifier loss, clipping and residual edges against pinned sklearn")

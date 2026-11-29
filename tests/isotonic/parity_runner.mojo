@@ -1114,6 +1114,18 @@ def run_cases[dtype: DType]() raises:
                 compare([score], expected_score, context + " NDArray R2", tolerance)
                 var list_score = model.score(query, score_target, score_weights)
                 compare([list_score], expected_score, context + " List R2", tolerance)
+                if score_weights:
+                    ref weights = score_weights.value()
+                    var columns = List[List[Scalar[dtype]]](capacity=len(query))
+                    for value in query:
+                        columns.append([value])
+                    var borrowed_list_score = model.score(query, score_target, weights)
+                    var borrowed_column_score = model.score(columns, score_target, weights)
+                    compare(
+                        [borrowed_list_score, borrowed_column_score],
+                        [expected_score[0], expected_score[0]],
+                        context + " borrowed List weights R2", tolerance,
+                    )
         count += 1
     print("Reference parity checks passed:", count, "cases; dtype", dtype)
 

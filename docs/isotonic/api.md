@@ -63,7 +63,9 @@ Use floating-point literals for optional bounds (`0.0`, not `0`).
   supplied directly. Pass `sample_weight=None` for equal weights or forward
   an `Optional` containing the same vector type as y. The List overloads
   borrow a directly supplied target List as well.
-- `score(X, y, sample_weight=None)` computes weighted R². Constant targets
+- `score(X, y, sample_weight=None)` computes weighted R². With flat or
+  one-column List inputs, pass a borrowed weight List, an `Optional` weight
+  List, or `None` for equal weights. Constant targets
   produce 1 for perfect predictions and 0 otherwise; fewer than two samples
   produce NaN. Nonfinite predictions or weights with zero total are rejected.
   For Float32, squared residuals and deviations can underflow or overflow

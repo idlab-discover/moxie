@@ -42,8 +42,9 @@
   routes weights to StandardScaler before fitting either classifier. The
   dense and labeled training projection overloads route the same weights
   before fitting LDA. A FeatureUnion prefix can route fit weights to its
-  branches alongside Boolean copy flags during training. A direct TargetEncoder
-  prefix can route row groups for cross-fitted encoding before LDA. Held-out
+  branches alongside Boolean copy flags during training. A TargetEncoder
+  prefix can route row groups for cross-fitted encoding before LDA, including
+  through nested supervised prefixes. Held-out
   dense and labeled projections route the StandardScaler prefix's transform copy
   request, including through nested supervised pipelines. Pipelines ending
   in LDA or QDA route the prefixes'

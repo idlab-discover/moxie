@@ -497,20 +497,24 @@ def check_grouped_training(output):
         if kind == 'grouped_training':
             method, value = record.split()
             results[method].append(float(value))
-    assert set(results) == {'training', 'inference'}
+    assert set(results) == {'training', 'inference', 'nested_training', 'nested_inference'}
     with config_context(enable_metadata_routing=True):
         cv = ORACLE['split'].GroupKFold(3).set_split_request(groups=True)
-        pipe = ORACLE['pipeline'].make_pipeline(
-            encoder(cv=cv, smooth=1.0), DA.LinearDiscriminantAnalysis(n_components=1),
-        )
-        training = pipe.fit_transform(X, y, groups=groups).ravel()
-        inference = pipe.transform(X).ravel()
-    assert not np.allclose(training, inference)
-    # Use one SVD sign for both projections from the same training fit.
-    sign = -1 if np.dot(results['training'], training) < 0 else 1
-    np.testing.assert_allclose(sign * np.asarray(results['training']), training, rtol=0, atol=1e-10)
-    np.testing.assert_allclose(sign * np.asarray(results['inference']), inference, rtol=0, atol=1e-10)
-    print('PASS: pinned sklearn grouped TargetEncoder–LDA training and inference')
+        pipeline = ORACLE['pipeline'].make_pipeline
+        direct = pipeline(encoder(cv=cv, smooth=1.0), DA.LinearDiscriminantAnalysis(n_components=1))
+        nested = pipeline(direct, DA.LinearDiscriminantAnalysis(n_components=1))
+        for prefix, pipe in (('', direct), ('nested_', nested)):
+            training = pipe.fit_transform(X, y, groups=groups).ravel()
+            inference = pipe.transform(X).ravel()
+            assert not np.allclose(training, inference)
+            # Use one SVD sign for both projections from the same training fit.
+            sign = -1 if np.dot(results[prefix + 'training'], training) < 0 else 1
+            for method, expected in (('training', training), ('inference', inference)):
+                np.testing.assert_allclose(
+                    sign * np.asarray(results[prefix + method]), expected, rtol=0, atol=1e-10,
+                    err_msg=prefix + method,
+                )
+    print('PASS: pinned sklearn direct and nested grouped TargetEncoder–LDA training and inference')
 
 
 def check_training_metadata(output):

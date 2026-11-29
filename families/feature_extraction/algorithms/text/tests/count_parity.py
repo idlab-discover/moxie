@@ -539,6 +539,36 @@ def fixed_group_count_cases(reference, start):
     ]
 
 
+BOUNDED_GROUP_DOCS = FIXED_GROUP_DOCS + ["aaaaa!", "aaaaaa", "aééa!", "é😀é😀", "b\na\n"]
+BOUNDED_GROUP_PATTERNS = (
+    r"(ab|a){2,4}b", r"(ab|a){2,4}?b", r"(?:aa|a){2,3}", r"(?:a|aa){2,3}?",
+    r"(?:(a)|é){1,3}", r"(?:(a)|é){1,3}?", r"(é|😀){,3}", r"(é|😀){0,3}?",
+    r"((?:a|é){0,3}?)", r"(?:(?:a|é){1,2}b?){2,3}", r"(?:a?(?:b|é)){1,3}",
+    r"(?m)(?:^a\n){,2}", r"(?x)(?a:\w){2,3} | (?u:é){,2}?",
+    r"(?:a){0,4294967294}", r"(?:a){4294967293,4294967294}|b",
+    r"(?:a|é){0,2}?(?:a|é)?", r"(?:a|é){0,2}(?:a|é)?",
+)
+INVALID_BOUNDED_GROUP_PATTERNS = (
+    r"(ab){4,2}", r"(?:é){2,4294967295}", r"(?:a){2,4}??",
+)
+
+
+def bounded_group_count_cases(reference, start):
+    for pattern in INVALID_BOUNDED_GROUP_PATTERNS:
+        try:
+            reference(token_pattern=pattern).build_tokenizer()
+        except (re.PatternError, OverflowError):
+            pass
+        else:
+            raise AssertionError(f"Reference accepted invalid group repetition in {pattern!r}")
+    return [
+        mojo_case(start + i, reference, BOUNDED_GROUP_DOCS, BOUNDED_GROUP_DOCS[::-1],
+                  inspect=BOUNDED_GROUP_DOCS, token_pattern=pattern, lowercase=False,
+                  ngram_range=(1, 2))
+        for i, pattern in enumerate(BOUNDED_GROUP_PATTERNS)
+    ]
+
+
 VERBOSE_DOCS = [
     "", "aaa b a", "a # bbb a#b", "猫ab# : cd:", "# # # ", "abbb abc",
     "éé 42 é", "éé\nx # \n𐐀", "a\tb\na\rb", "a\u00a0b", "a  b", "x\ny",
@@ -742,6 +772,7 @@ def main():
     cases.extend(grouped_alternation_count_cases(reference, len(cases)))
     cases.extend(optional_group_count_cases(reference, len(cases)))
     cases.extend(fixed_group_count_cases(reference, len(cases)))
+    cases.extend(bounded_group_count_cases(reference, len(cases)))
     cases.extend(verbose_count_cases(reference, len(cases)))
     cases.extend(scoped_flag_count_cases(reference, len(cases)))
     char_train = ["A\tB\t\t猫 😺", "É Éİ 👩‍🔬", "中国 中国", "  X ", ""]

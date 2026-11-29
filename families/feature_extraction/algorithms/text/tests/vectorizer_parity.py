@@ -11,6 +11,7 @@ import numpy as np
 from count_parity import (
     ACCENT_CALLBACK,
     ALTERNATION_DOCS,
+    BOUNDED_GROUP_DOCS,
     EMPTY_MATCH_DOCS,
     FILE_HELPER,
     FIXED_GROUP_DOCS,
@@ -187,6 +188,17 @@ def fixed_group_vectorizer_cases(reference, start):
     ]
 
 
+def bounded_group_vectorizer_cases(reference, start):
+    return [
+        mojo_case(start + i, reference, BOUNDED_GROUP_DOCS, BOUNDED_GROUP_DOCS[::-1],
+                  token_pattern=pattern, dtype=dtype, lowercase=False, sublinear_tf=True)
+        for i, (pattern, dtype) in enumerate((
+            (r"(ab|a){2,4}b", np.float32), (r"(?:(a)|é){1,3}", np.float64),
+            (r"(é|😀){0,3}?", np.float32), (r"(?:(?:a|é){1,2}b?){2,3}", np.float64),
+        ))
+    ]
+
+
 def verbose_vectorizer_cases(reference, start):
     return [
         mojo_case(start + i, reference, VERBOSE_DOCS, VERBOSE_DOCS[::-1],
@@ -326,6 +338,7 @@ def main():
     cases.extend(grouped_alternation_vectorizer_cases(reference, len(cases)))
     cases.extend(optional_group_vectorizer_cases(reference, len(cases)))
     cases.extend(fixed_group_vectorizer_cases(reference, len(cases)))
+    cases.extend(bounded_group_vectorizer_cases(reference, len(cases)))
     cases.extend(verbose_vectorizer_cases(reference, len(cases)))
     cases.extend(scoped_flag_vectorizer_cases(reference, len(cases)))
     calls = "\n".join(f"    case_{i}()" for i in range(len(cases)))

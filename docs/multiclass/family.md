@@ -17,7 +17,9 @@ in-place fit, associated array types, and other Mojo-specific differences.
 | `MulticlassDecision` | `MulticlassClassifier, DecisionFunction` | Inherited only |
 | `MulticlassProbability` | `MulticlassClassifier, ProbabilityPredictor` | Inherited only |
 
-## Binary adapter for numeric List labels
+<a id="binary-adapter-for-numeric-list-labels"></a>
+
+## Binary adapter for List labels
 
 ```mojo
 from moxie.multiclass import BinaryAdapter, OneVsRestClassifier
@@ -29,12 +31,15 @@ _ = model.fit(X, y)
 
 Moxie uses an explicit adapter where sklearn accepts a classifier's numeric
 targets directly. `BinaryAdapter` infers the component's `List[Int]`,
-`List[Int64]`, `List[Float32]`, or `List[Float64]` target type. It converts each
-rank-one Int64 component target to an owned List and converts the component's List
-predictions back to a rank-one Int64 array. It accepts 0/1 codes for class
+`List[Int64]`, `List[Float32]`, `List[Float64]`, or `List[String]` target type.
+It converts each rank-one Int64 component target to an owned List and the
+component's List predictions back to a rank-one Int64 array. It accepts 0/1 codes for class
 indicators and -1/+1 codes for signed output codes. The outer wrapper still
 encodes and restores arbitrary supported labels, including strings. Any class
 weights configured on the underlying estimator refer to the binary codes.
+For a component such as `LinearSVC[String]`, those codes are the strings
+`"0"` and `"1"` for class indicators or `"-1"` and `"1"` for signed margins.
+Lexicographic order gives the same class order as the numeric codes.
 
 The adapter borrows features and preserves response shape, precision and
 class order. When the component implements `ClassifierClasses`, the adapter

@@ -54,8 +54,8 @@ three wrappers. See [logistic regression components](family.md#logistic-regressi
 `moxie.tree.DecisionTreeClassifier` works directly with Float32
 features and an Int64 component target. See [tree composition](family.md#decision-tree-components).
 `moxie.svm.SVC` and `moxie.svm.LinearSVC` work through
-[`BinaryAdapter`](family.md#binary-adapter-for-numeric-list-labels), which
-converts its binary labels between `NDArray` and numeric `List` values.
+[`BinaryAdapter`](family.md#binary-adapter-for-list-labels), which converts
+binary labels between `NDArray` and native lists of numbers or strings.
 `moxie.discriminant_analysis.LinearDiscriminantAnalysis` and
 `QuadraticDiscriminantAnalysis` work through the same adapter with their
 default `Int` labels and Float32 or Float64 features.

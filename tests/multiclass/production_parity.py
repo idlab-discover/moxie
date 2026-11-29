@@ -48,8 +48,10 @@ Tolerances:
   2e-4 relative / 1e-5 absolute for Float32. Native Cholesky and kernel
   arithmetic differ in accumulation order from scipy/NumPy.
 - Dummy prior probabilities use the same tolerance for small count ratios.
-- LinearSVC uses the primal solver with tol=1e-9. Allow 1e-7 relative / 1e-8
-  absolute for decision values because of reduction order and stopping;
+- LinearSVC uses the primal solver with tol=1e-9. Allow 1e-7 relative and
+  1e-8 absolute for wrapper decisions, or 4e-8 absolute for the raw margins
+  used by OutputCode, because of solver reduction order and stopping.
+  Native outputs must agree exactly between the two component label types.
 - SVC uses the SVM family's public parity tolerance (3e-5 relative / 3e-6
   absolute) for LIBSVM solver, kernel and probability calibration rounding.
 - LDA uses the default SVD solver. Allow 1e-9 relative / 1e-11 absolute for
@@ -145,6 +147,8 @@ COMPONENTS = {
                     "DecisionTreeClassifier[DType.int64](max_depth=2, random_state=0)"),
     "linear-svc": (lambda: LinearSVC(dual=False, tol=1e-9, random_state=0),
                    "BinaryAdapter(LinearSVC(dual=False, tol=1e-9, random_state=0))"),
+    "linear-svc-string": (lambda: LinearSVC(dual=False, tol=1e-9, random_state=0),
+                          "BinaryAdapter(LinearSVC[String](dual=False, tol=1e-9, random_state=0))"),
     "svc": (lambda: SVC(tol=1e-6, random_state=0),
             "BinaryAdapter(SVC(tol=1e-6, random_state=0))"),
     "svc-probability": (lambda: SVC(probability=True, tol=1e-6, random_state=0),
@@ -186,6 +190,7 @@ COMPONENT_TYPE = {
     "tree": "DecisionTreeClassifier[DType.int64]",
     "tree-depth2": "DecisionTreeClassifier[DType.int64]",
     "linear-svc": "BinaryAdapter[LinearSVC[]]",
+    "linear-svc-string": "BinaryAdapter[LinearSVC[String]]",
     "svc": "BinaryAdapter[SVC[]]",
     "svc-probability": "BinaryAdapter[SVC[]]",
     "svc-precomputed": "BinaryAdapter[SVC[]]",
@@ -216,6 +221,8 @@ OUTPUT_CODE_RESPONSE = {
     "knn": ("predict_proba", "response[0][Item(i, 1)]"),
     "knn-distance": ("predict_proba", "response[0][Item(i, 1)]"),
     "svc": ("decision_function", "response[Item(i)]"),
+    "linear-svc": ("decision_function", "response[Item(i)]"),
+    "linear-svc-string": ("decision_function", "response[Item(i)]"),
     "qda": ("decision_function", "Float64(response[Item(i)])"),
     "qda-eigen": ("decision_function", "Float64(response[Item(i)])"),
 }
@@ -544,8 +551,9 @@ def tolerance(c, key):
         return TOLERANCE[f"{dtype}-proba" if key == "proba" else dtype]
     if c["component"] in KERNEL_RIDGE_COMPONENTS:
         return TOLERANCE["kernel-ridge32" if c["dtype"] == "float32" else "kernel-ridge64"]
-    if c["component"] == "linear-svc":
-        return TOLERANCE["linear-svc"]
+    if c["component"] in ("linear-svc", "linear-svc-string"):
+        rtol, atol = TOLERANCE["linear-svc"]
+        return rtol, 4e-8 if key == "scores" else atol
     if c["component"] in SVC_COMPONENTS:
         return TOLERANCE["svc"]
     if c["component"] in ("lda", "qda", "qda-eigen"):
@@ -608,7 +616,7 @@ def main():
             assert Path(inspect.getfile(LogisticRegression)).read_bytes() == (
                 REFERENCE / "sklearn/linear_model/_logistic.py"
             ).read_bytes(), "install the pinned local scikit-learn checkout"
-        if group == "output-code-stream":
+        if group in ("linear-svc", "output-code-stream"):
             assert Path(inspect.getfile(OutputCodeClassifier)).read_bytes() == (
                 REFERENCE / "sklearn/multiclass.py"
             ).read_bytes(), "install the pinned local scikit-learn checkout"
@@ -631,6 +639,12 @@ def main():
             with np.testing.assert_raises_regex(ValueError, "estimator"):
                 OutputCodeClassifier(KernelRidge()).fit([[0.0], [1.0]], [0, 1])
         batch = cases(components)
+        if group == "linear-svc":
+            # Run the same sklearn fixtures with both native component label types.
+            batch += [
+                dict(c, name=c["name"] + "-native-string-codes", component="linear-svc-string")
+                for c in batch
+            ]
         if group == "output-code-stream":
             batch = [
                 dict(c, name=c["name"] + "-borrowed-stream", borrow_stream=True)
@@ -659,7 +673,15 @@ def main():
                 REFERENCE / "sklearn/multiclass.py"
             ).read_bytes(), "install the pinned local scikit-learn checkout"
         ref = [reference(c) for c in batch]
-        got.extend(run_native(group, batch, ref))
+        native = run_native(group, batch, ref)
+        if group == "linear-svc":
+            midpoint = len(batch) // 2
+            for numeric, string in zip(native[:midpoint], native[midpoint:], strict=True):
+                assert all(numeric[key] == string[key] for key in numeric if key != "case"), (
+                    batch[numeric["case"]]["name"],
+                    "native outputs differ by component label type",
+                )
+        got.extend(native)
         all_cases.extend(batch)
         expected.extend(ref)
     failures, worst, tied_rows = [], {}, []

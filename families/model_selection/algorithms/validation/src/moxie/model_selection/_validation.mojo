@@ -1295,6 +1295,42 @@ def validation_curve[C: CrossValidator, //, A: DefaultCVAdapter & ParameterAdapt
     )
 
 
+def validation_curve[A: RoutedScoringAdapter & ParameterAdapter](
+    estimator: A.Scorer.Estimator, X: A.Scorer.Input, y: A.Scorer.Target,
+    adapter: A, *, param_name: String, param_range: List[A.Value],
+    metadata: Dict[String, A.ScoringMetadataValue],
+    var cv: Optional[List[IndexSplit]] = None,
+    var scoring: Optional[A.Scorer] = None,
+    error_score: ErrorPolicy = ErrorPolicy(False, bitcast[DType.float64](UInt64(0x7ff8000000000000))),
+) raises -> Tuple[NDArray[DType.float64], NDArray[DType.float64]]:
+    """Route named fit and score metadata before evaluating the curve."""
+    var routed = adapter.route_scoring_metadata(estimator, metadata, scoring)
+    return validation_curve[A](
+        estimator, X, y, adapter, cv=cv^, scoring=scoring^,
+        fit_metadata=routed[0], score_metadata=routed[1],
+        param_name=param_name, param_range=param_range,
+        error_score=error_score,
+    )
+
+
+def validation_curve[C: CrossValidator, //, A: RoutedScoringAdapter & ParameterAdapter](
+    estimator: A.Scorer.Estimator, X: A.Scorer.Input, y: A.Scorer.Target,
+    adapter: A, *, param_name: String, param_range: List[A.Value],
+    metadata: Dict[String, A.ScoringMetadataValue],
+    cv: C, var split_target: Optional[C.Target] = None, groups: Optional[C.Groups] = None,
+    var scoring: Optional[A.Scorer] = None,
+    error_score: ErrorPolicy = ErrorPolicy(False, bitcast[DType.float64](UInt64(0x7ff8000000000000))),
+) raises -> Tuple[NDArray[DType.float64], NDArray[DType.float64]] where C.Input == Int and conforms_to(C.Input, Deinitable) and conforms_to(C.Target, Deinitable) and conforms_to(C.Splits, SplitCursor & Deinitable):
+    """Route named fit and score metadata before evaluating the curve."""
+    var routed = adapter.route_scoring_metadata(estimator, metadata, scoring)
+    return validation_curve[A](
+        estimator, X, y, adapter, cv=cv, split_target=split_target^, groups=groups, scoring=scoring^,
+        fit_metadata=routed[0], score_metadata=routed[1],
+        param_name=param_name, param_range=param_range,
+        error_score=error_score,
+    )
+
+
 @fieldwise_init
 struct LearningCurveResult(Movable):
     """Owned size vector and (training size, split) score/timing matrices."""
@@ -1532,6 +1568,48 @@ def learning_curve[C: CrossValidator, //, A: DefaultCVAdapter, size_dtype: DType
     return learning_curve[A, size_dtype](
         estimator, X, y, adapter, cv=cv, split_target=split_target^, groups=groups,
         scoring=scoring^, fit_metadata=A.Scorer.Metadata(), score_metadata=A.Scorer.Metadata(),
+        train_sizes=train_sizes, shuffle=shuffle, random_state=random_state,
+        return_times=return_times, exploit_incremental_learning=exploit_incremental_learning,
+        error_score=error_score,
+    )
+
+
+def learning_curve[A: RoutedScoringAdapter, size_dtype: DType = DType.float64](
+    estimator: A.Scorer.Estimator, X: A.Scorer.Input, y: A.Scorer.Target,
+    adapter: A, *, metadata: Dict[String, A.ScoringMetadataValue],
+    var cv: Optional[List[IndexSplit]] = None,
+    train_sizes: Optional[NDArray[size_dtype]] = None,
+    shuffle: Bool = False, random_state: Optional[Int] = None,
+    return_times: Bool = False, exploit_incremental_learning: Bool = False,
+    var scoring: Optional[A.Scorer] = None,
+    error_score: ErrorPolicy = ErrorPolicy(False, bitcast[DType.float64](UInt64(0x7ff8000000000000))),
+) raises -> LearningCurveResult:
+    """Route named fit and score metadata before evaluating the curve."""
+    var routed = adapter.route_scoring_metadata(estimator, metadata, scoring)
+    return learning_curve[A, size_dtype](
+        estimator, X, y, adapter, cv=cv^, scoring=scoring^,
+        fit_metadata=routed[0], score_metadata=routed[1],
+        train_sizes=train_sizes, shuffle=shuffle, random_state=random_state,
+        return_times=return_times, exploit_incremental_learning=exploit_incremental_learning,
+        error_score=error_score,
+    )
+
+
+def learning_curve[C: CrossValidator, //, A: RoutedScoringAdapter, size_dtype: DType = DType.float64](
+    estimator: A.Scorer.Estimator, X: A.Scorer.Input, y: A.Scorer.Target,
+    adapter: A, *, metadata: Dict[String, A.ScoringMetadataValue],
+    cv: C, var split_target: Optional[C.Target] = None, groups: Optional[C.Groups] = None,
+    train_sizes: Optional[NDArray[size_dtype]] = None,
+    shuffle: Bool = False, random_state: Optional[Int] = None,
+    return_times: Bool = False, exploit_incremental_learning: Bool = False,
+    var scoring: Optional[A.Scorer] = None,
+    error_score: ErrorPolicy = ErrorPolicy(False, bitcast[DType.float64](UInt64(0x7ff8000000000000))),
+) raises -> LearningCurveResult where C.Input == Int and conforms_to(C.Input, Deinitable) and conforms_to(C.Target, Deinitable) and conforms_to(C.Splits, SplitCursor & Deinitable):
+    """Route named fit and score metadata before evaluating the curve."""
+    var routed = adapter.route_scoring_metadata(estimator, metadata, scoring)
+    return learning_curve[A, size_dtype](
+        estimator, X, y, adapter, cv=cv, split_target=split_target^, groups=groups, scoring=scoring^,
+        fit_metadata=routed[0], score_metadata=routed[1],
         train_sizes=train_sizes, shuffle=shuffle, random_state=random_state,
         return_times=return_times, exploit_incremental_learning=exploit_incremental_learning,
         error_score=error_score,

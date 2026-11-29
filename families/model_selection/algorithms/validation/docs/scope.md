@@ -284,6 +284,14 @@ form accepts `fit_metadata=` and `score_metadata=` together or constructs both
 when the metadata type is default-constructible. Transfer a materialized fold
 list with `cv=folds^` if you have an owned list.
 
+With a `RoutedScoringAdapter`, both curves accept
+`metadata=Dict[String, A.ScoringMetadataValue]` as the native counterpart of
+scikit-learn's `params`. The adapter resolves fit and score requests once
+against the original estimator and optional typed scorer. Each curve validates
+the full vectors, then slices them by the rows used for each fit and score.
+The dictionary supports omitted folds, a materialized fold list, and a
+splitter. Splitter inputs use the typed `groups=` and `split_target=` keywords.
+
 The result is `(train_scores, test_scores)`, two owned Float64 arrays shaped
 `(len(param_range), len(cv))`. Values retain their input order, including
 duplicates. Each fold evaluates all values before advancing to the next fold,

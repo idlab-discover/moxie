@@ -39,6 +39,7 @@ gaussian_nb = io.load_pinned(bayes_path).GaussianNB
 io.pinned_code(selection.cross_val_predict, selection_path)
 io.pinned_code(selection.cross_val_score, selection_path)
 io.pinned_code(selection.validation_curve, selection_path)
+io.pinned_code(selection.learning_curve, selection_path)
 io.pinned_code(search.GridSearchCV.fit, search_path)
 io.pinned_code(search.RandomizedSearchCV.fit, search_path)
 io.pinned_code(search.GridSearchCV.score, search_path)
@@ -82,29 +83,63 @@ def check_search_scores(offset, name, fitted_search, X, y):
     return offset + len(expected) + 1
 
 
-def check_search(offset, name, model, X, y, params, *, curve=False):
+def check_search(offset, name, model, X, y, params, *, randomized=False):
     methods = ["sigmoid", "isotonic"]
     grid = search.GridSearchCV(
         model, {"method": methods, "cv": [2, 3]},
         return_train_score=True, error_score="raise",
     ).fit(X, y, **params)
     offset = check_search_scores(offset, f"{name} grid search", grid, X, y)
-    if curve:
-        randomized = search.RandomizedSearchCV(
+    if randomized:
+        random_search = search.RandomizedSearchCV(
             model, {"method": ["isotonic"], "cv": [3]}, n_iter=1, random_state=13,
             return_train_score=True, error_score="raise",
         ).fit(X, y, **params)
-        offset = check_search_scores(offset, f"{name} randomized search", randomized, X, y)
-        train, test = selection.validation_curve(
-            model, X, y, param_name="method", param_range=methods,
-            params=params, error_score="raise",
-        )
-        expected = np.column_stack((train.ravel(), test.ravel()))
+        offset = check_search_scores(offset, f"{name} randomized search", random_search, X, y)
+    return check_curves(offset, name, model, X, y, params, methods)
+
+
+def check_curves(offset, name, model, X, y, params, methods):
+    shuffled_cv = split.KFold(3, shuffle=True, random_state=17)
+    default = selection.validation_curve(
+        model, X, y, param_name="method", param_range=methods,
+        params=params, error_score="raise",
+    )
+    shuffled = selection.validation_curve(
+        model, X, y, param_name="method", param_range=methods,
+        cv=shuffled_cv, params=params, error_score="raise",
+    )
+    expected = np.column_stack([
+        np.concatenate((default_scores, shuffled_scores), axis=1).ravel()
+        for default_scores, shuffled_scores in zip(default, shuffled)
+    ])
+    observed = np.loadtxt(StringIO("\n".join(lines[offset : offset + len(expected)])))
+    np.testing.assert_allclose(observed, expected, atol=2e-15, rtol=0)
+    offset += len(expected)
+    validation_error = np.max(np.abs(observed - expected))
+
+    folds = list(split.StratifiedKFold().split(X, y))
+    learning_kwargs = {"train_sizes": [0.5, 1.0], "params": params, "error_score": "raise"}
+    sizes, train, test = selection.learning_curve(model, X, y, cv=folds, **learning_kwargs)
+    shuffled_sizes, shuffled_train, shuffled_test = selection.learning_curve(
+        model, X, y, cv=shuffled_cv, shuffle=True, random_state=31, **learning_kwargs,
+    )
+    learning_error = 0.0
+    for i in range(len(sizes)):
+        assert [int(size) for size in lines[offset].split()] == [sizes[i], shuffled_sizes[i]]
+        offset += 1
+        expected = np.column_stack((
+            np.concatenate((train[i], shuffled_train[i])),
+            np.concatenate((test[i], shuffled_test[i])),
+        ))
         observed = np.loadtxt(StringIO("\n".join(lines[offset : offset + len(expected)])))
         np.testing.assert_allclose(observed, expected, atol=2e-15, rtol=0)
-        error = np.max(np.abs(observed - expected))
-        print(f"PASS routed validation curve: {expected.size} fold scores, max error {error:.3g}")
         offset += len(expected)
+        learning_error = max(learning_error, np.max(np.abs(observed - expected)))
+    print(
+        f"PASS routed curves ({name}): validation max error {validation_error:.3g}, "
+        f"learning max error {learning_error:.3g}, and exact training sizes"
+    )
     return offset
 
 
@@ -138,7 +173,17 @@ with config_context(enable_metadata_routing=True):
     np.testing.assert_allclose(native_scores, expected_scores, atol=2e-15, rtol=0)
     error = np.max(np.abs(native_scores - expected_scores))
     print(f"PASS routed fit and score: {len(expected_scores)} outer fold scores, max error {error:.3g}")
-    offset = check_search(offset, "Float64", model, X, y, scoring_params, curve=True)
+    offset = check_search(offset, "Float64", model, X, y, scoring_params, randomized=True)
+    with np.testing.assert_raises_regex(TypeError, "unknown_weight"):
+        selection.validation_curve(
+            model, X, y, param_name="method", param_range=["isotonic"],
+            params={**scoring_params, "unknown_weight": scoring_weights},
+        )
+    unset = model.set_fit_request(sample_weight=None)
+    with np.testing.assert_raises_regex(UnsetMetadataPassedError, "sample_weight"):
+        selection.learning_curve(unset, X, y, params=scoring_params)
+    model.set_fit_request(sample_weight=True)
+    print("PASS curve requests reject unknown and unset keys")
 
 assert np.any(native[:, 0] != native[:, 1]), "routing must change at least one prediction"
 
@@ -248,6 +293,6 @@ with config_context(enable_metadata_routing=True):
         if search_enabled:
             offset = check_search(
                 offset, f"Float32 features, {name}", model, float_X, target,
-                scoring_params, curve=dtype is np.float64,
+                scoring_params, randomized=dtype is np.float64,
             )
 assert offset == len(lines)

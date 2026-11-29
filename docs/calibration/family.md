@@ -685,9 +685,9 @@ when they explicitly request the same name. The explicit `fit_metadata` and
 The [model-selection check](../../tests/calibration/check_cv_routing.py)
 compares outer predictions and scores against pinned scikit-learn.
 
-Use the same adapters with `GridSearchCV`, `RandomizedSearchCV`, and
-`validation_curve`. Mojo uses `CalibrationSearchValue` for heterogeneous
-candidates. Its alternatives are
+Use the same adapters with `GridSearchCV`, `RandomizedSearchCV`,
+`validation_curve`, and `learning_curve`. Pass heterogeneous search and
+validation-curve candidates as `CalibrationSearchValue`. Its alternatives are
 `String` for `method`, `Bool` or `"auto"` for `ensemble`, and `Int` or
 `None` for `cv` and `n_jobs`. The search keeps the configured base estimator;
 supported candidates update only these top-level parameters. With the default
@@ -711,10 +711,18 @@ var weighted_score = search.score(
 Search selects fit weights on the outer training rows, scoring weights on
 the scored rows, and uses the full fit vectors when refitting the best
 estimator. After refit, `score` accepts the calibrator's requested score
-key and expects weights for the evaluation rows. To use separately resolved
-dictionaries, call `adapter.route_scoring_metadata(model, all_weights, None)`.
-Pass its two results as `fit_metadata` and `score_metadata` to the search
-or to `validation_curve`.
+key and expects weights for the evaluation rows.
+
+Both curve functions accept `metadata=all_weights` in place of scikit-learn's
+`params`. The same dictionary supplies calibration, base-classifier and
+scoring requests. Each training fit receives its selected fit weights.
+Training and test scores each receive the corresponding scoring weights,
+including when `learning_curve` selects a shorter or shuffled training subset.
+Both curves support default folds, materialized folds and an explicit splitter.
+Pass splitter labels and groups through `split_target=` and `groups=`.
+For separately resolved metadata, pass `fit_metadata=` and `score_metadata=`
+to the search or curve. The [scoped parity check](../../tests/calibration/check_cv_routing.py)
+compares both curves with the pinned reference.
 
 ## Native model files
 

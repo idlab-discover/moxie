@@ -19,7 +19,6 @@ from ._api import (
     BaggingClassifier,
     BaggingRegressor,
     GradientBoostingClassifier,
-    GradientBoostingRegressor,
     IsolationForest,
     RandomTreesEmbedding,
     StackingClassifier,
@@ -36,3 +35,5 @@ from ._hist_gradient_boosting.classifier import (
     HistGradientBoostingClassifier,
     HistGradientBoostingClassifierParams,
 )
+
+from ._gb import GradientBoostingRegressor, GradientBoostingRegressorParams

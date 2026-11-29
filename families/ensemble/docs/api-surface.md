@@ -4,7 +4,9 @@ RandomForestClassifier/Regressor and ExtraTreesClassifier/Regressor are
 implemented in `_forest`; see [forests.md](forests.md).
 [HistGradientBoostingClassifier](hgb-classifier.md) and
 [HistGradientBoostingRegressor](hgb-regressor.md) support dense arrays and
-[named tables with categorical columns](hgb-categorical.md). The remaining
+[named tables with categorical columns](hgb-categorical.md).
+[GradientBoostingRegressor](gradient-boosting-regressor.md) implements
+dense single-output CART boosting. The remaining
 public names and callable parameter names/defaults follow the local scikit-learn
 checkout as declarations. Their constructors and operations raise `NotImplementedError`
 through Mojo `Error`; they do not perform numerical work. Existing implementations

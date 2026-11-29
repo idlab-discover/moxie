@@ -773,8 +773,8 @@ struct NuSVRParams(Copyable, Movable):
 
 
 struct NuSVR(
-    SupportVectorRegressor, FitScoreMetadataRequestProvider, WeightedSupervisedEstimator,
-    InputFeatureCount,
+    SupportVectorRegressor, Copyable, FitScoreMetadataRequestProvider,
+    WeightedSupervisedEstimator, InputFeatureCount,
 ):
     comptime Params = NuSVRParams
     comptime Input = Dense

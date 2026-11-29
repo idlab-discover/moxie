@@ -772,8 +772,8 @@ struct SVRParams(Copyable, Movable):
 
 
 struct SVR(
-    SupportVectorRegressor, FitScoreMetadataRequestProvider, WeightedSupervisedEstimator,
-    InputFeatureCount,
+    SupportVectorRegressor, Copyable, FitScoreMetadataRequestProvider,
+    WeightedSupervisedEstimator, InputFeatureCount,
 ):
     comptime Params = SVRParams
     comptime Input = Dense

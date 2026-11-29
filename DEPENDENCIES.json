@@ -783,6 +783,7 @@
             "classification_report": "moxie.metrics._report",
             "classification_report_dict": "moxie.metrics._report",
             "completeness_score": "moxie.metrics._clustering_information",
+            "cohen_kappa_score": "moxie.metrics._confusion",
             "confusion_matrix": "moxie.metrics._confusion",
             "d2_absolute_error_score": "moxie.metrics._regression",
             "d2_absolute_error_score_raw": "moxie.metrics._regression",

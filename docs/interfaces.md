@@ -223,9 +223,11 @@ Estimators can opt into `EstimatorTagsProvider` from `moxie.base`. Call
 `estimator.__sklearn_tags__()`. Tags can describe configuration-dependent
 capabilities and can be queried before fit. The native record covers
 `input_tags.one_d_array`, `input_tags.two_d_array` and the `_skip_test` flag,
-which defaults to `False`. The two-dimensional tag describes general
-two-dimensional input support. Estimator-specific shape exceptions are
-documented by each family.
+which defaults to `False`. The optional `target_tags` member contains a
+`TargetTags` value with `required`, `single_output`, and `multi_output`.
+Providers that omit target tags return `None` for that member. The
+two-dimensional input tag describes general two-dimensional input support.
+Each family documents its estimator-specific shape exceptions.
 
 ## Fluent implementation convention
 

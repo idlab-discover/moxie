@@ -265,6 +265,7 @@ def oracle(named=False, persistence=False, string_labels=False, chain_string_lab
         tags = _tags.get_tags(model)
         expected[name + 'Tags'] = [
             tags.input_tags.one_d_array, tags.input_tags.two_d_array, tags._skip_test,
+            tags.target_tags.required, tags.target_tags.single_output, tags.target_tags.multi_output,
         ]
         model.fit(train_features, target)
         if named:

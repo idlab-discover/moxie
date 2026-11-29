@@ -44,14 +44,31 @@ struct InputTags(ImplicitlyCopyable):
     var two_d_array: Bool
 
 
+@fieldwise_init
+struct TargetTags(ImplicitlyCopyable):
+    """Dense target capabilities reported by an estimator."""
+
+    var required: Bool
+    var single_output: Bool
+    var multi_output: Bool
+
+
 struct EstimatorTags(ImplicitlyCopyable):
     """Native capabilities reported independently of fitted state."""
 
     var input_tags: InputTags
+    var target_tags: Optional[TargetTags]
     var _skip_test: Bool
 
-    def __init__(out self, input_tags: InputTags, *, _skip_test: Bool = False):
+    def __init__(
+        out self,
+        input_tags: InputTags,
+        *,
+        target_tags: Optional[TargetTags] = None,
+        _skip_test: Bool = False,
+    ):
         self.input_tags = input_tags
+        self.target_tags = target_tags
         self._skip_test = _skip_test
 
 

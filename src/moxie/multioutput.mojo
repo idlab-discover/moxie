@@ -9,7 +9,7 @@ from std.utils import Variant
 from moxie.base import (BaseEstimator, SupervisedEstimator, Predictor, ProbabilityPredictor,
     DecisionFunction, LogProbabilityPredictor, IncrementalClassifier, IncrementalRegressor,
     WeightedSupervisedEstimator, WeightedIncrementalClassifier, WeightedIncrementalRegressor,
-    ClassifierMixin, EstimatorTags, EstimatorTagsProvider, InputTags, clone)
+    ClassifierMixin, EstimatorTags, EstimatorTagsProvider, InputTags, TargetTags, clone)
 from moxie._labels import StringTarget, encode_column
 from moxie.dummy import Label
 from moxie.compose._table import ColumnTable
@@ -713,7 +713,10 @@ struct MultiOutputRegressor[E: SupervisedEstimator & Predictor & Deinitable, dty
         return Self(clone(self.estimator), n_jobs=self.n_jobs)
 
     def __sklearn_tags__(self) -> EstimatorTags:
-        return EstimatorTags(InputTags(one_d_array=False, two_d_array=True))
+        return EstimatorTags(
+            InputTags(one_d_array=False, two_d_array=True),
+            target_tags=TargetTags(required=True, single_output=False, multi_output=True),
+        )
 
     def __sklearn_is_fitted__(self) -> Bool:
         return Bool(self.n_features_in_)
@@ -1046,7 +1049,11 @@ struct MultiOutputClassifier[
         return Self(clone(self.estimator), n_jobs=self.n_jobs)
 
     def __sklearn_tags__(self) -> EstimatorTags:
-        return EstimatorTags(InputTags(one_d_array=False, two_d_array=True), _skip_test=True)
+        return EstimatorTags(
+            InputTags(one_d_array=False, two_d_array=True),
+            target_tags=TargetTags(required=True, single_output=False, multi_output=True),
+            _skip_test=True,
+        )
 
     def __sklearn_is_fitted__(self) -> Bool:
         return Bool(self.n_features_in_)
@@ -1575,7 +1582,10 @@ struct RegressorChain[
         )
 
     def __sklearn_tags__(self) -> EstimatorTags:
-        return EstimatorTags(InputTags(one_d_array=False, two_d_array=True))
+        return EstimatorTags(
+            InputTags(one_d_array=False, two_d_array=True),
+            target_tags=TargetTags(required=True, single_output=False, multi_output=True),
+        )
 
     def __sklearn_is_fitted__(self) -> Bool:
         return Bool(self.n_features_in_)
@@ -1913,7 +1923,11 @@ struct ClassifierChain[
         )
 
     def __sklearn_tags__(self) -> EstimatorTags:
-        return EstimatorTags(InputTags(one_d_array=False, two_d_array=True), _skip_test=True)
+        return EstimatorTags(
+            InputTags(one_d_array=False, two_d_array=True),
+            target_tags=TargetTags(required=True, single_output=False, multi_output=True),
+            _skip_test=True,
+        )
 
     def __sklearn_is_fitted__(self) -> Bool:
         return Bool(self.n_features_in_)

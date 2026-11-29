@@ -4,7 +4,7 @@ from numojo import NDArray, Shape
 from std.math import isnan
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
 from moxie.base import SupervisedEstimator, Predictor, ProbabilityPredictor, SupervisedScorer, WeightedSupervisedEstimator, IncrementalClassifier, IncrementalRegressor, WeightedIncrementalClassifier, clone
-from moxie.base import EstimatorTagsProvider, get_tags
+from moxie.base import EstimatorTags, EstimatorTagsProvider, InputTags, get_tags
 from moxie._multioutput import ChainResponses
 from moxie._random import RandomState, check_random_state, seed_global_random_state
 from moxie.compose import ColumnTable
@@ -382,13 +382,36 @@ def check_tags[E: EstimatorTagsProvider](
     assert_false(tags.input_tags.one_d_array)
     assert_true(tags.input_tags.two_d_array)
     assert_equal(tags._skip_test, skip_test)
+    assert_true(Bool(tags.target_tags))
+    var target = tags.target_tags.value()
+    assert_true(target.required)
+    assert_false(target.single_output)
+    assert_true(target.multi_output)
     if not fitted:
-        print("PARITY", name + "Tags", Int(tags.input_tags.one_d_array),
-              Int(tags.input_tags.two_d_array), Int(tags._skip_test))
+        print(
+            "PARITY", name + "Tags", Int(tags.input_tags.one_d_array),
+            Int(tags.input_tags.two_d_array), Int(tags._skip_test),
+            Int(target.required), Int(target.single_output), Int(target.multi_output),
+        )
     assert_equal(model.__sklearn_is_fitted__(), fitted)
 
 
+def check_one_column_targets(X: NDArray[DType.float64]) raises:
+    var y = nm.ones[DType.float64](Shape(4, 1))
+    var labels = nm.zeros[DType.int64](Shape(4, 1))
+    var reg = MultiOutputRegressor(Nearest[DType.float64]())
+    var rc = RegressorChain(Nearest[DType.float64]())
+    var clf = MultiOutputClassifier(Nearest[DType.int64]())
+    var cc = ClassifierChain(Nearest[DType.int64]())
+    assert_equal(reg.fit(X, y).predict(X).shape, y.shape)
+    assert_equal(rc.fit(X, y).predict(X).shape, y.shape)
+    assert_equal(clf.fit(X, labels).predict(X).shape, labels.shape)
+    assert_equal(cc.fit(X, labels).predict(X).shape, labels.shape)
+
+
 def main() raises:
+    var input_only = EstimatorTags(InputTags(one_d_array=True, two_d_array=False))
+    assert_false(Bool(input_only.target_tags))
     var X = nm.zeros[DType.float64](Shape(4, 1))
     var y = nm.zeros[DType.float64](Shape(4, 2))
     var labels = nm.zeros[DType.int64](Shape(4, 2))
@@ -398,6 +421,7 @@ def main() raises:
         y.unsafe_set(2 * i + 1, Float64(3 - i))
         labels.unsafe_set(2 * i, Int64(i % 2))
         labels.unsafe_set(2 * i + 1, Int64((i // 2) % 2))
+    check_one_column_targets(X)
     var names = List[String](["time"])
     var table = ColumnTable(X, names)
     names[0] = "wrong"

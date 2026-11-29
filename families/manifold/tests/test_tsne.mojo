@@ -1083,6 +1083,50 @@ def barnes_hut_mahalanobis_cutoff_contract() raises:
         assert_equal(chose_nearer, jobs == 1)
 
 
+def barnes_hut_haversine_contract() raises:
+    for rows in [12, 40]:
+        var packed = zeros[DType.float32](Shape(rows, 2))
+        var backing = zeros[DType.float32](Shape(rows, 4))
+        var view = backing.view_with_layout(packed.shape, NDArrayStrides(-4, 2), (rows - 1) * 4 + 1)
+        for i in range(rows):
+            for j in range(2):
+                var coordinate = Float32((i * i + 3 * i * j + j) % 31) / 13 - 1
+                packed.unsafe_set(i * 2 + j, coordinate)
+                view.unsafe_set(-i * 4 + j * 2, coordinate)
+        for jobs in [1, 2]:
+            var expected = _neighbor_probabilities(packed, "haversine", None, 2, n_jobs=jobs)
+            var actual = _neighbor_probabilities(view, "haversine", None, 2, n_jobs=jobs)
+            assert_equal(len(actual), len(expected))
+            for i in range(len(expected)):
+                assert_equal(actual[i][0], expected[i][0])
+                assert_equal(actual[i][1], expected[i][1])
+                assert_equal(actual[i][2], expected[i][2])
+
+    var model = TSNE[DType.float32](metric="haversine", init="random", perplexity=1.3, random_state=0)
+    with assert_raises(contains="haversine requires two features"):
+        _ = model.fit(zeros[DType.float32](Shape(3, 3)))
+
+    var antipodes = zeros[DType.float32](Shape(3, 2))
+    antipodes.unsafe_set(3, 3.141592653589793)
+    antipodes.unsafe_set(5, 1)
+    for pair in _neighbor_probabilities(antipodes, "haversine", None, 1.3):
+        assert_true(isfinite(pair[2]))
+
+    var cutoff = zeros[DType.float32](Shape(6, 2))
+    cutoff.unsafe_set(1, -1)
+    cutoff.unsafe_set(3, 2.98023223876953125e-8)  # 2**-25
+    cutoff.unsafe_set(7, -0.75)
+    cutoff.unsafe_set(9, -0.72)
+    cutoff.unsafe_set(11, -0.70)
+    var chose_lower_index = False
+    for pair in _neighbor_probabilities(cutoff, "haversine", None, 1.3):
+        if pair[0] == 0:
+            # Two longitude deltas round to one radian at the cutoff.
+            assert_false(pair[1] == 2)
+            chose_lower_index = chose_lower_index or pair[1] == 1
+    assert_true(chose_lower_index)
+
+
 def barnes_hut_chebyshev_order_contract() raises:
     comptime width = 16
     var data = zeros[DType.float32](Shape(6, width))
@@ -1254,6 +1298,7 @@ def main() raises:
     barnes_hut_standardized_euclidean_layout_contract()
     barnes_hut_mahalanobis_layout_contract()
     barnes_hut_mahalanobis_cutoff_contract()
+    barnes_hut_haversine_contract()
     barnes_hut_chebyshev_order_contract()
     barnes_hut_minkowski_order_contract()
     weighted_boolean_contract[DType.float32]()

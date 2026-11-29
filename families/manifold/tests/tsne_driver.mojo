@@ -215,7 +215,7 @@ def barnes_hut_objective[dtype: DType]() raises:
                 params = TSNEMetricParams[dtype](VI=matrix^)
         elif args[5] in ["cosine", "precomputed", "euclidean", "l2", "sqeuclidean",
                          "minkowski", "manhattan", "cityblock", "l1", "canberra", "braycurtis",
-                         "chebyshev"]:
+                         "chebyshev", "haversine"]:
             n_jobs = Int(String(args[8]))
             if args[5] == "minkowski" and len(args) > 9:
                 var minkowski = (

@@ -85,6 +85,17 @@ accept matrices outside that covariance contract. An explicit `VI`
 takes precedence over `V`. Moxie also retains covariance inference
 when both are omitted. Sklearn's BallTree requires one of them.
 
+Barnes–Hut `metric="haversine"` takes latitude and longitude in radians.
+It ranks candidates by the reduced Haversine distance and converts only
+the selected distances to central angles. When sklearn's auto policy selects
+BallTree, Moxie uses Float64 throughout. For optimized brute force on Float32
+inputs, Moxie subtracts coordinates in Float32, evaluates the trigonometric
+formula in Float64, and rounds both the reduced distance and the angle to
+Float32 before squaring the angle in Float64. Packed and strided inputs use
+the same precision policy. Moxie clamps the reduced distance to `[0, 1]` at
+the endpoints and breaks cutoff ties by sample index. Sklearn can select a
+pairwise fallback based on layout or runtime configuration.
+
 With `metric="cosine"`, both methods normalize each input row once in its
 input dtype. Rows with L2 norm below ten machine epsilons keep
 their original values, following sklearn's cosine pairwise path. The
@@ -392,10 +403,13 @@ across seeds. Barnes–Hut comparisons cover fixed-k probabilities, KL, and
 forces for one, two and three dimensions, angles from zero to 0.85, and
 coincident points. Barnes–Hut's Float32 summation order differs from sklearn's
 CSR row reductions. Explicit-initialization fit tolerances account for that
-rounding across iterations. Callable and Bray–Curtis comparisons cover both
-input dtypes and both optimization methods. The signed Bray–Curtis fixtures
-exercise sklearn's BallTree and optimized brute-force neighbor paths and allow
-`5e-6` absolute error in KL and `2e-5` in coordinates for accumulated rounding.
+rounding across iterations. Haversine checks cover BallTree and optimized
+brute-force selection, both input dtypes, and one and two workers. They
+compare fixed-k probabilities and angle-zero fits. Callable and Bray–Curtis
+comparisons cover both input dtypes and both optimization methods. The signed
+Bray–Curtis fixtures exercise sklearn's BallTree and optimized brute-force
+neighbor paths and allow `5e-6` absolute error in KL and `2e-5` in coordinates
+for accumulated rounding.
 Weighted Hamming and matching fixtures compare Float32 squared distance
 matrices exactly for both input dtypes, with the same exact-fit tolerances for
 accumulated optimizer rounding. Weighted Hamming Barnes–Hut checks compare

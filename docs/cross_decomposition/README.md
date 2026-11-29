@@ -151,6 +151,37 @@ A table with individually added columns uses a gathered workspace and preserves
 its column storage and dtypes. Paired projection still normalizes the target
 in place. `True` and `None` preserve both inputs. The table keeps its column names.
 
+## X-only training projections
+
+All four estimators implement `FitTransformer` for dense inputs.
+Use `fit_transform(X, Optional(y.copy()))` to fit both blocks and return
+only the Float64 X scores. This overload also accepts a named `ColumnTable`
+and records its column names. The optional argument must contain a target.
+Passing y directly selects the paired projection. Both overloads borrow X
+and preserve its values, including with `copy=False`.
+
+A Float64 `ColumnTransformer` can use these estimators directly. It passes
+the selected feature block and the supplied target to the X-only overload.
+For named inputs, the parent resolves column names before passing a dense
+block to each child.
+
+```mojo
+from moxie.compose import ColumnEntry, make_column_transformer
+from moxie.cross_decomposition import PLSRegression
+
+var pls = PLSRegression(n_components=1)
+_ = pls.set_transform_request(copy="pls_copy")
+var features: List[String] = ["taux", "mass"]
+var columns = make_column_transformer(ColumnEntry(pls^, features^))
+var training = columns.fit_transform_table(X, Optional(y.copy()))
+var validation = columns.transform(X_validation, metadata={"pls_copy": False})
+```
+
+The inference flag applies to the selected block. ColumnTransformer
+preserves the caller's input when it forwards `copy=False`.
+Float64 `FeatureUnion` branches also use the X-only training overload.
+A PLS branch's copy request applies to the union's `transform` call.
+
 ## Labeled projections
 
 All four estimators accept an NDArray or a same-dtype named input in
@@ -366,10 +397,12 @@ mojo build -O3 --fp-mode=contract=off -I builds/deps tests/cross_decomposition/s
 python tests/cross_decomposition/named_input_parity.py builds/cross_decomposition_serialization
 ```
 
-The named X-only training check compares component names and scores against the
+The X-only training check compares component names and scores against the
 pinned estimators. It checks both runtime output modes and the statically typed
-table path for matrix-backed and individually stored columns, including
-missing targets and preservation of the input table.
+dense and table paths for matrix-backed and individually stored columns.
+It also checks ColumnTransformer training with a PLSRegression branch,
+reordered inference columns, and transform copy metadata. A FeatureUnion
+contract checks training and inference with the same estimator.
 
 ```sh
 mojo build -O1 --fp-mode=contract=off -I builds/deps tests/cross_decomposition/named_output.mojo -o builds/cross_decomposition_named_output

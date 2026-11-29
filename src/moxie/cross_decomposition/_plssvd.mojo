@@ -10,7 +10,7 @@ rotations or prediction.
 import numojo as nm
 from numojo import NDArray, Shape
 from std.math import isnan
-from moxie.base import ConfigurableTransformOutput, LabeledTransformer
+from moxie.base import ConfigurableTransformOutput, FitTransformer, LabeledTransformer
 from moxie._feature_metadata import (
     EstimatorClassName,
     FeatureNamesOut,
@@ -75,6 +75,7 @@ struct PLSSVD[dtype: DType = DType.float64](
     CrossDecompositionTransformer,
     EstimatorClassName,
     FeatureNamesOut,
+    FitTransformer,
     InputFeatureCount,
     LabeledTransformer,
     Movable,
@@ -413,6 +414,24 @@ struct PLSSVD[dtype: DType = DType.float64](
             )
         var y_scores = _standardize(y2, self._y_mean, self._y_std) @ self.y_weights_
         return PairedScores(x_scores^, y_scores^)
+
+    def fit_transform(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> Self.Transformed:
+        """Fit with y and return only the dense X scores."""
+        if not y:
+            raise Error("ValueError: " + Self.name() + ".fit_transform requires y")
+        _ = self.fit(X, y.value())
+        return self.transform(X)
+
+    def fit_transform(
+        mut self, X: ColumnTable[Self.dtype], y: Optional[Self.Target] = None,
+    ) raises -> Self.Transformed:
+        """Fit named features with y and return only the dense X scores."""
+        if not y:
+            raise Error("ValueError: " + Self.name() + ".fit_transform requires y")
+        var values = self._fit_named(X, y.value())
+        return self.transform(values)
 
     def fit_transform(
         mut self, X: ColumnTable[Self.dtype], y: Self.Target

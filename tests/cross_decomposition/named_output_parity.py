@@ -41,7 +41,38 @@ def main(runner):
         tolerance = 1e-7 if dtype == np.float32 else 1e-10
         np.testing.assert_allclose(actual, expected, atol=tolerance, rtol=tolerance, err_msg=name)
         print(f"PASS: {name} named X-only training output")
+    check_column_transformer(reference, records)
     assert next(records, None) is None
+
+
+def check_column_transformer(reference, records):
+    i = np.arange(18)
+    x = ((i * i + 3 * i) % 19 - 9).reshape(6, 3).astype(np.float64)
+    i = np.arange(6)
+    y = ((i * i + 2 * i) % 13 - 6).astype(np.float64)
+    model = reference.PLSRegression(n_components=1, copy=False)
+    # ColumnTransformer's branch owns its selected storage. Moxie's ordinary
+    # fit_transform borrows X and y, so fit the oracle on disposable copies.
+    selected = x[:, [2, 0]]
+    model.fit(selected.copy(), y.copy())
+    training = np.column_stack((model.transform(selected), x[:, 1]))
+    tag, names, values = next(records).split("|")
+    assert tag == "column_training"
+    assert names.split(",") == [
+        f"plsregression__{model.get_feature_names_out()[0]}", "remainder__âge",
+    ]
+    np.testing.assert_allclose(
+        np.fromstring(values, sep=",").reshape(training.shape), training, atol=1e-10, rtol=1e-10,
+    )
+    selected[:, 0] += 1
+    for copy in (True, False):
+        expected = np.column_stack((model.transform(selected.copy(), copy=copy), x[:, 1]))
+        tag, values = next(records).split("|")
+        assert tag == "column_query"
+        np.testing.assert_allclose(
+            np.fromstring(values, sep=",").reshape(expected.shape), expected, atol=1e-10, rtol=1e-10,
+        )
+    print("PASS: ColumnTransformer PLS training, reordered inference and copy routing")
 
 
 if __name__ == "__main__":

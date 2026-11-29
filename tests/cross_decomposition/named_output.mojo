@@ -1,9 +1,11 @@
 from std.testing import assert_equal, assert_raises, assert_true
-from moxie.compose import ColumnTable
+from moxie.compose import ColumnEntry, ColumnTable, make_column_transformer
 from moxie.cross_decomposition import CCA, PLSCanonical, PLSRegression, PLSSVD
 from moxie.cross_decomposition._base import _TransformOutput
 from moxie.cross_decomposition._contracts import Matrix
 from moxie.cross_decomposition._pls import _PLS
+from moxie.pipeline import FeatureUnion, union_step
+from numojo import Shape, zeros
 from serialization import encode_values, inputs, same_array, split_columns, targets
 
 comptime OutputTable = ColumnTable[DType.float64]
@@ -33,6 +35,8 @@ def check_pls[flavor: Int, dtype: DType](var model: _PLS[flavor, dtype], single:
     var names: List[String] = ["mass", "âge", "taux"]
     var table = ColumnTable(x, names)
     var mixed = split_columns(x, names)
+    with assert_raises(contains="fit_transform requires y"):
+        _ = model.fit_transform(mixed)
     with assert_raises(contains="requires y"):
         _ = model.fit_transform_output(mixed)
     with assert_raises(contains="fit_transform_table requires y"):
@@ -44,6 +48,8 @@ def check_pls[flavor: Int, dtype: DType](var model: _PLS[flavor, dtype], single:
     _ = model.set_output(transform="table")
     var labeled = model.fit_transform_output(mixed, Optional(y.copy()))
     var static_mixed = model.fit_transform_table(mixed, Optional(y.copy()))
+    same_array(model.fit_transform(x, Optional(y.copy())), static_matrix.values())
+    same_array(model.fit_transform(mixed, Optional(y.copy())), static_mixed.values())
     assert_equal(model.feature_names_in_.value(), names)
     check_output(
         model.name(), dense, labeled, static_matrix, static_mixed, model.get_feature_names_out(),
@@ -63,6 +69,8 @@ def check_plssvd() raises:
     var names: List[String] = ["mass", "âge", "taux"]
     var table = ColumnTable(x, names)
     var mixed = split_columns(x, names)
+    with assert_raises(contains="fit_transform requires y"):
+        _ = model.fit_transform(x)
     with assert_raises(contains="requires y"):
         _ = model.fit_transform_output(mixed)
     with assert_raises(contains="fit_transform_table requires y"):
@@ -74,6 +82,8 @@ def check_plssvd() raises:
     _ = model.set_output(transform="table")
     var labeled = model.fit_transform_output(mixed, Optional(y.copy()))
     var static_mixed = model.fit_transform_table(mixed, Optional(y.copy()))
+    same_array(model.fit_transform(x, Optional(y.copy())), static_matrix.values())
+    same_array(model.fit_transform(mixed, Optional(y.copy())), static_mixed.values())
     assert_equal(model.feature_names_in_.value(), names)
     check_output(
         model.name(), dense, labeled, static_matrix, static_mixed, model.get_feature_names_out(),
@@ -86,8 +96,61 @@ def check_plssvd() raises:
     same_array(mixed._numeric_input(), x)
 
 
+def check_column_transformer() raises:
+    var x = inputs[DType.float64]()
+    var y = targets[DType.float64](True)
+    var original_y = y.copy()
+    var train = ColumnTable(x, ["mass", "âge", "taux"])
+    var pls = PLSRegression(1, copy=False)
+    _ = pls.set_transform_request(copy="pls_copy")
+    var selection: List[String] = ["taux", "mass"]
+    var columns = make_column_transformer(ColumnEntry(pls^, selection^), remainder="passthrough")
+    var training = columns.fit_transform_table(train, Optional(y.copy()))
+    var schema = training.schema()
+    ref names = schema.names
+    assert_equal(names, ["plsregression__plsregression0", "remainder__âge"])
+    assert_equal(schema.dtypes, ["float64", "float64"])
+    same_array(train.values(), x)
+    same_array(y, original_y)
+    print("column_training|" + ",".join(names) + "|" + encode_values(training.values()))
+
+    var reordered = zeros[DType.float64](Shape(x.shape[0], 3))
+    for row in range(x.shape[0]):
+        reordered.unsafe_set(3 * row, x.item(row, 2) + 1.0)
+        reordered.unsafe_set(3 * row + 1, x.item(row, 0))
+        reordered.unsafe_set(3 * row + 2, x.item(row, 1))
+    var query = ColumnTable(reordered, ["taux", "mass", "âge"])
+    var before = query.values().copy()
+    with assert_raises(contains="TypeError"):
+        _ = columns.transform(query, metadata={"copy": False})
+    for copy in [True, False]:
+        var projected = columns.transform(query, metadata={"pls_copy": copy})
+        same_array(query.values(), before)
+        print("column_query|" + encode_values(projected))
+
+
+def check_feature_union() raises:
+    var x = inputs[DType.float64]()
+    var y = targets[DType.float64](True)
+    var original_x = x.copy()
+    var original_y = y.copy()
+    var pls = PLSRegression(1, copy=False)
+    _ = pls.set_transform_request(copy="pls_copy")
+    var union = FeatureUnion(union_step("projection", pls.copy()))
+    with assert_raises(contains="TypeError: FeatureUnion.fit_transform"):
+        _ = union.fit_transform(x, Optional(y.view()), metadata={"pls_copy": False})
+    assert_true(not union.__sklearn_is_fitted__())
+    var expected = pls.fit_transform(x, Optional(y.view()))
+    same_array(union.fit_transform(x, Optional(y.view())), expected)
+    same_array(union.transform(x, metadata={"pls_copy": False}), expected)
+    same_array(x, original_x)
+    same_array(y, original_y)
+
+
 def main() raises:
     check_pls(PLSRegression[DType.float32](2), True)
     check_pls(PLSCanonical(2, algorithm="svd"), False)
     check_pls(CCA(2, copy=False), False)
     check_plssvd()
+    check_column_transformer()
+    check_feature_union()

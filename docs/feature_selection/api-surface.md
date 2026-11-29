@@ -78,9 +78,9 @@ Its real-model contracts and sklearn importance/mask parity run from the root.
 See [the model selector guide](from_model.md) for native differences and gaps.
 
 A production DecisionTreeClassifier adapter supports all four estimator-based
-selectors. The LinearSVC, linear-kernel SVC, LogisticRegression and
-RidgeClassifier adapters support SelectFromModel, RFE and RFECV. LinearSVC, SVC
-and DecisionTreeClassifier accept string and Int64 targets. LogisticRegression
-and RidgeClassifier accept native numeric arrays. See
+selectors. The LinearSVC, linear-kernel SVC and NuSVC, LogisticRegression and
+RidgeClassifier adapters support SelectFromModel, RFE and RFECV. LinearSVC, SVC,
+NuSVC and DecisionTreeClassifier accept string and Int64 targets.
+LogisticRegression and RidgeClassifier accept native numeric arrays. See
 [classifier selection](classifier-selection.md) for capabilities, dependency
 provenance and bounded binary/multiclass parity coverage.

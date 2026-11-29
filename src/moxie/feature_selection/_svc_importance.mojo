@@ -8,8 +8,21 @@ from moxie.base import (
     ProbabilityAvailability,
     WeightedSupervisedEstimator,
 )
-from moxie.svm import SVC
-from ._model_importance import SelectionClassLabels
+from moxie.svm import NuSVC, SVC
+from ._model_importance import DenseFeatureImportance, SelectionClassLabels
+
+
+def _nu_svc_coefficients[Label: Copyable & Comparable & Deinitable](
+    model: NuSVC[Label],
+) raises -> nm.NDArray[DType.float64]:
+    return model.coef_()
+
+
+comptime NuSVCImportance[Label: Copyable & Comparable & Deinitable = Float64] = (
+    DenseFeatureImportance[
+        NuSVC[Label], DType.float64, coefficients=_nu_svc_coefficients[Label],
+    ]
+)
 
 
 struct SVCImportance[

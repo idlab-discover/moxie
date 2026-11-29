@@ -1049,6 +1049,7 @@
             "OrthogonalMatchingPursuitImportance": "moxie.feature_selection._omp_importance",
             "MultiTaskElasticNetImportance": "moxie.feature_selection._multitask_importance",
             "MultiTaskLassoImportance": "moxie.feature_selection._multitask_importance",
+            "NuSVCImportance": "moxie.feature_selection._svc_importance",
             "SVCImportance": "moxie.feature_selection._svc_importance",
             "RidgeClassifierImportance": "moxie.feature_selection._ridge_classifier_importance",
             "LogisticRegressionCVImportance": "moxie.feature_selection._logistic_cv_importance",

@@ -115,6 +115,7 @@ def main(action=None):
         run(sys.executable, TESTS/'parity_least_angle_importance.py')
         run(sys.executable, TESTS/'parity_multitask_importance.py')
         run(sys.executable, TESTS/'parity_svc.py')
+        run(sys.executable, TESTS/'parity_svc.py', '--nu-svc')
         run(sys.executable, TESTS/'parity_logistic_importance.py')
         run(sys.executable, TESTS/'parity_ridge_classifier.py')
         run(sys.executable, TESTS/'parity_linear_regression_importance.py')

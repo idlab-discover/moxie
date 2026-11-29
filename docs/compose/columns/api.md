@@ -81,6 +81,9 @@ TypeError), `get_feature_names_out(input_features)`, `fit`, `fit_transform`,
   Entries written with only a mode have the placeholder type `NoTransformer`.
   In dtype-generic code use `ColumnEntry[Component, dtype](name, component, [0])`
   so literal positions convert to `Columns[dtype]`; the default is Float64.
+  For a named selection, give the list a type before passing it, for example
+  `var names: List[String] = ["count", "age"]` followed by
+  `ColumnEntry("num", scaler^, names^)`.
   More than 8 entries need nested `ColumnCons` values passed to the primary
   constructor.
 - `named_transformers_` and `__getitem__` are the typed method
@@ -197,6 +200,10 @@ TypeError), `get_feature_names_out(input_features)`, `fit`, `fit_transform`,
   and message (`InvalidParameterError: The 'remainder' parameter ...`).
 
 ## Evidence
+
+The [mixed compiler probe](compiler-cost.md) compares the cost of reusing a
+two-entry ColumnTransformer type with adding a four-entry type for the same
+numeric and categorical components.
 
 The [mixed Int64 and Float64 contract](../../../tests/compose/columns/mixed_integer_columns.mojo)
 selects native table output at runtime from a numeric median imputer and

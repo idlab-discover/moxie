@@ -15,6 +15,9 @@ checks the feature names emitted by a mixed-column preprocessor and
 The [SVM–ANOVA notebook](../../notebooks/svm/plot_svm_anova.ipynb) checks
 stratified cross-validation and grid search over a pipeline with
 `SelectPercentile`, `StandardScaler`, and `SVC`.
+The [digits reduction notebook](../../notebooks/compose/plot_compare_reduction.ipynb)
+compares stratified grid searches over PCA, NMF and mutual-information
+`SelectKBest` pipelines with `MinMaxScaler` and `LinearSVC`.
 
 Run from Moxie:
 

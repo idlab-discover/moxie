@@ -75,10 +75,11 @@ plus matching-row Euclidean, Manhattan and cosine distances.
 named kernels, string dispatch, precomputed matrices, and native callbacks.
 [Bicluster consensus](metrics/clustering.md#bicluster-consensus) uses Jaccard
 similarity or a typed callback. The [confusion matrix display](metrics/classification.md#confusion-matrix-display)
-and the [ROC curve display](metrics/ranking.md#roc-curve-display) render native
-SVG from predictions or a fitted classifier. Remaining work includes additional
-pairwise distances, silhouette options, and the precision-recall, DET, and
-prediction-error displays.
+and the binary [ROC](metrics/ranking.md#roc-curve-display) and
+[precision-recall](metrics/ranking.md#precision-recall-display) displays render
+native SVG from predictions or a fitted classifier. Remaining work includes
+additional pairwise distances, silhouette options, multi-curve and
+cross-validation displays, and the DET and prediction-error displays.
 
 ## `sklearn.datasets`
 

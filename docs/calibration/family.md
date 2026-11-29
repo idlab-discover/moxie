@@ -54,6 +54,14 @@ The table uses unique string names. Appended numeric columns are gathered in
 schema order and cast to the table's storage dtype before any Float32 widening.
 Categorical and text columns require preprocessing. The ordinary weight
 argument and the typed metadata overload both accept tables.
+`CalibratedNumericClassifierCV` and `CalibratedStringClassifierCV` also
+accept named tables for these four methods with their native label types.
+Call `feature_names_in_()` on those wrappers to get an owned optional
+snapshot of the fitted names. Their existing archive schemas preserve the names.
+The [named-table oracle](../../tests/calibration/check_typed_tables.py) checks
+the names, class order, predictions, and weighted accuracy against scikit-learn.
+Its probability tolerance of `5e-6 * (1 + abs(expected))` allows for sigmoid
+optimizer and probability rounding.
 
 Calibration records the names from its own fit input, including for frozen
 bases. It passes numeric matrices to base adapters. sklearn takes the names

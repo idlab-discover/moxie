@@ -3,12 +3,12 @@ from std.builtin.sort import sort
 from std.iter import downcast
 
 from moxie._labels import StringTarget
-from moxie.base import Predictor, ProbabilityPredictor
+from moxie.base import DecisionFunction, Predictor, ProbabilityPredictor
 from moxie.metrics._classification import accuracy_score
 from moxie.metrics._confusion import balanced_accuracy_score, matthews_corrcoef
 from moxie.metrics._log_loss import d2_log_loss_score, log_loss
 from moxie.metrics._precision_recall import f1_score, jaccard_score, precision_score, recall_score
-from moxie.metrics._ranking import roc_auc_score
+from moxie.metrics._ranking import roc_auc_score, top_k_accuracy_score
 from moxie.model_selection._evaluation import TypedScorer
 from numojo import Item, NDArray, Shape, array
 
@@ -79,16 +79,14 @@ def _single_label_response[dtype: DType](probabilities: NDArray[dtype]) raises -
     return probabilities.view_with_layout(probabilities.shape, probabilities.strides, probabilities.offset)
 
 
-def _score_probability_metric[label_dtype: DType, prob_dtype: DType](
-    y: NDArray[label_dtype], probabilities: NDArray[prob_dtype],
+def _score_response_metric[label_dtype: DType, score_dtype: DType](
+    y: NDArray[label_dtype], scores: NDArray[score_dtype],
     weights: Optional[NDArray[DType.float64]], metric: String,
 ) raises -> Float64:
-    # A multilabel indicator already uses one probability column per output.
-    var scores = (
-        probabilities.view_with_layout(probabilities.shape, probabilities.strides, probabilities.offset)
-        if y.ndim == 2 and y.shape[1] > 1
-        else _single_label_response(probabilities)
-    )
+    if metric == "roc_auc":
+        return roc_auc_score(y, scores, sample_weight=weights)
+    if metric == "top_k_accuracy":
+        return top_k_accuracy_score(y, scores, sample_weight=weights)
     if metric.startswith("roc_auc_"):
         var multi_class = "ovr" if metric.startswith("roc_auc_ovr") else "ovo"
         var average = "weighted" if metric.endswith("_weighted") else "macro"
@@ -98,13 +96,16 @@ def _score_probability_metric[label_dtype: DType, prob_dtype: DType](
     return -log_loss(y, scores, sample_weight=weights)
 
 
-def _score_probability_metric[
-    Label: Hashable & Comparable & Copyable & Deinitable, prob_dtype: DType,
+def _score_response_metric[
+    Label: Hashable & Comparable & Copyable & Deinitable, score_dtype: DType,
 ](
-    y: List[Label], probabilities: NDArray[prob_dtype],
+    y: List[Label], scores: NDArray[score_dtype],
     weights: Optional[NDArray[DType.float64]], metric: String,
 ) raises -> Float64:
-    var scores = _single_label_response(probabilities)
+    if metric == "roc_auc":
+        return roc_auc_score(y, scores, sample_weight=weights)
+    if metric == "top_k_accuracy":
+        return top_k_accuracy_score(y, scores, sample_weight=weights)
     if metric.startswith("roc_auc_"):
         var multi_class = "ovr" if metric.startswith("roc_auc_ovr") else "ovo"
         var average = "weighted" if metric.endswith("_weighted") else "macro"
@@ -141,6 +142,9 @@ struct _ClassificationScorer[
         comptime if not conforms_to(Self.E, ProbabilityPredictor):
             if _is_probability_metric(self._metric):
                 raise Error(t"ValueError: scorer '{name}' requires predict_proba")
+            comptime if not conforms_to(Self.E, DecisionFunction):
+                if _prefers_decision(self._metric):
+                    raise Error(t"ValueError: scorer '{name}' requires decision_function or predict_proba")
 
     @staticmethod
     def _validate_types():
@@ -178,8 +182,19 @@ struct _ClassificationScorer[
         self, estimator: Self.Estimator, X: Self.Input, y: Self.Target,
         weights: Optional[NDArray[DType.float64]],
     ) raises -> Float64:
+        comptime if Self.fixed_metric == "" and conforms_to(Self.E, DecisionFunction):
+            if _prefers_decision(self._metric):
+                comptime E = downcast[Self.E, DecisionFunction]
+                comptime for i in range(2):
+                    comptime dtype = DType.float32 if i == 0 else DType.float64
+                    comptime if E.Decision == NDArray[dtype]:
+                        var decisions = rebind_var[NDArray[dtype]](
+                            rebind[E](estimator).decision_function(rebind[E.Input](X))
+                        )
+                        return self._score_response[False](y, decisions, weights)
+                raise Error("ValueError: expected Float32 or Float64 dense decisions")
         comptime if Self.fixed_metric == "" and conforms_to(Self.E, ProbabilityPredictor):
-            if _is_probability_metric(self._metric):
+            if _is_probability_metric(self._metric) or _prefers_decision(self._metric):
                 comptime E = downcast[Self.E, ProbabilityPredictor]
                 comptime for i in range(2):
                     comptime dtype = DType.float32 if i == 0 else DType.float64
@@ -187,7 +202,7 @@ struct _ClassificationScorer[
                         var probabilities = rebind_var[NDArray[dtype]](
                             rebind[E](estimator).predict_proba(rebind[E.Input](X))
                         )
-                        return self._score_probabilities(y, probabilities, weights)
+                        return self._score_response[True](y, probabilities, weights)
                 raise Error("ValueError: expected Float32 or Float64 dense probabilities")
         var predicted = rebind_var[Self.Target](estimator.predict(rebind[Self.E.Input](X)))
         comptime if Self.fixed_metric != "":
@@ -207,34 +222,61 @@ struct _ClassificationScorer[
                 return self._score_metric["precision"](y, predicted, weights)
             return self._score_metric["recall"](y, predicted, weights)
 
-    def _score_probabilities[dtype: DType](
-        self, y: Self.Target, probabilities: NDArray[dtype],
+    def _score_response[from_probabilities: Bool, dtype: DType](
+        self, y: Self.Target, response: NDArray[dtype],
         weights: Optional[NDArray[DType.float64]],
     ) raises -> Float64:
-        if probabilities.ndim != 2 or probabilities.shape[1] < 2:
-            raise Error("ValueError: predict_proba must return a matrix with at least two columns")
+        comptime if from_probabilities:
+            if response.ndim != 2 or response.shape[1] < 2:
+                raise Error("ValueError: predict_proba must return a matrix with at least two columns")
         comptime if Self.Target == List[String]:
-            return _score_probability_metric(rebind[List[String]](y), probabilities, weights, self._metric)
+            return self._score_single_label_response[from_probabilities](
+                rebind[List[String]](y), response, weights,
+            )
         elif Self.Target == List[Int]:
-            return _score_probability_metric(rebind[List[Int]](y), probabilities, weights, self._metric)
+            return self._score_single_label_response[from_probabilities](
+                rebind[List[Int]](y), response, weights,
+            )
         elif Self.Target == StringTarget:
             ref target = rebind[StringTarget](y)
             if target.columns() != 1:
                 raise Error("ValueError: string targets must have one label per sample")
-            return _score_probability_metric(target.values(), probabilities, weights, self._metric)
+            return self._score_single_label_response[from_probabilities](
+                target.values(), response, weights,
+            )
         else:
             comptime for i in range(3):
                 comptime label_dtype = DType.int64 if i == 0 else DType.float32 if i == 1 else DType.float64
                 comptime if Self.Target == NDArray[label_dtype]:
-                    return _score_probability_metric(
-                        rebind[NDArray[label_dtype]](y), probabilities, weights, self._metric,
+                    return self._score_array_response[from_probabilities](
+                        rebind[NDArray[label_dtype]](y), response, weights,
                     )
                 elif Self.Target == List[Scalar[label_dtype]]:
-                    ref target = rebind[List[Scalar[label_dtype]]](y)
-                    return _score_probability_metric(
-                        array[label_dtype](target, [len(target)]), probabilities, weights, self._metric,
+                    ref labels = rebind[List[Scalar[label_dtype]]](y)
+                    return self._score_array_response[from_probabilities](
+                        array[label_dtype](labels, [len(labels)]), response, weights,
                     )
             raise Error("ValueError: unsupported classification target representation")
+
+    def _score_array_response[from_probabilities: Bool, label_dtype: DType, dtype: DType](
+        self, y: NDArray[label_dtype], response: NDArray[dtype],
+        weights: Optional[NDArray[DType.float64]],
+    ) raises -> Float64:
+        comptime if from_probabilities:
+            # A multilabel indicator already uses one probability column per output.
+            if y.ndim != 2 or y.shape[1] == 1:
+                return _score_response_metric(y, _single_label_response(response), weights, self._metric)
+        return _score_response_metric(y, response, weights, self._metric)
+
+    def _score_single_label_response[
+        from_probabilities: Bool, Label: Hashable & Comparable & Copyable & Deinitable, dtype: DType,
+    ](
+        self, y: List[Label], response: NDArray[dtype], weights: Optional[NDArray[DType.float64]],
+    ) raises -> Float64:
+        comptime if from_probabilities:
+            return _score_response_metric(y, _single_label_response(response), weights, self._metric)
+        else:
+            return _score_response_metric(y, response, weights, self._metric)
 
     def _score_metric[metric: StaticString](
         self, y: Self.Target, predicted: Self.Target,
@@ -308,12 +350,17 @@ def _average_suffixes() -> List[String]:
 def _unaveraged_metrics() -> List[String]:
     return [
         "accuracy", "balanced_accuracy", "d2_log_loss_score", "matthews_corrcoef", "neg_log_loss",
-        "roc_auc_ovo", "roc_auc_ovo_weighted", "roc_auc_ovr", "roc_auc_ovr_weighted",
+        "roc_auc", "roc_auc_ovo", "roc_auc_ovo_weighted", "roc_auc_ovr", "roc_auc_ovr_weighted",
+        "top_k_accuracy",
     ]
 
 
 def _is_probability_metric(metric: String) -> Bool:
     return metric in ("neg_log_loss", "d2_log_loss_score") or metric.startswith("roc_auc_")
+
+
+def _prefers_decision(metric: String) -> Bool:
+    return metric in ("roc_auc", "top_k_accuracy")
 
 
 def _lookup(name: String) raises -> Tuple[String, String]:
@@ -341,7 +388,7 @@ comptime ClassificationScorer[E: Predictor & Deinitable, weight_dtype: DType = D
 def get_scorer[E: Predictor & Deinitable, weight_dtype: DType = DType.float64](
     name: String,
 ) raises -> ClassificationScorer[E, weight_dtype]:
-    """Look up a named scorer for class labels or dense probabilities."""
+    """Look up a named scorer for class labels, dense decisions or probabilities."""
     return ClassificationScorer[E, weight_dtype](name)
 
 

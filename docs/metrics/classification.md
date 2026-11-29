@@ -250,9 +250,8 @@ use a nonbinary average or supply a custom typed scorer that passes `pos_label`
 to the metric. Unknown names raise `ValueError:` at lookup.
 
 The registry also includes [negative log loss and D² log loss](log_loss.md#named-probability-scorers)
-and [four ROC AUC scorers](ranking.md#named-roc-auc-scorers). These names
-require an estimator with `ProbabilityPredictor` and can appear in the same
-scoring list or alias mapping as label metrics.
+and [ranking scorers](ranking.md#named-ranking-scorers). These names can
+appear in the same scoring list or alias mapping as label metrics.
 
 Named scorers use the label representations and weight validation of the
 classification metrics. They receive optional fold-local weights through
@@ -399,7 +398,8 @@ mojo build -I builds/deps "$validation_tests/named_classification_scoring.mojo" 
 The registry suite checks the supported name order, weighted binary scores,
 multilabel samples averages, lookup and scoring errors, and named metrics in
 weighted binary and multiclass logistic-regression CV. It covers Float32
-string-label and Float64 numeric probability scoring and checks the existing
+string-label and Float64 numeric probability scoring, decision-response
+precedence, probability fallback, and top-k tie behavior. It checks the existing
 type aliases across nine target representations with strided Float32 score
 weights.
 

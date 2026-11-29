@@ -1262,6 +1262,82 @@ def self_training_score_routing_cases(training, configurations):
         yield name, '\n'.join(lines)
 
 
+def integral_label_pipeline_cases(training, logistic):
+    rng = np.random.default_rng(LOGISTIC_SEED)
+    X = np.concatenate([rng.normal(center, .3, (7, 2))
+                        for center in ((-3, -2), (3, -2), (0, 4))])
+    codes = np.repeat(np.arange(3), 7)
+    labeled = np.tile([True, True, True, False, False, False, False], 3)
+    scoring_codes = np.roll(codes, 1)
+    for dtype, scalar, vocabulary in (
+        ('int32', 'Int32', [-8, -1, 5]),
+        ('int64', 'Int64', [-8, -1, 5]),
+        ('uint64', 'UInt64', [2**53, 2**53 + 1, 2**53 + 2]),
+    ):
+        def labels(values, *, tagged=False):
+            entries = []
+            for value in values:
+                if tagged and value == -1:
+                    entries.append(f'Optional[{scalar}]()')
+                    continue
+                entry = f'{scalar}({vocabulary[int(value)]})'
+                entries.append(f'Optional({entry})' if tagged else entry)
+            element = f'Optional[{scalar}]' if tagged else scalar
+            return f'List[{element}]([' + ', '.join(entries) + '])'
+
+        # Ordered codes let sklearn reserve -1 and keep its class order.
+        y = np.where(labeled, codes, -1)
+        model = training.SelfTrainingClassifier(logistic(C=10, tol=1e-9))
+        pipeline = make_pipeline(StandardScaler(), model)
+        name = f'integral_label_pipeline_{dtype}'
+        lines = [f'@no_inline\ndef {name}() raises:'] + array('X', X)
+        lines += [
+            f'    var base = adapt_integral_classifier(LogisticRegression[label_dtype=DType.{dtype}](C=10, tol=1e-9))',
+            '    var model = SelfTrainingClassifier(base^)',
+            '    var pipe = make_pipeline(StandardScaler(), model^)',
+            f'    var y = {labels(y, tagged=True)}',
+            f'    var scoring_y = {labels(scoring_codes, tagged=True)}',
+            '    with assert_raises(contains="NotFittedError"):',
+            '        _ = pipe.predict(X)',
+        ]
+        for threshold in (.7, .9999):
+            model.set_params(threshold=threshold)
+            pipeline.fit(X, y)
+            assert (model.labeled_iter_ > 0).any() == (threshold == .7)
+            lines += [
+                f'    _ = pipe.estimator.set_params(threshold={threshold})',
+                '    _ = pipe.fit(X, y)',
+                f'    assert_equal(pipe.get_classes(), {labels(model.classes_, tagged=True)})',
+                f'    assert_equal(pipe.estimator.classes_, {labels(model.classes_)})',
+                f'    assert_equal(pipe.estimator.transduction_, {labels(model.transduction_, tagged=True)})',
+                f'    assert_equal(pipe.estimator.labeled_iter_, {ints(model.labeled_iter_)})',
+                f'    assert_equal(pipe.estimator.n_iter_, {model.n_iter_})',
+                f'    assert_equal(pipe.estimator.termination_condition_, "{model.termination_condition_}")',
+                f'    assert_equal(pipe.predict(X), {labels(pipeline.predict(X))})',
+                f'    assert_equal(pipe.score(X, scoring_y), {literal(pipeline.score(X, scoring_codes))})',
+            ]
+            lines += check_array('pipe.predict_proba(X)', pipeline.predict_proba(X),
+                                 LOGISTIC_TOLERANCES['float64']['probability'])
+        lines += [
+            '    var cloned = pipe.__sklearn_clone__()',
+            '    assert_true(not cloned.estimator.__sklearn_is_fitted__())',
+            '    assert_equal(cloned.estimator.threshold, .9999)',
+            '    _ = cloned.fit(X, y)',
+            '    assert_equal(cloned.predict(X), pipe.predict(X))',
+            '    scoring_y[0] = None',
+            '    with assert_raises(contains="requires a label for every row"):',
+            '        _ = cloned.score(X, scoring_y)',
+        ]
+        yield name, '\n'.join(lines)
+
+
+INTEGRAL_LABEL_IMPORTS = '''
+from moxie.pipeline import make_pipeline
+from moxie.preprocessing import StandardScaler
+from moxie.semi_supervised import adapt_integral_classifier
+'''
+
+
 def run_batch(name, preamble, cases, fixtures):
     entry = 'def main() raises:\n' + '\n'.join(f'    {case}()\n    print("PASS {case}")' for case in cases)
     path = OUT / f'oracle_cases_{name}.mojo'
@@ -1271,10 +1347,9 @@ def run_batch(name, preamble, cases, fixtures):
     return run(ROOT / 'builds' / binary, check=False)
 
 
-def main(named_inputs=False):
+def main(named_inputs=False, integral_labels=False):
     assert subprocess.check_output(['git', '-C', str(REFERENCE), 'rev-parse', 'HEAD'], text=True).strip() == REVISION
     OUT.mkdir(parents=True, exist_ok=True)
-    graph = reference('reference_graph', 'sklearn/semi_supervised/_label_propagation.py')
     routing_hashes = {}
     for relative in GRAPH_ROUTING_SOURCES:
         expected = pinned_source(relative).read_bytes()
@@ -1283,18 +1358,9 @@ def main(named_inputs=False):
             raise RuntimeError(f'support wheel source drift: {relative}')
         routing_hashes[relative] = hashlib.sha256(expected).hexdigest()
     training = reference('reference_training', 'sklearn/semi_supervised/_self_training.py')
-    nb = reference('reference_nb', 'sklearn/naive_bayes.py')
-    metrics = reference('reference_metrics', 'sklearn/metrics/_classification.py')
     # Reuse the logistic owner's pinned source loader and support-wheel checks.
     logistic_oracle = runpy.run_path(str(ROOT.parent / 'linear_model/algorithms/logistic/tests/parity.py'))
     logistic = logistic_oracle['oracle']()
-    calibration = reference('reference_calibration', 'sklearn/calibration.py')
-    svc, svc_hashes = svc_reference()
-    lda_oracle = runpy.run_path(str(ROOT.parents[1] / 'tests/discriminant_analysis/oracle.py'))['load']()
-    lda = lda_oracle['da'].LinearDiscriminantAnalysis
-    # The pinned 0.24 release highlight uses default LogisticRegression on Iris.
-    pinned_source(RELEASE_HIGHLIGHT)
-    rng = np.random.RandomState(731)
     preamble = '''from std.testing import assert_equal, assert_true, assert_raises
 from std.math import abs, isnan
 from numojo import NDArray, Shape, zeros
@@ -1350,6 +1416,24 @@ struct CallableRBF[dtype: DType](DenseAffinity, Copyable, Movable):
     def affinity(self, train: Self.Input, query: Self.Input) raises -> NDArray[DType.float64]:
         return RBFAffinity[Self.dtype](self.gamma).affinity(train, query)
 '''
+    if integral_labels:
+        names, fixtures = zip(*integral_label_pipeline_cases(training, logistic))
+        assemble(ROOT)
+        result = run_batch('integral_labels', preamble + INTEGRAL_LABEL_IMPORTS, names, fixtures)
+        (OUT / 'integral_labels.log').write_text(result.stdout + result.stderr)
+        print(result.stdout + result.stderr, end='')
+        result.check_returncode()
+        return
+    graph = reference('reference_graph', 'sklearn/semi_supervised/_label_propagation.py')
+    nb = reference('reference_nb', 'sklearn/naive_bayes.py')
+    metrics = reference('reference_metrics', 'sklearn/metrics/_classification.py')
+    calibration = reference('reference_calibration', 'sklearn/calibration.py')
+    svc, svc_hashes = svc_reference()
+    lda_oracle = runpy.run_path(str(ROOT.parents[1] / 'tests/discriminant_analysis/oracle.py'))['load']()
+    lda = lda_oracle['da'].LinearDiscriminantAnalysis
+    # The pinned 0.24 release highlight uses default LogisticRegression on Iris.
+    pinned_source(RELEASE_HIGHLIGHT)
+    rng = np.random.RandomState(731)
     source = []
     cases = []
     batches = {}
@@ -1555,6 +1639,10 @@ struct CallableRBF[dtype: DType](DenseAffinity, Copyable, Movable):
     source.append(code)
     cases.append(name)
     batches['text_pipeline'] = len(cases)
+    for name, code in integral_label_pipeline_cases(training, logistic):
+        source.append(code)
+        cases.append(name)
+    batches['integral_labels'] = len(cases)
     if named_inputs:
         import pandas
         validation_path = 'sklearn/utils/validation.py'
@@ -1605,6 +1693,8 @@ struct CallableRBF[dtype: DType](DenseAffinity, Copyable, Movable):
                     'from moxie.pipeline import make_pipeline\n'
                     'from moxie.feature_extraction.text import CountVectorizer, TfidfTransformer\n'
                 )
+            if name == 'integral_labels':
+                imports += INTEGRAL_LABEL_IMPORTS
             result = run_batch(name, preamble + imports, cases[start:stop], source[start:stop])
             log.write(result.stdout + result.stderr)
             if result.returncode:
@@ -1645,13 +1735,16 @@ struct CallableRBF[dtype: DType](DenseAffinity, Copyable, Movable):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--named-inputs', action='store_true',
-                        help='also compare named semi-supervised inputs using pandas')
+    scope = parser.add_mutually_exclusive_group()
+    scope.add_argument('--named-inputs', action='store_true',
+                       help='also compare named semi-supervised inputs using pandas')
+    scope.add_argument('--integral-labels', action='store_true',
+                       help='compare only typed integral-label self-training pipelines')
     args = parser.parse_args()
     with warnings.catch_warnings():
         warnings.simplefilter('ignore')
         try:
-            main(named_inputs=args.named_inputs)
+            main(named_inputs=args.named_inputs, integral_labels=args.integral_labels)
         except subprocess.CalledProcessError as error:
             (OUT / "compiler.log").write_text((error.stdout or "") + (error.stderr or ""))
             print((error.stderr or "")[:5000])

@@ -354,8 +354,8 @@ _ = model.fit(X, List[Int]([3, 7, -1, -1]))
 ```
 
 The adapter accepts dense Float32 or Float64 features. Its base may use plain or
-tagged list targets, rank-one Int64, Float32, or Float64 arrays for numeric
-labels, or rank-one `StringTarget` targets for string labels. The adapter uses
+tagged list targets, rank-one numeric arrays, or rank-one `StringTarget`
+targets for string labels. The adapter uses
 `get_classes()` to preserve probability-column order. For tagged lists the
 adapter passes present labels to fit and score and requires all returned
 classes to be present. It returns predictions as a list of labels and widens
@@ -367,6 +367,28 @@ Float32 or Float64 outputs.
 Use it for pipelines ending in an integer-label `SelfTrainingClassifier`
 with the locked Mojo compiler, which can leave the generic label default
 unresolved in this composition.
+
+Use `adapt_integral_classifier` to preserve the native integral label dtype of
+a base that declares `NumericClassifierClasses`, such as a
+`LogisticRegression[label_dtype=DType.uint64]`. The adapter supports
+rank-one arrays and lists of the declared scalar type. Fit and score a
+self-training pipeline with `List[Optional[UInt64]]` for that base.
+`None` marks an unlabeled row during fit. With signed labels, `-1` is
+available as a class label. Predictions and `classes_` use the base's scalar
+type. The base controls which label values it accepts.
+
+```mojo
+from moxie.linear_model import LogisticRegression
+from moxie.pipeline import make_pipeline
+from moxie.preprocessing import StandardScaler
+from moxie.semi_supervised import SelfTrainingClassifier, adapt_integral_classifier
+
+var base = adapt_integral_classifier(LogisticRegression[label_dtype=DType.uint64]())
+var model = SelfTrainingClassifier(base^)
+var pipeline = make_pipeline(StandardScaler(), model^)
+# In a raising function, X uses Float64 features and y is List[Optional[UInt64]].
+_ = pipeline.fit(X, y)
+```
 
 Use `SelfTrainingClassifier(adapt_floating_classifier(base^))` when the
 classifier declares Float32 or Float64 labels through
@@ -501,6 +523,15 @@ tolerance below. This fixture uses LogisticRegression as its base. The gallery's
 SGD composition still depends on the linear-model owner's native SGDClassifier.
 
 ## Numerical agreement
+
+`python families/semi_supervised/tools/parity.py --integral-labels` checks
+multiclass logistic self-training pipelines with Int32, Int64, and UInt64
+labels against pinned sklearn. It checks signed `-1` as a class and
+adjacent UInt64 classes above the range where Float64 represents every
+integer. The oracle uses order-preserving integer codes with its reserved
+`-1` sentinel. Predictions, class order, scores, and fitted self-training
+state match exactly after decoding. Probabilities use the existing Float64
+logistic tolerance of 2e-5 absolute for solver rounding and stopping.
 
 Callable SVC fixtures compare a typed affine kernel with the equivalent
 scikit-learn callable for binary and multiclass targets with both feature dtypes.

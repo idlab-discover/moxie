@@ -163,6 +163,8 @@ def _domain_tag[D: ClassDomain]() -> UInt64:
         return 1
     elif D == StringDomain:
         return 2
+    elif D == NumericDomain[DType.bool]:
+        return 3
     else:
         comptime label = _numeric_label_dtype[D]()
         return 10 + UInt64(dtype_code[label]())
@@ -179,6 +181,10 @@ def _write_classes[D: ClassDomain](
         ref target = rebind[StringTarget](classes)
         for i in range(count):
             writer.string(target.get(i))
+    elif D == NumericDomain[DType.bool]:
+        ref target = rebind[NDArray[DType.bool]](classes)
+        for i in range(count):
+            writer.boolean(Bool(target[Item(i)]))
     else:
         comptime label = _numeric_label_dtype[D]()
         ref target = rebind[NDArray[label]](classes)
@@ -199,6 +205,12 @@ def _read_classes[D: ClassDomain](mut reader: BinaryReader[_]) raises -> D.Targe
         for _ in range(count):
             labels.append(reader.string(reader.remaining()))
         return rebind_var[D.Target](StringTarget(labels))
+    elif D == NumericDomain[DType.bool]:
+        var count = reader.count(reader.remaining() // 8)
+        var labels = List[Scalar[DType.bool]](capacity=count)
+        for _ in range(count):
+            labels.append(Scalar[DType.bool](reader.boolean()))
+        return rebind_var[D.Target](array(labels, [count]))
     else:
         comptime label = _numeric_label_dtype[D]()
         var count = reader.count(reader.remaining() // size_of[Scalar[label]]())

@@ -4,7 +4,8 @@ Import the private engine from `moxie._labels`. It provides class identity and
 validation shared by classifiers and splitters, not a public `LabelEncoder` or
 `LabelBinarizer` estimator. Those remain preprocessing work.
 
-Numeric targets are NuMojo `NDArray[int64/float32/float64]` of rank one or two.
+Numeric and Boolean targets are NuMojo `NDArray[bool/int64/float32/float64]` of
+rank one or two. Boolean class arrays retain their dtype and sort false before true.
 `owned_target(y)` makes a compact, independent snapshot, including strided inputs,
 without converting the dtype. Strings use `StringTarget(values: List[String])`
 or `StringTarget(values, rows, columns)` for a row-major rank-two target. Both

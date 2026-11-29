@@ -157,6 +157,7 @@ same shared Moxie label implementation:
 | Domain | `y`, `classes`, `classes_`, and `predict` result |
 | --- | --- |
 | Default (`IntListDomain`) | `List[Int]` |
+| `NumericDomain[DType.bool]` | Rank-one Boolean NDArray, with false before true in fitted classes |
 | `NumericDomain[DType.int64]` | Rank-one Int64 NDArray, preserving large integer identity |
 | `NumericDomain[DType.float32]` or `NumericDomain[DType.float64]` | Rank-one NDArray of the selected dtype; finite integral labels only |
 | `StringDomain` | Rank-one `moxie._labels.StringTarget` |
@@ -183,6 +184,23 @@ classifiers use scikit-learn's incremental encoding described below. Unknown
 score labels count as incorrect for all five classifiers.
 Inputs and class domains are not retained as mutable caller aliases. Copying a
 fitted estimator copies its domain and numerical state; cloning is unfitted.
+
+Choose `GaussianNB[NumericDomain[DType.bool]]()` (or the same domain on
+any discrete classifier) to preserve Boolean predictions and class metadata
+through a dense Pipeline. For native archives, use the corresponding
+`ModelSchema` specialization with the same domain. The focused
+[Boolean target comparison](../../tests/naive_bayes/check_boolean_labels.py)
+checks exact labels and class order against scikit-learn, and probabilities
+within `1e-12 + 1e-12 * abs(expected)` for floating-point rounding.
+
+After assembling the current dependencies, run this comparison in the pinned
+reference environment.
+
+```sh
+mojo build -O1 --fp-mode=contract=off -I builds/deps \
+  tests/naive_bayes/test_boolean_labels.mojo -o builds/nb-boolean-labels
+python tests/naive_bayes/check_boolean_labels.py builds/nb-boolean-labels
+```
 
 Feature codes for CategoricalNB are already encoded nonnegative indices, not
 raw string columns or Moxie `CategoricalColumn` objects. Fractional floating

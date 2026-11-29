@@ -138,6 +138,22 @@ def _numeric_array_dtype[Target: Movable]() -> DType:
     return DType.int64
 
 
+# Overload constraints need direct type comparisons to resolve associated targets.
+comptime _IsNumericArray[Target: Movable] = (
+    Target == nm.NDArray[DType.bool]
+    or Target == nm.NDArray[DType.int8]
+    or Target == nm.NDArray[DType.int16]
+    or Target == nm.NDArray[DType.int32]
+    or Target == nm.NDArray[DType.int64]
+    or Target == nm.NDArray[DType.uint8]
+    or Target == nm.NDArray[DType.uint16]
+    or Target == nm.NDArray[DType.uint32]
+    or Target == nm.NDArray[DType.uint64]
+    or Target == nm.NDArray[DType.float32]
+    or Target == nm.NDArray[DType.float64]
+)
+
+
 def _cast_calibration_array[source: DType, //, target: DType](
     values: nm.NDArray[source],
 ) raises -> nm.NDArray[target]:

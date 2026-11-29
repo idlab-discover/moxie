@@ -174,6 +174,9 @@ single-label classification. Pass `adapt_classifier(FrozenEstimator(fitted_mlp))
 to calibrate a previously fitted MLP on separate data. Fitted classes come
 from `get_classes()` in response-column order. These adapters use the
 Float64 integral-label interface described below.
+Use `make_numeric_calibrator(mlp, cv=3)` with an ordinary or frozen
+single-label MLP to preserve its native targets and predictions. This includes
+Boolean labels and adjacent Int64 labels above `2**53`.
 Moxie widens Float32 MLP responses before fitting the sigmoid calibrator.
 Scikit-learn evaluates the sigmoid objective in the response dtype. The
 [MLP comparison](../../tests/calibration/check_numeric_classifier_adapter.py)
@@ -376,9 +379,11 @@ Use `CalibratedNumericClassifierCV` for classifiers whose targets and
 64-bit integer, Float32, or Float64 arrays or native
 `List[Int]`, `List[Int64]`, `List[Float32]` or `List[Float64]` values.
 The constructor's `label_dtype` parameter defaults to Int64, which also
-covers `List[Int]`. For estimators that expose `NumericClassifierClasses`,
-`make_numeric_calibrator` selects the declared label dtype automatically
-and accepts the same configuration keywords.
+covers `List[Int]`. With `ClassifierClasses`, `make_numeric_calibrator`
+can infer the label dtype from the supported numeric array target. It also
+accepts classifiers that declare their label dtype through
+`NumericClassifierClasses`. The factory accepts the same configuration
+keywords as the constructor.
 
 Direct `fit` and `score` accept target vectors or `(n_samples, 1)` target
 arrays, including strided arrays, for both numeric calibrators. The Float64

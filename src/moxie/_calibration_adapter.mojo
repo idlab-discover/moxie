@@ -5,6 +5,7 @@ from ._calibration_algorithms import Array
 from ._calibration_estimator import (
     ClassifierCalibrationAdapter,
     MAX_INTEGRAL_LABEL,
+    _IsNumericArray,
     _adapt_linear_svc,
     _linear_svc_classes,
     _numeric_array_dtype,
@@ -29,21 +30,6 @@ from .naive_bayes import (
 from .pipeline import Pipeline, PipelineEstimator
 from .svm import SVC
 from .svm._linear import LinearSVC
-
-
-comptime _IsNumericArray[Target: Movable] = (
-    Target == nm.NDArray[DType.bool]
-    or Target == nm.NDArray[DType.int8]
-    or Target == nm.NDArray[DType.int16]
-    or Target == nm.NDArray[DType.int32]
-    or Target == nm.NDArray[DType.int64]
-    or Target == nm.NDArray[DType.uint8]
-    or Target == nm.NDArray[DType.uint16]
-    or Target == nm.NDArray[DType.uint32]
-    or Target == nm.NDArray[DType.uint64]
-    or Target == nm.NDArray[DType.float32]
-    or Target == nm.NDArray[DType.float64]
-)
 
 
 def _numeric_classes(labels: List[Int]) raises -> Array:

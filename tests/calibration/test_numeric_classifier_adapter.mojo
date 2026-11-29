@@ -2,9 +2,10 @@
 """Calibrate dense classifiers through shared ordered class metadata."""
 import numojo as nm
 from std.testing import assert_equal, assert_false, assert_raises, assert_true
-from moxie.base import clone
+from moxie.base import ClassifierClasses, clone
 from moxie.calibration import (
-    CalibratedClassifierCV, CalibrationDisplay, CalibrationEstimator, adapt_classifier,
+    CalibratedClassifierCV, CalibratedNumericClassifierCV, CalibrationDisplay,
+    CalibrationEstimator, adapt_classifier, make_numeric_calibrator,
 )
 from moxie.frozen import FrozenEstimator
 from moxie.gaussian_process import GaussianProcessClassifier
@@ -12,7 +13,6 @@ from moxie.linear_model import RidgeClassifier
 from moxie.neural_network import MLPClassifier
 
 comptime Array = nm.NDArray[DType.float64]
-comptime MLP = MLPClassifier[DType.float32, DType.int32]
 
 
 def fixture(start: Int, size: Int) raises -> Tuple[Array, Array]:
@@ -40,8 +40,8 @@ def report[E: CalibrationEstimator](
         print(predictions.item(row), probabilities.item(row, 0), probabilities.item(row, 1))
 
 
-def mlp() raises -> MLP:
-    return MLP(
+def mlp[label_dtype: DType = DType.int32]() raises -> MLPClassifier[DType.float32, label_dtype]:
+    return MLPClassifier[DType.float32, label_dtype](
         [3], activation="tanh", solver="adam", batch_size=8,
         learning_rate_init=0.02, max_iter=40, tol=0, random_state=42,
     )
@@ -76,6 +76,67 @@ def check_mlp(
     _ = calibrated_frozen.fit(X, y)
     assert_equal(len(calibrated_frozen.calibrated_classifiers_), 1)
     report("frozen_mlp", calibrated_frozen, query, truth)
+
+
+def report_native[E: ClassifierClasses & Deinitable, label_dtype: DType, expected_dtype: DType](
+    name: String, model: CalibratedNumericClassifierCV[E, label_dtype],
+    X: nm.NDArray[DType.float32], y: nm.NDArray[expected_dtype],
+) raises:
+    comptime Model = CalibratedNumericClassifierCV[E, label_dtype]
+    comptime Labels = nm.NDArray[expected_dtype]
+    comptime assert label_dtype == expected_dtype
+    comptime assert Model.Target == Labels
+    var classes = rebind_var[Labels](model.get_classes())
+    var predictions = rebind_var[Labels](model.predict(X))
+    var probabilities = model.predict_proba(X)
+    assert_equal(classes.shape, nm.Shape(2))
+    assert_equal(predictions.shape, y.shape)
+    assert_equal(probabilities.shape, nm.Shape(y.size, 2))
+    print(
+        name, classes.item(0).cast[DType.int64](), classes.item(1).cast[DType.int64](),
+        model.score(X, rebind[Model.Target](y)),
+    )
+    for row in range(y.size):
+        print(predictions.item(row).cast[DType.int64](), probabilities.item(row, 0), probabilities.item(row, 1))
+
+
+def wide_labels(y: Array) raises -> nm.NDArray[DType.int64]:
+    var labels = nm.NDArray[DType.int64](y.shape)
+    for row in range(y.size):
+        labels[nm.Item(row)] = Int64(9007199254740992) + Int64(y.item(row) > 0)
+    return labels^
+
+
+def check_native_mlp(
+    X: Array, y: Array, weights: Array, query: Array, truth: Array,
+) raises:
+    var features = X.astype[DType.float32]()
+    var query32 = query.astype[DType.float32]()
+    var labels = nm.NDArray[DType.bool](y.shape)
+    var expected = nm.NDArray[DType.bool](truth.shape)
+    for row in range(y.size):
+        labels[nm.Item(row)] = Scalar[DType.bool](y.item(row) > 0)
+    for row in range(truth.size):
+        expected[nm.Item(row)] = Scalar[DType.bool](truth.item(row) > 0)
+    var ordinary = make_numeric_calibrator(mlp[DType.bool](), cv=3, ensemble=False)
+    with assert_raises(contains="NotFittedError"):
+        _ = ordinary.get_classes()
+    _ = ordinary.fit(features, labels, sample_weight=weights.copy())
+    assert_false(clone(ordinary).__sklearn_is_fitted__())
+    report_native("bool_mlp", ordinary, query32, expected)
+
+    var prefit = fixture(50, 28)
+    var base = mlp[DType.int64]()
+    _ = base.fit(prefit[0].astype[DType.float32](), wide_labels(prefit[1]))
+    var frozen = make_numeric_calibrator(FrozenEstimator(base^), cv=3)
+    var wide = wide_labels(y)
+    _ = frozen.fit(features, wide)
+    var invalid = wide.copy()
+    for row in range(1, invalid.size, 2):
+        invalid[nm.Item(row)] = 9007199254740994
+    with assert_raises(contains="previously unseen label"):
+        _ = frozen.fit(features, invalid)
+    report_native("wide_frozen_mlp", frozen, query32, wide_labels(truth))
 
 
 def main() raises:
@@ -116,3 +177,4 @@ def main() raises:
         assert_equal(display.y_prob.item(row), probabilities.item(row, 1))
 
     check_mlp(train[0], train[1], weights, query[0], query[1])
+    check_native_mlp(train[0], train[1], weights, query[0], query[1])

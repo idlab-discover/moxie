@@ -44,7 +44,7 @@ def algorithm_check(algorithm, action):
 def main():
     action=sys.argv[1]
     algorithm, _, mode_text = action.partition('-')
-    focused = algorithm in ('logistic', 'omp', 'lars')
+    focused = algorithm in ('logistic', 'omp', 'lars', 'multitask')
     if focused:
         action = mode_text
     assert action in ('build','test','start','parity','test-only','parity-only')
@@ -83,6 +83,7 @@ def main():
         algorithm_check("logistic", action)
         algorithm_check("omp", action)
         algorithm_check("lars", action)
+        algorithm_check("multitask", action)
         child=ROOT/'shared/coordinate_engine'
         run([sys.executable, child/'tools/check.py', action],child)
     if mode=='test':

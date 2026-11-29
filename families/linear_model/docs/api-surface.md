@@ -7,6 +7,7 @@
 | LinearRegression, LinearRegressionParams | [Least squares](../algorithms/least_squares/docs/api.md) |
 | Ridge, RidgeParams, RidgeClassifier, RidgeClassifierParams, ridge_regression, RidgeRegressionResult, ClassWeight | [Ridge](../algorithms/ridge/docs/api.md) |
 | ElasticNet, ElasticNetParams, Lasso, LassoParams, enet_path, lasso_path, CoordinatePathResult | [Coordinate estimators](../algorithms/elastic_net/docs/api.md) |
+| MultiTaskElasticNet, MultiTaskElasticNetParams, MultiTaskLasso, MultiTaskLassoParams | [Dense multi-task coordinate regression](../algorithms/multitask/docs/api.md) |
 | BayesianRidge, BayesianRidgeParams | [Bayesian ridge](../algorithms/bayesian/docs/api.md) |
 | LogisticRegression, LogisticRegressionParams | [Logistic regression](../algorithms/logistic/docs/api.md) |
 | orthogonal_mp, orthogonal_mp_gram, OMPGramResult | [Orthogonal matching pursuit](../algorithms/omp/docs/api.md) |

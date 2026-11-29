@@ -33,7 +33,7 @@ parity or performance. See [plumbing.md](plumbing.md) for child responsibilities
 `RidgeClassifier`, `ridge_regression`, `ElasticNet`, `Lasso`, `BayesianRidge`, `LogisticRegression` and their typed
 configuration/results. The public `enet_path` and `lasso_path` functions
 compute single-target residual and Gram regularization paths with cyclic or
-random selection.
+random selection. [Dense multi-task coordinate regression](../algorithms/multitask/docs/api.md) supports matrix targets, sample weighting, warm starts and cyclic or random block updates.
 Implementations are owned by Moxie under src/moxie/linear_model. `pixi run start` runs `examples/dense_estimators.mojo` through
 those public imports; `pixi run parity` runs the child differential suites.
 
@@ -48,7 +48,7 @@ coefficients and predictions, as does this pinned reference; LinearRegression
 preserves the target rank. Integer-valued numeric classifier labels only.
 
 Unfinished dense work includes RidgeCV/RidgeClassifierCV,
-multi-task paths, multi-task estimators, coordinate CV, SGD/Perceptron, LogisticRegressionCV and
+multi-task paths, coordinate CV, SGD/Perceptron, LogisticRegressionCV and
 remaining family algorithms. The residual and Gram coordinate engines are consumed by
 ElasticNet/Lasso (see algorithms/elastic_net/docs/scope.md). Smooth and SGD
 engine directories still contain prerequisite probes, not functioning solvers. CV validation belongs to model_selection; shared

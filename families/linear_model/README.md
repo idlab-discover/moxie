@@ -2,7 +2,8 @@
 
 Moxie owns the dense Float32/Float64 implementations of `LinearRegression`,
 `Ridge`, `RidgeClassifier`, `ridge_regression`, `ElasticNet`, `Lasso`,
-`BayesianRidge`, and `LogisticRegression`. Import them from `moxie.linear_model`. Implementation modules
+`MultiTaskElasticNet`, `MultiTaskLasso`, `BayesianRidge`, and
+`LogisticRegression`. Import them from `moxie.linear_model`. Implementation modules
 live in `../../src/moxie/linear_model`; this directory owns their tests,
 examples, documentation, and internal-engine validation.
 

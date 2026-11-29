@@ -9,6 +9,23 @@ from moxie.svm._contracts import Dense
 from moxie.svm._linear import ClassWeight, Dual, LinearSVC, LinearSVR, _linear_fit_warnings
 
 
+def _extended_integer_dtype[Label: AnyType]() -> DType:
+    comptime if Label == Int8:
+        return DType.int8
+    elif Label == Int16:
+        return DType.int16
+    elif Label == UInt8:
+        return DType.uint8
+    elif Label == UInt16:
+        return DType.uint16
+    elif Label == UInt32:
+        return DType.uint32
+    elif Label == UInt64:
+        return DType.uint64
+    else:
+        comptime assert False, "unsupported SVM archive label type"
+
+
 def _label_type[Label: Copyable & Comparable & Deinitable]() -> String:
     comptime if Label == String:
         return "string"
@@ -22,8 +39,10 @@ def _label_type[Label: Copyable & Comparable & Deinitable]() -> String:
         return "float32"
     elif Label == Float64:
         return "float64"
+    elif Label == Bool:
+        return "bool"
     else:
-        comptime assert False, "unsupported SVM archive label type"
+        return String(_extended_integer_dtype[Label]())
 
 
 def _write_labels[Label: Copyable & Comparable & Deinitable](
@@ -43,6 +62,12 @@ def _write_labels[Label: Copyable & Comparable & Deinitable](
             writer.scalar[DType.int32](rebind[Int32](label))
         elif Label == Int64:
             writer.scalar[DType.int64](rebind[Int64](label))
+        elif Label == Bool:
+            writer.boolean(rebind[Bool](label))
+        else:
+            comptime dtype = _extended_integer_dtype[Label]()
+            comptime wire = DType.int64 if dtype in (DType.int8, DType.int16) else DType.uint64
+            writer.scalar[wire](rebind[Scalar[dtype]](label).cast[wire]())
 
 
 def _read_labels[Label: Copyable & Comparable & Deinitable](
@@ -67,8 +92,16 @@ def _read_labels[Label: Copyable & Comparable & Deinitable](
             label = rebind[Label](reader.scalar[DType.int32]()).copy()
         elif Label == Int64:
             label = rebind[Label](reader.scalar[DType.int64]()).copy()
+        elif Label == Bool:
+            label = rebind[Label](reader.boolean()).copy()
         else:
-            raise Error("ModelSchemaError: unsupported SVM archive label type")
+            comptime dtype = _extended_integer_dtype[Label]()
+            comptime wire = DType.int64 if dtype in (DType.int8, DType.int16) else DType.uint64
+            var stored = reader.scalar[wire]()
+            var value = stored.cast[dtype]()
+            if value.cast[wire]() != stored:
+                raise Error("ModelSchemaError: SVM label out of range")
+            label = rebind[Label](value).copy()
         labels.append(label^)
     return labels^
 

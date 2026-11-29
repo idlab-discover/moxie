@@ -3,10 +3,10 @@ from std.math import inf
 from std.testing import assert_equal, assert_raises, assert_true
 from moxie.base import clone
 from moxie.metadata_routing import FitScoreMetadataRequest
-from moxie.serialization import ModelArchive, dumps, loads, load_model, save_model
+from moxie.serialization import BinaryReader, BinaryWriter, ModelArchive, dumps, loads, load_model, save_model
 from moxie.svm import ClassWeight, LinearSVC, LinearSVR
 from moxie.svm._contracts import Dense
-from moxie.svm.linear_serialization import LinearSVCSchema, LinearSVRSchema
+from moxie.svm.linear_serialization import LinearSVCSchema, LinearSVRSchema, _read_labels
 
 
 def _equal_array(actual: Dense, expected: Dense) raises:
@@ -19,12 +19,36 @@ def _check_label_type[Label: Copyable & Comparable & Deinitable](
     X: Dense, y: List[Label],
 ) raises:
     comptime Schema = LinearSVCSchema[Label]
-    var model = LinearSVC[Label](random_state=10)
+    var labels = y.copy()
+    var weight_labels = List[Label]()
+    weight_labels.append(labels.pop())
+    var weights: List[Float64] = [1.5]
+    var model = LinearSVC[Label](
+        random_state=10, class_weight=ClassWeight[Label](weight_labels, weights),
+    )
+    var unfitted = Schema.decode(loads(dumps(Schema.encode(model))))
+    assert_true(not unfitted.__sklearn_is_fitted__())
+    assert_true(unfitted.class_weight.labels == weight_labels)
+    assert_true(unfitted.class_weight.values == weights)
     _ = model.fit(X, y)
     var restored = Schema.decode(loads(dumps(Schema.encode(model))))
     assert_true(restored.classes_ == model.classes_)
+    assert_true(restored.class_weight.labels == weight_labels)
+    assert_true(restored.class_weight.values == weights)
     assert_true(restored.predict(X) == model.predict(X))
     _equal_array(restored.decision_function(X), model.decision_function(X))
+
+
+def _reject_invalid_label[Label: Copyable & Comparable & Deinitable](
+    bits: UInt64, message: String,
+) raises:
+    var writer = BinaryWriter()
+    writer.uint(1)
+    writer.uint(bits)
+    var payload = writer^.finish()
+    var reader = BinaryReader(Span(payload))
+    with assert_raises(contains=message):
+        _ = _read_labels[Label](reader)
 
 
 def _check_requests_unset(requests: FitScoreMetadataRequest) raises:
@@ -325,4 +349,16 @@ def main() raises:
     _check_label_type[Int64](X, [1, 1, 1, 2, 2, 2])
     _check_label_type[Float32](X, [1, 1, 1, 2, 2, 2])
     _check_label_type[Float64](X, [1, 1, 1, 2, 2, 2])
+    _check_label_type[Bool](X, [False, False, False, True, True, True])
+    _check_label_type[Int8](X, [-128, -128, -128, 127, 127, 127])
+    _check_label_type[Int16](X, [-32768, -32768, -32768, 32767, 32767, 32767])
+    _check_label_type[UInt8](X, [254, 254, 254, 255, 255, 255])
+    _check_label_type[UInt16](X, [65534, 65534, 65534, 65535, 65535, 65535])
+    _check_label_type[UInt32](X, [4294967294, 4294967294, 4294967294, 4294967295, 4294967295, 4294967295])
+    var largest = ~UInt64(0)
+    var adjacent = largest - 1
+    _check_label_type[UInt64](X, [adjacent, adjacent, adjacent, largest, largest, largest])
+    _reject_invalid_label[Bool](2, "size limit exceeded")
+    _reject_invalid_label[Int8](128, "label out of range")
+    _reject_invalid_label[UInt8](256, "label out of range")
     print("PASS LinearSVC and LinearSVR serialization")

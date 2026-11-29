@@ -55,7 +55,9 @@ def main():
     truth[6] = second
     weights = np.arange(1.0, 9.0)
 
-    native = subprocess.check_output([ROOT / "builds/test_typed_array_targets"], text=True)
+    native = subprocess.check_output(
+        [ROOT / "builds/test_typed_array_targets"], cwd=ROOT, text=True
+    )
     output = iter(native.splitlines())
     cases = (
         ("svc", SVC(kernel="linear", tol=1e-9), X64),
@@ -88,7 +90,7 @@ def main():
         check_labels(output, name, model, features, y, truth, weights)
 
     assert next(output, None) is None
-    print("PASS exact Int64, UInt64, Boolean and Int16 classes and predictions and weighted scores")
+    print("PASS typed classes, predictions and weighted scores, including restored classifiers")
 
 
 if __name__ == "__main__":

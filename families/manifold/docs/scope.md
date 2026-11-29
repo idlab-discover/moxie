@@ -17,7 +17,7 @@ are deferred by the accepted dense-only policy.
 This includes spectral nearest-neighbor and precomputed-nearest-neighbor
 affinities, sparse spectral solvers, sparse t-SNE inputs and probability
 graphs, and Isomap on sparse neighbor graphs. The shared numerics owner does not
-provide dense factorizations. ClassicalMDS consumes the live decomposition engine.
+provide dense factorizations. ClassicalMDS consumes the shared linalg eigensolver.
 
 Reference: sklearn revision `4358542a1bd39af2e7e1cbace8b9fed067473c5b`,
 `sklearn/manifold/_spectral_embedding.py` (`_get_affinity_matrix`,

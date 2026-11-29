@@ -1,5 +1,6 @@
 """Dense Bernoulli RBM kernels. Adapted from sklearn _rbm.py (BSD-3-Clause)."""
-from std.sys import llvm_intrinsic
+from std.algorithm import vectorize
+from std.sys import llvm_intrinsic, simd_width_of
 from numax.core.libm import exp
 from numojo import NDArray, Shape, zeros
 from std.math import abs, isfinite
@@ -13,13 +14,12 @@ from moxie._dense import sum_axis2d
 from moxie.neural_network._plumbing import validate_matrix
 
 
-def _sigmoid[dtype: DType](x: SIMD[dtype, 1]) -> SIMD[dtype, 1]:
+def _sigmoid[dtype: DType, width: SIMDLength, //](
+    x: SIMD[dtype, width],
+) -> SIMD[dtype, width]:
     comptime assert dtype.is_floating_point()
-    # Both branches avoid overflowing the exponential.
-    if x >= 0:
-        return 1 / (1 + exp(-x))
-    var e = exp(x)
-    return e / (1 + e)
+    var e = exp(-abs(x))
+    return x.ge(0).select(SIMD[dtype, width](1), e) / (1 + e)
 
 
 def _softplus[dtype: DType](x: SIMD[dtype, 1]) -> SIMD[dtype, 1]:
@@ -32,22 +32,47 @@ def _softplus[dtype: DType](x: SIMD[dtype, 1]) -> SIMD[dtype, 1]:
     return max(x, 0) + SIMD[dtype, 1](tail)
 
 
-def _conditional[dtype: DType](X: NDArray[dtype], weights: NDArray[dtype], bias: NDArray[dtype]) raises -> NDArray[dtype]:
+def _conditional[dtype: DType](
+    X: NDArray[dtype], weights: NDArray[dtype], bias: NDArray[dtype],
+) raises -> NDArray[dtype]:
     var result = X @ weights
-    for i in range(result.shape[0]):
-        for j in range(result.shape[1]):
-            var index = i * Int(result.strides[0]) + j * Int(result.strides[1])
-            result.unsafe_set(index, _sigmoid(result.unsafe_get(index) + bias.unsafe_get(j * Int(bias.strides[0]))))
+    # Matmul returns packed rows. SIMD bias loads require a unit stride.
+    var columns = result.shape[1]
+    var bias_stride = Int(bias.strides[0])
+    for row in range(result.shape[0]):
+        var start = row * columns
+        if bias_stride == 1:
+            def activate[width: Int](column: Int) {mut result, bias, start}:
+                var index = start + column
+                var logits = result.unsafe_load[width=width](index)
+                logits += bias.unsafe_load[width=width](column)
+                result.unsafe_store[width=width](index, _sigmoid(logits))
+
+            vectorize[simd_width_of[dtype]()](columns, activate)
+        else:
+            for column in range(columns):
+                var index = start + column
+                var logits = result.unsafe_get(index) + bias.unsafe_get(column * bias_stride)
+                result.unsafe_set(index, _sigmoid(logits))
     return result^
 
 
-def _sample[dtype: DType](probabilities: NDArray[dtype], mut rng: RandomState) raises -> NDArray[dtype]:
-    var result = zeros[dtype](probabilities.shape)
-    for i in range(probabilities.shape[0]):
-        for j in range(probabilities.shape[1]):
-            var p = probabilities.unsafe_get(i * Int(probabilities.strides[0]) + j * Int(probabilities.strides[1]))
-            result.unsafe_set(i * probabilities.shape[1] + j, SIMD[dtype, 1](Int(rng.random_sample() < Float64(p))))
-    return result^
+def _sample[dtype: DType](
+    var probabilities: NDArray[dtype], mut rng: RandomState,
+) -> NDArray[dtype]:
+    # The caller transfers a fresh, packed conditional result. Advance the RNG
+    # serially in row order, including when comparing a group of draws at once.
+    def sample[width: Int](index: Int) {mut probabilities, mut rng}:
+        var draws = SIMD[DType.float64, width](0)
+        comptime for lane in range(width):
+            draws[lane] = rng.random_sample()
+        var p = probabilities.unsafe_load[width=width](index).cast[DType.float64]()
+        probabilities.unsafe_store[width=width](
+            index, draws.lt(p).cast[dtype]()
+        )
+
+    vectorize[simd_width_of[DType.float64]()](probabilities.size, sample)
+    return probabilities^
 
 
 def _cast_matrix[dtype: DType, //, target: DType](X: NDArray[dtype]) raises -> NDArray[target]:
@@ -63,10 +88,15 @@ def _add_update[storage_dtype: DType, compute_dtype: DType](
     negative: NDArray[storage_dtype],
     rate: Scalar[compute_dtype],
 ):
-    for i in range(parameter.size):
-        var delta = positive.unsafe_get(i) - negative.unsafe_get(i).cast[compute_dtype]()
-        var updated = parameter.unsafe_get(i).cast[compute_dtype]() + rate * delta
-        parameter.unsafe_set(i, updated.cast[storage_dtype]())
+    def update[width: Int](index: Int) {mut parameter, positive, negative, rate}:
+        var pos = positive.unsafe_load[width=width](index)
+        var neg = negative.unsafe_load[width=width](index).cast[compute_dtype]()
+        var value = parameter.unsafe_load[width=width](index).cast[compute_dtype]()
+        parameter.unsafe_store[width=width](
+            index, (value + rate * (pos - neg)).cast[storage_dtype]()
+        )
+
+    vectorize[simd_width_of[compute_dtype]()](parameter.size, update)
 
 
 def _fixed(value: Float64, decimals: Int) -> String:
@@ -267,7 +297,7 @@ struct BernoulliRBM[dtype: DType = DType.float64](RBMTransformer, RBMSampling, F
         _add_update(self.components_, pos, neg, rate)
         _add_update(self.intercept_hidden_, hp, hn, rate)
         _add_update(self.intercept_visible_, vp, vn, rate)
-        self.h_samples_ = _sample(negative, rng)
+        self.h_samples_ = _sample(negative^, rng)
 
     def _validate_params(self) raises:
         if self.n_components <= 0 or self.batch_size <= 0 or self.n_iter < 0 or self.verbose < 0:

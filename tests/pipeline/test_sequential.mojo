@@ -1,5 +1,6 @@
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
 from moxie.base import SupervisedEstimator, UnsupervisedEstimator, TransformerMixin, FitTransformer, Predictor, clone
+from moxie.frozen import FrozenEstimator
 from moxie.pipeline import Pipeline, PredictivePipeline, TransformingPipeline, make_pipeline
 from moxie.metadata_routing import MetadataRequest, TransformCopyRequestProvider
 
@@ -275,6 +276,12 @@ def main() raises:
     assert_equal(routed.predict(5, metadata={"scaler_copy": False}), 212)
     assert_equal(routed.transform(5, metadata=Dict[String, Bool]()), 12)
     assert_equal(routed.predict(5, metadata=Dict[String, Bool]()), 12)
+    var prefix = Unsupervised()
+    prefix.copy_request.set(String("scaler_copy"))
+    var frozen_routed = Pipeline(FrozenEstimator(prefix^), Shift())
+    _ = frozen_routed.fit(5, 7)
+    assert_equal(frozen_routed.predict(5, metadata={"scaler_copy": True}), 112)
+    assert_equal(frozen_routed.predict(5, metadata={"scaler_copy": False}), 212)
     var pipe = Pipeline(Shift(), Recorder(), transformer_name="shift", estimator_name="record")
     comptime assert not conforms_to(type_of(pipe), Copyable)
     with assert_raises():

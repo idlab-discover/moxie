@@ -1,13 +1,16 @@
-"""Check frozen fit and score sample-weight routing against pinned sklearn."""
+"""Check frozen metadata routing against pinned sklearn."""
 
 import argparse
 import subprocess
 from pathlib import Path
 
+import numpy as np
 from sklearn import config_context
 from sklearn.base import clone
+from sklearn.discriminant_analysis import LinearDiscriminantAnalysis
 from sklearn.exceptions import NotFittedError
 from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
 from sklearn.utils.metadata_routing import process_routing
 
 from compare_reference import REVISION, ROOT, load
@@ -25,7 +28,8 @@ def main():
         raise RuntimeError(f"Expected sklearn {REVISION}, got {revision}")
     files = ("sklearn/frozen/_frozen.py", "sklearn/isotonic.py",
              "sklearn/base.py", "sklearn/utils/_metadata_requests.py",
-             "sklearn/pipeline.py")
+             "sklearn/pipeline.py", "sklearn/preprocessing/_data.py",
+             "sklearn/discriminant_analysis.py")
     subprocess.run(["git", "-C", str(source), "diff", "--exit-code", "HEAD",
                     "--", *files], check=True)
     Frozen = load("sklearn._moxie_metadata_frozen", source / files[0]).FrozenEstimator
@@ -63,6 +67,15 @@ def main():
             "prediction": str(nested.predict(X)[1]),
             "weighted_score": str(nested.score(X, changed, **routed.frozenestimator.score)),
         }
+
+        features = np.array([[-3.0], [-2.0], [-1.0], [1.0], [2.0], [3.0]])
+        labels = [0, 0, 0, 1, 1, 1]
+        scaler = StandardScaler().set_transform_request(copy="scaler_copy").fit(features)
+        prefix = Frozen(clone(Frozen(scaler)))
+        pipe = make_pipeline(prefix, LinearDiscriminantAnalysis()).fit(features, labels)
+        expected["transform_alias"] = prefix.get_metadata_routing().transform.requests["copy"]
+        predictions = pipe.predict(np.array([[-2.0], [2.0]]), scaler_copy=False)
+        expected["routed_predictions"] = " ".join(map(str, predictions))
 
     output = subprocess.check_output(
         [str(ROOT / "builds/tests/frozen/test_frozen_metadata")], cwd=ROOT, text=True

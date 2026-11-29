@@ -1,11 +1,13 @@
-"""Sample-weight requests through a frozen production estimator."""
+"""Metadata requests through frozen production estimators."""
 
 from std.testing import assert_equal, assert_false, assert_raises, assert_true
 
 from moxie.base import clone
+from moxie.discriminant_analysis import LinearDiscriminantAnalysis
 from moxie.frozen import FrozenEstimator
 from moxie.isotonic import IsotonicRegression
-from moxie.metadata_routing import FitScoreMetadataRequestProvider
+from moxie.metadata_routing import FitScoreMetadataRequestProvider, TransformCopyRequestProvider
+from moxie.pipeline import Pipeline
 from moxie.preprocessing import StandardScaler
 from numojo import NDArray, array
 
@@ -16,7 +18,35 @@ def consume_requests[M: FitScoreMetadataRequestProvider](model: M):
     print("score_alias", requests.score.requested_name().or_else(""))
 
 
+def check_transform_request() raises:
+    comptime assert not conforms_to(
+        FrozenEstimator[IsotonicRegression[]], TransformCopyRequestProvider
+    )
+    var X = array[DType.float64]([-3.0, -2.0, -1.0, 1.0, 2.0, 3.0], [6, 1])
+    var y: List[Int] = [0, 0, 0, 1, 1, 1]
+    var query = array[DType.float64]([-2.0, 2.0], [2, 1])
+    var scaler = StandardScaler()
+    _ = scaler.set_transform_request(copy="scaler_copy").fit(X)
+    var frozen = FrozenEstimator(scaler^)
+    var nested = FrozenEstimator(clone(frozen))
+    var request = nested.get_transform_request()
+    var alias_name = request.requested_name().or_else("")
+    request.set(False)
+    assert_equal(nested.get_transform_request().requested_name().or_else(""), alias_name)
+
+    var pipe = Pipeline(nested^, LinearDiscriminantAnalysis())
+    _ = pipe.fit(X, y)
+    var predictions = pipe.predict(query, metadata={"scaler_copy": False})
+    assert_equal(predictions, pipe.predict(query))
+    assert_equal(query.tolist(), [-2.0, 2.0])
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = pipe.predict(query, metadata={"unknown": False})
+    print("transform_alias", alias_name)
+    print("routed_predictions", predictions[0], predictions[1])
+
+
 def main() raises:
+    check_transform_request()
     comptime Model = IsotonicRegression[]
     comptime Array = NDArray[DType.float64]
     comptime assert not conforms_to(

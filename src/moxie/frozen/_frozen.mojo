@@ -34,6 +34,8 @@ from moxie.compose._base import NamedColumnTransformers
 from moxie.metadata_routing import (
     FitScoreMetadataRequest,
     FitScoreMetadataRequestProvider,
+    MetadataRequest,
+    TransformCopyRequestProvider,
 )
 from moxie.utils.validation import check_is_fitted
 from ._base import FrozenEstimatorAPI
@@ -148,6 +150,7 @@ struct FrozenEstimator[E: BaseEstimator & Deinitable](
     SampleScorer where conforms_to(E, SampleScorer),
     SupervisedEstimator where conforms_to(E, SupervisedEstimator),
     SupervisedScorer where conforms_to(E, SupervisedScorer),
+    TransformCopyRequestProvider where conforms_to(E, TransformCopyRequestProvider),
     TransformerMixin where conforms_to(E, TransformerMixin),
     UnsupervisedEstimator where conforms_to(E, UnsupervisedEstimator),
     WeightedSupervisedEstimator where conforms_to(
@@ -441,6 +444,18 @@ struct FrozenEstimator[E: BaseEstimator & Deinitable](
         self, X: Self.Input
     ) raises -> Self.Transformed where conforms_to(Self.E, TransformerMixin):
         return self._estimator[].transform(X)
+
+    def get_transform_request(self) -> MetadataRequest["copy"] where conforms_to(
+        Self.E, TransformCopyRequestProvider
+    ):
+        """Return the child's transform copy request."""
+        return self._estimator[].get_transform_request()
+
+    def transform(
+        self, X: Self.Input, copy: Optional[Bool]
+    ) raises -> Self.Transformed where conforms_to(Self.E, TransformCopyRequestProvider):
+        """Forward the resolved copy argument to the frozen transformer."""
+        return self._estimator[].transform(X, copy=copy)
 
     def inverse_transform(
         self, X: Self.Transformed

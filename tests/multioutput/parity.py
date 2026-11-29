@@ -68,6 +68,8 @@ def oracle(named=False, persistence=False, string_labels=False, chain_string_lab
                 if self.selected_ < 0:
                     raise ValueError('negative selected target')
                 self.classes_ = np.unique(y)
+                if X.shape[1] > 1:
+                    self.first_prefix_ = X[0, 1]
                 return self
 
             def predict(self, X):
@@ -92,11 +94,34 @@ def oracle(named=False, persistence=False, string_labels=False, chain_string_lab
             classifier = module.MultiOutputClassifier(Classifier()).fit(X, labels, rows=rows, last=True)
             classifier_predictions = classifier.predict(X)
             classifier.fit(X, labels, rows=rows, last=False)
+            y[2, 1] = 22
+            order = [1, 0]
+            reg_chain = module.RegressorChain(Regressor(), cv=KFold(3), order=order)
+            reg_chain.fit(X, y, rows=rows, last=True)
+            chain_predictions = reg_chain.predict(X)
+            reg_cv_prefix = reg_chain.estimators_[1].first_prefix_
+            y[2, 0] = -1
+            reg_chain.fit(X, y)
+
+        labels = np.column_stack([i % 2, 1 - i % 2])
+        with config_context(enable_metadata_routing=True):
+            component = Classifier().set_fit_request(rows=True, last=True)
+            cls_chain = module.ClassifierChain(component, order=order)
+            cls_chain.fit(X, labels, rows=rows, last=True)
+            cls_cv = module.ClassifierChain(component, cv=KFold(3), order=order)
+            cls_cv.fit(X, labels, rows=rows, last=True)
         print(json.dumps({
             'regressor': regressor_predictions.ravel().tolist(),
             'regressor_default': regressor.predict(X).ravel().tolist(),
             'classifier': classifier_predictions.ravel().tolist(),
             'classifier_refit': classifier.predict(X).ravel().tolist(),
+            'regressor_chain': chain_predictions.ravel().tolist(),
+            'regressor_chain_cv_prefix': [float(reg_cv_prefix)],
+            'regressor_chain_default': reg_chain.predict(X).ravel().tolist(),
+            'classifier_chain': cls_chain.predict(X).ravel().tolist(),
+            'classifier_chain_teacher_prefix': [float(cls_chain.estimators_[1].first_prefix_)],
+            'classifier_chain_cv': cls_cv.predict(X).ravel().tolist(),
+            'classifier_chain_cv_prefix': [float(cls_cv.estimators_[1].first_prefix_)],
         }))
         return
     if nested_fit_metadata:
@@ -915,7 +940,7 @@ if __name__ == '__main__':
                 key, value = line.split()
                 actual.setdefault(key, []).append(float(value))
             assert actual == reference, (actual, reference)
-            print(f'PASS: {len(reference)} exact sklearn comparisons for independent fit parameters')
+            print(f'PASS: {len(reference)} exact sklearn comparisons for multioutput fit parameters')
             sys.exit(0)
         if '--nested-fit-metadata' in sys.argv:
             reference = json.loads(subprocess.check_output(

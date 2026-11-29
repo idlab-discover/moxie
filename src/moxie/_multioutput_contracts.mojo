@@ -5,7 +5,7 @@ from moxie.base import (
 
 
 trait MultiOutputFitParameters(SupervisedEstimator):
-    """Accept component-defined per-call arguments from an independent wrapper."""
+    """Accept component-defined per-call arguments from a multioutput wrapper."""
 
     comptime FitParams: Movable
 

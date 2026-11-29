@@ -40,8 +40,9 @@ using Ridge and RidgeClassifier, with the same 1e-12 tolerance as the other
 Float64 Ridge cases. Fit metadata parity covers standard-name regression
 weights and aliased GaussianNB weights with independent fits and chain CV.
 Run `python tests/multioutput/parity.py --fit-params` after building
-`test_fit_params` to compare independent fits with additional component
-arguments and repeated fits exactly.
+`test_fit_params` to compare predictions after independent and chain fits
+with additional component arguments, repeated fits, and the feature passed
+to the second chain link with and without CV. These comparisons are exact.
 Incremental metadata parity covers standard-name weights and aliases across
 successive GaussianNB and MLPRegressor batches, including signed weights for
 GaussianNB. MLPRegressor predictions use 2e-6 for Float32 and 1e-12 for

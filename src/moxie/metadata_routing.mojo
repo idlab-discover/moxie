@@ -2,7 +2,7 @@
 
 from std.utils import Variant
 
-from moxie.base import BaseEstimator, TransformerMixin
+from moxie.base import BaseEstimator, Predictor, TransformerMixin
 
 
 comptime _UNCHANGED = "$UNCHANGED$"
@@ -139,4 +139,16 @@ trait TransformCopyRequestProvider(TransformerMixin):
 
     def transform(self, X: Self.Input, copy: Optional[Bool]) raises -> Self.Transformed:
         """Transform with the resolved copy argument."""
+        ...
+
+
+trait PredictCopyRequestProvider(Predictor):
+    """Expose and accept a predict copy request for typed callers."""
+
+    def get_predict_request(self) -> MetadataRequest["copy"]:
+        """Return an independently owned snapshot of the predict request."""
+        ...
+
+    def predict(self, mut X: Self.Input, *, copy: Optional[Bool]) raises -> Self.Prediction:
+        """Predict with the resolved copy argument, which may allow mutation of X."""
         ...

@@ -29,7 +29,8 @@ def main():
     files = ("sklearn/frozen/_frozen.py", "sklearn/isotonic.py",
              "sklearn/base.py", "sklearn/utils/_metadata_requests.py",
              "sklearn/pipeline.py", "sklearn/preprocessing/_data.py",
-             "sklearn/discriminant_analysis.py", "sklearn/naive_bayes.py")
+             "sklearn/discriminant_analysis.py", "sklearn/naive_bayes.py",
+             "sklearn/cross_decomposition/_pls.py")
     subprocess.run(["git", "-C", str(source), "diff", "--exit-code", "HEAD",
                     "--", *files], check=True)
     Frozen = load("sklearn._moxie_metadata_frozen", source / files[0]).FrozenEstimator
@@ -37,6 +38,9 @@ def main():
     GaussianNB = load(
         "sklearn._moxie_metadata_naive_bayes", source / "sklearn/naive_bayes.py"
     ).GaussianNB
+    PLSRegression = load(
+        "sklearn.cross_decomposition._moxie_metadata_pls", source / files[-1]
+    ).PLSRegression
 
     with config_context(enable_metadata_routing=True):
         model = Isotonic()
@@ -80,6 +84,24 @@ def main():
         predictions = pipe.predict(np.array([[-2.0], [2.0]]), scaler_copy=False)
         expected["routed_predictions"] = " ".join(map(str, predictions))
 
+        features = np.array([[1.0], [3.0], [5.0], [7.0]])
+        targets = np.array([5.0, 11.0, 17.0, 23.0])
+        model = PLSRegression(n_components=1).set_predict_request(copy="predict_copy")
+        model.fit(features, targets)
+        nested = Frozen(clone(Frozen(model)))
+        predict_alias = nested.get_metadata_routing().predict.requests["copy"]
+        query = np.array([[2.0], [6.0]])
+        copied = nested.predict(query, copy=True)
+        unchanged = query.ravel().copy()
+        in_place = nested.predict(query, copy=False)
+        np.testing.assert_array_equal(in_place, copied)
+        expected["predict_copy_alias"] = predict_alias
+        predict_copy_observations = {
+            "predict_copy_unchanged": unchanged,
+            "predict_copy_centered": query.ravel(),
+            "predict_copy_predictions": in_place,
+        }
+
         model = GaussianNB().set_partial_fit_request(
             classes="batch_classes", sample_weight="batch_weights"
         )
@@ -112,12 +134,21 @@ def main():
     observations = [line.split(maxsplit=1) for line in output.splitlines()]
     actual = dict(observations)
     assert len(actual) == len(observations)
+    for key, reference in predict_copy_observations.items():
+        # PLS matmul may differ from NumPy in its final rounding. Centering
+        # and the untouched input use exactly representable fixture values.
+        tol = 1e-12 if key == "predict_copy_predictions" else 0
+        np.testing.assert_allclose(
+            np.fromstring(actual.pop(key), sep=" "), reference,
+            rtol=tol, atol=tol, err_msg=key,
+        )
     for key in ("prediction", "weighted_score"):
         actual[key] = str(float(actual[key]))
     for key in ("partial_fit_first_counts", "partial_fit_second_counts"):
         actual[key] = " ".join(str(float(value)) for value in actual[key].split())
     assert actual == expected, (actual, expected)
-    print(f"Passed {len(expected)} exact frozen routing comparisons at sklearn {revision}")
+    print(f"Passed {len(expected)} exact routing comparisons and "
+          f"{len(predict_copy_observations)} PLS copy observations at sklearn {revision}")
 
 
 if __name__ == "__main__":

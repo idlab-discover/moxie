@@ -39,6 +39,7 @@ from moxie.metadata_routing import (
     MetadataRequest,
     PartialFitClassesRequestProvider,
     PartialFitMetadataRequestProvider,
+    PredictCopyRequestProvider,
     SampleWeightRequest,
     TransformCopyRequestProvider,
 )
@@ -151,6 +152,7 @@ struct FrozenEstimator[E: BaseEstimator & Deinitable](
     PartialFitClassesRequestProvider where conforms_to(E, PartialFitClassesRequestProvider),
     PartialFitMetadataRequestProvider where conforms_to(E, PartialFitMetadataRequestProvider),
     PipelineSteps where conforms_to(E, PipelineSteps),
+    PredictCopyRequestProvider where conforms_to(E, PredictCopyRequestProvider),
     Predictor where conforms_to(E, Predictor),
     ProbabilityPredictor where conforms_to(E, ProbabilityPredictor),
     RegressorMixin where conforms_to(E, RegressorMixin),
@@ -446,6 +448,18 @@ struct FrozenEstimator[E: BaseEstimator & Deinitable](
         self, X: Self.Input
     ) raises -> Self.Prediction where conforms_to(Self.E, Predictor):
         return self._estimator[].predict(X)
+
+    def get_predict_request(self) -> MetadataRequest["copy"] where conforms_to(
+        Self.E, PredictCopyRequestProvider
+    ):
+        """Return the child's predict copy request."""
+        return self._estimator[].get_predict_request()
+
+    def predict(
+        self, mut X: Self.Input, *, copy: Optional[Bool]
+    ) raises -> Self.Prediction where conforms_to(Self.E, PredictCopyRequestProvider):
+        """Forward the resolved predict copy argument to the child."""
+        return self._estimator[].predict(X, copy=copy)
 
     def score(
         self,

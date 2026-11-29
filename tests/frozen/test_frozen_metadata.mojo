@@ -3,6 +3,7 @@
 from std.testing import assert_equal, assert_false, assert_raises, assert_true
 
 from moxie.base import WeightedIncrementalClassifier, clone
+from moxie.cross_decomposition import PLSRegression
 from moxie.discriminant_analysis import LinearDiscriminantAnalysis
 from moxie.frozen import FrozenEstimator
 from moxie.isotonic import IsotonicRegression
@@ -10,6 +11,7 @@ from moxie.metadata_routing import (
     FitScoreMetadataRequestProvider,
     PartialFitClassesRequestProvider,
     PartialFitMetadataRequestProvider,
+    PredictCopyRequestProvider,
     TransformCopyRequestProvider,
 )
 from moxie.naive_bayes import GaussianNB
@@ -49,6 +51,55 @@ def check_transform_request() raises:
         _ = pipe.predict(query, metadata={"unknown": False})
     print("transform_alias", alias_name)
     print("routed_predictions", predictions[0], predictions[1])
+
+
+def predict_with_copy[
+    M: PredictCopyRequestProvider,
+](
+    model: M, mut X: M.Input, metadata: Dict[String, Bool],
+) raises -> M.Prediction:
+    var copy = model.get_predict_request().route(metadata)
+    return model.predict(X, copy=copy)
+
+
+def check_predict_request() raises:
+    comptime assert not conforms_to(
+        FrozenEstimator[LinearDiscriminantAnalysis[]], PredictCopyRequestProvider
+    )
+    var X = array[DType.float64]([1.0, 3.0, 5.0, 7.0], [4, 1])
+    var y = array[DType.float64]([5.0, 11.0, 17.0, 23.0], [4])
+    var model = PLSRegression(1)
+    _ = model.set_predict_request(copy="predict_copy")
+    var query = array[DType.float64]([2.0, 6.0], [2, 1])
+    var unfitted = FrozenEstimator(clone(model))
+    with assert_raises(contains="NotFittedError"):
+        _ = predict_with_copy(unfitted, query, {"predict_copy": False})
+    assert_equal(query.tolist(), [2.0, 6.0])
+
+    _ = model.fit(X, y)
+    var frozen = FrozenEstimator(model^)
+    var nested = FrozenEstimator(clone(frozen))
+    var snapshot = nested.get_predict_request()
+    snapshot.set(False)
+    var alias_name = nested.get_predict_request().requested_name().or_else("")
+    assert_equal(alias_name, "predict_copy")
+    var ordinary = nested.predict(query).tolist()
+    var copied = predict_with_copy(nested, query, {alias_name: True}).tolist()
+    assert_equal(copied, ordinary)
+    assert_equal(query.tolist(), [2.0, 6.0])
+    var default_copy = predict_with_copy(nested, query, Dict[String, Bool]()).tolist()
+    assert_equal(default_copy, ordinary)
+    var unchanged = query.tolist()
+    assert_equal(unchanged, [2.0, 6.0])
+    var in_place = predict_with_copy(nested, query, {alias_name: False})
+    assert_equal(in_place.ndim, 1)
+    assert_equal(in_place.tolist(), ordinary)
+    var centered = query.tolist()
+    assert_equal(centered, [-2.0, 2.0])
+    print("predict_copy_alias", alias_name)
+    print("predict_copy_unchanged", unchanged[0], unchanged[1])
+    print("predict_copy_centered", centered[0], centered[1])
+    print("predict_copy_predictions", ordinary[0], ordinary[1])
 
 
 def update_classifier[
@@ -125,6 +176,7 @@ def check_partial_fit_requests() raises:
 
 def main() raises:
     check_transform_request()
+    check_predict_request()
     check_partial_fit_requests()
     comptime Model = IsotonicRegression[]
     comptime Array = NDArray[DType.float64]

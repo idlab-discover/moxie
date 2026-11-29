@@ -203,5 +203,9 @@ to `families/svm/builds/public_kernel_driver` with
 `python families/svm/tests/public_kernel_parity.py --round-trip` with the
 pinned sklearn oracle environment. It compares the loaded estimators'
 public arrays and outputs with exact metadata and label checks and
-Float64 tolerances of `rtol=3e-5` and `atol=3e-6` for solver results. Warning
-categories, messages, and order are compared exactly.
+Float64 tolerances of `rtol=3e-5` and `atol=3e-6` for solver results. SVC
+and NuSVC use Numax Float64 scalar math for calibration and log probabilities.
+The parity check also compares each log probability with NumPy's logarithm of
+the corresponding native probability within two ULP, isolating the logarithm
+from differences in the fitted solvers. Warning categories, messages, and order
+are compared exactly.

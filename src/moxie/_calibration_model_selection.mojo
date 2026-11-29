@@ -6,7 +6,11 @@ from std.utils import Variant
 from numojo import Item, NDArray
 from ._labels import StringTarget
 from .base import ClassifierClasses, SupervisedScorer
-from .metadata_routing import FitScoreMetadataRequestProvider, SampleWeightRequest
+from .metadata_routing import (
+    FitScoreMetadataRequestProvider,
+    SampleWeightRequest,
+    SampleWeightUpdate,
+)
 from ._calibration_algorithms import Array
 from ._calibration_cv import (
     CalibratedClassifierParams,
@@ -28,6 +32,7 @@ from .model_selection import (
     encode_prediction_target,
     select_rows,
 )
+from .model_selection._validation import _RoutedMultimetricScoringAdapter
 
 
 comptime _Weights = Dict[String, Array]
@@ -68,14 +73,32 @@ struct _CalibratedAccuracy[
     comptime Target = Self.Y
     comptime Metadata = _Weights
 
+    var _score_request: Optional[SampleWeightRequest]
+
     def __init__(out self):
-        pass
+        self._score_request = None
+
+    def set_score_request[origin: MutOrigin](
+        ref[origin] self, *, sample_weight: SampleWeightUpdate,
+    ) raises -> ref[self] Self:
+        """Give this scorer a request independent of the calibrator's score."""
+        var request = SampleWeightRequest()
+        if self._score_request:
+            request = self._score_request.value().copy()
+        request.set(sample_weight)
+        self._score_request = request^
+        return self
+
+    def _request(self, estimator: Self.Estimator) -> SampleWeightRequest:
+        if self._score_request:
+            return self._score_request.value().copy()
+        var requests = estimator.get_metadata_routing()
+        return requests.score.copy()
 
     def score(
         self, estimator: Self.Estimator, X: Self.Input, y: Self.Target, metadata: Self.Metadata,
     ) raises -> Float64:
-        var requests = estimator.get_metadata_routing()
-        var weight = requests.score.route(metadata)
+        var weight = self._request(estimator).route(metadata)
         if len(metadata) != Int(Bool(weight)):
             raise Error("TypeError: unexpected cross-validation score metadata")
         comptime assert Self.Estimator.Input == Array and Self.Estimator.SampleWeight == Array
@@ -122,22 +145,59 @@ def _check_requests(
         raise Error("UnsetMetadataPassedError: sample_weight was not requested")
 
 
+def _score_request[
+    E: SupervisedScorer & FitScoreMetadataRequestProvider & Deinitable,
+    Y: Movable & Deinitable,
+    feature_dtype: DType,
+](
+    estimator: E, scoring: Optional[_CalibratedAccuracy[E, Y, feature_dtype]],
+) -> SampleWeightRequest:
+    if scoring:
+        return scoring.value()._request(estimator)
+    return _CalibratedAccuracy[E, Y, feature_dtype]()._request(estimator)
+
+
+def _select_requested_weights(
+    requests: List[SampleWeightRequest], metadata: _Weights,
+) raises -> _Weights:
+    var selected = _Weights()
+    for request in requests:
+        var name = request.requested_name()
+        if name and name.value() in metadata and name.value() not in selected:
+            selected[name.value()] = metadata[name.value()].copy()
+    return selected^
+
+
+def _route_multimetric[
+    E: SupervisedScorer & FitScoreMetadataRequestProvider & Deinitable,
+    Y: Movable & Deinitable,
+    feature_dtype: DType,
+](
+    estimator: E, fit_requests: List[SampleWeightRequest],
+    scorers: List[_CalibratedAccuracy[E, Y, feature_dtype]], metadata: _Weights,
+) raises -> Tuple[_Weights, List[_Weights]]:
+    var all_requests = fit_requests.copy()
+    for scorer in scorers:
+        all_requests.append(scorer._request(estimator))
+    _check_requests(all_requests, metadata)
+
+    var fit = _select_requested_weights(fit_requests, metadata)
+    var scores = List[_Weights](capacity=len(scorers))
+    for index in range(len(fit_requests), len(all_requests)):
+        scores.append(_select_requested_weights([all_requests[index].copy()], metadata))
+    return (fit^, scores^)
+
+
 def _route_scoring(
     fit_requests: List[SampleWeightRequest], score_request: SampleWeightRequest, metadata: _Weights,
 ) raises -> Tuple[_Weights, _Weights]:
     var all_requests = fit_requests.copy()
     all_requests.append(score_request.copy())
     _check_requests(all_requests, metadata)
-    var fit = _Weights()
-    var score = _Weights()
-    for request in fit_requests:
-        var name = request.requested_name()
-        if name and name.value() in metadata and name.value() not in fit:
-            fit[name.value()] = metadata[name.value()].copy()
-    var score_name = score_request.requested_name()
-    if score_name and score_name.value() in metadata:
-        score[score_name.value()] = metadata[score_name.value()].copy()
-    return (fit^, score^)
+    return (
+        _select_requested_weights(fit_requests, metadata),
+        _select_requested_weights([score_request.copy()], metadata),
+    )
 
 
 def _stratified_folds(n: Int, var labels: IndexArray) raises -> List[IndexSplit]:
@@ -151,7 +211,7 @@ def _stratified_folds(n: Int, var labels: IndexArray) raises -> List[IndexSplit]
 
 
 struct CalibratedCVAdapter[E: CalibrationEstimator, feature_dtype: DType = DType.float64](
-    RoutedSearchScoringAdapter, RoutedPredictionAdapter,
+    RoutedSearchScoringAdapter, RoutedPredictionAdapter, _RoutedMultimetricScoringAdapter,
 ):
     """Route named fit and score weights for Float64 labels."""
 
@@ -214,7 +274,7 @@ struct CalibratedCVAdapter[E: CalibrationEstimator, feature_dtype: DType = DType
         self, estimator: Self.Scorer.Estimator, metadata: _Weights,
         scoring: Optional[Self.Scorer],
     ) raises -> _Weights:
-        _check_requests([estimator.get_metadata_routing().score.copy()], metadata)
+        _check_requests([_score_request(estimator, scoring)], metadata)
         return metadata.copy()
 
     def route_scoring_metadata(
@@ -222,8 +282,13 @@ struct CalibratedCVAdapter[E: CalibrationEstimator, feature_dtype: DType = DType
         scoring: Optional[Self.Scorer],
     ) raises -> Tuple[_Weights, _Weights]:
         return _route_scoring(
-            estimator.get_fit_weight_requests(), estimator.get_metadata_routing().score, metadata,
+            estimator.get_fit_weight_requests(), _score_request(estimator, scoring), metadata,
         )
+
+    def route_multimetric_metadata(
+        self, estimator: Self.Scorer.Estimator, metadata: _Weights, scorers: List[Self.Scorer],
+    ) raises -> Tuple[_Weights, List[_Weights]]:
+        return _route_multimetric(estimator, estimator.get_fit_weight_requests(), scorers, metadata)
 
     def fit(
         self, mut estimator: Self.Scorer.Estimator, X: Self.Input, y: Array,
@@ -253,7 +318,9 @@ struct CalibratedCVAdapter[E: CalibrationEstimator, feature_dtype: DType = DType
 struct CalibratedNumericCVAdapter[
     E: ClassifierClasses & Deinitable, label_dtype: DType = DType.int64,
     feature_dtype: DType = DType.float64,
-](RoutedSearchScoringAdapter, RoutedPredictionAdapter):
+](
+    RoutedSearchScoringAdapter, RoutedPredictionAdapter, _RoutedMultimetricScoringAdapter,
+):
     """Route CV weights for numeric array and list targets.
 
     Out-of-fold predictions use a rank-one array of the native label dtype.
@@ -330,15 +397,20 @@ struct CalibratedNumericCVAdapter[
         self, estimator: Self._Model, metadata: _Weights,
         scoring: Optional[Self.Scorer],
     ) raises -> _Weights:
-        _check_requests([estimator.get_metadata_routing().score.copy()], metadata)
+        _check_requests([_score_request(estimator, scoring)], metadata)
         return metadata.copy()
 
     def route_scoring_metadata(
         self, estimator: Self._Model, metadata: _Weights, scoring: Optional[Self.Scorer],
     ) raises -> Tuple[_Weights, _Weights]:
         return _route_scoring(
-            estimator.get_fit_weight_requests(), estimator.get_metadata_routing().score, metadata,
+            estimator.get_fit_weight_requests(), _score_request(estimator, scoring), metadata,
         )
+
+    def route_multimetric_metadata(
+        self, estimator: Self._Model, metadata: _Weights, scorers: List[Self.Scorer],
+    ) raises -> Tuple[_Weights, List[_Weights]]:
+        return _route_multimetric(estimator, estimator.get_fit_weight_requests(), scorers, metadata)
 
     def fit(self, mut estimator: Self._Model, X: Self.Input, y: Self.Target, metadata: _Weights) raises:
         _check_requests(estimator.get_fit_weight_requests(), metadata)
@@ -385,7 +457,7 @@ struct CalibratedNumericCVAdapter[
 struct CalibratedStringCVAdapter[
     E: ClassifierClasses & Deinitable, feature_dtype: DType = DType.float64,
 ](
-    RoutedSearchScoringAdapter, RoutedStringPredictionAdapter,
+    RoutedSearchScoringAdapter, RoutedStringPredictionAdapter, _RoutedMultimetricScoringAdapter,
 ):
     """Use native string labels throughout model selection."""
 
@@ -448,7 +520,7 @@ struct CalibratedStringCVAdapter[
         self, estimator: Self.Scorer.Estimator, metadata: _Weights,
         scoring: Optional[Self.Scorer],
     ) raises -> _Weights:
-        _check_requests([estimator.get_metadata_routing().score.copy()], metadata)
+        _check_requests([_score_request(estimator, scoring)], metadata)
         return metadata.copy()
 
     def route_scoring_metadata(
@@ -456,8 +528,13 @@ struct CalibratedStringCVAdapter[
         scoring: Optional[Self.Scorer],
     ) raises -> Tuple[_Weights, _Weights]:
         return _route_scoring(
-            estimator.get_fit_weight_requests(), estimator.get_metadata_routing().score, metadata,
+            estimator.get_fit_weight_requests(), _score_request(estimator, scoring), metadata,
         )
+
+    def route_multimetric_metadata(
+        self, estimator: Self.Scorer.Estimator, metadata: _Weights, scorers: List[Self.Scorer],
+    ) raises -> Tuple[_Weights, List[_Weights]]:
+        return _route_multimetric(estimator, estimator.get_fit_weight_requests(), scorers, metadata)
 
     def fit(
         self, mut estimator: Self.Scorer.Estimator, X: Self.Input, y: StringTarget,

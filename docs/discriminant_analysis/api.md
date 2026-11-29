@@ -109,6 +109,11 @@ exactly. Select a matching label type, such as
 target's floating dtype in `classes_` and predictions. The target dtype is
 independent of the feature dtype.
 
+Boolean target arrays also work with these methods and shapes. The default
+`Int` label type maps `False` to 0 and `True` to 1. Set `L` to `Bool`
+or `Scalar[DType.bool]` to retain Boolean classes and predictions, ordered
+with `False` before `True`.
+
 The estimator reads strided targets in row order without modifying them.
 It accepts a single column silently where scikit-learn can emit a Python
 conversion warning. Learned classes, predictions, and the typed composition

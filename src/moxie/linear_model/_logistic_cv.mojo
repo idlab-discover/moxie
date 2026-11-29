@@ -12,8 +12,9 @@ from moxie._dense import pow_float64
 from moxie._feature_metadata import InputFeatureCount
 from moxie._random import check_random_state
 from moxie.base import NumericClassifierClasses, WeightedSupervisedEstimator
+from moxie.metrics._brier import brier_score_loss, d2_brier_score
 from moxie.metrics._confusion import balanced_accuracy_score, matthews_corrcoef
-from moxie.metrics._log_loss import log_loss
+from moxie.metrics._log_loss import d2_log_loss_score, log_loss
 from moxie.metrics._precision_recall import f1_score, jaccard_score, precision_score, recall_score
 from moxie.metrics._ranking import roc_auc_score
 from moxie.model_selection._indices import IndexArray, IndexSplit
@@ -79,9 +80,9 @@ struct LogisticRegressionCVParams(Copyable, Movable):
         if self.scoring:
             ref name = self.scoring.value()
             if name in (
-                "accuracy", "balanced_accuracy", "matthews_corrcoef", "neg_log_loss",
+                "accuracy", "balanced_accuracy", "matthews_corrcoef",
                 "roc_auc", "roc_auc_ovr", "roc_auc_ovr_weighted", "roc_auc_ovo", "roc_auc_ovo_weighted",
-            ) or _averaged_label_metric(name):
+            ) or _is_probability_loss_scorer(name) or _averaged_label_metric(name):
                 return name.copy()
             if name != "warn":
                 raise Error(t"ValueError: unsupported LogisticRegressionCV scorer '{name}'")
@@ -227,12 +228,13 @@ def _fold_path[dtype: DType, label_dtype: DType](
     var codes_train = select_rows(codes, split.train)
     var train_weights = select_rows(weights, split.train)
     var ranking = scoring.startswith("roc_auc")
+    var probability_loss = _is_probability_loss_scorer(scoring)
     var test_weights = Optional[NDArray[DType.float64]](None)
     if weighted or not ranking:
         test_weights = select_rows(weights, split.test)
     var score_labels = Optional[List[Int]](None)
     var score_targets = List[Int]()
-    if scoring == "neg_log_loss":
+    if probability_loss:
         score_targets = _targets(select_rows(codes, split.test))
         var labels = List[Int](capacity=encoding.n_classes())
         for label in range(encoding.n_classes()):
@@ -267,10 +269,10 @@ def _fold_path[dtype: DType, label_dtype: DType](
                 max_squared_norm=max_squared_norm,
             )
             var score: Float64
-            if scoring == "neg_log_loss":
-                score = -log_loss(
-                    score_targets, model.predict_proba(X_test), sample_weight=test_weights,
-                    labels=score_labels,
+            if probability_loss:
+                score = _probability_loss_score(
+                    scoring, score_targets, model.predict_proba(X_test),
+                    test_weights, score_labels,
                 )
             elif ranking:
                 score = _roc_score(
@@ -706,11 +708,41 @@ struct LogisticRegressionCV[dtype: DType = DType.float64, label_dtype: DType = D
             for i in range(source.shape[0]):
                 converted[Item(i)] = Float64(source[Item(i)])
             weights = converted^
-        if scoring == "neg_log_loss":
-            return -log_loss(_score_labels(y), self.predict_proba(X), sample_weight=weights)
+        if _is_probability_loss_scorer(scoring):
+            return _probability_loss_score(
+                scoring, _score_labels(y), self.predict_proba(X), weights,
+            )
         if scoring.startswith("roc_auc"):
             return _roc_score(scoring, _score_labels(y), self._decision_matrix(X), weights)
         return _label_score(scoring, y, self.predict(X), weights)
+
+
+def _is_probability_loss_scorer(scoring: String) -> Bool:
+    return scoring in ("neg_log_loss", "d2_log_loss_score", "neg_brier_score", "d2_brier_score")
+
+
+def _probability_loss_score[dtype: DType](
+    scoring: String, y: List[Int], var probabilities: NDArray[dtype],
+    weights: Optional[NDArray[DType.float64]], labels: Optional[List[Int]] = None,
+) raises -> Float64:
+    if scoring == "neg_log_loss":
+        return -log_loss(y, probabilities, sample_weight=weights, labels=labels)
+    if scoring == "d2_log_loss_score":
+        return d2_log_loss_score(y, probabilities, sample_weight=weights, labels=labels)
+
+    var positive = Optional[Int](None)
+    if probabilities.shape[1] == 2:
+        probabilities = probabilities[Slice(0, probabilities.shape[0]), 1]
+        # Only fold scoring supplies labels, and it uses encoded targets.
+        if labels:
+            positive = 1
+    if scoring == "neg_brier_score":
+        return -brier_score_loss(
+            y, probabilities, sample_weight=weights, labels=labels, pos_label=positive,
+        )
+    return d2_brier_score(
+        y, probabilities, sample_weight=weights, labels=labels, pos_label=positive,
+    )
 
 
 def _roc_score[dtype: DType](

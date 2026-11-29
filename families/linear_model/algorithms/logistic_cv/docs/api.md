@@ -88,8 +88,22 @@ resulting sample weights for both fold training and validation. `"neg_log_loss"`
 validation uses the full fitted class order even if a test fold omits a
 class. The public `score(X, y, sample_weight=...)` uses the configured
 scorer and scores the supplied data using only the weights passed to it.
-With negative log loss, its target must contain all classes, as required by
-the pinned scorer when it infers labels from `y`.
+Both `"neg_log_loss"` and `"d2_log_loss_score"` use probability columns in
+fitted class order. Their public `score` requires targets containing all
+classes so the metric can infer the column order from `y`.
+
+`"neg_brier_score"` maximizes the negative mean squared probability error.
+`"d2_brier_score"` measures the improvement over the error from predicting
+the weighted class frequencies. Binary fits score the second probability
+column. Folds use the second fitted class as positive, and public `score`
+uses the metric's numeric positive-label inference from `y`.
+Multiclass Brier scoring uses all fitted probability columns. Fold scoring
+supplies the fitted class order even if a validation class is missing. Public
+multiclass `score` infers that order from the supplied targets.
+All four probability-loss scorers support sample weights and reject all-zero
+weight vectors under the native metrics contract. D² scores return NaN for a
+public score with fewer than two samples. A zero Brier baseline follows IEEE
+division. Fit raises for nonfinite validation scores.
 
 Use `"roc_auc"` to rank binary decision margins. The probability-based
 scorers `"roc_auc_ovr"`, `"roc_auc_ovr_weighted"`, `"roc_auc_ovo"`, and
@@ -191,10 +205,12 @@ class. Precision, recall, F1, and Jaccard cases cover label 1, arbitrary
 integer labels, all supported averages, and weighted folds missing fitted
 classes. The binary qualified oracle drops the duplicate `pos_label`
 keyword after checking the pinned failure. Nonbinary averages ignore the
-positive label. Score comparisons use absolute tolerances of 3e-7 for Float32
-and 3e-12 for Float64. Negative log-loss comparisons use absolute tolerances
-of 2e-6 for Float32 and 2e-8 for Float64 to allow for differences in the
-probabilities and loss accumulation. The Float32 scorer fixtures use
+positive label. Probability-loss cases cover binary and multiclass targets,
+effective fit weights, weighted public scores, refit and fold averaging, and
+validation folds that omit fitted classes. Score comparisons use absolute
+tolerances of 3e-7 for Float32 and 3e-12 for Float64. Probability-loss
+comparisons use 2e-6 for Float32 and 2e-8 for Float64 to account for differences
+in probabilities and loss accumulation. The Float32 scorer fixtures use
 `tol=1e-5` for the pinned Newton-Cholesky line search. Those fixtures allow
 absolute differences of 6e-6 for final parameters, 2e-5 for decisions, and
 3e-6 for probabilities.

@@ -26,8 +26,9 @@ def main() raises:
     var classes = zeros[DType.int64](Shape(6))
     var test_fold = zeros[DType.int64](Shape(6))
     for row in range(6):
-        y.unsafe_set(row, Float64(row % 3))
-        classes.unsafe_set(row, Int64(row % 3))
+        var label = 1 if row == 3 else row % 3
+        y.unsafe_set(row, Float64(label))
+        classes.unsafe_set(row, Int64(label))
         test_fold.unsafe_set(row, Int64(row % 2))
     var cv = TargetEncoderSplits(StratifiedKFold(2).split(6, classes^))
     var color: List[String] = ["color"]
@@ -39,7 +40,7 @@ def main() raises:
         ColumnEntry("leave_one_out", TargetEncoder(cv=LeaveOneOut()), color.copy()),
         ColumnEntry("leave_p_out", TargetEncoder(cv=LeavePOut(1)), color.copy()),
         ColumnEntry("predefined", TargetEncoder(cv=PredefinedSplit(test_fold)), color.copy()),
-        ColumnEntry("repeated", TargetEncoder(cv=RepeatedStratifiedKFold(n_splits=2, n_repeats=1, random_state=0)), color^),
+        ColumnEntry("repeated", TargetEncoder(cv=RepeatedStratifiedKFold(n_splits=3, n_repeats=1, random_state=0)), color^),
         ColumnEntry("numeric", "passthrough", age^),
     )
     with assert_raises(contains="NotFittedError"):
@@ -54,6 +55,11 @@ def main() raises:
     assert_equal(automatic.fit_warnings[0].category, "FutureWarning")
     var explicit = model.named_transformers_[TargetEncoder[]]("target")
     assert_equal(len(explicit.fit_warnings), 0)
+    var repeated = model.named_transformers_[TargetEncoder[]]("repeated")
+    assert_equal(len(repeated.fit_warnings), 2)
+    for warning in repeated.fit_warnings:
+        assert_equal(warning.category, "UserWarning")
+        print(String("warning|", warning.category, "|", warning.message))
     var fitted_training = model.transform(train)
     # The first red row belongs to class 0. Its out-of-fold encoding excludes itself.
     assert_equal(training.unsafe_get(1), 0.0)

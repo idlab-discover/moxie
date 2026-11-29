@@ -701,6 +701,22 @@ def test_fit_warning_lifecycle() raises:
     _ = caller_seeded.fit_transform(X, y, rng)
     assert_equal(len(caller_seeded.fit_warnings), 1)
 
+    var imbalanced = zeros[DType.float64](Shape(10))
+    imbalanced.unsafe_set(0, 1.0)
+    _ = model.set_params(cv=3, shuffle=Optional[Bool](False))
+    _ = model.fit_transform(X, imbalanced)
+    assert_equal(len(model.fit_warnings), 2)
+    assert_equal(model.fit_warnings[0].category, "FutureWarning")
+    assert_equal(model.fit_warnings[1].category, "UserWarning")
+    var message = model.fit_warnings[1].message.copy()
+    _ = model.set_params(cv=10)
+    with assert_raises(contains="number of members in each class"):
+        _ = model.fit_transform(X, imbalanced)
+    assert_equal(len(model.fit_warnings), 2)
+    assert_equal(model.fit_warnings[1].message, message)
+    _ = model.fit(X, imbalanced)
+    assert_equal(len(model.fit_warnings), 0)
+
 
 def main() raises:
     test_lifecycle()

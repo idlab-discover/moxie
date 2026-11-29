@@ -632,27 +632,46 @@ for tag, kwargs, native_kwargs, caller_rng in [
     ('both', {'shuffle': True, 'random_state': 0}, 'shuffle=True, random_state=0', False),
     ('splitter', {'cv': KFold(5), 'shuffle': False}, 'cv=KFold(5), shuffle=False', False),
     ('caller_rng', {'random_state': np.random.RandomState(0)}, '', True),
+    ('small_integer_cv', {'cv': 5, 'shuffle': False}, 'cv=5, shuffle=False', False),
+    ('small_none_cv', {'cv': None}, 'cv=None', False),
+    ('small_caller_rng', {'random_state': np.random.RandomState(0)}, '', True),
+    ('small_stratified', {'cv': StratifiedKFold(5)}, 'cv=StratifiedKFold(5)', False),
+    ('small_repeated', {'cv': RepeatedStratifiedKFold(n_splits=5, n_repeats=1, random_state=0)},
+     'cv=RepeatedStratifiedKFold(n_splits=5, n_repeats=1, random_state=0)', False),
+    ('small_repeated_global', {'cv': RepeatedStratifiedKFold(n_splits=5, n_repeats=1)},
+     'cv=RepeatedStratifiedKFold(n_splits=5, n_repeats=1)', False),
+    ('small_grouped', {'cv': StratifiedGroupKFold(5)}, 'cv=StratifiedGroupKFold(5)', False),
+    ('small_non_stratified', {'cv': KFold(5)}, 'cv=KFold(5)', False),
 ]:
     case = f'warning_{tag}'
+    y_warning = (np.arange(n) < 2).astype(np.float64) if tag.startswith('small_') else y_cont
+    grouped = tag == 'small_grouped'
+    fit_metadata = {'groups': group_names} if grouped else {}
     enc = TargetEncoder(**kwargs)
-    with warnings.catch_warnings(record=True) as recorded:
+    np.random.seed(42)
+    with config_context(enable_metadata_routing=grouped), warnings.catch_warnings(record=True) as recorded:
         warnings.simplefilter('always')
-        enc.fit_transform(S, y_cont)
+        expected_encoding = enc.fit_transform(S, y_warning, **fit_metadata)
         enc.transform(S)
+    expect(case, 'encoding', expected_encoding)
     expect(case, 'cross_fit_warnings',
            [f'{w.category.__name__}: {w.message}' for w in recorded], 'names')
     with warnings.catch_warnings(record=True) as recorded:
         warnings.simplefilter('always')
-        enc.fit(S, y_cont)
+        enc.fit(S, y_warning)
     expect(case, 'fit_warnings',
            [f'{w.category.__name__}: {w.message}' for w in recorded], 'names')
     rng_decl = 'var rng = RandomState(0)\n' if caller_rng else ''
-    rng_arg = ', rng' if caller_rng else ''
+    fit_arg = ', rng' if caller_rng else ''
+    if grouped:
+        groups_expr = ', '.join(f'"{group}"' for group in group_names)
+        fit_arg = f', groups=SplitLabels(List[String]([{groups_expr}]))'
     d.case(case, f'''
 var X: List[CategoricalColumn[StringCategories]] = {columns("s", S)}
-var y = {d.input(y_cont)}
+var y = {d.input(y_warning)}
 var enc = TargetEncoder({native_kwargs})
-{rng_decl}_ = enc.fit_transform(X, y{rng_arg})
+seed_global_random_state(42)
+{rng_decl}emit("encoding", enc.fit_transform(X, y{fit_arg}))
 _ = enc.transform(X)
 var messages: List[String] = []
 for warning in enc.fit_warnings:

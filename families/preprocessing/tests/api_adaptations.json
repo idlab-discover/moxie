@@ -6,6 +6,6 @@
   "OrdinalEncoder.dtype": "the output dtype is the struct parameter OrdinalEncoder[K, dtype]",
   "TargetEncoder.categories": "categories='auto' is None; explicit categories are typed per-feature lists with None (missing) last",
   "TargetEncoder.smooth": "smooth='auto' is None; an m-estimate smoothing value is an Optional[Float64]",
-  "TargetEncoder.shuffle": "the 'deprecated' default is None (shuffle=True); Moxie has no FutureWarning channel",
+  "TargetEncoder.shuffle": "the 'deprecated' default is None (shuffle=True); an explicit setting records FutureWarning in fit_warnings on successful cross-fitting",
   "TargetEncoder.random_state": "the 'deprecated' default is None; an Optional[Int] seed, or fit_transform(X, y, rng) for a caller-owned RandomState"
 }

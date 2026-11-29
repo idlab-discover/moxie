@@ -43,6 +43,7 @@ from moxie.calibration_serialization import (
     CalibratedFrozenLinearSVCSchema,
     CalibratedFrozenMultinomialNBClassifierCVSchema,
     CalibratedFrozenMultinomialNBFloat32ClassifierCVSchema,
+    CalibratedFrozenNumericGaussianNBSchema,
     CalibratedFrozenQDAClassifierCVSchema,
     CalibratedFrozenSVCClassifierCVSchema,
     CalibratedGaussianNBClassifierCVSchema,
@@ -51,6 +52,7 @@ from moxie.calibration_serialization import (
     CalibratedLinearSVCSchema,
     CalibratedMultinomialNBClassifierCVSchema,
     CalibratedMultinomialNBFloat32ClassifierCVSchema,
+    CalibratedNumericGaussianNBSchema,
     CalibratedQDAClassifierCVSchema,
     CalibratedSVCClassifierCVSchema,
 )
@@ -107,6 +109,10 @@ def compare_typed_labels[dtype: DType, origin: ImmOrigin](
         )
         _ = model.fit(x, y, sample_weight=weight)
         check(model, x, y, weight)
+        comptime Schema = CalibratedNumericGaussianNBSchema[dtype]
+        var restored = Schema.decode(loads(dumps(Schema.encode(model))))
+        check(restored, x, y, weight)
+        compare(restored.predict_proba(query), model.predict_proba(query), 0, context)
     else:
         _ = estimator.fit(x[:split, :], y[:split])
         var model = CalibratedNumericClassifierCV[label_dtype=dtype](
@@ -117,6 +123,10 @@ def compare_typed_labels[dtype: DType, origin: ImmOrigin](
         var calibration_weight = weight[split:]
         _ = model.fit(calibration_x, calibration_y, sample_weight=calibration_weight)
         check(model, calibration_x, calibration_y, calibration_weight)
+        comptime Schema = CalibratedFrozenNumericGaussianNBSchema[dtype]
+        var restored = Schema.decode(loads(dumps(Schema.encode(model))))
+        check(restored, calibration_x, calibration_y, calibration_weight)
+        compare(restored.predict_proba(query), model.predict_proba(query), 0, context)
 
 
 def array(text: String) raises -> Array:

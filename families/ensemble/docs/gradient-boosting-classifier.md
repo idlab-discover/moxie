@@ -50,8 +50,41 @@ Use the [fit monitor API](gradient-boosting-regressor.md#fit-monitors) to
 inspect a completed stage and stop training from a typed callback.
 
 Use [named feature tables](gradient-boosting-regressor.md#named-feature-tables)
-for ordered feature names in classification and regression. Part 2 still
-tracks custom initial estimators and the gallery notebook.
+for ordered feature names in classification and regression.
+
+## Custom initial estimators
+
+Pass a probabilistic classifier as `init`. The compile-time `Initializer`
+parameter defaults to the native `DecisionTreeClassifier`. Set it explicitly
+to use another estimator type.
+
+```mojo
+from moxie.ensemble import GradientBoostingClassifier
+from moxie.tree import DecisionTreeClassifier
+
+var model = GradientBoostingClassifier(
+    init=DecisionTreeClassifier(max_depth=1, random_state=7),
+    random_state=11,
+)
+_ = model.fit(X, y, sample_weight=weights)
+var fitted_init = model.initial_estimator_()
+```
+
+The initializer receives validated Float32 features, promoted to Float64 if
+its input type requires that, and a Float64 vector of class codes in
+`classes_` order. Its `predict_proba` returns a Float64 matrix with columns
+in the same order, or a single-element list containing that matrix, as
+native trees do. The booster clips probabilities to `[eps, 1 - eps]` using
+Float64 epsilon. It then applies the binary logit, half-logit for exponential
+loss, or geometric-mean-centered multiclass log link.
+
+Each ordinary fit clones the initializer's configuration and fits it on the
+training rows after any validation split. If supplied, sample weights are
+forwarded through `WeightedSupervisedEstimator` using the initializer's
+Float32 or Float64 representation. Initializers without compatible weight
+support raise. The initializer manages its own random state. Warm starts
+reuse the fitted initializer. Use `initial_estimator_()` for an owned fitted
+copy and `init_()` for built-in raw-margin access.
 
 ## Scoped validation
 
@@ -61,10 +94,12 @@ classifier with native contract and parity drivers, then uses the locally
 built scikit-learn reference at `4358542a1bd39af2e7e1cbace8b9fed067473c5b`.
 The drivers compare labels, class order, stage counts and monitor masks
 exactly. Margins, probabilities and scores use an absolute and relative
-tolerance of `1e-12`
-to account for Float64 transcendental and reduction rounding. Leaf IDs and
-feature importances use exact and `1e-12` comparisons, respectively, except
-for two seed-29 multiclass fixtures where CART chooses opposite sides of a
+tolerance of `1e-12` to account for Float64 transcendental and reduction
+rounding. Custom initializer fixtures cover both binary losses, multiclass
+log loss, clipped endpoint probabilities, sample weights, validation splits,
+subsampling and warm starts. Leaf IDs and feature importances use exact and
+`1e-12` comparisons, respectively, except for two seed-29 multiclass fixtures
+where CART chooses opposite sides of a
 tied partition on different features. Each fixture checks the affected
 features' combined gain and exact leaf IDs on the other trees. Both fixtures
 retain the same tolerance for every staged margin and probability.

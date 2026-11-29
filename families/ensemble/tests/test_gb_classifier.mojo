@@ -2,10 +2,12 @@ from std.math import inf, nan
 from std.testing import TestSuite, assert_equal, assert_false, assert_raises, assert_true
 
 from moxie._labels import StringTarget
-from moxie.base import clone
+from moxie._random import check_random_state
+from moxie.base import ProbabilityPredictor, SupervisedEstimator, clone
 from moxie.ensemble import GradientBoostingClassifier, GradientBoostingStage
 from moxie.pipeline import make_pipeline
 from moxie.preprocessing import StandardScaler
+from moxie.tree import DecisionTreeClassifier
 from numojo import NDArray, Shape, Strides, full
 
 comptime Values = NDArray[DType.float64]
@@ -58,6 +60,7 @@ def test_string_multiclass_pipeline() raises:
     var y = StringTarget(["z", "z", "z", "a", "a", "a", "b", "b", "b"])
     var model = GradientBoostingClassifier[string_labels=True](
         n_estimators=3, max_depth=2, random_state=0, warm_start=True,
+        init=DecisionTreeClassifier(max_depth=1, random_state=0),
     )
     var pipeline = make_pipeline(StandardScaler(), model.copy())
     _ = pipeline.fit(X, y)
@@ -148,6 +151,98 @@ def test_monitor_sees_completed_multiclass_stage() raises:
     assert_equal(len(model), 1)
     _ = model.fit(X, y)
     assert_equal(len(model), 6)
+
+
+struct _StridedInitializer(SupervisedEstimator, ProbabilityPredictor, Copyable):
+    comptime Input = Values
+    comptime Target = Values
+    comptime Prediction = Values
+    comptime Probabilities = Values
+    comptime Params = String
+
+    var output_mode: String
+    var fitted_rows: Int
+
+    def __init__(out self, var output_mode: String, fitted_rows: Int = 0):
+        self.output_mode = output_mode^
+        self.fitted_rows = fitted_rows
+
+    def get_params(self, deep: Bool = True) raises -> Self.Params:
+        return self.output_mode.copy()
+
+    def set_params[origin: MutOrigin, params_origin: ImmOrigin](
+        ref[origin] self, ref[params_origin] params: Self.Params,
+    ) raises -> ref[self] Self:
+        self.output_mode = params.copy()
+        return self
+
+    def __sklearn_clone__(self) raises -> Self:
+        return Self(self.output_mode.copy(), 0)
+
+    def __sklearn_is_fitted__(self) -> Bool:
+        return self.fitted_rows > 0
+
+    def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
+    ) raises -> ref[self] Self:
+        for row in range(y.size):
+            assert_equal(y.unsafe_get(row), Float64(row % 2))
+        # An initializer may borrow the default stream even when the booster
+        # uses that stream for its own split and stages.
+        with check_random_state() as rng:
+            _ = rng[].random_sample()
+        self.fitted_rows = X.shape[0]
+        return self
+
+    def predict(self, X: Self.Input) raises -> Self.Prediction:
+        raise Error("initializer must be called through predict_proba")
+
+    def predict_proba(self, X: Self.Input) raises -> Self.Probabilities:
+        var rows = X.shape[0]
+        var storage = full[DType.float64](Shape(rows, 5), nan[DType.float64]())
+        for row in range(rows):
+            storage.unsafe_set(row * 5 + 1, 0.75)
+            storage.unsafe_set(row * 5 + 3, 0.25)
+        var columns = 2 if self.output_mode == "valid" else 1
+        return storage.view_with_layout(Shape(rows, columns), Strides(5, 2), 1)
+
+
+def test_custom_initializer_lifecycle_and_validation() raises:
+    var X = Values(Shape(12, 1))
+    var y = NDArray[DType.int64](Shape(12))
+    for row in range(12):
+        X.unsafe_set(row, Float64(row))
+        y.unsafe_set(row, Int64(7 if row % 2 else -3))
+    var supplied = _StridedInitializer("valid", 99)
+    var model = GradientBoostingClassifier[label_dtype=DType.int64, Initializer=_StridedInitializer](
+        init=supplied.copy(), n_estimators=1, warm_start=True,
+    )
+    assert_equal(model.get_params().init[_StridedInitializer].fitted_rows, 0)
+    with assert_raises(contains="NotFittedError"):
+        _ = model.initial_estimator_()
+    _ = model.fit(X, y)
+    assert_equal(supplied.fitted_rows, 99)
+    assert_false(clone(model).__sklearn_is_fitted__())
+    var fitted = model.initial_estimator_()
+    assert_equal(fitted.fitted_rows, 12)
+    fitted.fitted_rows = 1
+    assert_equal(model.initial_estimator_().fitted_rows, 12)
+    with assert_raises(contains="use initial_estimator_()"):
+        _ = model.init_()
+    var params = model.get_params()
+    params.init = _StridedInitializer("short", 99)
+    params.n_estimators = 2
+    _ = model.set_params(params).fit(X, y)
+    assert_equal(model.initial_estimator_().output_mode, "valid")
+    assert_equal(len(model.staged_predict_proba(X)), 2)
+    params.warm_start = False
+    _ = model.set_params(params)
+    with assert_raises(contains="initial estimator does not support sample weights"):
+        _ = model.fit(X, y, sample_weight=full[DType.float64](Shape(12), 1.0))
+    with assert_raises(contains="one probability per sample and class"):
+        _ = model.fit(X, y)
+    assert_equal(model.initial_estimator_().output_mode, "valid")
+    assert_equal(len(model.staged_predict_proba(X)), 2)
 
 
 def main() raises:

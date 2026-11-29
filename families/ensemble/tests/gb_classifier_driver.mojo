@@ -3,6 +3,7 @@ from std.sys import argv
 
 from moxie._random import RandomState, check_random_state, seed_global_random_state
 from moxie.ensemble import GradientBoostingClassifier, GradientBoostingStage
+from moxie.tree import DecisionTreeClassifier
 from numojo import NDArray, Shape
 
 from hgb_losses_driver import read_values
@@ -33,7 +34,8 @@ def _run_case[origin: ImmOrigin](fields: List[StringSpan[origin]]) raises:
     var features = atol(String(fields[8]))
     var zero = atol(String(fields[9])) != 0
     var stop = atol(String(fields[10]))
-    var offset = 11
+    var custom_init = atol(String(fields[11]))
+    var offset = 12
 
     var X = Values(Shape(n, p))
     var y = Values(Shape(n))
@@ -64,6 +66,11 @@ def _run_case[origin: ImmOrigin](fields: List[StringSpan[origin]]) raises:
         params.min_samples_leaf = Float64(0.1)
     if zero:
         params.init = String("zero")
+    elif custom_init:
+        params.init = DecisionTreeClassifier(
+            max_depth=1, min_samples_leaf=5,
+            random_state=3,
+        )
     def monitor(stage: GradientBoostingStage, raw: Values, in_bag: List[Bool]) {imm stop} -> Bool:
         print(
             stage.iteration, bitcast[DType.int64](stage.train_score),
@@ -116,7 +123,10 @@ def _run_case[origin: ImmOrigin](fields: List[StringSpan[origin]]) raises:
         model.oob_scores_.size,
     )
     _emit(model.classes_)
-    _emit(model.init_())
+    if custom_init:
+        _emit(model.initial_estimator_().predict_proba(X.astype[DType.float32]())[0])
+    else:
+        _emit(model.init_())
     print(bitcast[DType.int64](model.score(X, y, weights.copy())))
     print(bitcast[DType.int64](model.oob_score_.or_else(0.0)))
     _emit(model.train_score_)

@@ -44,8 +44,8 @@ subsampling history have empty OOB vectors and `oob_score_ = None`.
 
 An explicit `criterion` alias and a column-shaped target record the
 reference warnings in `fit_warnings`. `verbose` reports the stage and training loss in native
-text. The current constructor supports the built-in initializer and
-`"zero"`. Custom initial estimators remain open. Sparse inputs follow
+text. The constructor supports the built-in initializer, `"zero"`, and
+[custom initial estimators](#custom-initial-estimators). Sparse inputs follow
 the existing ensemble sparsity deferral. If a pathological weighted fit
 produces a nonfinite stage gradient, fit raises a Mojo error and preserves
 the previous model.

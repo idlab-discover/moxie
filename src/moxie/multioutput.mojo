@@ -2,7 +2,8 @@
 """Dense multioutput estimators with independently cloned component models."""
 from numax.core.libm import log
 import numojo as nm
-from numojo import NDArray, Shape
+from numojo import NDArray, Shape, Item
+from std.builtin.sort import sort
 from std.collections import Set
 from std.math import isfinite, floor, nan
 from std.time import perf_counter_ns
@@ -277,6 +278,19 @@ def _string_vector[T: Movable](var values: T) raises -> List[String]:
         return strings^
 
 
+def _fitted_chain_classes[E: ClassifierClasses, label: DType](
+    model: E, expected: NDArray[label],
+) raises -> NDArray[label]:
+    var fitted = _prediction_vector[E.Target, label](model.get_classes())
+    if fitted.ndim != 1 or fitted.size != expected.size:
+        raise Error("ValueError: component classes must match the chain target domain")
+    var sorted_classes = fitted.tolist()
+    sort(Span(sorted_classes))
+    if sorted_classes != expected.tolist():
+        raise Error("ValueError: component classes must match the chain target domain")
+    return fitted^
+
+
 def _fit_weight_request[E: BaseEstimator](estimator: E) -> SampleWeightRequest:
     comptime if conforms_to(E, FitScoreMetadataRequestProvider):
         var requests = estimator.get_metadata_routing()
@@ -498,10 +512,23 @@ def _materialize_chain_folds[C: SplitCursor & Deinitable](var cursor: C) raises 
 
 
 def _aligned_chain_response[T: Movable, out: DType](
-    var values: T, classes: IndexArray, n_classes: Int, method: String,
+    var values: T, classes: IndexArray, fitted_classes: Optional[IndexArray], n_classes: Int, method: String,
 ) raises -> NDArray[out]:
     comptime raw_dtype = DType.float32 if T == NDArray[DType.float32] else DType.float64
     var raw = _probability_matrix[T, raw_dtype](values^)
+    if classes.size != n_classes and fitted_classes and fitted_classes.value().tolist() != classes.tolist():
+        # Full folds retain component order, as in sklearn cross_val_predict.
+        # For incomplete folds the shared aligner requires sorted global codes.
+        if raw.ndim != 2 or raw.shape[1] != classes.size or (
+            method == "decision_function" and classes.size <= 2
+        ):
+            raise Error("ValueError: irregular class response columns cannot be aligned")
+        var positions = encode_column(classes).encode(fitted_classes.value())
+        var ordered = NDArray[raw_dtype](Shape(raw.shape[0], raw.shape[1]))
+        for i in range(raw.shape[0]):
+            for j in range(raw.shape[1]):
+                ordered[Item(i, Int(positions.item(j)))] = raw.item(i, j)
+        raw = ordered^
     var aligned = _align_class_response(classes, raw, n_classes, method)
     if aligned.ndim == 2:
         aligned = target_column(aligned, 1)
@@ -513,6 +540,17 @@ def _chain_fold_response[E: Predictor, dtype: DType, label: DType](
 ) raises -> NDArray[dtype]:
     if method == "predict":
         return _predict_response[E, dtype, label, dtype](model, X)
+    var fitted_classes = Optional[IndexArray]()
+    comptime if conforms_to(E, ClassifierClasses):
+        if fold_classes.size != n_classes:
+            var fitted = _fitted_chain_classes(model, fold_classes.astype[label]())
+            comptime if label == DType.int64:
+                fitted_classes = rebind_var[IndexArray](fitted^)
+            else:
+                fitted_classes = (
+                    fitted.astype[DType.int64]() if fitted.is_c_contiguous()
+                    else fitted.contiguous().astype[DType.int64]()
+                )
     if method == "predict_proba":
         comptime if conforms_to(E, ProbabilityPredictor):
             comptime if (
@@ -521,7 +559,7 @@ def _chain_fold_response[E: Predictor, dtype: DType, label: DType](
                 or E.Probabilities == List[NDArray[DType.float64]]
             ):
                 return _aligned_chain_response[E.Probabilities, dtype](
-                    model.predict_proba(rebind[E.Input](X)), fold_classes, n_classes, method,
+                    model.predict_proba(rebind[E.Input](X)), fold_classes, fitted_classes, n_classes, method,
                 )
     if method == "predict_log_proba":
         comptime if conforms_to(E, LogProbabilityPredictor):
@@ -531,13 +569,13 @@ def _chain_fold_response[E: Predictor, dtype: DType, label: DType](
                 or E.Probabilities == List[NDArray[DType.float64]]
             ):
                 return _aligned_chain_response[E.Probabilities, dtype](
-                    model.predict_log_proba(rebind[E.Input](X)), fold_classes, n_classes, method,
+                    model.predict_log_proba(rebind[E.Input](X)), fold_classes, fitted_classes, n_classes, method,
                 )
     if method == "decision_function":
         comptime if conforms_to(E, DecisionFunction):
             comptime if E.Decision == NDArray[DType.float32] or E.Decision == NDArray[DType.float64]:
                 return _aligned_chain_response[E.Decision, dtype](
-                    model.decision_function(rebind[E.Input](X)), fold_classes, n_classes, method,
+                    model.decision_function(rebind[E.Input](X)), fold_classes, fitted_classes, n_classes, method,
                 )
     raise Error("ValueError: component lacks the requested Float32 or Float64 CV response")
 
@@ -2184,6 +2222,26 @@ struct ClassifierChain[
             X, y, sample_weight, provider, use_cv=use_cv, metadata=metadata, stream=stream,
         )
 
+    @staticmethod
+    def _ordered_classes(model: Self.E, var domain: Self.ClassVector) raises -> Self.ClassVector:
+        comptime if conforms_to(Self.E, ClassifierClasses):
+            comptime if Self.string_labels:
+                ref strings = rebind[List[String]](domain)
+                var codes = NDArray[Self.label](Shape(len(strings)))
+                for i in range(len(strings)):
+                    codes.unsafe_set(i, Scalar[Self.label](i))
+                var fitted = _fitted_chain_classes(model, codes)
+                var ordered = List[String](capacity=len(strings))
+                for i in range(fitted.size):
+                    ordered.append(strings[Int(fitted.item(i))].copy())
+                return rebind_var[Self.ClassVector](ordered^)
+            else:
+                return rebind_var[Self.ClassVector](
+                    _fitted_chain_classes(model, rebind[Self._EncodedTarget](domain)),
+                )
+        else:
+            return domain^
+
     def _fit[CV: ChainResponses, rng_origin: MutOrigin = MutUntrackedOrigin](
         mut self, X: Self.Input, y: Self.Target, sample_weight: Optional[Self.SampleWeight], cv: CV,
         *, use_cv: Bool = True,
@@ -2216,18 +2274,20 @@ struct ClassifierChain[
         var responses = nm.zeros[Self.feature_dtype](Shape(X.shape[0], outputs))
         for j in range(outputs):
             var target: Self._EncodedTarget
+            var class_domain: Self.ClassVector
             comptime if Self.string_labels:
                 var domain = encode_column(rebind[StringTarget](y), order[j])
                 target = rebind_var[Self._EncodedTarget](domain.index.inverse.view())
-                classes.append(rebind_var[Self.ClassVector](domain.classes.copy()))
+                class_domain = rebind_var[Self.ClassVector](domain.classes.copy())
             else:
                 target = target_column(rebind[Self._EncodedTarget](y), order[j])
-                classes.append(rebind_var[Self.ClassVector](_classes(target)))
+                class_domain = rebind_var[Self.ClassVector](_classes(target))
             var input = augment_features(X, responses, j)
             var started = perf_counter_ns()
             _fit_component(models[j], input, target, sample_weight, metadata=metadata)
             if self.verbose:
                 print(_chain_message(j + 1, outputs, order[j], perf_counter_ns() - started))
+            classes.append(Self._ordered_classes(models[j], class_domain^))
             if j + 1 < outputs:
                 if use_cv:
                     var response = rebind_var[Self._AugmentedInput](cv.cross_val_response(
@@ -2260,10 +2320,16 @@ struct ClassifierChain[
             var rows = output.shape[0]
             var columns = output.shape[1]
             var order = ChainOrder(self.order_, columns)
+            var domains = List[List[String]](capacity=columns)
+            for j in range(columns):
+                var domain = rebind[List[String]](self.classes_[order.position(j)]).copy()
+                comptime if conforms_to(Self.E, ClassifierClasses):
+                    sort(Span(domain))
+                domains.append(domain^)
             var values = List[String](capacity=output.size)
             for i in range(rows):
                 for j in range(columns):
-                    ref classes = rebind[List[String]](self.classes_[order.position(j)])
+                    ref classes = domains[j]
                     var code = Int(output.item(i, j))
                     if code < 0 or code >= len(classes):
                         raise Error("ValueError: component predicted an unknown class code")

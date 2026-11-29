@@ -152,7 +152,9 @@ configuration (`None`, integer fold count, `KFold`, `StratifiedKFold` or
 `ChainFolds`). They verify that the learned order is a permutation with one
 fitted link per output and restore those links in chain order. Use the
 chain's input, target and augmentation dtypes when selecting the schema.
-`ClassifierChainSchema` stores class vectors in learned link order. It keeps
+`ClassifierChainSchema` stores sorted class domains in learned link order.
+It restores the exposed class order from components implementing
+`ClassifierClasses`, including when loading existing version 1 files. It keeps
 the configured `chain_method` string or preference list separately from the
 resolved `chain_method_` used by the fitted links. Fixed fold indices are
 stored in the manifest and count toward its size limit.

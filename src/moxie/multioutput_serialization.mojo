@@ -3,6 +3,7 @@
 
 import numojo as nm
 from numojo import NDArray, Shape
+from std.builtin.sort import sort
 from std.math import floor, isfinite
 
 from .base import ClassifierClasses, Predictor, SupervisedEstimator
@@ -693,10 +694,32 @@ struct ClassifierChainSchema[
             ref component = model.estimators_[i]
             if not component.__sklearn_is_fitted__():
                 raise Error("ModelSchemaError: unfitted classifier chain link")
+            # The version 1 archive stores the sorted domain. Fitted order
+            # is recovered from the component, including in older archives.
             comptime if Self.string_labels:
-                _write_classes(writer, rebind[List[String]](model.classes_[i]))
+                var domain = rebind[List[String]](model.classes_[i]).copy()
+                comptime if conforms_to(Self.E, ClassifierClasses):
+                    sort(Span(domain))
+                    var ordered = Self.Model._ordered_classes(
+                        component, rebind_var[Self.Model.ClassVector](domain.copy()),
+                    )
+                    if rebind[List[String]](ordered) != rebind[List[String]](model.classes_[i]):
+                        raise Error("ModelSchemaError: classes must match the component's fitted class order")
+                _write_classes(writer, domain)
             else:
-                _write_classes(writer, rebind[NDArray[Self.label]](model.classes_[i]))
+                ref classes = rebind[NDArray[Self.label]](model.classes_[i])
+                comptime if conforms_to(Self.E, ClassifierClasses):
+                    var values = classes.tolist()
+                    sort(Span(values))
+                    var domain = nm.array[Self.label](values, [len(values)])
+                    var ordered = Self.Model._ordered_classes(
+                        component, rebind_var[Self.Model.ClassVector](domain.view()),
+                    )
+                    if classes.ndim != 1 or rebind[NDArray[Self.label]](ordered).tolist() != classes.tolist():
+                        raise Error("ModelSchemaError: classes must match the component's fitted class order")
+                    _write_classes(writer, domain)
+                else:
+                    _write_classes(writer, classes)
             _write_component(
                 writer, archive, i + 1, Self.Component.encode(rebind[Self.Component.Model](component)),
             )
@@ -745,7 +768,7 @@ struct ClassifierChainSchema[
             var component = rebind_var[Self.E](Self.Component.decode(state))
             if not component.__sklearn_is_fitted__():
                 raise Error("ModelSchemaError: unfitted classifier chain link")
-            model.classes_.append(classes^)
+            model.classes_.append(Self.Model._ordered_classes(component, classes^))
             model.estimators_.append(component^)
         _finish_components(reader, archive, array_index)
         model.order_ = learned_order^

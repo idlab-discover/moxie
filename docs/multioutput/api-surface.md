@@ -213,10 +213,10 @@ Use `ClassifierChain[Component, string_labels=True]` with a rank-two
 are sorted and encoded as contiguous Int64 class codes. Components fit and
 predict these codes using the standard numeric classifier component contract.
 Teacher forcing and `chain_method="predict"` use the codes as numeric features.
-Probability methods keep their usual binary positive-class convention, with
-the lexicographically last label as the positive class. Custom
-`ChainSplitter` and `ChainResponses` implementations receive an Int64 target
-column of these codes.
+Binary probability responses use the component's last fitted class when it
+implements `ClassifierClasses`. The default is the lexicographically last
+label. Custom `ChainSplitter` and `ChainResponses` implementations receive
+an Int64 target column of these codes.
 
 `classes_` holds one `List[String]` per link in `order_`. `predict` decodes
 the codes into a rank-two `StringTarget` in the original target column order.
@@ -300,12 +300,10 @@ and chain `order_` and `chain_method_`. `n_features_in_` is an `Optional[Int]`;
 `None` denotes an unfitted model. Chain class vectors are in chain order.
 Independent class vectors are in original output order.
 
-Classifier components must use the sorted unique training labels as their class
-vocabulary and probability-column order. For incremental fitting, they must use
-the complete class vectors supplied to the wrapper. The wrappers derive
-these vocabularies from the supplied labels. Frozen or fixed-vocabulary
-classifiers whose classes differ from these vectors are unsupported, as are
-components with a different probability-column order.
+Chain components must use the observed label domain for each link.
+`ClassifierClasses` exposes the fitted order within that domain. Components
+without the trait use sorted observed labels. Independent incremental
+classifiers without the trait use the supplied class vectors.
 
 `MultiOutputClassifier.score` computes exact row matches and rejects sample
 weights. Classifier chains accept weighted subset accuracy. Regression scores

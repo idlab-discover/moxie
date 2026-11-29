@@ -355,8 +355,10 @@ struct CalibratedClassifierCV[E: CalibrationEstimator = _DefaultCalibrationEstim
         n_jobs: Optional[Int] = None,
         var ensemble: Variant[Bool, String] = "auto",
     ) raises where Self.E == _DefaultCalibrationEstimator:
+        var base = LinearSVC(random_state=0)
+        _ = base.set_fit_request(sample_weight=True)
         self = Self(
-            rebind_var[Self.E](_adapt_linear_svc(LinearSVC(random_state=0))),
+            rebind_var[Self.E](_adapt_linear_svc(base^)),
             method=method^,
             cv=cv^,
             n_jobs=n_jobs,

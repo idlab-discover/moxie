@@ -407,6 +407,8 @@ Configure the request on the classifier before adapting it. A request of
 a weighted base raises if `sample_weight` is supplied. Frozen and unweighted
 bases accept `sample_weight` for calibration only. Unrecognized keys raise.
 Weighted bases without a request provider have an unset request.
+The implicit `LinearSVC(random_state=0)` requests `sample_weight` by default.
+An explicitly supplied LinearSVC keeps its own request.
 `get_estimator_fit_request()` returns an owned snapshot of the base request
 when available. Each native call enables routing by passing the typed dictionary.
 Direct `fit(X, y, sample_weight=...)` retains its existing behavior.
@@ -447,6 +449,14 @@ Moxie. The pinned reference inserts `sample_weight=None` into its inner
 routing call and requires an unset calibration request for this case.
 Direct calibrator calls use `sample_weight` for calibration, including the
 direct typed dictionary shown above. `set_fit_request` controls parent calls.
+For a Pipeline ending in the Float64-array `CalibratedClassifierCV`, read
+the fitted class order from `pipeline.estimator.classes_`.
+
+The [implicit LinearSVC parity check](../../tests/calibration/default_fit_parity.py)
+takes the compiled `test_default_fit_routing.mojo` binary as its argument.
+It checks Float32 pooled direct fit and Float64 ensemble Pipeline fit against
+the pinned reference. Class order and predictions must agree exactly.
+The absolute probability tolerance of `1e-7` allows solver and sigmoid rounding.
 
 ## Score metadata
 

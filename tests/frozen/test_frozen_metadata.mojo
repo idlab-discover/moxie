@@ -210,6 +210,28 @@ def check_mutable_transform_request() raises:
     print("nested_pipeline_transform_copy_scores", scores[0], scores[1])
     print("nested_pipeline_transform_copy_input", after[0], after[1])
 
+    var expected = array[DType.float64]([7.0, 17.0], [2])
+    var weights = array[DType.float64]([1.0, 3.0], [2])
+    var regressor = PLSRegression(1, scale=False)
+    _ = regressor.set_score_request(sample_weight="validation_weight")
+    var tail = make_pipeline(clone(nested), regressor^)
+    var predictor = Pipeline(StandardScaler(with_std=False), tail^)
+    _ = predictor.fit(X, y)
+    var metadata = {alias_name: False}
+    var predictions = predictor.predict(pipeline_query, metadata=metadata).tolist()
+    assert_equal(predictions, predictor.predict(pipeline_query).tolist())
+    assert_equal(predictions, predictor.predict(pipeline_query, metadata={alias_name: True}).tolist())
+    var score = predictor.score(
+        pipeline_query, expected, copy_metadata=metadata,
+        metadata={"validation_weight": weights.copy()},
+    )
+    assert_equal(score, predictor.score(pipeline_query, expected, sample_weight=weights^))
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = predictor.predict(pipeline_query, metadata={alias_name: False, "extra": True})
+    assert_equal(pipeline_query.tolist(), after)
+    print("nested_mutable_prefix_predictions", predictions[0], predictions[1])
+    print("nested_mutable_prefix_score", score)
+
 
 def check_inverse_transform_request() raises:
     comptime assert not conforms_to(

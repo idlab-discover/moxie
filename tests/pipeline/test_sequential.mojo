@@ -6,7 +6,9 @@ from moxie.base import (
 )
 from moxie.frozen import FrozenEstimator
 from moxie.pipeline import Pipeline, PredictivePipeline, TransformingPipeline, make_pipeline
-from moxie.metadata_routing import MetadataRequest, TransformCopyRequestProvider
+from moxie.metadata_routing import (
+    MetadataRequest, MutableTransformCopyRequestProvider, TransformCopyRequestProvider,
+)
 
 
 struct Shift(
@@ -143,7 +145,11 @@ struct Fused[inference_transform: Bool = True](
         return X + 10
 
 
-struct Unsupervised(UnsupervisedEstimator, TransformCopyRequestProvider):
+struct Unsupervised[mutable_copy: Bool = False](
+    UnsupervisedEstimator, TransformerMixin,
+    TransformCopyRequestProvider where not mutable_copy,
+    MutableTransformCopyRequestProvider where mutable_copy,
+):
     comptime Input = Int
     comptime Target = Int
     comptime Transformed = Int
@@ -185,8 +191,14 @@ struct Unsupervised(UnsupervisedEstimator, TransformCopyRequestProvider):
     def get_transform_request(self) -> MetadataRequest["copy"]:
         return self.copy_request.copy()
 
-    def transform(self, X: Int, copy: Optional[Bool]) raises -> Int:
+    def transform(self, X: Int, copy: Optional[Bool]) raises -> Int where not Self.mutable_copy:
         return self.transform(X) + (100 if copy.value() else 200)
+
+    def transform(self, mut X: Int, *, copy: Optional[Bool]) raises -> Int where Self.mutable_copy:
+        if copy.or_else(True):
+            return self.transform(X) + 10
+        X += 100
+        return self.transform(X)
 
 
 struct Recorder(SupervisedEstimator, Predictor):
@@ -320,6 +332,20 @@ def check_nested_score_copy() raises:
     _ = inner_only.fit(5, 7)
     inner_only.estimator.transformer.copy_request.set(True)
     assert_equal(inner_only.score(5, 7, copy_metadata={"copy": False}), 223.0)
+
+    var mutable_step = Unsupervised[True]()
+    mutable_step.copy_request.set(String("mutable_copy"))
+    var predictor = Pipeline(Shift(), Pipeline(FrozenEstimator(mutable_step^), Shift()))
+    _ = predictor.fit(5, 7)
+    var query = 5
+    assert_equal(predictor.predict(query), 16)
+    assert_equal(predictor.predict(query, metadata={"mutable_copy": True}), 26)
+    assert_equal(predictor.predict(query, metadata={"mutable_copy": False}), 216)
+    assert_equal(
+        predictor.score(query, 7, sample_weight=3, copy_metadata={"mutable_copy": False}),
+        237.0,
+    )
+    assert_equal(query, 5)
 
 
 def check_nested_inference_copy() raises:

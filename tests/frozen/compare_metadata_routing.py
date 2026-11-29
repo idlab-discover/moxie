@@ -175,6 +175,21 @@ def main():
         projection_copy_observations["nested_pipeline_transform_copy_scores"] = scores.ravel()
         projection_copy_observations["nested_pipeline_transform_copy_input"] = query.ravel().copy()
 
+        regressor = PLSRegression(n_components=1, scale=False)
+        # The pinned Pipeline.score injects the standard sample_weight key.
+        regressor.set_score_request(sample_weight=True)
+        # The outer scaler creates an intermediate that PLS may overwrite.
+        predictor = reference_pipeline.make_pipeline(
+            FitOnlyScaler(with_std=False),
+            reference_pipeline.make_pipeline(clone(nested_projection), regressor),
+        ).fit(features, targets)
+        copy_metadata = {projection_alias: False}
+        predictions = predictor.predict(query, **copy_metadata)
+        score = predictor.score(query, [7.0, 17.0], sample_weight=[1.0, 3.0], **copy_metadata)
+        np.testing.assert_array_equal(query.ravel(), [2.0, 6.0])
+        projection_copy_observations["nested_mutable_prefix_predictions"] = predictions
+        projection_copy_observations["nested_mutable_prefix_score"] = [score]
+
         model = PLSRegression(n_components=1).set_predict_request(copy="predict_copy")
         model.fit(features, targets)
         nested = Frozen(clone(Frozen(model)))
@@ -242,7 +257,7 @@ def main():
     for key, reference in copy_observations.items():
         # PLS matmul may differ from NumPy in its final rounding. Centering
         # and the untouched input use exactly representable fixture values.
-        tol = 1e-12 if key.endswith(("_predictions", "_scores")) else 0
+        tol = 1e-12 if key.endswith(("_predictions", "_score", "_scores")) else 0
         np.testing.assert_allclose(
             np.fromstring(actual.pop(key), sep=" "), reference,
             rtol=tol, atol=tol, err_msg=key,

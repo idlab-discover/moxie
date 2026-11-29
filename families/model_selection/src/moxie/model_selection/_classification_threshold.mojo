@@ -16,7 +16,10 @@ from moxie.base import (
 from moxie.metrics._classification import accuracy_score
 from moxie.metrics._ranking import average_precision_score, roc_auc_score
 from moxie.model_selection._base import CrossValidator
-from moxie.model_selection._classification_scoring import _score_labels, _score_partition, _score_response_metric
+from moxie.model_selection._classification_scoring import (
+    _REGRESSION_METRICS, _score_labels, _score_partition, _score_regression,
+    _score_response_metric,
+)
 from moxie.model_selection._indices import IndexArray, IndexSplit, SplitCursor
 from moxie.model_selection._split import (
     SplitLabels, SplitSize, StratifiedKFold, StratifiedShuffleSplit, select_rows,
@@ -37,6 +40,13 @@ def _list_label_vector[dtype: DType](
         return widened^
     else:
         return rebind_var[NDArray[result_dtype]](array[dtype](values, [len(values)]))
+
+
+def _string_regression_labels(values: List[String]) raises -> NDArray[DType.float64]:
+    var numeric = NDArray[DType.float64](Shape(len(values)))
+    for row in range(len(values)):
+        numeric[Item(row)] = Float64(values[row])
+    return numeric^
 
 
 def _threshold_grid[dtype: DType](
@@ -1027,6 +1037,47 @@ struct FixedThresholdClassifier[E: ClassifierClasses & Deinitable](
             return _score_response_metric(rebind[Self._Labels](y), scores, weights, String(metric))
 
     @staticmethod
+    def _score_regression_at_cutoff[metric: StaticString](
+        y: Self.Target, predicted: Self.Prediction,
+        weights: Optional[NDArray[DType.float64]],
+    ) raises -> Float64:
+        comptime if metric == "neg_max_error":
+            if weights:
+                raise Error("TypeError: scorer 'neg_max_error' does not accept sample_weight")
+        comptime if metric == "neg_max_error" or metric == "neg_median_absolute_error":
+            comptime if Self._UsesStringTarget or Self.Target == List[String]:
+                raise Error(t"ValueError: scorer '{metric}' requires numeric labels")
+        comptime if Self._UsesStringTarget:
+            return _score_regression(
+                String(metric), _string_regression_labels(rebind[StringTarget](y).values()),
+                _string_regression_labels(rebind[StringTarget](predicted).values()), weights,
+            )
+        elif Self.Target == List[String]:
+            return _score_regression(
+                String(metric), _string_regression_labels(rebind[List[String]](y)),
+                _string_regression_labels(rebind[List[String]](predicted)), weights,
+            )
+        elif Self.Target == List[Int]:
+            ref actual = rebind[List[Int]](y)
+            ref labels = rebind[List[Int]](predicted)
+            var targets = NDArray[DType.int64](Shape(len(actual)))
+            var estimates = NDArray[DType.int64](Shape(len(labels)))
+            for row in range(len(actual)):
+                targets[Item(row)] = Int64(actual[row])
+                estimates[Item(row)] = Int64(labels[row])
+            return _score_regression(String(metric), targets, estimates, weights)
+        elif Self._UsesList:
+            comptime dtype = Self.ClassLabelDType
+            return _score_regression(
+                String(metric), _list_label_vector(rebind[List[Scalar[dtype]]](y)),
+                _list_label_vector(rebind[List[Scalar[dtype]]](predicted)), weights,
+            )
+        else:
+            return _score_regression(
+                String(metric), rebind[Self._Labels](y), rebind[Self._Labels](predicted), weights,
+            )
+
+    @staticmethod
     def _score_partition_at_cutoff[metric: StaticString](
         y: Self.Target, predicted: Self.Prediction,
         weights: Optional[NDArray[DType.float64]],
@@ -1348,11 +1399,17 @@ struct TunedThresholdClassifierCV[
                 else:
                     raise Error(t"ValueError: scorer '{name}' requires numeric predicted labels")
 
+        comptime for metric in _REGRESSION_METRICS:
+            if name == metric:
+                return Self._Fixed._score_regression_at_cutoff[metric], self._pos_label.copy()
+
         comptime metrics: InlineArray[StaticString, 4] = ["precision", "recall", "f1", "jaccard"]
         comptime averages: InlineArray[StaticString, 3] = ["macro", "micro", "weighted"]
         comptime for metric in metrics:
             if name == metric:
                 return Self._Fixed._score_labels_at_cutoff[metric, "binary"], self._named_positive_label(name)
+            if name == metric + "_samples":
+                raise Error("ValueError: samplewise metrics are not available outside of multilabel classification")
             comptime for average in averages:
                 if name == metric + "_" + average:
                     return Self._Fixed._score_labels_at_cutoff[metric, average], self._pos_label.copy()

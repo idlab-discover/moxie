@@ -220,7 +220,7 @@ def named_scoring_cases(
 
     var numeric_text = StringTarget(["0", "0", "1", "0", "1", "1",
                                      "0", "1", "0", "1", "0", "1"])
-    for name in ["neg_log_loss", "d2_log_loss_score"]:
+    for name in ["neg_log_loss", "d2_log_loss_score", "neg_mean_squared_error"]:
         params.scoring = name.copy()
         _ = model.set_params(params).fit(X, numeric_text, score_weights=weights.copy())
         var key = "named_string_" + name
@@ -233,6 +233,18 @@ def named_scoring_cases(
             print(key + "_predict", Int(labels.get(row) == "1"))
         with assert_raises():
             _ = model.fit(X, y, score_weights=weights.copy())
+        assert_equal(model.best_threshold_(), fitted_cutoff)
+
+    for name in ["neg_max_error", "neg_median_absolute_error"]:
+        params.scoring = name.copy()
+        with assert_raises(contains="requires numeric labels"):
+            _ = model.set_params(params).fit(X, numeric_text)
+
+    for name in ["precision_samples", "recall_samples", "f1_samples", "jaccard_samples"]:
+        params.scoring = name.copy()
+        var fitted_cutoff = model.best_threshold_()
+        with assert_raises(contains="samplewise metrics are not available"):
+            _ = model.set_params(params).fit(X, y)
         assert_equal(model.best_threshold_(), fitted_cutoff)
 
 
@@ -288,6 +300,35 @@ def binary_scoring_cases(
         _ = model.fit(X, array[DType.int64]([2, 2, 7, 2, 7, 7, 2, 7, 2, 7, 2, 7], [12]))
 
     var zero_one = array[DType.int64]([0, 0, 1, 0, 1, 1, 0, 1, 0, 1, 0, 1], [12])
+    var regression_names: List[String] = [
+        "d2_absolute_error_score", "explained_variance", "neg_max_error",
+        "neg_mean_absolute_error", "neg_mean_absolute_percentage_error",
+        "neg_mean_gamma_deviance", "neg_mean_poisson_deviance",
+        "neg_mean_squared_error", "neg_mean_squared_log_error", "neg_median_absolute_error",
+        "neg_root_mean_squared_error", "neg_root_mean_squared_log_error", "r2",
+    ]
+    for name in regression_names:
+        params.scoring = name.copy()
+        var score_weights: Weights = None
+        if name != "neg_max_error":
+            score_weights = weights.copy()
+        _ = model.set_params(params).fit(X, y, score_weights=score_weights^)
+        var key = "named_" + name
+        var cutoff = model.best_threshold_()
+        emit(key, model.cv_results_(), cutoff, model.best_score_())
+        var response = model.predict_proba(X)
+        var labels = model.predict(X)
+        for row in range(y.size):
+            print(key + "_refit", response[Item(row, 1)])
+            print(key + "_predict", labels[Item(row)])
+        if name == "neg_max_error":
+            with assert_raises(contains="does not accept sample_weight"):
+                _ = model.fit(X, y, score_weights=weights.copy())
+        elif name == "neg_mean_gamma_deviance" or name == "neg_mean_poisson_deviance":
+            with assert_raises(contains="Tweedie power"):
+                _ = model.fit(X, zero_one, score_weights=weights.copy())
+        assert_equal(model.best_threshold_(), cutoff)
+
     for name in ["neg_brier_score", "d2_brier_score", "neg_log_loss", "d2_log_loss_score", "top_k_accuracy"]:
         params.scoring = name.copy()
         _ = model.set_params(params).fit(X, zero_one, score_weights=weights.copy())

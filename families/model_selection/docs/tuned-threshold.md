@@ -84,6 +84,21 @@ outside [0, 1] raise during fit. Float32 labels retain Float32 clipping bounds.
 `"top_k_accuracy"` accepts numeric labels and `score_weights`. It uses `k=2`,
 so with two observed classes every valid cutoff scores 1, the metric warns,
 and the tuner selects the first cutoff in the shared grid.
+The named regression objectives also evaluate the hard class labels at each
+cutoff. These are `r2`, `explained_variance`, `d2_absolute_error_score`,
+`neg_max_error`, `neg_median_absolute_error`, `neg_mean_absolute_error`,
+`neg_mean_absolute_percentage_error`, `neg_mean_squared_error`,
+`neg_root_mean_squared_error`, `neg_mean_squared_log_error`,
+`neg_root_mean_squared_log_error`, `neg_mean_poisson_deviance` and
+`neg_mean_gamma_deviance`. All except `neg_max_error` accept
+`score_weights`. Use numeric labels for `neg_max_error` and
+`neg_median_absolute_error`. The other regression objectives also parse
+numeric string labels. Each objective retains the metric's value constraints.
+For example, Gamma and Poisson deviance require strictly positive predictions.
+The native regression metrics evaluate the labels in Float64, so Float32
+curves may differ in their last digits from scikit-learn.
+The `_samples` averages of precision, recall, F1 and Jaccard raise because
+samplewise averaging requires multilabel targets.
 The unweighted names are `positive_likelihood_ratio`,
 `neg_negative_likelihood_ratio`, `adjusted_mutual_info_score`,
 `adjusted_rand_score`, `completeness_score`, `fowlkes_mallows_score`,
@@ -128,8 +143,7 @@ callback. Assign a name directly, as in `params.scoring = "accuracy"`.
 Clone copies configuration into an unfitted tuner. A successful fit replaces
 the learned cutoff, classifier and stored curve. A failed fit preserves them.
 
-The implementation runs serially. Additional scorer names and general metadata
-routing remain open.
+The implementation runs serially. General metadata routing remains open.
 
 From the repository root, after dependency assembly, compile and run the
 focused parity fixture with the locked Mojo toolchain and the pinned sklearn

@@ -85,11 +85,12 @@ threshold vector expose Float64, which represents either input dtype exactly.
 The fitted curve is available after a successful fit with
 `store_cv_results=True`. `cv_results_()` returns an owned snapshot.
 
-`response_method="auto"` selects a statically available probability method
-first and otherwise uses the decision function. Choose
-`response_method="decision_function"` explicitly for an SVC fitted with
-probability disabled. `predict` applies the learned cutoff. The available
-probability, log-probability and decision methods forward to `estimator_()`.
+`response_method="auto"` selects an available probability method first and
+otherwise uses the decision function. For SVC and NuSVC this follows their
+`probability` setting, including through `FrozenEstimator`. An explicit
+response method is used as requested. `predict` applies the learned cutoff.
+The available probability, log-probability and decision methods forward to
+`estimator_()`.
 `classes_()` returns owned ordered labels, and `get_n_features_in()` forwards
 the feature count when the classifier exposes it.
 
@@ -99,8 +100,8 @@ callback. Assign a name directly, as in `params.scoring = "accuracy"`.
 Clone copies configuration into an unfitted tuner. A successful fit replaces
 the learned cutoff, classifier and stored curve. A failed fit preserves them.
 
-The implementation runs serially. Runtime automatic response availability,
-additional scorer names and general metadata routing remain open.
+The implementation runs serially. Additional scorer names and general metadata
+routing remain open.
 
 From the repository root, after dependency assembly, compile and run the
 focused parity fixture with the locked Mojo toolchain and the pinned sklearn

@@ -4,6 +4,7 @@ from moxie.base import (
     DecisionFunction,
     LogProbabilityPredictor,
     OutlierMixin,
+    ProbabilityAvailability,
     RegressorMixin,
     SampleScorer,
 )
@@ -13,10 +14,8 @@ trait SupportVectorClassifier(ClassifierMixin, DecisionFunction):
     pass
 
 
-trait ProbabilisticSVC(LogProbabilityPredictor, SupportVectorClassifier):
-    def has_predict_proba(self) raises -> Bool:
-        """Return whether the current configuration exposes probability methods."""
-        return True
+trait ProbabilisticSVC(LogProbabilityPredictor, ProbabilityAvailability, SupportVectorClassifier):
+    pass
 
 
 trait SupportVectorRegressor(RegressorMixin):

@@ -1,6 +1,6 @@
 """Fixed thresholds for dense SVC and NuSVC with native numeric labels."""
 
-from moxie.base import NumericClassifierClasses, clone
+from moxie.base import NumericClassifierClasses, ProbabilityAvailability, clone
 from moxie._feature_metadata import InputFeatureCount
 from moxie.calibration import adapt_classifier
 from moxie.frozen import FrozenEstimator
@@ -29,6 +29,9 @@ def check_probability[E: ProbabilisticSVC & Deinitable](
 
 
 def main() raises:
+    comptime assert conforms_to(SVC[], ProbabilityAvailability)
+    comptime assert conforms_to(NuSVC[Int], ProbabilityAvailability)
+    comptime assert conforms_to(FrozenEstimator[SVC[]], ProbabilityAvailability)
     comptime assert conforms_to(SVC[], NumericClassifierClasses)
     comptime assert conforms_to(NuSVC[Int], NumericClassifierClasses)
     comptime assert SVC[Float32].ClassLabelDType == DType.float32
@@ -60,7 +63,11 @@ def main() raises:
     with assert_raises(contains="NotFittedError"):
         _ = fitted.predict_proba(query)
     _ = fitted.set_params(probability=Probability(False))
-    var adapter = adapt_classifier(FrozenEstimator(fitted^))
+    var frozen = FrozenEstimator(fitted^)
+    assert_false(frozen.has_predict_proba())
+    var frozen_threshold = FixedThresholdClassifier(frozen.copy())
+    print("svc-frozen-auto", frozen_threshold.predict(query))
+    var adapter = adapt_classifier(frozen^)
     assert_true(adapter.__sklearn_is_fitted__())
     assert_true(adapter._builtin_reader)
 
@@ -86,6 +93,8 @@ def main() raises:
     print("svc-score", svc.score(query, truth, weights.copy()))
     print("svc-features", svc.get_n_features_in())
     _ = svc.set_params(response_method="auto")
+    print("svc-auto-decision", svc.predict(query))
+    _ = svc.set_params(response_method="predict_proba")
     with assert_raises(contains="predict_proba"):
         _ = svc.predict(query)
     _ = svc.set_params(response_method="decision_function")

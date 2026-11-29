@@ -3,6 +3,7 @@
 import ast
 from pathlib import Path
 import subprocess
+import sys
 
 import numpy as np
 from sklearn.model_selection import FixedThresholdClassifier, _classification_threshold
@@ -13,7 +14,7 @@ REFERENCE = ROOT.parents[2] / "scikit-learn"
 REVISION = "4358542a1bd39af2e7e1cbace8b9fed067473c5b"
 
 
-def main():
+def main(executable):
     assert subprocess.check_output(
         ["git", "-C", REFERENCE, "rev-parse", "HEAD"], text=True
     ).strip() == REVISION
@@ -28,7 +29,7 @@ def main():
     truth = np.array([-3, -3, -3, 7, 7])
     weights = np.array([1, 3, 2, 5, 1])
     names = {"svc", "nu-svc", "linear-svc"}
-    output = subprocess.check_output([ROOT / "builds/test_kernel_threshold"], text=True)
+    output = subprocess.check_output([executable], text=True)
     actual = {}
     for line in output.splitlines():
         key, _, value = line.partition(" ")
@@ -63,6 +64,13 @@ def main():
     linear_threshold = FixedThresholdClassifier(LinearSVC(dual=False, random_state=0))
     assert actual["linear-svc-features"] == linear_threshold.fit(wider, y).n_features_in_
 
+    auto = FixedThresholdClassifier(SVC(kernel="linear", tol=1e-9), threshold=0.6, pos_label=-3)
+    np.testing.assert_array_equal(actual["svc-auto-decision"], auto.fit(X, y).predict(query))
+    fitted = SVC(kernel="linear").fit(X, y)
+    np.testing.assert_array_equal(
+        actual["svc-frozen-auto"], FixedThresholdClassifier(fitted).predict(query)
+    )
+
     svc = SVC(kernel="linear")
     assert actual["svc-proba-default"] == hasattr(svc, "predict_proba")
     svc.set_params(probability=False)
@@ -82,4 +90,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    main(sys.argv[1] if len(sys.argv) > 1 else ROOT / "builds/test_kernel_threshold")

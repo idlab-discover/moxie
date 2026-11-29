@@ -13,6 +13,7 @@ from moxie.base import (
     RegressorMixin,
     TransformerMixin,
     InverseTransformer,
+    ProbabilityAvailability,
     ProbabilityPredictor,
     LogProbabilityPredictor,
     DecisionFunction,
@@ -165,6 +166,7 @@ struct FrozenEstimator[E: BaseEstimator & Deinitable](
     PipelineSteps where conforms_to(E, PipelineSteps),
     PredictCopyRequestProvider where conforms_to(E, PredictCopyRequestProvider),
     Predictor where conforms_to(E, Predictor),
+    ProbabilityAvailability where conforms_to(E, ProbabilityAvailability),
     ProbabilityPredictor where conforms_to(E, ProbabilityPredictor),
     RegressorMixin where conforms_to(E, RegressorMixin),
     SampleScorer where conforms_to(E, SampleScorer),
@@ -513,6 +515,11 @@ struct FrozenEstimator[E: BaseEstimator & Deinitable](
         self, X: Self.Input, y: Optional[Self.Target] = None
     ) raises -> Float64 where conforms_to(Self.E, DensityMixin):
         return self._estimator[].score(X, rebind[Optional[Self.E.Target]](y))
+
+    def has_predict_proba(self) raises -> Bool where conforms_to(
+        Self.E, ProbabilityAvailability
+    ):
+        return self._estimator[].has_predict_proba()
 
     def predict_proba(
         self, X: Self.Input

@@ -350,7 +350,7 @@ def decision_case(folds: List[IndexSplit]) raises:
             gram[Item(row, column)] = x[row] * x[column]
     var y: List[Float64] = [-3, -3, 7, -3, 7, 7, -3, 7, -3, 7, -3, 7]
     var model = TunedThresholdClassifierCV(
-        SVC(kernel="precomputed"), response_method="decision_function",
+        SVC(kernel="precomputed"),
         cv=folds, thresholds=11, scoring="accuracy", store_cv_results=True,
     )
     _ = model.fit(gram, y)
@@ -360,6 +360,30 @@ def decision_case(folds: List[IndexSplit]) raises:
     for row in range(len(x)):
         print("pairwise_refit", response[Item(row)])
         print("pairwise_predict", Int(predicted[row] == 7))
+
+    var params = model.get_params()
+    params.response_method = "predict_proba"
+    _ = model.set_params(params)
+    var cutoff = model.best_threshold_()
+    with assert_raises(contains="predict_proba"):
+        _ = model.fit(gram, y)
+    assert_equal(model.best_threshold_(), cutoff)
+    params.response_method = "auto"
+    _ = model.set_params(params)
+    assert_equal(model.predict(gram), predicted)
+
+    var features = array[DType.float64](x, [len(x), 1])
+    var calibrated = TunedThresholdClassifierCV(
+        SVC(kernel="linear", probability=True, random_state=23),
+        cv=folds, thresholds=11, scoring="accuracy", store_cv_results=True,
+    )
+    _ = calibrated.fit(features, y)
+    emit("svc_probability", calibrated.cv_results_(), calibrated.best_threshold_(), calibrated.best_score_())
+    var proba = calibrated.predict_proba(features)
+    var calibrated_predictions = calibrated.predict(features)
+    for row in range(len(x)):
+        print("svc_probability_refit", proba[Item(row, 1)])
+        print("svc_probability_predict", Int(calibrated_predictions[row] == 7))
 
     var labels: List[Int64] = [-3, -3, 7, -3, 7, 7, -3, 7, -3, 7, -3, 7]
     var averaged = TunedThresholdClassifierCV(

@@ -240,6 +240,14 @@ trait ProbabilityPredictor(Predictor):
         ...
 
 
+trait ProbabilityAvailability(ProbabilityPredictor):
+    """Opt in when probability methods depend on estimator configuration."""
+
+    def has_predict_proba(self) raises -> Bool:
+        """Query availability independently of fitting or inference input."""
+        return True
+
+
 trait LogProbabilityPredictor(ProbabilityPredictor):
     def predict_log_proba(self, X: Self.Input) raises -> Self.Probabilities:
         ...

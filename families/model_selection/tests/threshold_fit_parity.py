@@ -51,6 +51,7 @@ def main(executable):
         "sklearn/model_selection/_split.py",
         "sklearn/naive_bayes.py",
         "sklearn/svm/_base.py",
+        "sklearn/utils/validation.py",
     ):
         reference = subprocess.check_output(
             ["git", "-C", ROOT.parent / "scikit-learn", "show", f"{REVISION}:{module}"]
@@ -184,12 +185,21 @@ def main(executable):
             cases[name] = model, fitted.predict_proba(X)[:, 1], model.predict(X) == "zebra"
 
     indices = np.arange(len(X))[:, None]
-    for name, scoring in (("pairwise", "accuracy"), ("pairwise_f1", "f1_macro")):
+    for name, scoring, response_method in (
+        ("pairwise", "accuracy", "auto"),
+        ("pairwise_f1", "f1_macro", "decision_function"),
+    ):
         model = TunedThresholdClassifierCV(
             IndexedPrecomputedSVC(X @ X.T), scoring=scoring, cv=folds,
-            response_method="decision_function", thresholds=11, store_cv_results=True,
+            response_method=response_method, thresholds=11, store_cv_results=True,
         ).fit(indices, np.where(y == "ant", -3, 7))
         cases[name] = model, model.decision_function(indices), model.predict(indices) == 7
+
+    calibrated = TunedThresholdClassifierCV(
+        SVC(kernel="linear", probability=True, random_state=23), scoring="accuracy",
+        cv=folds, thresholds=11, store_cv_results=True,
+    ).fit(X, np.where(y == "ant", -3, 7))
+    cases["svc_probability"] = calibrated, calibrated.predict_proba(X)[:, 1], calibrated.predict(X) == 7
 
     for name, (model, response, predicted) in cases.items():
         thresholds = model.cv_results_["thresholds"]

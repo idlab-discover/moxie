@@ -27,6 +27,7 @@ from moxie._isotonic_adapters import (
 from moxie.metadata_routing import (
     FitScoreMetadataRequest,
     FitScoreMetadataRequestProvider,
+    FitTransformWeightRouter,
     SampleWeightRequest,
     SampleWeightUpdate,
 )
@@ -449,6 +450,7 @@ struct IsotonicRegression[dtype: DType = DType.float64](
     WeightedSupervisedEstimator,
     EstimatorTagsProvider,
     FitScoreMetadataRequestProvider,
+    FitTransformWeightRouter,
 ):
     """Monotonic regression with weighted predictor ties and linear prediction.
 
@@ -464,6 +466,7 @@ struct IsotonicRegression[dtype: DType = DType.float64](
     comptime LabeledOutput = ColumnTable[Self.dtype]
     comptime TransformOutput = Variant[Self.Transformed, Self.LabeledOutput]
     comptime SampleWeight = NDArray[Self.dtype]
+    comptime FitMetadataWeight = Self.SampleWeight
     comptime Vector = List[Scalar[Self.dtype]]
 
     var y_min: Optional[Float64]
@@ -558,6 +561,9 @@ struct IsotonicRegression[dtype: DType = DType.float64](
 
     def get_metadata_routing(self) -> FitScoreMetadataRequest:
         return self._metadata.copy()
+
+    def get_fit_weight_requests(self) -> List[SampleWeightRequest]:
+        return [self._metadata.fit.copy()]
 
     def __sklearn_tags__(self) -> EstimatorTags:
         return EstimatorTags(InputTags(one_d_array=True, two_d_array=False))
@@ -920,6 +926,22 @@ struct IsotonicRegression[dtype: DType = DType.float64](
     ) raises -> Self.Transformed:
         _ = self.fit(X, y, sample_weight=sample_weight)
         return self.transform(X)
+
+    def fit_transform_with_routed_weights[W: Copyable & Deinitable](
+        mut self, X: Self.Input, y: Optional[Self.Target], metadata: Dict[String, W],
+    ) raises -> Self.Transformed:
+        """Fit and project a pipeline prefix with its parent-validated weights."""
+        comptime assert W == Self.FitMetadataWeight, (
+            "IsotonicRegression requires matching sample-weight types"
+        )
+        if not y:
+            raise Error("ValueError: IsotonicRegression requires y")
+        var name = self._metadata.fit.requested_name()
+        if name and name.value() in metadata:
+            return self.fit_transform(
+                X, y.value(), sample_weight=rebind[Self.SampleWeight](metadata[name.value()]),
+            )
+        return self.fit_transform(X, y.value())
 
     def transform_table(self, X: Self.Input) raises -> Self.LabeledOutput:
         """Return an owned, one-column table of transformed values in input order."""

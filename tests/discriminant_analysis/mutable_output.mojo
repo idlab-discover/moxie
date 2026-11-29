@@ -6,7 +6,7 @@ from moxie.compose import ColumnTable
 from moxie.cross_decomposition import PLSRegression
 from moxie.discriminant_analysis import LinearDiscriminantAnalysis
 from moxie.frozen import FrozenEstimator
-from moxie.pipeline import Pipeline
+from moxie.pipeline import FeatureUnion, Pipeline, UnionPair, UnionSentinel, union_step
 from moxie.preprocessing import StandardScaler
 
 from composition import blobs, labels, same
@@ -127,7 +127,60 @@ def check_projection[dtype: DType]() raises:
                 print("first_inplace_query", String(dtype), Int(copy), inplace_query.item(row, column))
 
 
+def check_union_projection() raises:
+    # Every union branch must match the Float64 output dtype of PLS.
+    comptime Array = NDArray[DType.float64]
+    comptime Table = ColumnTable[DType.float64]
+    var x = blobs[DType.float64](45, 4)
+    var query = blobs[DType.float64](7, 4, offset=45)
+    var before = query.copy()
+    var target = zeros[DType.float64](Shape(45))
+    for row in range(45):
+        target.unsafe_set(row, x.item(row, 0))
+    var pls = PLSRegression[DType.float64](1, scale=False)
+    _ = pls.set_transform_request(copy="pls_copy").fit(x, target)
+    var union = FeatureUnion(UnionPair(
+        union_step("projection", FrozenEstimator(pls^)),
+        UnionSentinel("raw"),
+    ))
+    var lda = LinearDiscriminantAnalysis[](n_components=1)
+    _ = lda.fit(union.transform(x), labels(45))
+    var pipe = Pipeline(union^, lda^)
+    var expected = pipe.transform(query)
+
+    var invalid = {"pls_copy": False, "unknown": True}
+    with assert_raises(contains="TypeError: Pipeline.transform_output_inplace"):
+        _ = pipe.transform_output_inplace(query, metadata=invalid)
+    same(query, before)
+
+    for copy in [True, False]:
+        var metadata = {"pls_copy": copy}
+        same(pipe.transform(query, metadata=metadata), expected)
+        var table = pipe.transform_table(query, metadata=metadata)
+        var inplace_table = pipe.transform_table_inplace(query, metadata=metadata)
+        same(table.values(), expected)
+        same(inplace_table.values(), expected)
+        assert_equal(table.schema().names, ["lineardiscriminantanalysis0"])
+        assert_equal(inplace_table.schema().names, table.schema().names)
+        assert_equal(inplace_table.schema().dtypes, ["float64"])
+        _ = pipe.set_output(transform="default")
+        same(pipe.transform_output(query, metadata=metadata)[Array], expected)
+        same(pipe.transform_output_inplace(query, metadata=metadata)[Array], expected)
+        _ = pipe.set_output(transform="table")
+        var output = pipe.transform_output(query, metadata=metadata)
+        var inplace_output = pipe.transform_output_inplace(query, metadata=metadata)
+        same(output[Table].values(), expected)
+        same(inplace_output[Table].values(), expected)
+        assert_equal(output[Table].schema().names, table.schema().names)
+        assert_equal(inplace_output[Table].schema().names, table.schema().names)
+        same(query, before)
+        ref values = inplace_output[Table].values()
+        for row in range(values.shape[0]):
+            print("union_lda_projection", Int(copy), values.item(row, 0))
+
+
 def main() raises:
     check_projection[DType.float32]()
     check_projection[DType.float64]()
-    print("PASS: borrowed and in-place copy routing for LDA output and table")
+    check_union_projection()
+    print("PASS: borrowed and in-place copy routing for LDA, including FeatureUnion")

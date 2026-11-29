@@ -477,7 +477,7 @@ struct MultinomialNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float6
         sample_weight: Optional[Self.SampleWeight] = None,
     ) raises -> ref[self] Self:
         var names = X.schema().names.copy()
-        _ = self.fit[input_dtype](X.values(), y, sample_weight=sample_weight)
+        _ = self.fit[input_dtype](X._numeric_input(), y, sample_weight=sample_weight)
         self.feature_names_in_ = names^
         return self
 
@@ -500,7 +500,7 @@ struct MultinomialNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float6
         var names = X.schema().names.copy()
         _check_feature_names(self.feature_names_in_, names)
         var first = not self.__sklearn_is_fitted__()
-        _ = self.partial_fit[input_dtype](X.values(), y, classes, sample_weight=sample_weight)
+        _ = self.partial_fit[input_dtype](X._numeric_input(), y, classes, sample_weight=sample_weight)
         if first:
             self.feature_names_in_ = names^
         return self
@@ -538,7 +538,7 @@ struct MultinomialNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float6
     ) raises -> DenseMatrix:
         check_is_fitted(self)
         _check_feature_names(self.feature_names_in_, X.schema().names)
-        return self.predict_joint_log_proba(X.values())
+        return self.predict_joint_log_proba(X._numeric_input())
 
     def predict[input_dtype: DType](self, X: ColumnTable[input_dtype]) raises -> Self.Target:
         var joint = self.predict_joint_log_proba(X)
@@ -1025,7 +1025,7 @@ struct ComplementNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float64
         sample_weight: Optional[Self.SampleWeight] = None,
     ) raises -> ref[self] Self:
         var names = X.schema().names.copy()
-        _ = self.fit[input_dtype](X.values(), y, sample_weight=sample_weight)
+        _ = self.fit[input_dtype](X._numeric_input(), y, sample_weight=sample_weight)
         self.feature_names_in_ = names^
         return self
 
@@ -1048,7 +1048,7 @@ struct ComplementNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float64
         var names = X.schema().names.copy()
         _check_feature_names(self.feature_names_in_, names)
         var first = not self.__sklearn_is_fitted__()
-        _ = self.partial_fit[input_dtype](X.values(), y, classes, sample_weight=sample_weight)
+        _ = self.partial_fit[input_dtype](X._numeric_input(), y, classes, sample_weight=sample_weight)
         if first:
             self.feature_names_in_ = names^
         return self
@@ -1087,7 +1087,7 @@ struct ComplementNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float64
     ) raises -> DenseMatrix:
         check_is_fitted(self)
         _check_feature_names(self.feature_names_in_, X.schema().names)
-        return self.predict_joint_log_proba(X.values())
+        return self.predict_joint_log_proba(X._numeric_input())
 
     def predict[input_dtype: DType](self, X: ColumnTable[input_dtype]) raises -> Self.Target:
         var joint = self.predict_joint_log_proba(X)

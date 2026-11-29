@@ -3,11 +3,12 @@
 import subprocess
 import sys
 import warnings
+from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
 
-from parity import oracle
+from parity import SOURCE, load, oracle
 
 
 def compare(records, expected, dtype, names=None):
@@ -30,7 +31,13 @@ def compare(records, expected, dtype, names=None):
 
 
 def main(binary):
-    iterative, bayesian = oracle()
+    output_source = "sklearn/utils/_set_output.py"
+    assert not subprocess.check_output(
+        ["git", "-C", SOURCE, "status", "--porcelain", "--", output_source], text=True,
+    )
+    output = load(output_source)
+    with patch("sklearn.utils._set_output._wrap_method_output", output._wrap_method_output):
+        iterative, bayesian = oracle()
     records = iter(subprocess.check_output([binary], text=True).splitlines())
     names = ["age", "empty", "count"]
     settings = dict(random_state=17, max_iter=2, sample_posterior=True, add_indicator=True)
@@ -63,6 +70,18 @@ def main(binary):
             fitted_only = iterative(estimator=bayesian(), **settings).set_output(transform="default")
             replay = fitted_only.fit(training).transform(named_query)
             compare(records, replay, dtype, fitted_only.get_feature_names_out().tolist())
+
+    for dtype in (np.float32, np.float64):
+        X = np.array([[1, 3], [2, np.nan], [3, 7]], dtype=dtype)
+        training = pd.DataFrame(X, columns=["age", "count"])
+        model = iterative(max_iter=0, add_indicator=True)
+        fitted = model.fit_transform(X)
+        compare(records, fitted, dtype, model.get_feature_names_out().tolist())
+        assert model.set_output(transform="pandas").set_output() is model
+        compare(records, model.transform(X), dtype)
+        compare(records, model.fit_transform(training), dtype)
+        replay = model.set_output(transform="default").transform(training)
+        compare(records, replay, dtype, model.get_feature_names_out().tolist())
 
     for dtype in (np.float32, np.float64):
         training = pd.DataFrame({
@@ -98,7 +117,7 @@ def main(binary):
     model.fit(pd.DataFrame(X, columns=names))
     compare(records, model.transform(pd.DataFrame(query, columns=names)), np.float64)
     assert next(records, None) is None
-    print("PASS: 25 labeled and dense training and replay comparisons for arrays and tables")
+    print("PASS: 33 labeled and dense comparisons, including runtime output switching")
 
 
 if __name__ == "__main__":

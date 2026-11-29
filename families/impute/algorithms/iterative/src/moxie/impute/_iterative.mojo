@@ -8,7 +8,13 @@ from std.math import abs, inf, isfinite, sqrt
 from std.builtin.sort import sort
 from std.memory import ArcPointer, Pointer
 from std.utils import Variant
-from moxie.base import LabeledTransformer, Predictor, SupervisedEstimator, WeightedSupervisedEstimator
+from moxie.base import (
+    ConfigurableTransformOutput,
+    LabeledTransformer,
+    Predictor,
+    SupervisedEstimator,
+    WeightedSupervisedEstimator,
+)
 from moxie.compose._table import ColumnTable
 from moxie.metadata_routing import (
     FitMetadataRequestProvider,
@@ -258,13 +264,17 @@ def _limit(
 struct IterativeImputer[
     dtype: DType = DType.float64,
     R: IterativeRegressor = BayesianRidge[dtype],
-](Imputer, FeatureNamesOut, LabeledTransformer, Copyable, Movable):
+](
+    Imputer, FeatureNamesOut, LabeledTransformer, ConfigurableTransformOutput,
+    Copyable, Movable,
+):
     """Impute missing cells from regressions on the other features."""
 
     comptime Input = nm.NDArray[Self.dtype]
     comptime Target = Self.Input
     comptime Transformed = Self.Input
     comptime LabeledOutput = ColumnTable[Self.dtype]
+    comptime TransformOutput = Variant[Self.Transformed, Self.LabeledOutput]
     comptime Params = IterativeParams[Self.dtype, Self.R]
     comptime Step = ImputationStep[Self.R]
     comptime _FitWeight = Self.R.SampleWeight if conforms_to(
@@ -273,6 +283,7 @@ struct IterativeImputer[
     comptime _FitRegressor = def(mut Self.R, Self.R.Input, Self.R.Target) raises -> None
 
     var _params: Self.Params
+    var _table_output: Bool
     var initial_imputer_: SimpleImputer[Self.dtype]
     var imputation_sequence_: List[Self.Step]
     var n_iter_: Int
@@ -326,6 +337,7 @@ struct IterativeImputer[
             var estimator = params.estimator.value().__sklearn_clone__()
             params.estimator = estimator^
         self._params = params^
+        self._table_output = False
         self.imputation_sequence_ = List[Self.Step]()
         self.n_iter_ = 0
         self.n_features_with_missing_ = 0
@@ -343,7 +355,9 @@ struct IterativeImputer[
     def set_params[origin: MutOrigin, params_origin: ImmOrigin](
         ref[origin] self, ref[params_origin] params: Self.Params,
     ) raises -> ref[self] Self:
-        self = Self(params.copy())
+        var replacement = Self(params.copy())
+        replacement._table_output = self._table_output
+        self = replacement^
         return self
 
     def set_params[origin: MutOrigin](
@@ -401,7 +415,9 @@ struct IterativeImputer[
         return self.set_params(params)
 
     def __sklearn_clone__(self) raises -> Self:
-        return Self(self._params.copy())
+        var cloned = Self(self._params.copy())
+        cloned._table_output = self._table_output
+        return cloned^
 
     def __sklearn_is_fitted__(self) -> Bool:
         return self.n_features_in_ != 0
@@ -732,7 +748,7 @@ struct IterativeImputer[
         mut self, X: Self.Input, names: Optional[List[String]], fit_regressor: F,
     ) raises -> Self.Transformed:
         self._validate_params()
-        var next = Self(self._params.copy())
+        var next = self.__sklearn_clone__()
         if names:
             next.initial_imputer_.fit_named(X, names.value())
         else:
@@ -930,6 +946,70 @@ struct IterativeImputer[
         """Retain table names when routing regressor fit metadata."""
         var values = self.fit_transform(X, y, metadata=metadata)
         return ColumnTable(values, self.get_feature_names_out())
+
+    def set_output[origin: MutOrigin](
+        ref[origin] self, *, transform: Optional[String] = None,
+    ) raises -> ref[self] Self:
+        """Select the container returned by the runtime transform methods."""
+        if transform:
+            var mode = transform.value()
+            if mode != "default" and mode != "table":
+                raise Error(t"ValueError: IterativeImputer output must be 'default' or 'table', got '{mode}'")
+            self._table_output = mode == "table"
+        return self
+
+    def transform_output(self, X: Self.Input) raises -> Self.TransformOutput:
+        """Replay imputation and wrap the result in the selected container."""
+        return self._selected_output(self.transform(X))
+
+    def transform_output(self, X: Self.LabeledOutput) raises -> Self.TransformOutput:
+        return self._selected_output(self.transform(X))
+
+    def transform_output[input_dtype: DType](
+        self, X: nm.NDArray[input_dtype],
+    ) raises -> Self.TransformOutput where input_dtype.is_integral():
+        return self._selected_output(self.transform(X))
+
+    def fit_transform_output(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> Self.TransformOutput:
+        """Fit once and wrap the training result in the selected container."""
+        return self._selected_output(self.fit_transform(X, y))
+
+    def fit_transform_output(
+        mut self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+    ) raises -> Self.TransformOutput:
+        return self._selected_output(self.fit_transform(X, y))
+
+    def fit_transform_output[input_dtype: DType](
+        mut self, X: nm.NDArray[input_dtype], y: Optional[Self.Target] = None,
+    ) raises -> Self.TransformOutput where input_dtype.is_integral():
+        return self._selected_output(self.fit_transform(X, y))
+
+    def fit_transform_output(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+        *, metadata: Dict[String, Self._FitWeight],
+    ) raises -> Self.TransformOutput where conforms_to(Self._FitWeight, Copyable & Deinitable):
+        return self._selected_output(self.fit_transform(X, y, metadata=metadata))
+
+    def fit_transform_output(
+        mut self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+        *, metadata: Dict[String, Self._FitWeight],
+    ) raises -> Self.TransformOutput where conforms_to(Self._FitWeight, Copyable & Deinitable):
+        return self._selected_output(self.fit_transform(X, y, metadata=metadata))
+
+    def fit_transform_output[input_dtype: DType](
+        mut self, X: nm.NDArray[input_dtype], y: Optional[Self.Target] = None,
+        *, metadata: Dict[String, Self._FitWeight],
+    ) raises -> Self.TransformOutput where (
+        input_dtype.is_integral() and conforms_to(Self._FitWeight, Copyable & Deinitable)
+    ):
+        return self._selected_output(self.fit_transform(X, y, metadata=metadata))
+
+    def _selected_output(self, var values: Self.Transformed) raises -> Self.TransformOutput:
+        if self._table_output:
+            return Self.TransformOutput(ColumnTable(values, self.get_feature_names_out()))
+        return Self.TransformOutput(values^)
 
     def get_feature_names_out(
         self, input_features: Optional[List[String]] = None,

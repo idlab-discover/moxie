@@ -1,6 +1,6 @@
 """Native contracts and deterministic sklearn input for fixed thresholds."""
 
-from moxie.base import ClassifierMixin, clone
+from moxie.base import ClassifierClasses, ClassifierMixin, NumericClassifierClasses, clone
 from moxie.discriminant_analysis import LinearDiscriminantAnalysis
 from moxie.frozen import FrozenEstimator
 from moxie.linear_model import LogisticRegression
@@ -38,6 +38,7 @@ def logistic_cases[dtype: DType]() raises:
     var frozen = FrozenEstimator(base^)
     var model = FixedThresholdClassifier(frozen.copy())
     comptime assert conforms_to(type_of(model), ClassifierMixin)
+    comptime assert conforms_to(type_of(model), NumericClassifierClasses)
     assert_true(model.__sklearn_is_fitted__())
     assert_false(Bool(model.estimator_))
     assert_equal(model.get_n_features_in(), 1)
@@ -136,7 +137,53 @@ def lifecycle() raises:
     assert_equal(invalid.predict_proba(X).shape[1], 3)
 
 
+def string_label_cases() raises:
+    var X = fixture[DType.float64]([-3.0, -2.0, -1.0, 1.0, 2.0, 3.0], matrix=True)
+    var test = fixture[DType.float64]([-3.0, -1.0, 0.0, 1.0, 3.0], matrix=True)
+    var y: List[String] = ["zebra", "zebra", "zebra", "ant", "ant", "ant"]
+    var flipped: List[String] = ["ant", "ant", "ant", "zebra", "zebra", "zebra"]
+    var truth: List[String] = ["zebra", "zebra", "ant", "ant", "ant"]
+    var weights = fixture[DType.float64]([1.0, 1.0, 5.0, 2.0, 1.0])
+    var model = FixedThresholdClassifier(LinearDiscriminantAnalysis[L=String]())
+    comptime assert conforms_to(type_of(model), ClassifierClasses)
+    comptime assert not conforms_to(type_of(model), NumericClassifierClasses)
+    with assert_raises():
+        _ = model.predict(test)
+    _ = model.fit(X, y)
+    assert_equal(model.get_n_features_in(), 1)
+    print("string-classes", "float64", " ".join(model.classes_()))
+    print("string-auto", "float64", " ".join(model.predict(test)))
+    print("string-score", "float64", model.score(test, truth, weights^))
+
+    _ = model.set_params(pos_label=String("ant"), threshold=0.8)
+    print("string-first-probability", "float64", " ".join(model.predict(test)))
+    _ = model.set_params(response_method=String("decision_function"), threshold=1.0)
+    print("string-first-decision", "float64", " ".join(model.predict(test)))
+    var cloned = clone(model)
+    assert_false(cloned.__sklearn_is_fitted__())
+    _ = cloned.fit(X, y)
+    assert_equal(cloned.predict(test), model.predict(test))
+    var params = model.get_params()
+    assert_equal(params.pos_label.value(), "ant")
+    _ = model.set_params(pos_label=String("missing"))
+    with assert_raises(contains="pos_label is not a fitted class"):
+        _ = model.predict(test)
+    _ = model.set_params(params)
+    _ = model.fit(X, flipped)
+    print("string-refit", "float64", " ".join(model.predict(test)))
+
+    var frozen = FrozenEstimator(model.estimator_.value().copy())
+    var fixed = FixedThresholdClassifier(frozen^, pos_label=String("ant"), threshold=0.8)
+    assert_true(fixed.__sklearn_is_fitted__())
+    _ = fixed.fit(X, y)
+    print("string-frozen", "float64", " ".join(clone(fixed).predict(test)))
+    var multiclass: List[String] = ["ant", "ant", "zebra", "zebra", "bee", "bee"]
+    with assert_raises(contains="only binary classification"):
+        _ = fixed.fit(X, multiclass)
+
+
 def main() raises:
     logistic_cases[DType.float32]()
     logistic_cases[DType.float64]()
     lifecycle()
+    string_label_cases()

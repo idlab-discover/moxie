@@ -1,7 +1,9 @@
 """Compare the native FixedThresholdClassifier contract with pinned sklearn."""
 import ast
+import importlib.util
 from pathlib import Path
 import subprocess
+import sys
 
 import numpy as np
 from numpy.testing import assert_array_equal
@@ -10,12 +12,23 @@ from sklearn.base import clone
 from sklearn.discriminant_analysis import LinearDiscriminantAnalysis
 from sklearn.frozen import FrozenEstimator
 from sklearn.linear_model import LogisticRegression
-from sklearn.model_selection import FixedThresholdClassifier
-
 ROOT = Path(__file__).resolve().parents[2]
+ORACLE = ROOT.parent / "scikit-learn"
+REVISION = "4358542a1bd39af2e7e1cbace8b9fed067473c5b"
 
 
-def expected():
+def load_reference():
+    path = "sklearn/model_selection/_classification_threshold.py"
+    git = ["git", "-C", str(ORACLE)]
+    assert subprocess.check_output([*git, "rev-parse", "HEAD"], text=True).strip() == REVISION
+    assert not subprocess.check_output([*git, "status", "--porcelain", "--", path], text=True)
+    spec = importlib.util.spec_from_file_location("sklearn.model_selection._moxie_threshold", ORACLE / path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.FixedThresholdClassifier
+
+
+def expected(FixedThresholdClassifier):
     for dtype in ("float32", "float64"):
         X = np.array([-4, -3, -2, -1, 1, 2, 3, 4], dtype=dtype)[:, None]
         y = np.array([-3] * 4 + [7] * 4, dtype=np.int64)
@@ -59,16 +72,37 @@ def expected():
     yield "lda-threshold", "float64", lda.predict(X)
     yield "lda-score", "float64", lda.score(X, y)
 
+    test = np.array([-3, -1, 0, 1, 3], dtype=np.float64)[:, None]
+    y = np.array(["zebra"] * 3 + ["ant"] * 3)
+    truth = np.array(["zebra", "zebra", "ant", "ant", "ant"])
+    weights = np.array([1, 1, 5, 2, 1], dtype=np.float64)
+    model = FixedThresholdClassifier(LinearDiscriminantAnalysis()).fit(X, y)
+    yield "string-classes", "float64", model.classes_
+    yield "string-auto", "float64", model.predict(test)
+    yield "string-score", "float64", model.score(test, truth, sample_weight=weights)
+    model.set_params(pos_label="ant", threshold=0.8)
+    yield "string-first-probability", "float64", model.predict(test)
+    model.set_params(response_method="decision_function", threshold=1.0)
+    yield "string-first-decision", "float64", model.predict(test)
+    model.fit(X, y[::-1])
+    yield "string-refit", "float64", model.predict(test)
+    frozen = FixedThresholdClassifier(FrozenEstimator(model.estimator_), pos_label="ant", threshold=0.8)
+    frozen.fit(X, y)
+    yield "string-frozen", "float64", clone(frozen).predict(test)
+
 
 def main():
-    binary = ROOT / "builds/tests/frozen/test_fixed_threshold"
+    binary = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "builds/tests/frozen/test_fixed_threshold"
     output = subprocess.check_output([binary], text=True)
     actual = {}
     for line in output.splitlines():
         case, dtype, value = line.split(maxsplit=2)
-        actual[case, dtype] = ast.literal_eval(value)
+        if case.startswith("string-") and case != "string-score":
+            actual[case, dtype] = value.split()
+        else:
+            actual[case, dtype] = ast.literal_eval(value)
 
-    oracle = {(case, dtype): value for case, dtype, value in expected()}
+    oracle = {(case, dtype): value for case, dtype, value in expected(load_reference())}
     assert actual.keys() == oracle.keys(), (actual.keys(), oracle.keys())
     for key, value in oracle.items():
         assert_array_equal(actual[key], value, err_msg=str(key))

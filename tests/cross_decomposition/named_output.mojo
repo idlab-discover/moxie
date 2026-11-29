@@ -13,6 +13,15 @@ from serialization import encode_values, inputs, same_array, split_columns, targ
 comptime OutputTable = ColumnTable[DType.float64]
 
 
+def invalid_schemas() -> List[List[String]]:
+    return [
+        ["taux", "mass", "âge"],
+        ["taux", "mass"],
+        ["mass", "âge", "taux", "extra"],
+        ["zz", "Ω", "abc", "à", "rate", "foo", "bar"],
+    ]
+
+
 def check_output(
     model_name: String, dense: _TransformOutput, labeled: _TransformOutput,
     matrix_backed: OutputTable, mixed_columns: OutputTable,
@@ -62,6 +71,12 @@ def check_pls[flavor: Int, dtype: DType](var model: _PLS[flavor, dtype], single:
     same_array(labeled[OutputTable].values(), model.transform(mixed))
     same_array(table.values(), x)
     same_array(mixed._numeric_input(), x)
+    for names in invalid_schemas():
+        var query = ColumnTable(zeros[dtype](Shape(1, len(names))), names)
+        try:
+            _ = model.transform(query)
+        except error:
+            print(String(error).replace("\n", "\\n"))
 
 
 def check_plssvd() raises:
@@ -96,6 +111,12 @@ def check_plssvd() raises:
     same_array(labeled[OutputTable].values(), model.transform(mixed))
     same_array(table.values(), x)
     same_array(mixed._numeric_input(), x)
+    for names in invalid_schemas():
+        var query = ColumnTable(zeros[DType.float32](Shape(1, len(names))), names)
+        try:
+            _ = model.transform(query)
+        except error:
+            print(String(error).replace("\n", "\\n"))
 
 
 def check_column_transformer() raises:

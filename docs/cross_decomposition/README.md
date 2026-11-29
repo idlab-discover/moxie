@@ -120,11 +120,12 @@ A named fit stores an owned `Optional[List[String]]` in `feature_names_in_`.
 Failed fits preserve the prior names and successful positional fits clear them,
 including `fit_inplace`. An unfitted clone has no learned names. When both the
 fit and inference input carry names, inference requires the same names in the
-same order. When one side has no names, inference validates positional width
-and proceeds without emitting Python's name-presence warning. Supplying
-`input_features` to `get_feature_names_out` requires equality with learned
-names when present and the fitted width otherwise. Component names still use
-the estimator class prefix.
+same order. The error identifies reordered columns or lists unexpected and
+missing names, with up to five names per list. When one side has no names,
+inference validates positional width and proceeds without emitting Python's
+name-presence warning. Supplying `input_features` to `get_feature_names_out`
+requires equality with learned names when present and the fitted width
+otherwise. Component names still use the estimator class prefix.
 
 Named overloads borrow their inputs by default. A table backed by its
 constructor matrix is read directly. For tables with added columns, Float32,
@@ -424,8 +425,9 @@ python tests/cross_decomposition/named_input_parity.py builds/cross_decompositio
 
 The X-only training check compares component names and scores against the
 pinned estimators. It checks both runtime output modes and the statically typed
-dense and table paths for matrix-backed and individually stored columns.
-It also checks ColumnTransformer training with a PLSRegression branch,
+dense and table paths for matrix-backed and individually stored columns,
+along with exact named-schema errors against the pinned validation code.
+The same runner checks ColumnTransformer training with a PLSRegression branch,
 reordered inference columns, and transform copy metadata. A FeatureUnion
 contract checks training and inference with the same estimator. The direct
 PLSSVD Pipeline check compares its X scores and component names with pinned

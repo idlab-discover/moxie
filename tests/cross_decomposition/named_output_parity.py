@@ -3,6 +3,7 @@
 import subprocess
 import sys
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
@@ -16,6 +17,9 @@ from named_input_parity import load_reference_with_output, verify_reference
 def main(runner):
     verify_reference()
     reference = load_reference_with_output()
+    validation_path = "sklearn/utils/validation.py"
+    io.verify_reference([validation_path])
+    validation = io.load_pinned(validation_path)
     records = iter(subprocess.check_output([runner.resolve()], text=True).splitlines())
     for name, dtype in (
         ("PLSRegression", np.float32),
@@ -42,10 +46,31 @@ def main(runner):
         # Pandas can promote mixed columns before standardization.
         tolerance = 1e-7 if dtype == np.float32 else 1e-10
         np.testing.assert_allclose(actual, expected, atol=tolerance, rtol=tolerance, err_msg=name)
+        with patch.object(reference, "validate_data", validation.validate_data):
+            check_schema_errors(model, records)
         print(f"PASS: {name} named X-only training output")
     check_column_transformer(reference, records)
     check_plssvd_pipeline(reference, records)
     assert next(records, None) is None
+
+
+def check_schema_errors(model, records):
+    for columns in (
+        ["taux", "mass", "âge"],
+        ["taux", "mass"],
+        ["mass", "âge", "taux", "extra"],
+        ["zz", "Ω", "abc", "à", "rate", "foo", "bar"],
+    ):
+        query = pd.DataFrame(np.zeros((1, len(columns))), columns=columns)
+        try:
+            model.transform(query)
+        except ValueError as error:
+            actual = next(records).replace(r"\n", "\n")
+            expected = f"ValueError: {error}"
+            assert actual == expected, (type(model).__name__, columns, actual, expected)
+        else:
+            raise AssertionError(f"Pinned {type(model).__name__} accepted {columns}")
+    print(f"PASS: {type(model).__name__} named schema diagnostics")
 
 
 def check_column_transformer(reference, records):

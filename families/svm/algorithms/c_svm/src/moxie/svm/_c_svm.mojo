@@ -3,7 +3,7 @@
 import numojo as nm
 from numax.core.libm import log
 from moxie.compose._table import ColumnTable
-from moxie.base import ClassifierClasses, WeightedSupervisedEstimator
+from moxie.base import ClassifierClasses, NumericClassifierClasses, WeightedSupervisedEstimator
 from moxie.utils.validation import check_is_fitted
 from moxie.svm._contracts import Dense, Indices, KernelModel, KernelSpec, KernelOptions, KernelProvider, TrainingSnapshot, validate_matrix, validate_vector
 from moxie.svm._contracts import (
@@ -45,12 +45,19 @@ struct SVCParams[Label: Copyable & Comparable & Deinitable = Float64](Copyable, 
 struct SVC[Label: Copyable & Comparable & Deinitable = Float64](
     ProbabilisticSVC, ClassifierClasses, Copyable, PairwiseInput,
     FitScoreMetadataRequestProvider, WeightedSupervisedEstimator,
+    NumericClassifierClasses where Label == Float64 or Label == Float32
+        or Label == Int64 or Label == Int,
 ):
     comptime Params = SVCParams[Self.Label]
     comptime Input = Dense
     comptime SampleWeight = Dense
     comptime Target = List[Self.Label]
     comptime Prediction = List[Self.Label]
+    comptime ClassLabelDType = (
+        DType.float64 if Self.Label == Float64
+        else DType.float32 if Self.Label == Float32
+        else DType.int64
+    )
     comptime Decision = Dense
     comptime Probabilities = Dense
     comptime SampleScores = Dense

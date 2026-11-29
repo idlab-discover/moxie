@@ -86,6 +86,34 @@ the fitted `classes_` list and raises a NotFittedError-style error before fit.
 For example, a pipeline ending in `LinearSVC[String]` exposes the ordered
 strings through `pipe.classes_()`.
 
+All three classifiers expose `NumericClassifierClasses` with `Float64`,
+`Float32`, `Int64`, and `Int` labels. `Int` labels use Int64 for selecting
+a positive class. `FixedThresholdClassifier` accepts these estimators with
+their native `List` targets and returns predictions in the same label type.
+
+```mojo
+from moxie.model_selection import FixedThresholdClassifier
+from moxie.svm import SVC
+
+var model = FixedThresholdClassifier(
+    SVC(kernel="linear"), threshold=0.6,
+    pos_label=Float64(-3), response_method="decision_function",
+)
+var prediction = model.fit(X, y).predict(X_query)
+```
+
+Here `y` is a `List[Float64]` containing the two labels `-3` and `7`.
+For SVC or NuSVC with probabilities disabled, select `decision_function`
+explicitly. The current threshold wrapper's `auto` mode detects the
+compile-time probability trait. Set `probability=True` if using `auto` with
+probability thresholds.
+
+From the repository root, build `families/svm/tests/test_kernel_threshold.mojo`
+using the same commands as the LinearSVC composition test, then run
+`python families/svm/tests/kernel_threshold_parity.py` with the pinned
+scikit-learn build on the Python import path. The comparison checks class
+order, thresholded predictions, and weighted accuracy for both response paths.
+
 ## SVC cross-validation and grid search
 
 `cross_validate`, `cross_val_score`, and `GridSearchCV` accept

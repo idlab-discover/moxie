@@ -2139,12 +2139,10 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
         )
 
     def inverse_transform[
-        d: DType
-    ](self, X: NDArray[d], y: NDArray[d]) raises -> PairedScores:
+        d: DType, y_dtype: DType = d
+    ](self, X: NDArray[d], y: NDArray[y_dtype]) raises -> PairedScores:
         """Paired reconstruction; returned record holds (X_original, y_original)."""
-        if not self._fitted:
-            raise not_fitted_error(Self.name())
-        var x_back = self._reconstruct(X, self.x_loadings_, self._x_std, self._x_mean, "X")
+        var x_back = self.inverse_transform(X)
         var y_back = self._reconstruct(y, self.y_loadings_, self._y_std, self._y_mean, "y")
         return PairedScores(x_back^, y_back^)
 
@@ -2154,6 +2152,26 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
         """Reconstruct both blocks from labeled X scores and dense y scores."""
         var x_back = self.inverse_transform(X)
         var y_back = self._reconstruct(y, self.y_loadings_, self._y_std, self._y_mean, "y")
+        return PairedScores(x_back^, y_back^)
+
+    def inverse_transform[
+        x_dtype: DType, y_dtype: DType
+    ](self, X: NDArray[x_dtype], y: ColumnTable[y_dtype]) raises -> PairedScores:
+        """Reconstruct from dense X scores and labeled y scores."""
+        var x_back = self.inverse_transform(X)
+        var y_back = self._reconstruct(
+            y._numeric_input(), self.y_loadings_, self._y_std, self._y_mean, "y"
+        )
+        return PairedScores(x_back^, y_back^)
+
+    def inverse_transform[
+        x_dtype: DType, y_dtype: DType
+    ](self, X: ColumnTable[x_dtype], y: ColumnTable[y_dtype]) raises -> PairedScores:
+        """Reconstruct from two labeled score blocks."""
+        var x_back = self.inverse_transform(X)
+        var y_back = self._reconstruct(
+            y._numeric_input(), self.y_loadings_, self._y_std, self._y_mean, "y"
+        )
         return PairedScores(x_back^, y_back^)
 
     def _reconstruct[

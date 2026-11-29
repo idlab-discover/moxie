@@ -286,18 +286,20 @@ var validation = model.transform_table(X_validation)
 var component_names = validation.schema().names
 ```
 
-PLSRegression, PLSCanonical and CCA accept the labeled X scores directly
-in `inverse_transform`. Pass just the X table to reconstruct X as a
-Float64 NDArray. Pass both score blocks to reconstruct them as dense
-Float64 arrays in a `PairedScores` record.
+PLSRegression, PLSCanonical and CCA accept labeled scores directly in
+`inverse_transform`. Pass just X scores to reconstruct X as a Float64 NDArray.
+Pass both blocks to reconstruct them as dense Float64 arrays in a
+`PairedScores` record. Each score block can independently be a Float32 or
+Float64 NDArray or `ColumnTable`.
 
 ```mojo
 var rebuilt = model.inverse_transform(training.x_scores, training.y_scores)
 ```
 
-Reconstruction reads score columns by position and checks their count
-against the fitted component count. Each reconstructed block keeps its own
-row count.
+Reconstruction reads score columns by position and checks their count against
+the fitted component count. A table with individually added numeric columns
+is gathered in schema order using its configured dtype. Each reconstructed
+block keeps its own row count.
 
 Select the output type by calling the corresponding method. This keeps
 return types statically known and allows typed pipelines to use the dense
@@ -472,6 +474,16 @@ fit-transform results and post-fit inputs with both copy settings.
 ```sh
 mojo build -O3 --fp-mode=contract=off -I builds/deps tests/cross_decomposition/serialization.mojo -o builds/cross_decomposition_serialization
 python tests/cross_decomposition/named_input_parity.py builds/cross_decomposition_serialization
+```
+
+The inverse score-block check compares dense and labeled inputs with pinned
+scikit-learn. It covers both Float32/Float64 input orders, distinct block row
+counts, Float64 outputs and validation of unfitted, wrong-width and nonfinite
+inputs.
+
+```sh
+mojo build -O1 --fp-mode=contract=off -I builds/deps tests/cross_decomposition/pls/inverse_blocks.mojo -o builds/inverse_blocks
+python tests/cross_decomposition/pls/inverse_blocks_parity.py builds/inverse_blocks
 ```
 
 The named-target check compares training and paired inference with pinned

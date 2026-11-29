@@ -36,6 +36,15 @@ log probability and decision methods forward conditionally and retain the
 estimator's output dtype and shape. `score` computes accuracy on the
 thresholded predictions. The wrapper accepts typed `sample_weight` for fit
 when the estimator implements weighted fit and accepts weights for accuracy.
+To honor the wrapped classifier's fit requests, pass a typed dictionary
+with `fit(X, y, metadata=weights_by_name)`. The classifier supplies the
+requested names through its fit-weight request or router. This includes
+aliases on a classifier such as GaussianNB and separate step aliases on a
+wrapped Pipeline. The dictionary uses the classifier's routing weight type
+for every value. Use `get_fit_weight_requests()` to inspect the requests.
+Unconsumed keys raise a `TypeError`, and a standard `sample_weight` sent
+to an unset request raises `UnsetMetadataPassedError`. The direct
+`sample_weight=` overload accepts typed weights independently of requests.
 Use the typed `FixedThresholdParams` from `get_params()` to clear an optional
 setting. Named updates affect supplied parameters, and `set_params(estimator=...)`
 replaces the constructor estimator. Like scikit-learn, the wrapper uses an
@@ -96,6 +105,15 @@ The wrapper follows the classifier's weight type. GaussianNB borrows a
 `List[Float64]` for fit. For score, transfer the list into the optional weight
 argument with `^` or pass `weights.copy()` to retain it. Score materializes one
 Float64 weight vector for the shared accuracy metric.
+
+To use an alias for the same fit, configure the wrapped estimator and pass
+the dictionary by borrow.
+
+```mojo
+_ = model.estimator.set_fit_request(sample_weight="training_weight")
+var weights_by_name: Dict[String, List[Float64]] = {"training_weight": [1.0, 1.0, 2.0, 2.0]}
+_ = model.fit(X_train, y_train, metadata=weights_by_name)
+```
 
 `FrozenEstimator` forwards class-order capabilities. Clone preserves the
 fitted state of a frozen constructor estimator and clones an ordinary

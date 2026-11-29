@@ -31,6 +31,9 @@
         "moxie._feature_metadata": {
           "file": "src/moxie/_feature_metadata.mojo"
         },
+        "moxie.metadata_routing": {
+          "file": "src/moxie/metadata_routing.mojo"
+        },
         "moxie.metrics._clustering": {
           "file": "src/moxie/metrics/_clustering.mojo"
         },

@@ -61,6 +61,9 @@ double-precision coefficients and uses them for L-BFGS inference, then rounds
 the default result to Float32. Use `predict[DType.float64](X)` for regression
 or `predict_proba[DType.float64](X)` and `predict_log_proba[DType.float64](X)`
 for probabilities to retain L-BFGS output precision.
+When inference runs in Float64 and the requested log-probability dtype is
+Float32, the classifier takes the logarithm before narrowing. A probability
+that rounds to zero in Float32 can still produce a finite Float32 log probability.
 Class selection uses the native solver precision
 before rounding. SGD and Adam coefficients retain the input dtype.
 MLPRegressor's public `score` raises a Mojo `Error` with a `ValueError` prefix

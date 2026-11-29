@@ -53,6 +53,13 @@ The weighted Float32 warm-start probe uses a reversed weight view with
 cancellation to distinguish the Float32 and Float64 sums. It checks the
 iteration count exactly and compares loss and parameters with absolute
 tolerance 2e-6 for accumulated rounding in the initial solve.
+The Float32 L-BFGS log-probability probe compares binary, multilabel and
+multiclass predictions at ordinary and saturated logits. It checks that
+finite log probabilities survive Float32 narrowing where probabilities
+round to zero. It checks actual zeros as negative infinity and uses relative
+tolerance 1e-7 for Float32 outputs and 2e-12 for Float64 log probabilities.
+The StandardScaler pipeline also returns the same Float32 log probabilities
+as the standalone model's Float64 result narrowed to Float32.
 See [scope](scope.md) for exclusions.
 
 The isolated public consumer receives only copied assembled dependencies and

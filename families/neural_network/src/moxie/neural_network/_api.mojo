@@ -494,6 +494,10 @@ struct MLPClassifier[dtype: DType = DType.float64, label_dtype: DType = DType.in
     def predict_log_proba[output_dtype: DType](
         self, X: Self.Input,
     ) raises -> NDArray[output_dtype]:
+        comptime if output_dtype == DType.float32:
+            if self._fitted().parameter_dtype() == DType.float64:
+                # Rounding a probability first can turn a finite log into -inf.
+                return self.predict_log_proba[DType.float64](X).astype[output_dtype]()
         var probabilities = self.predict_proba[output_dtype](X)
         for i in range(probabilities.size):
             probabilities.unsafe_set(i, _log(probabilities.unsafe_get(i)))

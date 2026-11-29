@@ -233,12 +233,12 @@ or one also work. Use `{n}` or `{n,n}` (with optional lazy suffix) for an
 exact count greater than one. If a capture participates more than once, its
 last participating match gives the token. A later iteration that skips the
 capture preserves the earlier capture. The entire repeated match determines
-where tokenization resumes. Finite ranges such as `(?:ab|é){2,4}` and
-`(?:ab|é){,3}?` work when every branch of the group must consume at least
-one code point. Greedy ranges try an additional iteration first. Lazy ranges
-try the rest of the pattern first. Unbounded group ranges and finite variable
-ranges above one on a body that can match without consuming text still raise
-when the tokenizer is built.
+where tokenization resumes. Variable ranges such as `(?:ab|é){2,4}`,
+`(?:ab|é)+`, `(?:ab|é)*?`, and `(?:ab|é){2,}` require each branch of
+the repeated group to include a required consuming atom or subgroup. Greedy
+ranges try an additional iteration first. Lazy ranges try the rest of the
+pattern first. Building a tokenizer still raises for a variable range with
+an upper bound above one whose body can match without consuming text.
 
 Use a backslash in the regex to quote a metacharacter such as a period or
 parenthesis. Literal escapes also include `\a`, `\f`, `\n`, `\r`, `\t`,
@@ -253,8 +253,9 @@ The default tokenizer scans code points directly. Custom patterns use
 scratch storage proportional to the document's code-point count for each
 level of nested alternation or quantified grouping. Group repetition reuses
 that storage for successive passes over the body and stops early if another
-pass would leave all matches unchanged. Finite variable ranges cap the number
-of passes at the document's code-point count.
+pass would leave all matches unchanged. Variable ranges have at most one pass
+per document code point. Each pass evaluates the body over the document, so
+even a simple group can take quadratic time with a long run of repetitions.
 
 A bracket class can contain ranges and take a quantifier, as in
 `[A-Za-zé]+`, `[β-δ]{2,4}` or `[^0-9]+`. Classes accept literal Unicode characters, ranges in ascending

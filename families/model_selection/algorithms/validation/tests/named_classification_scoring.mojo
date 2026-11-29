@@ -64,6 +64,15 @@ def main() raises:
         check(String(dtype) + "_list", truth, estimate)
         check(String(dtype) + "_array", array[dtype](truth, [6, 1]), array[dtype](estimate, [6]))
 
+    var bool_truth: List[Scalar[DType.bool]] = [False, True, False, False, True, True]
+    var bool_prediction: List[Scalar[DType.bool]] = [True, True, False, False, False, True]
+    check("bool_list", bool_truth, bool_prediction)
+    check(
+        "bool_array",
+        array[DType.bool](bool_truth, [6, 1]),
+        array[DType.bool](bool_prediction, [6]),
+    )
+
     comptime E = FixedPrediction[List[Int]]
     var equivalent = E(List[Int]([13, 4, 9, 13, 9, 4]))
     var partition = get_scorer[E]("adjusted_mutual_info_score")

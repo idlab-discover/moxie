@@ -513,8 +513,11 @@ struct _MetricScorer[
                 weights, self._average,
             )
         else:
-            comptime for i in range(3):
-                comptime dtype = DType.int64 if i == 0 else DType.float32 if i == 1 else DType.float64
+            comptime for i in range(4):
+                comptime dtype = (
+                    DType.int64 if i == 0 else DType.float32 if i == 1
+                    else DType.float64 if i == 2 else DType.bool
+                )
                 comptime if Self.Target == NDArray[dtype]:
                     return _score_labels[metric](
                         rebind[NDArray[dtype]](y), rebind[NDArray[dtype]](predicted),

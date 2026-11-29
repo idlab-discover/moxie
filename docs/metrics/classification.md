@@ -21,7 +21,7 @@ multilabel targets.
 
 The two targets use the same representation and dtype. Use `List[Int]`,
 `List[String]`, `moxie._labels.StringTarget`, or a NuMojo `NDArray` of
-Int64, Float32, or Float64. Numeric labels must be finite and integral.
+Boolean, Int64, Float32, or Float64. Numeric labels must be finite and integral.
 A vector and a single-column matrix can be paired inside the same
 representation. Numeric multilabel indicators must have matching widths and
 pass the shared [label validation](../../shared/labels/docs/labels.md).
@@ -370,6 +370,11 @@ The registry also includes [negative log loss and D² log loss](log_loss.md#name
 These names can appear in the same scoring list or alias mapping as label metrics.
 
 Named scorers use the label representations of the classification metrics.
+The prediction-based classification scorers accept `NDArray[DType.bool]`
+vectors and single-column arrays, with `True` as the positive class. The
+scorers that accept multilabel targets also accept Boolean indicator arrays.
+Use `List[Scalar[DType.bool]]` for Boolean lists. The scorer materializes
+these lists as Boolean vectors before computing the metric.
 Scorers that accept weights receive optional fold-local weights through
 `score_metadata`. Supply fit weights independently through `fit_metadata`.
 
@@ -554,8 +559,9 @@ weighted binary and multiclass logistic-regression CV. It covers Float32
 string-label and Float64 numeric probability scoring, decision-response
 precedence, probability fallback, average precision with either binary class
 order and missing positives, and top-k tie behavior. It checks the existing
-type aliases across nine target representations with strided Float32 score
-weights.
+type aliases across eleven target representations with strided Float32 score
+weights. Boolean tests cover reversed targets, single-column predictions,
+weighted multilabel scores, and the class order used for likelihood ratios.
 
 The same registry checks all nine [named partition scorers](clustering.md#named-partition-scorers)
 with numeric and string labels, invalid inputs, and unweighted held-out scores

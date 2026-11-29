@@ -5,7 +5,10 @@ from std.testing import assert_equal, assert_false, assert_raises
 
 from moxie.base import DecisionFunction, Predictor, ProbabilityPredictor
 from moxie.linear_model import LogisticRegression
-from moxie.metrics import ClassificationScorer, check_scoring, get_scorer, get_scorer_names
+from moxie.metrics import (
+    ClassificationScorer, check_scoring, get_scorer, get_scorer_names,
+    hamming_loss, zero_one_loss,
+)
 from moxie.model_selection import (
     DenseSupervisedAdapter,
     ErrorPolicy,
@@ -173,6 +176,48 @@ def check_predictions() raises:
             _ = get_scorer[Binary](invalid)
     with assert_raises(contains="NotFittedError"):
         _ = get_scorer[Binary]("accuracy").score(Binary(None), 0, truth, None)
+
+
+def check_boolean_predictions() raises:
+    comptime BoolLabels = NDArray[DType.bool]
+    comptime Model = FixedPrediction[BoolLabels]
+    var backing = array[DType.bool]([True, True, False, False, False, False], [6])
+    var truth = backing.view_with_layout(Shape(6), Strides(-1), 5)
+    var model = Model(array[DType.bool]([False, True, False, False, False, True], [6, 1]))
+    var weights = array[DType.float64]([1.0, 4.0, 2.0, 3.0, 5.0, 2.0], [6])
+    for name in [
+        "accuracy", "balanced_accuracy", "f1", "precision", "recall", "jaccard",
+        "matthews_corrcoef", "positive_likelihood_ratio", "neg_negative_likelihood_ratio",
+    ]:
+        var scorer = check_scoring(model, scoring=name)
+        if name in ("positive_likelihood_ratio", "neg_negative_likelihood_ratio"):
+            print("bool_" + name, scorer.score(model, 0, truth, None))
+        else:
+            print("bool_" + name, scorer.score(model, 0, truth, weights.view()))
+
+    var matrix = array[DType.bool](
+        [True, False, False, True, True, True, False, True], [4, 2],
+    )
+    var predicted = array[DType.bool](
+        [True, True, False, True, True, False, False, False], [4, 2],
+    )
+    var multilabel = Model(predicted.view())
+    var sample_weights = weights.view_with_layout(Shape(4), Strides(1), 0)
+    for name in ["accuracy", "f1_samples", "precision_micro", "recall_weighted", "jaccard_samples"]:
+        var scorer = get_scorer[Model](name)
+        print("bool_multilabel_" + name, scorer.score(multilabel, 0, matrix, sample_weights.view()))
+    print(
+        "bool_multilabel_hamming_loss",
+        hamming_loss(matrix, predicted, sample_weight=sample_weights.view()),
+    )
+    print(
+        "bool_multilabel_zero_one_loss",
+        zero_one_loss(matrix, predicted, sample_weight=sample_weights.view()),
+    )
+    with assert_raises(contains="binary averaging"):
+        _ = get_scorer[Model]("f1").score(multilabel, 0, matrix, None)
+    with assert_raises(contains="inconsistent"):
+        _ = get_scorer[Model]("accuracy").score(model, 0, array[DType.bool]([True], [1]), None)
 
 
 def check_partition_scores() raises:
@@ -517,6 +562,7 @@ def check_average_precision_fitted_classes() raises:
 
 def main() raises:
     check_predictions()
+    check_boolean_predictions()
     check_partition_scores()
     check_probabilities()
     check_roc_auc()

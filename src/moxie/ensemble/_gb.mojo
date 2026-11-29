@@ -5,7 +5,7 @@ from std.math import ceil, inf, isfinite, isnan, nan
 from std.utils import Variant
 
 from numojo import NDArray, NDArrayStrides, Shape, full, zeros
-from moxie._random import RandomState, entropy_state
+from moxie._random import RandomState, check_random_state
 from moxie.base import FeatureImportancesProvider, WeightedSupervisedEstimator
 from moxie.compose import ColumnTable
 from moxie.metrics import r2_score
@@ -211,6 +211,10 @@ def _vector(values: List[Float64]) raises -> Values:
     return output^
 
 
+def _boosting_weights_view(weights: Values) raises -> Optional[Values]:
+    return Optional[Values](weights.view_with_layout(weights.shape, weights.strides, weights.offset))
+
+
 def _named_boosting_input[dtype: DType](
     X: ColumnTable[dtype], fitted_names: Optional[List[String]],
 ) raises -> NDArray[dtype]:
@@ -222,7 +226,8 @@ def _named_boosting_input[dtype: DType](
 @fieldwise_init
 struct _RegressorState(Copyable, Movable):
     var init: Float64
-    var rng: RandomState
+    var rng: Optional[RandomState]
+    var borrowed_rng: Bool
     var trees: List[_RegressionTree]
     var train: List[Float64]
     var oob: List[Float64]
@@ -326,11 +331,6 @@ struct GradientBoostingRegressor[feature_dtype: DType = DType.float64](
                     raise Error("ValueError: gradient boosting requires finite features")
         return encoded^
 
-    def _rng(self) raises -> RandomState:
-        if self._params.random_state:
-            return RandomState(self._params.random_state.value())
-        return entropy_state()
-
     def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
         ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
     ) raises -> ref[self] Self:
@@ -340,9 +340,7 @@ struct GradientBoostingRegressor[feature_dtype: DType = DType.float64](
         ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
         *, ref[weight_origin] sample_weight: Self.SampleWeight,
     ) raises -> ref[self] Self:
-        return self.fit(X, y, Optional[Values](sample_weight.view_with_layout(
-            sample_weight.shape, sample_weight.strides, sample_weight.offset,
-        )))
+        return self.fit(X, y, _boosting_weights_view(sample_weight))
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
         ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
@@ -361,9 +359,7 @@ struct GradientBoostingRegressor[feature_dtype: DType = DType.float64](
         ref[origin] self, X: Self.Input, y: Self.Target,
         *, sample_weight: Self.SampleWeight, monitor: F,
     ) raises -> ref[self] Self:
-        return self._fit(X, y, Optional[Values](sample_weight.view_with_layout(
-            sample_weight.shape, sample_weight.strides, sample_weight.offset,
-        )), monitor)
+        return self._fit(X, y, _boosting_weights_view(sample_weight), monitor)
 
     def fit[origin: MutOrigin, F: GradientBoostingMonitor](
         ref[origin] self, X: Self.Input, y: Self.Target,
@@ -381,9 +377,7 @@ struct GradientBoostingRegressor[feature_dtype: DType = DType.float64](
         ref[origin] self, X: ColumnTable[Self.feature_dtype], y: Self.Target,
         *, sample_weight: Self.SampleWeight,
     ) raises -> ref[self] Self:
-        return self.fit(X, y, Optional[Values](sample_weight.view_with_layout(
-            sample_weight.shape, sample_weight.strides, sample_weight.offset,
-        )))
+        return self.fit(X, y, _boosting_weights_view(sample_weight))
 
     def fit[origin: MutOrigin, F: GradientBoostingMonitor](
         ref[origin] self, X: ColumnTable[Self.feature_dtype], y: Self.Target,
@@ -395,9 +389,71 @@ struct GradientBoostingRegressor[feature_dtype: DType = DType.float64](
         ref[origin] self, X: ColumnTable[Self.feature_dtype], y: Self.Target,
         *, sample_weight: Self.SampleWeight, monitor: F,
     ) raises -> ref[self] Self:
-        return self.fit(X, y, Optional[Values](sample_weight.view_with_layout(
-            sample_weight.shape, sample_weight.strides, sample_weight.offset,
-        )), monitor=monitor)
+        return self.fit(X, y, _boosting_weights_view(sample_weight), monitor=monitor)
+
+    def fit[origin: MutOrigin](
+        ref[origin] self, X: Self.Input, y: Self.Target,
+        var sample_weight: Optional[Self.SampleWeight] = None,
+        *, mut random_state: RandomState,
+    ) raises -> ref[self] Self:
+        return self._fit_with_rng(
+            X, y, sample_weight^, _keep_boosting,
+            random_state, True,
+        )
+
+    def fit[origin: MutOrigin, F: GradientBoostingMonitor](
+        ref[origin] self, X: Self.Input, y: Self.Target,
+        var sample_weight: Optional[Self.SampleWeight] = None,
+        *, mut random_state: RandomState, monitor: F,
+    ) raises -> ref[self] Self:
+        return self._fit_with_rng(
+            X, y, sample_weight^, monitor,
+            random_state, True,
+        )
+
+    def fit[origin: MutOrigin](
+        ref[origin] self, X: ColumnTable[Self.feature_dtype], y: Self.Target,
+        var sample_weight: Optional[Self.SampleWeight] = None,
+        *, mut random_state: RandomState,
+    ) raises -> ref[self] Self:
+        return self._fit_with_rng(
+            X._numeric_input(), y, sample_weight^, _keep_boosting,
+            random_state, True, X.schema().names.copy(),
+        )
+
+    def fit[origin: MutOrigin, F: GradientBoostingMonitor](
+        ref[origin] self, X: ColumnTable[Self.feature_dtype], y: Self.Target,
+        var sample_weight: Optional[Self.SampleWeight] = None,
+        *, mut random_state: RandomState, monitor: F,
+    ) raises -> ref[self] Self:
+        return self._fit_with_rng(
+            X._numeric_input(), y, sample_weight^, monitor,
+            random_state, True, X.schema().names.copy(),
+        )
+
+    def fit[origin: MutOrigin](
+        ref[origin] self, X: Self.Input, y: Self.Target,
+        *, sample_weight: Self.SampleWeight, mut random_state: RandomState,
+    ) raises -> ref[self] Self:
+        return self.fit(X, y, _boosting_weights_view(sample_weight), random_state=random_state)
+
+    def fit[origin: MutOrigin, F: GradientBoostingMonitor](
+        ref[origin] self, X: Self.Input, y: Self.Target,
+        *, sample_weight: Self.SampleWeight, mut random_state: RandomState, monitor: F,
+    ) raises -> ref[self] Self:
+        return self.fit(X, y, _boosting_weights_view(sample_weight), random_state=random_state, monitor=monitor)
+
+    def fit[origin: MutOrigin](
+        ref[origin] self, X: ColumnTable[Self.feature_dtype], y: Self.Target,
+        *, sample_weight: Self.SampleWeight, mut random_state: RandomState,
+    ) raises -> ref[self] Self:
+        return self.fit(X, y, _boosting_weights_view(sample_weight), random_state=random_state)
+
+    def fit[origin: MutOrigin, F: GradientBoostingMonitor](
+        ref[origin] self, X: ColumnTable[Self.feature_dtype], y: Self.Target,
+        *, sample_weight: Self.SampleWeight, mut random_state: RandomState, monitor: F,
+    ) raises -> ref[self] Self:
+        return self.fit(X, y, _boosting_weights_view(sample_weight), random_state=random_state, monitor=monitor)
 
     def _fit[origin: MutOrigin, F: GradientBoostingMonitor](
         ref[origin] self, X: ColumnTable[Self.feature_dtype], y: Self.Target,
@@ -409,6 +465,18 @@ struct GradientBoostingRegressor[feature_dtype: DType = DType.float64](
     def _fit[origin: MutOrigin, F: GradientBoostingMonitor](
         ref[origin] self, X: Self.Input, y: Self.Target,
         var sample_weight: Optional[Self.SampleWeight], monitor: F,
+        var names: Optional[List[String]] = None,
+    ) raises -> ref[self] Self:
+        var seed = self._params.random_state
+        if self._params.warm_start and self._state and not self._state.value().rng:
+            seed = None
+        with check_random_state(seed) as rng:
+            return self._fit_with_rng(X, y, sample_weight^, monitor, rng[], False, names^)
+
+    def _fit_with_rng[origin: MutOrigin, F: GradientBoostingMonitor](
+        ref[origin] self, X: Self.Input, y: Self.Target,
+        var sample_weight: Optional[Self.SampleWeight], monitor: F,
+        mut rng: RandomState, borrowed_rng: Bool,
         var names: Optional[List[String]] = None,
     ) raises -> ref[self] Self:
         ref params = self._params
@@ -429,6 +497,12 @@ struct GradientBoostingRegressor[feature_dtype: DType = DType.float64](
             check_sample_weight(sample_weight.value(), target.size)
         var weighted = Bool(sample_weight)
         var weights = sample_weight.take() if weighted else full[DType.float64](Shape(target.size), 1.0)
+        var seeded = not borrowed_rng and Bool(params.random_state)
+        var continuing = params.warm_start and Bool(self._state)
+        if continuing:
+            ref previous = self._state.value()
+            if borrowed_rng != previous.borrowed_rng:
+                raise Error("ValueError: warm start requires consistent use of a borrowed random_state")
         var patience = params.n_iter_no_change.or_else(0)
         var X_val = Features(Shape(0, columns))
         var y_val = Values(Shape(0))
@@ -437,8 +511,12 @@ struct GradientBoostingRegressor[feature_dtype: DType = DType.float64](
             var n_val = Int(ceil(params.validation_fraction * Float64(target.size)))
             if n_val >= target.size:
                 raise Error("ValueError: validation split would leave no training rows")
-            var split_rng = self._rng()
-            var rows = split_rng.permutation(target.size)
+            var rows: Indices
+            if seeded:
+                var split_rng = RandomState(params.random_state.value())
+                rows = split_rng.permutation(target.size)
+            else:
+                rows = rng.permutation(target.size)
             X_val = _take_rows(features, rows, 0, n_val)
             y_val = _take_rows(target, rows, 0, n_val)
             w_val = _take_rows(weights, rows, 0, n_val)
@@ -448,7 +526,7 @@ struct GradientBoostingRegressor[feature_dtype: DType = DType.float64](
 
         var loss = _StageLoss(params.loss.copy(), params.alpha, 0.5)
         var state: _RegressorState
-        if params.warm_start and self._state:
+        if continuing:
             if columns != self.n_features_in_ or params.n_estimators < self.n_estimators_:
                 raise Error("ValueError: warm start requires the fitted feature count and at least the fitted stage count")
             state = self._state.value().copy()
@@ -459,10 +537,62 @@ struct GradientBoostingRegressor[feature_dtype: DType = DType.float64](
                 if weighted:
                     baseline_weights = weights.view_with_layout(weights.shape, weights.strides, weights.offset)
                 initial = loss.baseline(target, baseline_weights)
-            state = _RegressorState(initial, self._rng(), List[_RegressionTree](),
+            state = _RegressorState(initial, None, borrowed_rng, List[_RegressionTree](),
                 List[Float64](), List[Float64](), List[Float64]())
 
+        var owned_rng = Optional[RandomState]()
+        if state.rng:
+            owned_rng = state.rng.take()
+        if seeded and not continuing:
+            owned_rng = rng.copy()
         var template = params._tree()
+        var begin = len(state.trees)
+        if owned_rng:
+            self._fit_stages(
+                state, owned_rng.value(), loss^, template, features, target, weights,
+                X_val, y_val, w_val, monitor,
+            )
+        else:
+            self._fit_stages(
+                state, rng, loss^, template, features, target, weights,
+                X_val, y_val, w_val, monitor,
+            )
+        state.rng = owned_rng^
+        var train_score = _vector(state.train)
+        var oob_scores = _vector(state.oob)
+        var oob_improvement = _vector(state.improvement)
+        var oob_score = Optional[Float64]()
+        if state.oob:
+            oob_score = state.oob[len(state.oob) - 1]
+            if params.subsample == 1 and len(state.trees) > begin and len(state.trees) == params.n_estimators:
+                oob_score = nan[DType.float64]()
+        var warnings = List[FitWarning]()
+        if params.criterion != "deprecated":
+            warnings.append(FitWarning("FutureWarning", "The parameter `criterion` is deprecated and has no effect."))
+        if y.ndim == 2:
+            warnings.append(FitWarning("DataConversionWarning", "A column-vector y was passed when a 1d array was expected."))
+        var max_features = template._build_settings(target.size, columns)
+        self.n_features_in_ = columns
+        self.feature_names_in_ = names^
+        self.n_estimators_ = len(state.trees)
+        self.n_trees_per_iteration_ = 1
+        self.max_features_ = max_features
+        self.train_score_ = train_score^
+        self.oob_scores_ = oob_scores^
+        self.oob_improvement_ = oob_improvement^
+        self.oob_score_ = oob_score
+        self.fit_warnings = warnings^
+        self._state = state^
+        return self
+
+    def _fit_stages[F: GradientBoostingMonitor](
+        self, mut state: _RegressorState, mut rng: RandomState,
+        var loss: _StageLoss, template: _RegressionTree,
+        features: Features, target: Values, weights: Values,
+        X_val: Features, y_val: Values, w_val: Values, monitor: F,
+    ) raises:
+        ref params = self._params
+        var patience = params.n_iter_no_change.or_else(0)
         var prepared = template.prepare_fit(features, target)
         var n = target.size
         var raw = full[DType.float64](Shape(n), state.init)
@@ -483,7 +613,7 @@ struct GradientBoostingRegressor[feature_dtype: DType = DType.float64](
             for i in range(n):
                 if do_oob:
                     # Consume all n uniforms before the tree draws its splitter seed.
-                    mask[i] = state.rng.random_sample() * Float64(n - i) < Float64(n_inbag - in_bag)
+                    mask[i] = rng.random_sample() * Float64(n - i) < Float64(n_inbag - in_bag)
                     in_bag += Int(mask[i])
                 stage_weights.unsafe_set(i, _at(weights, i) if mask[i] else 0.0)
             var previous_oob = Float64(0)
@@ -499,7 +629,7 @@ struct GradientBoostingRegressor[feature_dtype: DType = DType.float64](
                     raise Error("ValueError: nonfinite stage gradient")
                 prepared.y.unsafe_set(i, gradient)
             var tree = template.copy()
-            _ = tree.fit_prepared_with_random_state(prepared, state.rng, sample_weight=stage_weights)
+            _ = tree.fit_prepared_with_random_state(prepared, rng, sample_weight=stage_weights)
             if params.loss != "squared_error":
                 _update_leaves(tree, tree.apply_encoded(features), target, raw, weights, mask, loss)
             raw = _advance(raw, tree, features, params.learning_rate)
@@ -533,33 +663,6 @@ struct GradientBoostingRegressor[feature_dtype: DType = DType.float64](
                 if not improved:
                     break
                 history[stage % patience] = validation_loss
-
-        var train_score = _vector(state.train)
-        var oob_scores = _vector(state.oob)
-        var oob_improvement = _vector(state.improvement)
-        var oob_score = Optional[Float64]()
-        if state.oob:
-            oob_score = state.oob[len(state.oob) - 1]
-            if not do_oob and len(state.trees) > begin and len(state.trees) == params.n_estimators:
-                oob_score = nan[DType.float64]()
-        var warnings = List[FitWarning]()
-        if params.criterion != "deprecated":
-            warnings.append(FitWarning("FutureWarning", "The parameter `criterion` is deprecated and has no effect."))
-        if y.ndim == 2:
-            warnings.append(FitWarning("DataConversionWarning", "A column-vector y was passed when a 1d array was expected."))
-        var max_features = template._build_settings(n, columns)
-        self.n_features_in_ = columns
-        self.feature_names_in_ = names^
-        self.n_estimators_ = len(state.trees)
-        self.n_trees_per_iteration_ = 1
-        self.max_features_ = max_features
-        self.train_score_ = train_score^
-        self.oob_scores_ = oob_scores^
-        self.oob_improvement_ = oob_improvement^
-        self.oob_score_ = oob_score
-        self.fit_warnings = warnings^
-        self._state = state^
-        return self
 
     def init_(self) raises -> Float64:
         """Return the fitted initializer's constant prediction."""

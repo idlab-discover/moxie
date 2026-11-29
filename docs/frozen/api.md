@@ -293,9 +293,15 @@ freezing to request copy metadata independently for the inverse method. Pass
 [transformer pipeline](../pipeline/sequential.md#transformer-only-pipelines),
 or resolve the alias with `frozen.get_inverse_transform_request().route(metadata)`
 and pass that optional Boolean to `frozen.inverse_transform(Z, copy=...)`.
-Clones and nested frozen wrappers expose the same request. The native
-StandardScaler borrows `Z` immutably and returns an owned array for either
-flag value. In sklearn, `copy=False` may modify `Z` in place.
+Clones and nested frozen wrappers expose the same request. When the frozen
+estimator wraps an inverse-capable transformer pipeline, pass the alias
+dictionary to `frozen.inverse_transform(Z, metadata=...)`. A parent
+transformer pipeline accepts aliases from a frozen child pipeline alongside
+its own aliases, validates them together, and applies the inverse transforms
+in reverse step order. The pinned sklearn wrapper accepts the aliases
+directly and its parent pipeline rejects aliases from inside the wrapper.
+The native StandardScaler borrows `Z` immutably and returns an owned array
+for either flag value. In sklearn, `copy=False` may modify `Z` in place.
 
 For a fitted `PLSRegression`, `PLSCanonical` or `CCA`, configure the
 prediction request on the child before freezing. Resolve the alias from a
@@ -489,9 +495,11 @@ predictions and scaled values after routing weights to a frozen scaler prefix,
 both isotonic weight aliases, a frozen prediction after weighted fit,
 the score using the resolved score weight, and the transform
 alias and predictions of a pipeline with a frozen scaler prefix. It also checks
-the inverse alias and recovered values with a frozen scaler. The fixtures use
-exactly representable values. The frozen PLS checks compare the predict alias,
-input centering with `copy=False`, input preservation with `copy=True`, and
+the inverse alias and recovered values with a frozen scaler and with direct
+and nested frozen transformer pipelines. The nested comparison calls the
+sklearn stages separately after checking the parent pipeline's rejection.
+The fixtures use exactly representable values. The frozen PLS checks compare
+the predict alias, input centering with `copy=False`, input preservation with `copy=True`, and
 predictions, including calls to the frozen predictor through direct and nested
 pipelines. The prediction tolerance is `rtol=atol=1e-12` for multiplication
 rounding. The incremental comparison checks both aliases,

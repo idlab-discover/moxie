@@ -24,6 +24,7 @@ from moxie._pipeline import (
     _resolve_fit_weight,
     _InferenceCopyRoutingPipeline, _ProbabilityCopyRoutingPipeline,
     _LogProbabilityCopyRoutingPipeline, _DecisionCopyRoutingPipeline,
+    _InverseCopyRoutingPipeline,
     _LabeledProjectionCopyPipeline,
     _OutputProjectionCopyPipeline,
     _LabeledProjectionCopyRoutingPipeline, _OutputProjectionCopyRoutingPipeline,
@@ -3154,19 +3155,6 @@ def _fit_optional_weighted_step[E: UnsupervisedEstimator, W: Copyable & Deinitab
                 _ = step.fit(X, sample_weight=rebind[E.FitWeight](metadata[key.value()]))
                 return True
     return False
-
-
-trait _InverseCopyRoutingPipeline(InverseTransformer):
-    def _resolve_inverse_copy(
-        self, metadata: Dict[String, Bool], mut accepted: Set[String],
-        mut requests: List[Optional[Bool]],
-    ) raises -> Bool:
-        ...
-
-    def _inverse_with_copy(
-        self, X: Self.Transformed, mut requests: List[Optional[Bool]],
-    ) raises -> Self.Input:
-        ...
 
 
 def _resolve_inverse_step[Step: InverseTransformer](

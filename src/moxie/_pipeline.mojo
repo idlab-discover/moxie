@@ -5,7 +5,7 @@ from numojo import NDArray
 from std.collections import Set
 from std.iter import downcast
 from moxie.base import (
-    BaseEstimator, DecisionFunction, FitTransformer, InputEstimator, LabeledTransform,
+    BaseEstimator, DecisionFunction, FitTransformer, InputEstimator, InverseTransformer, LabeledTransform,
     LogProbabilityPredictor, ProbabilityPredictor, Predictor, TransformerMixin,
     TransformOutputProvider, clone,
 )
@@ -209,6 +209,24 @@ trait _PredictCopyRoutingPipeline(Predictor):
     def _predict_mutable_with_copy(
         self, mut X: Self.Input, requests: List[Optional[Bool]], step: Int,
     ) raises -> Self.Prediction:
+        ...
+
+
+trait _InverseCopyRoutingPipeline(InverseTransformer):
+    def inverse_transform(
+        self, X: Self.Transformed, *, metadata: Dict[String, Bool],
+    ) raises -> Self.Input:
+        ...
+
+    def _resolve_inverse_copy(
+        self, metadata: Dict[String, Bool], mut accepted: Set[String],
+        mut requests: List[Optional[Bool]],
+    ) raises -> Bool:
+        ...
+
+    def _inverse_with_copy(
+        self, X: Self.Transformed, mut requests: List[Optional[Bool]],
+    ) raises -> Self.Input:
         ...
 
 

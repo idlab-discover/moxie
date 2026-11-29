@@ -308,14 +308,19 @@ trait _ProjectionCopyRoutingPipeline(TransformerMixin):
 
 
 trait _LabeledProjectionCopyRoutingPipeline(LabeledTransformer):
-    def _resolve_labeled_projection_copy(
+    def _resolve_labeled_projection_copy[mutable_input: Bool = False](
         self, metadata: Dict[String, Bool], mut accepted: Set[String],
         mut requests: List[Optional[Bool]],
     ) raises -> Bool:
         ...
 
     def _project_table_with_copy(
-        self, X: Self.Input, requests: List[Optional[Bool]], step: Int,
+        self, X: Self.Input, requests: List[Optional[Bool]], mut index: Int,
+    ) raises -> Self.LabeledOutput:
+        ...
+
+    def _project_mutable_table_with_copy(
+        self, mut X: Self.Input, requests: List[Optional[Bool]], mut index: Int,
     ) raises -> Self.LabeledOutput:
         ...
 
@@ -435,7 +440,8 @@ struct Pipeline[
   ),
   _LabeledProjectionCopyRoutingPipeline where conforms_to(E, LabeledTransformer) and (
       conforms_to(E, _LabeledProjectionCopyRoutingPipeline) or (
-          (conforms_to(P, TransformCopyRequestProvider) or conforms_to(P, _ProjectionCopyRoutingPipeline))
+          (conforms_to(P, TransformCopyRequestProvider) or conforms_to(P, _ProjectionCopyRoutingPipeline)
+           or conforms_to(P, MutableTransformCopyRequestProvider))
           and not conforms_to(E, TransformCopyRequestProvider)
       )
   ),
@@ -1244,32 +1250,50 @@ struct Pipeline[
         var requests = List[Optional[Bool]]()
         var unset = self._resolve_labeled_projection_copy(metadata, accepted, requests)
         _validate_copy_metadata("transform_table", len(metadata), len(accepted), unset)
-        return self._project_table_with_copy(X, requests, 0)
+        var index = 0
+        return self._project_table_with_copy(X, requests, index)
 
-    def _resolve_labeled_projection_copy(
+    def _resolve_labeled_projection_copy[mutable_input: Bool = False](
         self, metadata: Dict[String, Bool], mut accepted: Set[String],
         mut requests: List[Optional[Bool]],
     ) raises -> Bool where conforms_to(Self, _LabeledProjectionCopyRoutingPipeline):
-        var unset = _resolve_projection_step(self.transformer, metadata, accepted, requests)
+        var unset = _resolve_projection_step[mutable_input](
+            self.transformer, metadata, accepted, requests,
+        )
         comptime if conforms_to(Self.E, _LabeledProjectionCopyRoutingPipeline):
-            var nested_unset = self.estimator._resolve_labeled_projection_copy(metadata, accepted, requests)
+            var nested_unset = self.estimator._resolve_labeled_projection_copy[True](
+                metadata, accepted, requests,
+            )
             return unset or nested_unset
         return unset
 
     def _project_table_with_copy(
-        self, X: Self.Input, requests: List[Optional[Bool]], step: Int,
+        self, X: Self.Input, requests: List[Optional[Bool]], mut index: Int,
     ) raises -> Self.LabeledOutput where conforms_to(Self, _LabeledProjectionCopyRoutingPipeline):
         comptime if conforms_to(Self.P.Transformed, Deinitable):
-            var index = step
             var transformed = _project_step_with_copy(self.transformer, X, requests, index)
-            comptime if conforms_to(Self.E, _LabeledProjectionCopyRoutingPipeline):
-                return self.estimator._project_table_with_copy(
-                    rebind[Self.E.Input](transformed), requests, index,
-                )
-            else:
-                return self.estimator.transform_table(rebind[Self.E.Input](transformed))
+            return self._finish_table_projection_with_copy(transformed^, requests, index)
         else:
             comptime assert False, "pipeline needs destructible intermediate values"
+
+    def _project_mutable_table_with_copy(
+        self, mut X: Self.Input, requests: List[Optional[Bool]], mut index: Int,
+    ) raises -> Self.LabeledOutput where conforms_to(Self, _LabeledProjectionCopyRoutingPipeline):
+        comptime if conforms_to(Self.P.Transformed, Deinitable):
+            var transformed = _project_mutable_step_with_copy(self.transformer, X, requests, index)
+            return self._finish_table_projection_with_copy(transformed^, requests, index)
+        else:
+            comptime assert False, "pipeline needs destructible intermediate values"
+
+    def _finish_table_projection_with_copy(
+        self, var transformed: Self.P.Transformed, requests: List[Optional[Bool]], mut index: Int,
+    ) raises -> Self.LabeledOutput where conforms_to(Self, _LabeledProjectionCopyRoutingPipeline)
+        and conforms_to(Self.P.Transformed, Deinitable):
+        ref final_input = rebind[Self.E.Input](transformed)
+        comptime if conforms_to(Self.E, _LabeledProjectionCopyRoutingPipeline):
+            check_is_fitted(self.estimator)
+            return self.estimator._project_mutable_table_with_copy(final_input, requests, index)
+        return self.estimator.transform_table(final_input)
 
     def fit_transform_table(
         mut self, X: Self.Input, y: Optional[Self.Target] = None,

@@ -80,14 +80,18 @@ def check_labeled_projections(records):
     print(f"PASS pinned labeled projection parity with {REVISION} (twelve projections and named column selection)")
 
 
-def check_routed_projections(records):
+def load_routing_reference():
     pipeline_path = "sklearn/pipeline.py"
     scaler_path = "sklearn/preprocessing/_data.py"
     io.verify_reference([pipeline_path, scaler_path])
     pipeline = io.load_pinned(pipeline_path)
     scaler = io.load_pinned(scaler_path).StandardScaler
     io.pinned_code(pipeline.Pipeline.transform, pipeline_path)
-    pls = load_reference().PLSRegression
+    return pipeline, scaler, load_reference().PLSRegression
+
+
+def check_routed_projections(records):
+    pipeline, scaler, pls = load_routing_reference()
 
     with config_context(enable_metadata_routing=True):
         for dtype, tolerance in ((np.float32, 2e-6), (np.float64, 1e-10)):
@@ -126,7 +130,37 @@ def check_routed_projections(records):
         np.testing.assert_allclose(
             records["RoutedPLSTable"], table.to_numpy().ravel(), rtol=1e-10, atol=1e-10,
         )
+
     print(f"PASS pinned routed PLS projection parity with {REVISION} (seven projections)")
+
+
+def check_mutable_projection_prefix(records):
+    pipeline, scaler, pls = load_routing_reference()
+
+    class XProjectionPLS(pls):
+        def fit_transform(self, X, y=None):
+            # The native frozen prefix was prefit on the same scaled X and y.
+            # sklearn's paired fit_transform would pass a tuple to the next step.
+            return super().fit_transform(X, y)[0]
+
+    x, y = fixture(np.float64, 0)
+    with config_context(enable_metadata_routing=True):
+        prefix = XProjectionPLS(2).set_transform_request(copy="prefix_copy")
+        last = load_reference_with_output().PLSRegression(1)
+        last.set_output(transform="pandas").set_transform_request(copy="final_copy")
+        first = scaler().set_transform_request(copy="scaler_copy")
+        reference = pipeline.make_pipeline(first, pipeline.make_pipeline(prefix, last)).fit(x, y)
+        for copy in (False, True):
+            for method, terminal in (("Table", {}), ("Output", {"final_copy": not copy})):
+                query = x.copy()
+                table = reference.transform(query, scaler_copy=True, prefix_copy=copy, **terminal)
+                assert table.columns.tolist() == ["plsregression0"]
+                key = f"MutablePrefix{method}_{copy}"
+                np.testing.assert_allclose(
+                    records[key], table.to_numpy().ravel(), rtol=1e-10, atol=1e-10, err_msg=key,
+                )
+                np.testing.assert_array_equal(query, x)
+    print(f"PASS pinned mutable PLS prefix parity with {REVISION} (four projections)")
 
 
 def main(runner):
@@ -178,6 +212,7 @@ def main(runner):
     print(f"PASS pinned PLS search parity with {REVISION} (two fixtures, 30 fold scores)")
     check_labeled_projections(labeled)
     check_routed_projections(labeled)
+    check_mutable_projection_prefix(labeled)
 
 
 if __name__ == "__main__":

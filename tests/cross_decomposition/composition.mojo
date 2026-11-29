@@ -18,6 +18,7 @@ from moxie.base import ConfigurableTransformOutput, LabeledTransformer, clone
 from moxie._feature_metadata import EstimatorClassName, FeatureNamesOut, InputFeatureCount
 from moxie.compose import ColumnEntry, ColumnTable, make_column_transformer
 from moxie.cross_decomposition import CrossDecompositionTransformer, PLSRegression, PLSCanonical, CCA, PLSSVD, TableProjection
+from moxie.frozen import FrozenEstimator
 from moxie.preprocessing import StandardScaler
 from moxie.pipeline import Passthrough, make_pipeline
 from moxie.model_selection import (
@@ -227,6 +228,49 @@ def terminal_only_output_copy() raises:
     _ = pipe.estimator.set_transform_request(copy=False)
     with assert_raises(contains="unexpected metadata keys"):
         _ = pipe.transform_output(x, metadata={"copy": False})
+
+
+def nested_mutable_projection_prefix() raises:
+    var x = data[DType.float64](53, 4)
+    var y = targets(x, 0)
+    var scaler = StandardScaler()
+    var scaled = scaler.fit_transform(x)
+    var prefix = PLS(2)
+    _ = prefix.fit(scaled, y)
+    _ = prefix.set_transform_request(copy="prefix_copy")
+    _ = scaler.set_transform_request(copy="scaler_copy")
+    var pipe = make_pipeline(scaler^, FrozenEstimator(prefix^), PLS(1))
+    with assert_raises(contains="NotFittedError"):
+        _ = pipe.transform_table(x, metadata={"prefix_copy": False})
+    _ = pipe.fit(x, y)
+    var original = x.copy()
+    var expected = pipe.transform(x)
+    _ = pipe.set_output(transform="table")
+    _ = pipe.estimator.estimator.set_transform_request(copy="final_copy")
+    comptime Table = ColumnTable[DType.float64]
+    for copy in [False, True]:
+        var metadata = {"scaler_copy": True, "prefix_copy": copy}
+        var labeled = pipe.transform_table(x, metadata=metadata)
+        assert_equal(labeled.schema().names, ["plsregression0"])
+        same(labeled.values(), expected)
+        metadata["final_copy"] = not copy
+        var selected = pipe.transform_output(x, metadata=metadata)
+        assert_equal(selected[Table].schema().names, labeled.schema().names)
+        same(selected[Table].values(), labeled.values())
+        for i in range(expected.size):
+            print("projection", "MutablePrefixTable_" + String(copy), labeled.values().unsafe_get(i))
+            print("projection", "MutablePrefixOutput_" + String(copy), selected[Table].values().unsafe_get(i))
+
+    same(x, original)
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = pipe.estimator.transform_table(scaled, metadata={"prefix_copy": False})
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = pipe.estimator.transform_output(scaled, metadata={"prefix_copy": False})
+    var bad = zeros[DType.float64](Shape(53, 3))
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = pipe.transform_table(bad, metadata={"prefix_copy": False, "unknown": True})
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = pipe.transform_output(bad, metadata={"prefix_copy": False, "unknown": True})
 
 
 def aliased_pipeline_names() raises:
@@ -514,6 +558,7 @@ def main() raises:
     routed_projection_copy[DType.float64]()
     routed_table_projection_copy()
     terminal_only_output_copy()
+    nested_mutable_projection_prefix()
     aliased_pipeline_names()
     labeled_pipeline(PLS(2).as_table_transformer(), "PLSRegression", 0)
     labeled_pipeline(PLSCanonical(2, algorithm="svd").as_table_transformer(), "PLSCanonical", 2)

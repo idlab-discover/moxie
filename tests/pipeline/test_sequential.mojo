@@ -451,6 +451,14 @@ def check_nested_labeled_projection_copy() raises:
     inner_only.estimator.transformer.copy_request.set(True)
     assert_equal(inner_only.transform_table(5, metadata={"copy": False}), 1216)
 
+    var mutable_tail = Pipeline(Unsupervised(), Pipeline(Unsupervised[True](), Shift()))
+    _ = mutable_tail.fit(5, 7)
+    mutable_tail.estimator.transformer.copy_request.set("inner_copy")
+    assert_equal(mutable_tail.transform_table(5, metadata={"inner_copy": True}), 1032)
+    assert_equal(mutable_tail.transform_table(5, metadata={"inner_copy": False}), 1222)
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = mutable_tail.estimator.transform_table(5, metadata={"inner_copy": False})
+
 
 def check_copy_in_transformer_prefix() raises:
     var prefix = make_pipeline(Unsupervised(), Unsupervised())

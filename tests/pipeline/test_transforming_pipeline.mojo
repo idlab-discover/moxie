@@ -403,6 +403,67 @@ def add_selected_projection_cases[dtype: DType](
     line.add("selected_refit_training", refitted[Table].values())
 
 
+def check_training_projection_copy_arguments() raises:
+    var outer = MetadataRequest["copy"]()
+    outer.set("outer_copy")
+    var inner = MetadataRequest["copy"]()
+    inner.set("inner_copy")
+    var pipe = make_pipeline(
+        CopyProbe(outer^),
+        make_pipeline(CopyProbe(inner^), CopyProbe(MetadataRequest["copy"]())),
+    )
+    var x = 4
+    with assert_raises(contains="negative input"):
+        _ = pipe.fit_transform_table(-1, metadata=Dict[String, Bool]())
+    with assert_raises(contains="Pipeline.fit_transform_table got unexpected metadata keys"):
+        _ = pipe.fit_transform_table(-1, metadata={"copy": False})
+    assert_equal(pipe.fit_transform_table(x, metadata={"outer_copy": False, "inner_copy": True}), 5321)
+    assert_equal(pipe.fit_transform_output(x, metadata={"outer_copy": True, "inner_copy": False}), 6231)
+    assert_equal(x, 4)
+
+    var unset = make_pipeline(CopyProbe(MetadataRequest["copy"]()), CopyProbe(MetadataRequest["copy"]()))
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = unset.fit_transform_output(-1, metadata={"copy": False})
+
+
+def add_training_projection_copy_cases[dtype: DType](
+    X: NDArray[dtype], mut line: ResultLine,
+) raises:
+    comptime Dense = NDArray[dtype]
+    comptime Table = ColumnTable[dtype]
+    var first = StandardScaler[dtype]()
+    var inner = StandardScaler[dtype](with_mean=False)
+    var last = PolynomialFeatures[dtype]()
+    _ = first.set_transform_request(copy="first_copy").fit(X)
+    _ = inner.set_transform_request(copy="inner_copy").fit(X)
+    var pipe = make_pipeline(
+        FrozenEstimator(first^),
+        make_pipeline(FrozenEstimator(inner^), last^),
+    )
+
+    with assert_raises(contains="Pipeline.fit_transform_output got unexpected metadata keys"):
+        _ = pipe.fit_transform_output(X, metadata={"first_copy": False, "extra": True})
+    assert_false(pipe.__sklearn_is_fitted__())
+
+    var metadata = {"first_copy": False, "inner_copy": True}
+    var labeled = pipe.fit_transform_table(X, metadata=metadata)
+    var names: List[String] = ["1", "x0", "x1", "x0^2", "x0 x1", "x1^2"]
+    assert_equal(labeled.schema().names, names)
+    line.add("training_copy_labeled", labeled.values())
+    var selected = pipe.fit_transform_output(X, Optional(X.copy()), metadata=metadata)
+    assert_true(selected.isa[Dense]())
+    line.add("training_copy_dense", selected[Dense])
+
+    _ = pipe.set_output(transform="table")
+    var fresh = clone(pipe)
+    var refitted = fresh.fit_transform_output(X, metadata={"first_copy": True, "inner_copy": False})
+    assert_true(refitted.isa[Table]())
+    assert_equal(refitted[Table].schema().names, names)
+    line.add("training_copy_selected", refitted[Table].values())
+    line.add("training_copy_empty", fresh.fit_transform_table(X, metadata=Dict[String, Bool]()).values())
+    line.add("training_copy_input_after", X)
+
+
 def add_weighted_projection_cases[dtype: DType](
     X: NDArray[dtype], mut line: ResultLine,
 ) raises:
@@ -632,6 +693,7 @@ def check_scalers[dtype: DType]() raises:
     add_selected_projection_cases(X, line)
     add_terminal_projection_copy_cases(X, line)
     add_simple_copy_cases[dtype](line)
+    add_training_projection_copy_cases(X, line)
     add_weighted_projection_cases(X, line)
     add_spline_weight_cases(X, line)
     add_discretizer_weight_cases(X, line)
@@ -655,5 +717,6 @@ def main() raises:
     check_forward_copy_arguments()
     check_labeled_copy_arguments()
     check_borrowed_terminal_copy_arguments()
+    check_training_projection_copy_arguments()
     check_scalers[DType.float32]()
     check_scalers[DType.float64]()

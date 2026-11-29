@@ -918,6 +918,14 @@ validates all supplied keys before fitting. Mutable-only dense transforms
 receive an independent workspace so either flag preserves the caller's
 input, including strided views.
 
+Optional-target `fit_transform_table` and `fit_transform_output` accept
+the same Boolean dictionary for training prefixes, including prefixes
+inside a nested final pipeline. The final transformer uses its ordinary
+labeled or configured training method. An empty Boolean dictionary uses
+the ordinary training path. For example,
+`pipe.fit_transform_table(X, metadata={"scale_copy": False})` routes the
+frozen scaler's alias and returns the final transformer's labeled data.
+
 The labeled and selected projection methods also accept
 `metadata: Dict[String, Bool]` when the pipeline has a compatible copy
 request. Set the request on a prefix step or on a final step that implements

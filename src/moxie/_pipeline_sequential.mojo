@@ -2350,6 +2350,10 @@ struct TransformerPipeline[
     ),
     FitTransformer where conforms_to(E, FitTransformer) or conforms_to(E, TransformerMixin),
     _OptionalFitCopyRouter where _RoutesTrainingCopy[P] or conforms_to(E, _OptionalFitCopyRouter),
+    _LabeledTrainingCopyRouter where conforms_to(E, LabeledTransformer)
+        and (_RoutesTrainingCopy[P] or conforms_to(E, _LabeledTrainingCopyRouter)),
+    _OutputTrainingCopyRouter where conforms_to(E, ConfigurableTransformOutput)
+        and (_RoutesTrainingCopy[P] or conforms_to(E, _OutputTrainingCopyRouter)),
     _TrainingCopyRouter where (conforms_to(E, FitTransformer) or conforms_to(E, TransformerMixin))
         and (_RoutesTrainingCopy[P] or _RoutesTrainingCopy[E]),
     _OptionalFitWeightRoutingPipeline where (
@@ -2570,13 +2574,19 @@ struct TransformerPipeline[
         """Route copy requests to the transforms used during fitting."""
         if len(metadata) == 0:
             return self.fit(X, y)
-        var accepted = Set[String]()
-        var requests = List[Optional[Bool]]()
-        var unset = self._resolve_fit_copy(metadata, accepted, requests)
-        _validate_copy_metadata("fit", len(metadata), len(accepted), unset)
+        var requests = self._fit_copy_requests(metadata, "fit")
         var index = 0
         self._fit_with_copy(X, y, requests, index)
         return self
+
+    def _fit_copy_requests(
+        self, metadata: Dict[String, Bool], method: String,
+    ) raises -> List[Optional[Bool]]:
+        var accepted = Set[String]()
+        var requests = List[Optional[Bool]]()
+        var unset = self._resolve_fit_copy(metadata, accepted, requests)
+        _validate_copy_metadata(method, len(metadata), len(accepted), unset)
+        return requests^
 
     def _resolve_fit_copy(
         self, metadata: Dict[String, Bool], mut accepted: Set[String],
@@ -2941,6 +2951,36 @@ struct TransformerPipeline[
 
     def fit_transform_output(
         mut self, X: Self.Input, y: Optional[Self.Target] = None,
+        *, metadata: Dict[String, Bool],
+    ) raises -> Self.TransformOutput where conforms_to(Self, _OutputTrainingCopyRouter):
+        """Route copy requests to the prefix transforms used during training."""
+        if len(metadata) == 0:
+            return self.fit_transform_output(X, y)
+        var requests = self._fit_copy_requests(metadata, "fit_transform_output")
+        var index = 0
+        return self._fit_transform_output_with_copy(X, y, requests, index)
+
+    def _fit_transform_output_with_copy(
+        mut self, X: Self.Input, y: Optional[Self.Target],
+        requests: List[Optional[Bool]], mut index: Int,
+    ) raises -> Self.TransformOutput where conforms_to(Self, _OutputTrainingCopyRouter):
+        comptime if conforms_to(Self.Target, Copyable & Deinitable) and conforms_to(
+            Self.P.Transformed, Deinitable
+        ):
+            var transformed = _fit_optional_step_with_copy(self.transformer, X, y, requests, index)
+            ref final_input = rebind[Self.E.Input](transformed)
+            ref final_target = rebind[Optional[Self.E.Target]](y)
+            comptime if conforms_to(Self.E, _OutputTrainingCopyRouter):
+                return self.estimator._fit_transform_output_with_copy(
+                    final_input, final_target, requests, index,
+                )
+            else:
+                return self.estimator.fit_transform_output(final_input, final_target)
+        else:
+            comptime assert False, "pipeline needs copyable targets and destructible intermediate values"
+
+    def fit_transform_output(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
         *, metadata: Dict[String, Self.ProjectionFitMetadataWeight],
     ) raises -> Self.TransformOutput where conforms_to(
         Self, _OptionalRoutedTrainingTransformOutput
@@ -3057,6 +3097,36 @@ struct TransformerPipeline[
             return self.estimator.fit_transform_table(
                 rebind[Self.E.Input](transformed), rebind[Optional[Self.E.Target]](y),
             )
+        else:
+            comptime assert False, "pipeline needs copyable targets and destructible intermediate values"
+
+    def fit_transform_table(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+        *, metadata: Dict[String, Bool],
+    ) raises -> Self.LabeledOutput where conforms_to(Self, _LabeledTrainingCopyRouter):
+        """Route copy requests to the prefix transforms used during training."""
+        if len(metadata) == 0:
+            return self.fit_transform_table(X, y)
+        var requests = self._fit_copy_requests(metadata, "fit_transform_table")
+        var index = 0
+        return self._fit_transform_table_with_copy(X, y, requests, index)
+
+    def _fit_transform_table_with_copy(
+        mut self, X: Self.Input, y: Optional[Self.Target],
+        requests: List[Optional[Bool]], mut index: Int,
+    ) raises -> Self.LabeledOutput where conforms_to(Self, _LabeledTrainingCopyRouter):
+        comptime if conforms_to(Self.Target, Copyable & Deinitable) and conforms_to(
+            Self.P.Transformed, Deinitable
+        ):
+            var transformed = _fit_optional_step_with_copy(self.transformer, X, y, requests, index)
+            ref final_input = rebind[Self.E.Input](transformed)
+            ref final_target = rebind[Optional[Self.E.Target]](y)
+            comptime if conforms_to(Self.E, _LabeledTrainingCopyRouter):
+                return self.estimator._fit_transform_table_with_copy(
+                    final_input, final_target, requests, index,
+                )
+            else:
+                return self.estimator.fit_transform_table(final_input, final_target)
         else:
             comptime assert False, "pipeline needs copyable targets and destructible intermediate values"
 

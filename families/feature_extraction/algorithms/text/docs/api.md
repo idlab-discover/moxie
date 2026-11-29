@@ -122,7 +122,7 @@ explicit little-endian UTF-32 (`"utf-32-le"` or `"utf-32le"`),
 explicit big-endian UTF-32 (`"utf-32-be"` or `"utf-32be"`),
 ASCII (`"ascii"` or `"us-ascii"`), ISO-8859 parts 1–11 and 13–16,
 Windows-1250 through Windows-1258, Shift_JIS, CP932, GBK, GB2312, GB18030,
-Big5 and CP950.
+Big5, CP950, EUC-KR and CP949.
 ISO-8859 names include `"iso8859-7"`, `"iso-8859-7"` and CPython 3.14.7 aliases
 such as `"greek"`, `"thai"` and `"latin-1"` for ISO-8859-1. Each Windows code page
 accepts three name forms, such as `"cp1250"`, `"windows-1250"` or `"1250"`.
@@ -136,6 +136,10 @@ the CPython 3.14.7 mappings.
 Big5 accepts `"big5-tw"`, `"csbig5"` and `"x-mac-trad-chinese"`. CP950
 accepts `"950"` and `"ms950"` and uses the Windows-specific CPython mappings
 for byte pairs that differ from Big5.
+EUC-KR accepts CPython 3.14.7 aliases such as `"euckr"`, `"korean"` and
+`"ks-c-5601"`. It decodes eight-byte Hangul composition sequences.
+CP949 accepts `"949"`, `"ms949"` and `"uhc"` and includes the Windows
+extension to the shared Korean character map.
 These names are case-insensitive and accept underscores in place of hyphens.
 UTF-8-SIG strips one leading byte-order mark per document. UTF-16 and UTF-32
 use and strip one leading byte-order mark if present. They use native byte
@@ -147,10 +151,14 @@ follow Microsoft's version 2.01 mappings. For each undefined byte,
 `"ignore"` skips it, and `"replace"` emits U+FFFD.
 Windows-1258 combining marks are preserved by decoding. Configured
 preprocessing still applies afterward.
-For Shift_JIS, CP932, GBK, GB2312, Big5 and CP950, `"strict"` reports the first
-byte's offset for a malformed pair. With `"ignore"` or `"replace"`, decoding
-consumes the first byte and retries the second as the start of the next character.
+For Shift_JIS, CP932, GBK, GB2312, Big5, CP950, EUC-KR and CP949, `"strict"`
+reports the first byte's offset for a malformed pair. With `"ignore"` or
+`"replace"`, decoding consumes the first byte and retries the second as the
+start of the next character.
 A truncated final lead byte is also treated as a single invalid byte.
+EUC-KR applies the same recovery to a malformed eight-byte sequence.
+A suffix of fewer than eight bytes starting with `A4 D4` is consumed together.
+`"ignore"` skips it and `"replace"` emits one U+FFFD.
 GB18030 consumes the first byte of an illegal sequence before retrying.
 If a non-ASCII byte followed by a digit starts a suffix of fewer than four
 bytes, `"ignore"` skips the entire suffix and `"replace"` emits one U+FFFD.
@@ -417,6 +425,7 @@ python families/feature_extraction/algorithms/text/tests/windows_parity.py
 python families/feature_extraction/algorithms/text/tests/iso8859_parity.py
 python families/feature_extraction/algorithms/text/tests/shift_jis_parity.py
 python families/feature_extraction/algorithms/text/tests/big5_parity.py
+python families/feature_extraction/algorithms/text/tests/korean_parity.py
 ```
 
 The comparator executes the pinned scikit-learn vectorizer and tokenizer method
@@ -457,6 +466,11 @@ longer sequences, all three error modes, codec aliases, and both vectorizers
 with bytes, filenames and open handles. Regenerate the tables with the locked
 Python and `algorithms/text/tools/generate_big5.py`, passing the output path
 as its argument.
+The EUC-KR and CP949 comparator also checks every Hangul composition
+sequence, malformed and truncated sequences, and an open-handle document
+with a sequence that spans an internal read boundary. Regenerate the Korean
+tables with the locked Python and `algorithms/text/tools/generate_korean.py`,
+passing the output path as its argument.
 Run `algorithms/text/tests/named_escape_parity.py` with the text child's
 `tools` directory on `PYTHONPATH` and the Unicode 16.0.0
 `NameAliases.txt` and `DerivedName.txt` paths as positional arguments.

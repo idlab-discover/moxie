@@ -15,6 +15,7 @@ from sklearn.model_selection import KFold, cross_validate
 from parity import REVISION, compare, native_output, verify_oracle
 
 PROBABILITY_NAMES = {"neg_log_loss", "d2_log_loss_score"}
+DECISION_NAMES = {"roc_auc", "top_k_accuracy"}
 ROC_NAMES = {"roc_auc_ovo", "roc_auc_ovo_weighted", "roc_auc_ovr", "roc_auc_ovr_weighted"}
 
 
@@ -36,6 +37,24 @@ class FixedProbabilities(ClassifierMixin, BaseEstimator):
         return self.prediction
 
 
+class FixedDecisions(ClassifierMixin, BaseEstimator):
+    def __init__(self, decisions, classes):
+        self.decisions = decisions
+        self.classes_ = np.asarray(classes)
+
+    def decision_function(self, X):
+        return self.decisions
+
+
+class FixedDecisionsAndProbabilities(FixedDecisions):
+    def __init__(self, decisions, classes, prediction):
+        super().__init__(decisions, classes)
+        self.prediction = prediction
+
+    def predict_proba(self, X):
+        return self.prediction
+
+
 def named_scores(names):
     truth = [0, 0, 1, 1]
     binary = FixedPrediction([0, 1, 1, 0])
@@ -45,7 +64,7 @@ def named_scores(names):
     expected = {"default_accuracy": [get_scorer("accuracy")(binary, None, truth)]}
     for name in names:
         scorer = get_scorer(name)
-        if name in PROBABILITY_NAMES | ROC_NAMES:
+        if name in PROBABILITY_NAMES | ROC_NAMES | DECISION_NAMES:
             with np.testing.assert_raises(AttributeError):
                 scorer(binary, None, truth)
             continue
@@ -147,6 +166,58 @@ def roc_auc_scores():
     return expected
 
 
+def decision_ranking_scores():
+    labels = [-4, -4, 7, 7]
+    weights = [4, 3, 2, 1]
+    margins = np.array([-1, 3, 2, -3], dtype=np.float32)[::-1]
+    probabilities = np.array([[0.9, 0.1], [0.8, 0.2], [0.2, 0.8], [0.1, 0.9]], dtype=np.float32)
+    only = FixedDecisions(margins, [-4, 7])
+    both = FixedDecisionsAndProbabilities(margins, [-4, 7], probabilities)
+    fallback = FixedProbabilities(probabilities, ["ant", "zebra"])
+    auc = get_scorer("roc_auc")
+    top_k = get_scorer("top_k_accuracy")
+    multiclass = [-4, 7, 13, 7]
+    ranker = FixedDecisions(
+        np.array([[3, 3, 3], [-4, 2, 1], [2, 0, -1], [0, 0, -4]], dtype=np.float32),
+        [-4, 7, 13],
+    )
+    proba_ranker = FixedProbabilities(
+        np.array([[0.5, 0.25, 0.25], [0.125, 0.5, 0.375],
+                  [0.375, 0.5, 0.125], [0.125, 0.25, 0.625]]),
+        [-4, 7, 13],
+    )
+    indicators = [[1, 0], [0, 1], [1, 1], [0, 1]]
+    multilabel = FixedDecisions(
+        np.array([[3, -1], [2, 1], [1, 2], [-1, 3]], dtype=np.float32),
+        [[0, 1], [0, 1]],
+    )
+    with np.testing.assert_raises(AttributeError):
+        get_scorer("roc_auc_ovr")(only, None, labels)
+    with np.testing.assert_raises(ValueError):
+        auc(ranker, None, multiclass)
+    with np.testing.assert_raises(ValueError):
+        top_k(ranker, None, labels)
+    with warnings.catch_warnings(record=True) as recorded:
+        warnings.simplefilter("always")
+        binary_top_k = top_k(only, None, labels, sample_weight=weights)
+    np.testing.assert_equal(len(recorded), 1)
+    return {
+        "decision_preferred_roc_auc": [auc(both, None, labels, sample_weight=weights)],
+        "decision_only_roc_auc": [auc(only, None, labels, sample_weight=weights)],
+        "probability_fallback_roc_auc": [
+            auc(fallback, None, ["ant", "ant", "zebra", "zebra"], sample_weight=weights)
+        ],
+        "decision_multilabel_roc_auc": [
+            auc(multilabel, None, indicators, sample_weight=weights)
+        ],
+        "decision_top_k_accuracy": [top_k(ranker, None, multiclass, sample_weight=weights)],
+        "binary_top_k_accuracy": [binary_top_k],
+        "probability_fallback_top_k_accuracy": [
+            top_k(proba_ranker, None, multiclass, sample_weight=weights)
+        ],
+    }, [f"{w.category.__name__}: {w.message}" for w in recorded]
+
+
 def cv_scores():
     X = np.array([0, 1, 7, 8, 2, 3, 6, 9, 0.5, 2.5, 7.5, 9.5])[:, None]
     y = np.array([0, 0, 1, 1, 0, 1, 1, 1, 0, 0, 0, 1])
@@ -155,6 +226,7 @@ def cv_scores():
         for name in (
             "accuracy", "balanced_accuracy", "f1_weighted", "jaccard_weighted",
             "matthews_corrcoef", "neg_log_loss", "d2_log_loss_score", "roc_auc_ovo", "roc_auc_ovr_weighted",
+            "roc_auc",
         )
     }
     with config_context(enable_metadata_routing=True):
@@ -172,7 +244,7 @@ def cv_scores():
 def multiclass_cv_scores():
     X = np.array([0, 2, 4, 3, 1, 2, 3, 5, 0, 1, 3, 4])[:, None]
     y = np.array([-4, 7, 13, 7, -4, 7, 13, 13, -4, 7, 13, 7])
-    names = ("roc_auc_ovr", "roc_auc_ovr_weighted")
+    names = ("roc_auc_ovr", "roc_auc_ovr_weighted", "top_k_accuracy")
     with config_context(enable_metadata_routing=True):
         result = cross_validate(
             LogisticRegression().set_fit_request(sample_weight=False),
@@ -225,14 +297,15 @@ def main():
     expected_names = [
         name for name in get_scorer_names()
         if name in {"accuracy", "balanced_accuracy", "matthews_corrcoef"}
-        or name in PROBABILITY_NAMES | ROC_NAMES
+        or name in PROBABILITY_NAMES | ROC_NAMES | DECISION_NAMES
         or name.split("_")[0] in {"f1", "jaccard", "precision", "recall"}
     ]
-    actual = native_output(args.registry, expected_warnings=[])
+    decision_scores, expected_warnings = decision_ranking_scores()
+    actual = native_output(args.registry, expected_warnings=expected_warnings)
     actual_names = [key.removeprefix("name_") for key in actual if key.startswith("name_")]
     np.testing.assert_equal(actual_names, expected_names)
     scores = {key: value for key, value in actual.items() if not key.startswith("name_")}
-    expected = named_scores(expected_names) | probability_scores() | roc_auc_scores()
+    expected = named_scores(expected_names) | probability_scores() | roc_auc_scores() | decision_scores
     cv = cv_scores() | multiclass_cv_scores()
     probability_keys = {
         f"{prefix}_{name}"
@@ -248,7 +321,7 @@ def main():
     aliases = check_existing_aliases(args.aliases)
     print(
         f"Matched {len(expected_names)} registry names, {len(expected)} direct scores, "
-        f"{sum(map(len, cv.values()))} weighted CV scores, 27 shared error cases, "
+        f"{sum(map(len, cv.values()))} weighted CV scores, 32 shared error cases, "
         f"and {aliases} existing alias scores against sklearn {REVISION}. "
         "Native unfitted and alias validation assertions also passed."
     )

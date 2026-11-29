@@ -204,7 +204,22 @@ The ideal NDCG pass sorts relevance using the same buffer. NuMojo
 strided inputs and avoids a matrix-sized indexed gather. Rank discounts
 use Numax `core.libm.log` in Float64 once per metric call.
 
-## Named ROC AUC scorers
+## Named ranking scorers
+
+Use `get_scorer[Estimator]("roc_auc")` or
+`check_scoring(estimator, scoring="top_k_accuracy")` to select a ranking
+scorer. Both prefer an estimator's `DecisionFunction` trait and use
+`ProbabilityPredictor` when that trait is absent. Mojo resolves capabilities
+from the estimator type. Errors from the selected response method propagate.
+Decision values use Float32 or Float64 NuMojo arrays with rank one for binary
+margins or rank two for class or multilabel scores. For a binary probability
+matrix the scorer uses the second class column. An unqualified `roc_auc`
+scores binary and dense multilabel targets. Use a multiclass ROC AUC name for
+multiclass targets. `top_k_accuracy` uses `k=2` and evaluates against the
+class set present in the scored fold. For two classes it emits the reference
+undefined-metric warning and yields 1 for nonzero total sample weight.
+
+### Named ROC AUC scorers
 
 Use `get_scorer[Estimator]("roc_auc_ovr")` or select the name through
 `check_scoring`. The registry has four probability-based names:

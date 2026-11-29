@@ -167,6 +167,18 @@ TypeError), `get_feature_names_out(input_features)`, `fit`, `fit_transform`,
   Each dictionary is validated before fitting. The groups training capability
   only accepts groups, so a branch receiving groups and another training
   metadata value raises before fitting.
+- When the column transformer is the prefix of a supervised pipeline, pass
+  its table adapter to the pipeline and pass groups to the outer fit.
+
+  ```mojo
+  var model = make_pipeline(columns^.as_table_transformer(), Ridge())
+  _ = model.fit(X, y, groups_metadata={"groups": SplitLabels(groups)})
+  ```
+
+  The pipeline validates keys across its training consumers before fitting.
+  The final estimator trains on the cross-fitted columns. At prediction
+  time, the column transformer uses the encodings learned from all training
+  rows. See the [mixed-table pipeline comparison](../../../tests/compose/columns/column_group_pipeline_parity.py).
 - Pass `metadata=Dict[String, Bool]` to `transform`, `transform_table`, or
   `transform_output` to route copy requests to component estimators and
   nested transformer pipelines. For example,

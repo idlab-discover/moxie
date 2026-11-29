@@ -32,6 +32,9 @@ of the configured seed and consume the same sequence as sklearn. The estimator
 borrows the context for the duration of the call. For an independent stream,
 clone the estimator and explicitly copy the context with `context.copy()`.
 
+`model.copy()` preserves fitted state and owns independent weights and offsets.
+Both samplers can be used in a `ColumnTransformer` entry, including through
+`make_pipeline` and `make_union`.
 `moxie.base.clone(model)` copies constructor configuration into an unfitted
 estimator. `get_params()` returns an independent typed record (`Model.Params`).
 RBF represents its numeric gamma and string choice as `gamma` and `gamma_mode`

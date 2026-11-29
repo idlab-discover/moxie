@@ -13,6 +13,7 @@ import pandas as pd
 import sklearn.compose  # Load wheel support modules before replacing pinned modules.
 import sklearn.impute
 from sklearn import config_context
+from sklearn.base import BaseEstimator
 from sklearn.exceptions import UnsetMetadataPassedError
 from sklearn.utils import _array_api
 
@@ -272,6 +273,59 @@ def check_mixed_integer_columns():
             "routed_adapter_default": {"scale_copy": True},
         },
     )
+
+
+def check_column_training_copy():
+    class CopyProbe(BaseEstimator):
+        def fit(self, X, y=None):
+            return self
+
+        def transform(self, X, copy=None):
+            output = np.array(X, copy=True)
+            if copy is not None:
+                output[1, 0] = 10 if copy else -10
+            return output
+
+    output = io.run(ROOT, BUILD / "mixed_integer_columns", capture=True).stdout
+    outputs = io.parse_results(output)
+    for bits, dtype in ((32, np.float32), (64, np.float64)):
+        X = np.zeros((2, 4), dtype=dtype)[:, ::2]
+        named = pd.DataFrame(X, columns=["left", "right"])
+        actual = outputs[f"column_training_copy_{bits}"]
+        with config_context(enable_metadata_routing=True):
+            scale = data.StandardScaler(with_mean=False, with_std=False).set_transform_request(
+                copy="unused_copy",
+            )
+            left = CopyProbe().set_transform_request(copy="left_copy")
+            right = CopyProbe().set_transform_request(copy="right_copy")
+            model = compose.ColumnTransformer(
+                [("left", pipeline.make_pipeline(left, scale), [0])], remainder=right,
+            )
+            with np.testing.assert_raises(TypeError):
+                model.fit(X, extra=True)
+            for left_copy in (True, False):
+                flags = {"left_copy": left_copy, "right_copy": not left_copy}
+                suffix = "_true" if left_copy else "_false"
+                positional = model.fit_transform(X, **flags)
+                for label in ("serial", "parallel", "labeled"):
+                    np.testing.assert_array_equal(actual[label + suffix], positional)
+                table = model.fit_transform(named, **flags)
+                assert table.dtype == dtype
+                for label in ("adapter_dense", "adapter_labeled", "adapter_default", "adapter_selected"):
+                    np.testing.assert_array_equal(actual[label + suffix], table)
+                model.fit(named, **flags)
+                np.testing.assert_array_equal(actual["adapter_after_fit" + suffix], model.transform(named))
+            one_column = X[:, :1]
+            expected = model.fit_transform(one_column, right_copy=False)
+            np.testing.assert_array_equal(actual["empty_remainder"], expected)
+            model.set_params(remainder=CopyProbe())
+            with np.testing.assert_raises(UnsetMetadataPassedError):
+                model.fit_transform(one_column, copy=False)
+            direct = compose.ColumnTransformer([], remainder=scale)
+            with np.testing.assert_raises(TypeError):
+                direct.fit_transform(X, unused_copy=False)
+        np.testing.assert_array_equal(X, np.zeros_like(X))
+        print(f"column_training_copy Float{bits}: 17 outputs match exactly")
 
 
 def check_mixed_boolean_columns():
@@ -965,6 +1019,7 @@ if __name__ == "__main__":
     check_categorical_imputation("mixed_numeric_impute", numeric=True)
     check_mixed_float_columns()
     check_mixed_integer_columns()
+    check_column_training_copy()
     check_mixed_boolean_columns()
     check_mixed_cluster_names()
     check_mixed_feature_union()

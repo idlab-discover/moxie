@@ -117,6 +117,19 @@ TypeError), `get_feature_names_out(input_features)`, `fit`, `fit_transform`,
   [Pipeline](../../pipeline/sequential.md#fit-sample-weight-requests), pass the
   aliases to the pipeline's training call. The pipeline validates the combined
   requests from the column branches and the other pipeline steps.
+- Pass `copy_metadata=Dict[String, Bool]` to `fit`, `fit_transform`,
+  `fit_transform_table`, or `fit_transform_output` for training copy requests.
+  The `copy_metadata` keyword gives Boolean requests their own type and keeps
+  `metadata={}` valid for weights. For example,
+  `ct.fit_transform(X, copy_metadata={"branch_copy": False})` routes a request
+  to a fit-only component's training transform or through a nested transformer
+  pipeline. A component with its own `fit_transform` uses that method's
+  training requests. A transform-only request on a direct StandardScaler
+  applies during inference. Training validates the current configuration
+  before fitting, including an estimator remainder and estimators with empty
+  selections. Both Boolean values preserve borrowed inputs. Arrays and
+  named tables support the same training calls, including through
+  `as_table_transformer()` for named tables.
 - Pass `metadata=Dict[String, Bool]` to `transform`, `transform_table`, or
   `transform_output` to route copy requests to component estimators and
   nested transformer pipelines. For example,

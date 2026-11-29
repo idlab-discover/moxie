@@ -113,6 +113,10 @@ def _log[dtype: DType](x: Scalar[dtype]) -> Scalar[dtype]:
     return llvm_intrinsic["llvm.log", Scalar[dtype], has_side_effect=False](x)
 
 
+def _xlogy[dtype: DType](x: Scalar[dtype], y: Scalar[dtype]) -> Scalar[dtype]:
+    return 0 if x == 0 and not isnan(y) else x * _log(y)
+
+
 def _validate_hidden_activation(activation: String) raises:
     if activation not in ("identity", "logistic", "tanh", "relu"):
         raise Error("ValueError: unsupported hidden activation")
@@ -235,6 +239,8 @@ def _loss_and_delta[dtype: DType, weight_origin: ImmOrigin](
     comptime assert dtype.is_floating_point()
     var width = prediction.shape[1]
     var total: Float64 = 0
+    var cross_entropy = loss == "log_loss" or loss == "binary_log_loss"
+    var column_sums = List[Scalar[dtype]](length=width if cross_entropy else 0, fill=0)
     # sklearn clips probabilities at machine epsilon in the reported loss.
     comptime epsilon = 1.1920928955078125e-7 if dtype == DType.float32 else 2.220446049250313e-16
     for row in range(prediction.shape[0]):
@@ -254,18 +260,23 @@ def _loss_and_delta[dtype: DType, weight_origin: ImmOrigin](
             elif loss == "poisson":
                 if target < 0:
                     raise Error("ValueError: Poisson targets must be nonnegative")
-                var ratio = target / estimate
-                var log_term: Scalar[dtype] = 0
-                if target != 0 or isnan(ratio):
-                    log_term = target * _log(ratio)
                 # Match xlogy(y, y / prediction) - y + prediction before widening.
-                contribution = Float64((log_term - target) + estimate)
+                contribution = Float64((_xlogy(target, target / estimate) - target) + estimate)
             else:
-                var p = clamp(estimate, SIMD[dtype, 1](epsilon), SIMD[dtype, 1](1 - epsilon))
-                contribution = -Float64(target) * Float64(_log(p))
+                var p = estimate
+                if not isnan(p):
+                    p = clamp(p, Scalar[dtype](epsilon), Scalar[dtype](1 - epsilon))
+                var log_term = _xlogy(target, p)
                 if loss == "binary_log_loss":
-                    contribution -= Float64(1 - target) * Float64(_log(1 - p))
+                    log_term += _xlogy(1 - target, 1 - p)
+                column_sums[j] += weight * log_term
+                continue
             total += Float64(weight) * contribution
+    if cross_entropy:
+        var mean_sum: Scalar[dtype] = 0
+        for column_sum in column_sums:
+            mean_sum += column_sum / normalizer.cast[dtype]()
+        return -Float64(mean_sum)
     # sklearn averages the squared loss across outputs, but uses the
     # unscaled residual for its gradient even in multioutput regression.
     if loss == "squared_error":

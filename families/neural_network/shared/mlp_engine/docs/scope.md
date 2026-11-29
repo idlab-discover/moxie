@@ -48,6 +48,12 @@ still uses `prediction - y`. Exact Float32 and Float64 probes compare the
 loss and residual against the pinned reference for adjacent large values,
 zero targets, and zero or infinite predictions.
 
+Cross-entropy probes compare the loss and residual exactly against the
+pinned reference in both dtypes for clipped binary probabilities, NaN,
+fractional binary targets, and weighted categorical and multilabel losses.
+The larger batch fixtures allow for differences in floating-point reduction
+order.
+
 L-BFGS parity compares 76 fixtures using SciPy 1.18.1 from the root lock.
 Absolute and relative tolerances for loss and predictions are 3e-6 in
 Float32 and 2e-12 in Float64. The accepted parameters use 1e-5 and 5e-12,

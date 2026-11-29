@@ -325,6 +325,7 @@ def components(module, np):
 
 
 def weighted_regressor_updates(module, np, *, named):
+    from sklearn import config_context
     from sklearn.neural_network import MLPRegressor
 
     results = {}
@@ -339,10 +340,15 @@ def weighted_regressor_updates(module, np, *, named):
             hidden_layer_sizes=(3,), activation='identity', solver='sgd',
             shuffle=False, learning_rate_init=0.025, random_state=42,
         ))
-        model.partial_fit(X, Y, sample_weight=np.arange(9, dtype=float)[7::-2])
-        results[f'ComponentsMLPIncrementalFirst{bits}Weighted'] = model.predict(X).ravel().tolist()
-        model.partial_fit(X, Y + 0.5)
-        results[f'ComponentsMLPIncrementalSecond{bits}Weighted'] = model.predict(X).ravel().tolist()
+        with config_context(enable_metadata_routing=True):
+            model.estimator.set_partial_fit_request(sample_weight=True)
+            model.partial_fit(X, Y, sample_weight=np.arange(9, dtype=float)[7::-2])
+            results[f'ComponentsMLPIncrementalFirst{bits}Weighted'] = model.predict(X).ravel().tolist()
+            model.partial_fit(X, Y + 0.5)
+            results[f'ComponentsMLPIncrementalSecond{bits}Weighted'] = model.predict(X).ravel().tolist()
+            model.estimator.set_partial_fit_request(sample_weight='batch_weights')
+            model.partial_fit(X, Y + 0.5, batch_weights=np.arange(1, 5, dtype=float))
+            results[f'ComponentsMLPIncrementalAlias{bits}Weighted'] = model.predict(X).ravel().tolist()
     return results
 
 

@@ -327,7 +327,17 @@ def weighted_regressor_updates[dtype: DType]() raises:
         _ = model.partial_fit(table, Y, sample_weight=nm.ones[DType.float64](Shape(4, 1)))
     assert_false(model.__sklearn_is_fitted__())
     assert_false(Bool(model.feature_names_in_))
-    _ = model.partial_fit(table, Y, sample_weight=weights)
+    var metadata = Dict[String, NDArray[DType.float64]]()
+    metadata["sample_weight"] = weights.copy()
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = model.partial_fit(table, Y, metadata=metadata)
+    _ = model.estimator.set_partial_fit_request(sample_weight=False)
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = model.partial_fit(table, Y, metadata=metadata)
+    assert_false(model.__sklearn_is_fitted__())
+    assert_false(Bool(model.feature_names_in_))
+    _ = model.estimator.set_partial_fit_request(sample_weight=True)
+    _ = model.partial_fit(table, Y, metadata=metadata)
     _ = dense.partial_fit(X, Y, sample_weight=weights)
     var first = model.predict(table)
     assert_same(first, dense.predict(X))
@@ -348,18 +358,39 @@ def weighted_regressor_updates[dtype: DType]() raises:
     assert_same(first, model.predict(table))
 
     var changed = Y + Scalar[dtype](0.5)
-    _ = model.partial_fit(table, changed)
+    var empty = Dict[String, NDArray[DType.float64]]()
+    _ = model.partial_fit(table, changed, metadata=empty)
     _ = dense.partial_fit(X, changed)
     var second = model.predict(table)
     assert_same(second, dense.predict(X))
     assert_true(model.feature_names_in_.value() == List[String](["a", "b"]))
-    assert_false(clone(model).__sklearn_is_fitted__())
+    _ = model.estimator.set_partial_fit_request(sample_weight=String("batch_weights"))
+    _ = model.estimator.set_partial_fit_request()
+    var next_weights = nm.arange[DType.float64](4) + 1.0
+    var aliased_metadata = Dict[String, NDArray[DType.float64]]()
+    aliased_metadata["batch_weights"] = next_weights.copy()
+    metadata["batch_weights"] = next_weights.copy()
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = model.partial_fit(table, changed, metadata=metadata)
+    var wrong_name = Dict[String, NDArray[DType.float64]]()
+    wrong_name["sample_weight"] = next_weights.copy()
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = model.partial_fit(table, changed, metadata=wrong_name)
+    assert_same(second, model.predict(table))
+    var cloned = clone(model)
+    assert_false(cloned.__sklearn_is_fitted__())
+    _ = cloned.partial_fit(X, changed, metadata=aliased_metadata)
+    assert_false(Bool(cloned.feature_names_in_))
+    var third = model.partial_fit(table, changed, metadata=aliased_metadata).predict(table)
+    assert_same(third, dense.partial_fit(X, changed, sample_weight=next_weights).predict(X))
     comptime if dtype == DType.float32:
         parity("ComponentsMLPIncrementalFirst32Weighted", first)
         parity("ComponentsMLPIncrementalSecond32Weighted", second)
+        parity("ComponentsMLPIncrementalAlias32Weighted", third)
     else:
         parity("ComponentsMLPIncrementalFirst64Weighted", first)
         parity("ComponentsMLPIncrementalSecond64Weighted", second)
+        parity("ComponentsMLPIncrementalAlias64Weighted", third)
 
 
 def main() raises:

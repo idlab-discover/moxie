@@ -15,8 +15,9 @@ SGD and Adam support validation-set early stopping. See the
 [engine scope](../shared/mlp_engine/docs/scope.md) for private trainer coverage.
 
 Dense finite rank-2 inputs, both dtypes and arbitrary valid strides use NuMojo
-storage and Moxie RNG. Sparse inputs, implicit densification, Python reflection,
-pandas and metadata routing are unsupported. Persistence is available only for
+storage and Moxie RNG. MLPRegressor exposes a sample-weight request for routed
+incremental updates. Sparse inputs, implicit densification, Python reflection,
+and pandas are unsupported. Persistence is available only for
 BernoulliRBM. RBM's typed and
 named `set_params` overloads and `fit` return mutable self. The family-specific
 `RBMSampling.partial_fit` contract returns None.

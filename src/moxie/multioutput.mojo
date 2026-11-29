@@ -261,6 +261,18 @@ def _route_fit_weights[E: BaseEstimator](
     raise Error("ValueError: unexpected fit metadata for multioutput estimator")
 
 
+def _route_partial_fit_weights[E: PartialFitMetadataRequestProvider](
+    estimator: E, metadata: Dict[String, NDArray[DType.float64]], method: String,
+) raises -> Optional[NDArray[DType.float64]]:
+    if len(metadata) == 0:
+        return None
+    if len(metadata) == 1:
+        var weights = estimator.get_partial_fit_request().route(metadata)
+        if weights:
+            return weights^
+    raise Error("TypeError: " + method + " got unexpected metadata keys")
+
+
 def _fit_component[E: SupervisedEstimator, dtype: DType, label: DType](
     mut model: E, X: NDArray[dtype], target: NDArray[label],
     weights: Optional[NDArray[DType.float64]] = None,
@@ -806,6 +818,20 @@ struct MultiOutputRegressor[E: SupervisedEstimator & Predictor & Deinitable, dty
         self.n_features_in_ = X.shape[1]
 
     def partial_fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
+        *, metadata: Dict[String, Self.PartialFitWeight],
+    ) raises -> ref[self] Self where conforms_to(
+        Self.E, WeightedIncrementalRegressor & PartialFitMetadataRequestProvider,
+    ):
+        """Route one requested weight vector to every incremental component."""
+        var weights = _route_partial_fit_weights(
+            self.estimator, metadata, "MultiOutputRegressor.partial_fit",
+        )
+        if weights:
+            return self.partial_fit(X, y, sample_weight=weights.value())
+        return self.partial_fit(X, y)
+
+    def partial_fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
         ref[origin] self,
         ref[x_origin] X: ColumnTable[Self.dtype],
         ref[y_origin] y: Self.Target,
@@ -828,6 +854,20 @@ struct MultiOutputRegressor[E: SupervisedEstimator & Predictor & Deinitable, dty
         var first_fit = not self.__sklearn_is_fitted__()
         var names = X.schema().names.copy() if first_fit else List[String]()
         _ = self.partial_fit(X._numeric_input(), y, sample_weight=sample_weight)
+        if first_fit:
+            self.feature_names_in_ = names^
+        return self
+
+    def partial_fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: ColumnTable[Self.dtype], ref[y_origin] y: Self.Target,
+        *, metadata: Dict[String, Self.PartialFitWeight],
+    ) raises -> ref[self] Self where conforms_to(
+        Self.E, WeightedIncrementalRegressor & PartialFitMetadataRequestProvider,
+    ):
+        _check_column_names(X, self.feature_names_in_)
+        var first_fit = not self.__sklearn_is_fitted__()
+        var names = X.schema().names.copy() if first_fit else List[String]()
+        _ = self.partial_fit(X._numeric_input(), y, metadata=metadata)
         if first_fit:
             self.feature_names_in_ = names^
         return self
@@ -1100,14 +1140,12 @@ struct MultiOutputClassifier[E: SupervisedEstimator & Predictor & Deinitable, dt
         Self.E, WeightedIncrementalClassifier & PartialFitMetadataRequestProvider,
     ):
         """Route one requested weight vector to every incremental component."""
-        if len(metadata) == 0:
-            return self.partial_fit(X, y, classes)
-        if len(metadata) != 1:
-            raise Error("TypeError: MultiOutputClassifier.partial_fit got unexpected metadata keys")
-        var weights = self.estimator.get_partial_fit_request().route(metadata)
+        var weights = _route_partial_fit_weights(
+            self.estimator, metadata, "MultiOutputClassifier.partial_fit",
+        )
         if weights:
             return self.partial_fit(X, y, classes, sample_weight=weights.value())
-        raise Error("TypeError: MultiOutputClassifier.partial_fit got unexpected metadata keys")
+        return self.partial_fit(X, y, classes)
 
     def partial_fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
         ref[origin] self,

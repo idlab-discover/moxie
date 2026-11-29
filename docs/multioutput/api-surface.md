@@ -101,10 +101,13 @@ the same feature-name rules as unweighted updates. Later calls can omit
 forwards weights without consulting metadata requests.
 
 With a component that also implements `PartialFitMetadataRequestProvider`,
+`MultiOutputRegressor.partial_fit(X, Y, metadata=weights_by_name)` and
 `MultiOutputClassifier.partial_fit(X, Y, classes=classes, metadata=weights_by_name)`
-accepts a `Dict[String, NDArray[DType.float64]]` for both arrays and named
-tables. The wrapper reads the configured component's partial-fit request on
-each call. `True` consumes `"sample_weight"`, and a string consumes its alias.
+accept a `Dict[String, NDArray[DType.float64]]` for both arrays and named
+tables. Configure the request on the component, for example with
+`MLPRegressor.set_partial_fit_request(sample_weight=True)`. The wrapper reads
+its configured component's partial-fit request on each call. `True` consumes
+`"sample_weight"`, and a string consumes its alias.
 An empty map uses the unweighted update. A lone `"sample_weight"` with an unset
 request raises `UnsetMetadataPassedError`. Declined, unrequested, and extra
 keys raise a Mojo error before any component updates. This overload explicitly

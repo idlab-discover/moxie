@@ -77,6 +77,10 @@ def test_float32_strided_and_weighted() raises:
     var prediction: NDArray[DType.float32] = model.fit(X, y).predict(X)
     assert_equal(prediction.unsafe_get(0), 0.0)
     assert_equal(prediction.unsafe_get(3), 3.0)
+    var classes: NDArray[DType.float32] = model.get_classes()
+    assert_equal(classes.ndim, 1)
+    assert_equal(classes.size, 2)
+    assert_equal(classes.unsafe_get(1), 3.0)
 
     var weights = zeros[DType.float64](Shape(4))
     weights.unsafe_set(0, 3.0)

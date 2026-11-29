@@ -8,6 +8,7 @@ from std.sys import stderr
 
 from moxie._labels import encode_column
 from moxie._random import check_random_state
+from moxie.base import NumericClassifierClasses
 from moxie.metrics._classification import accuracy_score
 
 from ._base import GaussianProcessClassifierAPI
@@ -302,12 +303,13 @@ struct GaussianProcessClassifier[
     label: DType = DType.int64,
     K: KernelContract = Kernel,
     Sample: Copyable & Deinitable = String
-](Copyable, GaussianProcessClassifierAPI):
+](Copyable, GaussianProcessClassifierAPI, NumericClassifierClasses):
     """Binary, one-vs-rest and one-vs-one Gaussian process classification."""
 
     comptime Input = NDArray[Self.dtype] if Self.K == Kernel else Self.K.Input
     comptime FittedKernel = _ClassifierPosterior[Self.K].FittedKernel
     comptime Target = NDArray[Self.label]
+    comptime ClassLabelDType = Self.label
     comptime Prediction = Self.Target
     comptime Probabilities = Dense64
     comptime SampleWeight = Dense64
@@ -556,6 +558,10 @@ struct GaussianProcessClassifier[
         return self
 
     def classes_(self) raises -> Self.Target:
+        return self.get_classes()
+
+    def get_classes(self) raises -> Self.Target:
+        """Return an owned copy of the ordered fitted classes."""
         self._require_fitted()
         return self._classes.copy()
 

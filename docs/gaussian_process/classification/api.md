@@ -51,6 +51,10 @@ A new public fit always creates fresh components.
   a binary fit, one per sorted class for OvR, or one per sorted class pair
   for OvO.
   `n_features_in_` records the number of columns seen at fit.
+- `get_classes()` implements `NumericClassifierClasses`. It returns the same
+  independently owned rank-one array as `classes_()`, in the configured
+  label dtype. A pipeline ending in this classifier exposes it as
+  `pipe.classes_()`. Access before a successful fit raises `NotFittedError`.
 
 Both `copy_X_train` settings take an independent training snapshot, and
 Float32 input is widened before kernel computation. `get_params` returns the

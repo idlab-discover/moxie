@@ -1008,6 +1008,60 @@ def barnes_hut_haversine_checks(reference):
     return checks
 
 
+def barnes_hut_correlation_checks(reference):
+    source("sklearn/metrics/_pairwise_distances_reduction/_dispatcher.py")
+    rng = np.random.RandomState(126)
+    # Large row offsets exercise centering without obscuring Float32 rounding.
+    X = rng.normal(size=(40, 9))
+    X[:, 1:] += np.linspace(-2, 2, 8)
+    init = rng.normal(scale=0.1, size=(len(X), 2)).astype(np.float32)
+    checks = 0
+    for dtype, jobs, mode in product((np.float32, np.float64), (1, 2),
+                                     ("unweighted", "centered", "uncentered")):
+        data = (X if mode == "uncentered" else X + 512 * np.arange(len(X))[:, None]).astype(dtype)
+        params = None
+        options = []
+        weights = None
+        centered = None
+        if mode != "unweighted":
+            weights = np.array([0, 1, 0.5, 2, 0.75, 3, 1.25, 0.25, 1.5], dtype=dtype)
+            centered = mode == "centered"
+            params = {"w": weights, "centered": centered}
+            options = [matrix("weights", weights[None, :]), mode]
+        nearest = reference.NearestNeighbors(
+            n_neighbors=7, metric="correlation", metric_params=params, n_jobs=jobs,
+        ).fit(data)
+        assert nearest._fit_method == "brute"
+        distances = nearest.kneighbors_graph(mode="distance")
+        assert distances.dtype == (np.dtype(np.float64) if jobs == 1 else data.dtype)
+        distances.data **= 2
+        expected = reference._joint_probabilities_nn(distances, 2, 0).toarray()
+        lines = native(
+            "barnes_hut_objective", data.dtype, matrix("X", data), matrix("Y", init),
+            "correlation", 2, 0, jobs, *options,
+        ).splitlines()
+        actual = read_barnes_hut_probabilities(lines[1 + init.size:], len(data))
+        np.testing.assert_allclose(
+            actual, expected, atol=5e-12, rtol=5e-10, err_msg=f"{dtype}, {mode}, n_jobs={jobs}",
+        )
+        model = reference.TSNE(
+            method="barnes_hut", metric="correlation", metric_params=params, n_jobs=jobs,
+            init=init.copy(), perplexity=2, max_iter=275, early_exaggeration=1,
+            learning_rate=0.125, min_grad_norm=0, random_state=0, angle=0,
+        )
+        coordinates = model.fit_transform(data)
+        iteration, kl, rate, features, actual = native_fit(
+            data, init, method="barnes_hut", metric="correlation", max_iter=275,
+            perplexity=2, lr=0.125, angle=0, n_jobs=jobs, feature_weights=weights,
+            centered=centered,
+        )
+        assert (iteration, rate, features) == (model.n_iter_, model.learning_rate_, model.n_features_in_)
+        np.testing.assert_allclose(kl, model.kl_divergence_, atol=5e-6, rtol=0)
+        np.testing.assert_allclose(actual, coordinates, atol=5e-5, rtol=0)
+        checks += 1
+    return checks
+
+
 def barnes_hut_ratio_checks(reference):
     rng = np.random.RandomState(108)
     checks = 0
@@ -1690,6 +1744,7 @@ def main():
         standardized_neighbor_checks = barnes_hut_standardized_euclidean_checks(reference)
         mahalanobis_checks = barnes_hut_mahalanobis_checks(reference)
         haversine_checks = barnes_hut_haversine_checks(reference)
+        correlation_checks = barnes_hut_correlation_checks(reference)
         ratio_checks = barnes_hut_ratio_checks(reference)
         barnes_hut_cosine_checks(reference)
         masked_barnes_hut_checks = barnes_hut_nan_euclidean_checks(reference)
@@ -1701,6 +1756,7 @@ def main():
     print(f"PASS: {standardized_neighbor_checks} Barnes–Hut standardized Euclidean probability matrices and fits")
     print(f"PASS: {mahalanobis_checks} Barnes–Hut Mahalanobis probability matrices and fits")
     print(f"PASS: {haversine_checks} Barnes–Hut Haversine probability matrices and fits")
+    print(f"PASS: {correlation_checks} Barnes–Hut correlation probability matrices and fits")
     print(f"PASS: {ratio_checks} Barnes–Hut Canberra/Bray–Curtis probability matrices and fits")
     print("PASS: 8 Barnes–Hut cosine probability matrices and fits")
     print(f"PASS: {masked_barnes_hut_checks} Barnes–Hut nan_euclidean probability matrices and fits")

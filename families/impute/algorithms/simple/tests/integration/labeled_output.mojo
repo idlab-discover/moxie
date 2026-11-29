@@ -2,6 +2,7 @@ import numojo as nm
 from moxie.base import ConfigurableTransformOutput, LabeledTransformer, clone
 from moxie.compose import ColumnTable
 from moxie.impute import SimpleImputer
+from moxie.impute._plumbing import MissingValue
 from std.testing import assert_equal, assert_false, assert_raises
 
 
@@ -124,8 +125,56 @@ def check_runtime[dtype: DType]() raises where dtype == DType.float32 or dtype =
         print(reset[Array].unsafe_get(i))
 
 
+def check_numeric_columns[dtype: DType]() raises where dtype == DType.float32 or dtype == DType.float64:
+    comptime Array = nm.NDArray[dtype]
+    comptime Table = ColumnTable[dtype]
+    var train = Table(nm.array[dtype]([1, 3, 5], [3, 1]), [String("age")])
+    train.add_numeric("count", nm.array[DType.int64]([2, -99, 6], [3]), position=0)
+    train.add_numeric("mass", nm.array[DType.float64]([-99, 4, 8], [3]))
+    train.add_numeric("active", nm.array[DType.bool]([True, False, True], [3]))
+    var query = Table(nm.array[dtype]([7, -99], [2, 1]), [String("age")])
+    query.add_numeric("count", nm.array[DType.int64]([-99, 10], [2]), position=0)
+    query.add_numeric("mass", nm.array[DType.float32]([12, -99], [2]))
+    query.add_numeric("active", nm.array[DType.bool]([False, True], [2]))
+    var model = SimpleImputer[dtype](missing_values=MissingValue[dtype](-99), add_indicator=True)
+    with assert_raises(contains="NotFittedError"):
+        _ = model.transform(query)
+    var fitted = model.fit_transform(train)
+    assert_equal(fitted.shape[1], 6)
+    assert_equal(fitted.unsafe_get(6), 4)
+    assert_equal(model.feature_names_in_.value(), train.schema().names)
+    emit(model.fit_transform_table(train))
+    _ = model.set_output(transform="table")
+    var named = model.fit_transform_output(train)
+    emit(named[Table])
+    emit(model.fit(train).transform_table(query))
+    _ = model.set_output(transform="default")
+    var replay = model.transform_output(query)
+    ref replay_values = replay[Array]
+    print(replay_values.shape[0], replay_values.shape[1], String(dtype))
+    for i in range(replay_values.size):
+        print(replay_values.unsafe_get(i))
+
+    var reordered = Table(nm.array[dtype]([7, -99], [2, 1]), [String("age")])
+    reordered.add_numeric("count", nm.array[DType.int64]([-99, 10], [2]))
+    reordered.add_numeric("mass", nm.array[DType.float32]([12, -99], [2]))
+    reordered.add_numeric("active", nm.array[DType.bool]([False, True], [2]))
+    with assert_raises(contains="input_features differ"):
+        _ = model.transform(reordered)
+    var invalid = query.copy()
+    invalid.add_strings("label", [String("a"), String("b")])
+    with assert_raises(contains="requires numeric storage"):
+        _ = model.fit(invalid)
+    assert_equal(model.feature_names_in_.value(), train.schema().names)
+    assert_equal(model.transform(query).unsafe_get(0), 4)
+    _ = model.fit(nm.array[dtype]([1, 2], [2, 1]))
+    assert_false(Bool(model.feature_names_in_))
+
+
 def main() raises:
     check[DType.float32]()
     check[DType.float64]()
     check_runtime[DType.float32]()
     check_runtime[DType.float64]()
+    check_numeric_columns[DType.float32]()
+    check_numeric_columns[DType.float64]()

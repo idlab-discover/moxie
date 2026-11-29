@@ -1,16 +1,18 @@
 """Compare native labeled and runtime output with the pinned SimpleImputer."""
 
+import importlib.util
 from pathlib import Path
 import subprocess
 import sys
 import warnings
+from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
 from sklearn.base import clone
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from oracle import load
+from oracle import REVISION, SOURCE, load
 
 
 def compare(records, expected, dtype):
@@ -24,8 +26,7 @@ def compare(records, expected, dtype):
     np.testing.assert_array_equal(np.asarray(values, dtype=dtype).reshape(shape), expected)
 
 
-def main(binary):
-    reference = load().SimpleImputer
+def compare_driver(binary, reference):
     records = iter(subprocess.check_output([binary], text=True).splitlines())
     names = ["age", "empty", "count"]
     for dtype in (np.float32, np.float64):
@@ -57,9 +58,35 @@ def main(binary):
             expected = model.set_output(transform="default").transform(query.copy())
             actual = np.asarray([float(next(records)) for _ in range(expected.size)], dtype=dtype)
             np.testing.assert_array_equal(actual.reshape(expected.shape), expected)
+    for dtype in (np.float32, np.float64):
+        # Moxie converts numeric table columns to the selected floating dtype.
+        train = pd.DataFrame(
+            {"count": [2, -99, 6], "age": [1, 3, 5],
+             "mass": [-99.0, 4.0, 8.0], "active": [True, False, True]}
+        ).astype(dtype)
+        query = pd.DataFrame(
+            {"count": [-99, 10], "age": [7, -99],
+             "mass": [12.0, -99.0], "active": [False, True]}
+        ).astype(dtype)
+        model = reference(missing_values=-99, add_indicator=True).set_output(transform="pandas")
+        compare(records, model.fit_transform(train), dtype)
+        compare(records, model.fit_transform(train), dtype)
+        compare(records, model.fit(train).transform(query), dtype)
+        expected = model.set_output(transform="default").transform(query)
+        rows, columns, storage = next(records).split()
+        assert (int(rows), int(columns), storage) == (*expected.shape, dtype.__name__)
+        actual = np.asarray([float(next(records)) for _ in range(expected.size)], dtype=dtype)
+        np.testing.assert_array_equal(actual.reshape(expected.shape), expected)
     assert next(records, None) is None
-    print("PASS: 22 labeled and runtime Float32/Float64 comparisons with exact values, names and shapes")
+    print("PASS: 30 labeled and runtime Float32/Float64 comparisons, including 8 numeric table cases")
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    wrapper = "sklearn/utils/_set_output.py"
+    pinned_source = subprocess.check_output(["git", "-C", SOURCE, "show", f"{REVISION}:{wrapper}"])
+    assert (SOURCE / wrapper).read_bytes() == pinned_source
+    spec = importlib.util.spec_from_file_location("sklearn.utils._pinned_set_output", SOURCE / wrapper)
+    pinned = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(pinned)
+    with patch("sklearn.utils._set_output._wrap_data_with_container", pinned._wrap_data_with_container):
+        compare_driver(sys.argv[1], load().SimpleImputer)

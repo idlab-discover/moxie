@@ -41,6 +41,26 @@ def _label_values[dtype: DType](y: NDArray[dtype]) raises -> NDArray[DType.int64
     return result^
 
 
+def _probability_output[dtype: DType, //, output_dtype: DType, logarithmic: Bool](
+    var activation: NDArray[dtype],
+) raises -> NDArray[output_dtype]:
+    if activation.shape[1] == 1:
+        var rows = activation.shape[0]
+        var binary = zeros[dtype](Shape(rows, 2))
+        for row in range(rows):
+            var positive = activation.unsafe_get(row)
+            binary.unsafe_set(2 * row, 1 - positive)
+            binary.unsafe_set(2 * row + 1, positive)
+        activation = binary^
+    comptime if logarithmic:
+        for i in range(activation.size):
+            activation.unsafe_set(i, _log(activation.unsafe_get(i)))
+    comptime if output_dtype == dtype:
+        return rebind_var[NDArray[output_dtype]](activation^)
+    else:
+        return activation.astype[output_dtype]()
+
+
 def _same_classes(left: NDArray[DType.int64], right: NDArray[DType.int64]) -> Bool:
     if left.size != right.size:
         return False
@@ -476,17 +496,7 @@ struct MLPClassifier[dtype: DType = DType.float64, label_dtype: DType = DType.in
     def predict_proba[output_dtype: DType](
         self, X: Self.Input,
     ) raises -> NDArray[output_dtype]:
-        comptime assert output_dtype in (DType.float32, DType.float64)
-        var activation = self._fitted().predict_matrix(X, self._params.activation)
-        if activation.shape[1] != 1:
-            return activation.astype[output_dtype]()
-        var rows = activation.shape[0]
-        var result = zeros[output_dtype](Shape(rows, 2))
-        for row in range(rows):
-            var positive = activation.unsafe_get(row)
-            result.unsafe_set(2 * row, (1 - positive).cast[output_dtype]())
-            result.unsafe_set(2 * row + 1, positive.cast[output_dtype]())
-        return result^
+        return self._predict_probabilities[output_dtype, False](X)
 
     def predict_log_proba(self, X: Self.Input) raises -> Self.Probabilities:
         return self.predict_log_proba[Self.dtype](X)
@@ -494,14 +504,22 @@ struct MLPClassifier[dtype: DType = DType.float64, label_dtype: DType = DType.in
     def predict_log_proba[output_dtype: DType](
         self, X: Self.Input,
     ) raises -> NDArray[output_dtype]:
-        comptime if output_dtype == DType.float32:
-            if self._fitted().parameter_dtype() == DType.float64:
-                # Rounding a probability first can turn a finite log into -inf.
-                return self.predict_log_proba[DType.float64](X).astype[output_dtype]()
-        var probabilities = self.predict_proba[output_dtype](X)
-        for i in range(probabilities.size):
-            probabilities.unsafe_set(i, _log(probabilities.unsafe_get(i)))
-        return probabilities^
+        return self._predict_probabilities[output_dtype, True](X)
+
+    def _predict_probabilities[output_dtype: DType, logarithmic: Bool](
+        self, X: Self.Input,
+    ) raises -> NDArray[output_dtype]:
+        comptime assert output_dtype in (DType.float32, DType.float64)
+        ref state = self._fitted()
+        # Form the binary complement and take logs in the fitted dtype.
+        comptime if Self.dtype == DType.float32:
+            if state.parameter_dtype() == DType.float32:
+                return _probability_output[output_dtype, logarithmic](
+                    state.predict_feature_matrix(X, self._params.activation),
+                )
+        return _probability_output[output_dtype, logarithmic](
+            state.predict_matrix(X, self._params.activation),
+        )
 
     def score(
         self, X: Self.Input, y: Self.Target,

@@ -1216,6 +1216,15 @@ dtypes.
 
 `predict_proba` and `predict_log_proba` require the final step's
 `ProbabilityPredictor` and `LogProbabilityPredictor` traits, respectively.
+Both methods accept `metadata=Dict[String, Bool]` when the pipeline has a
+prefix that routes transform copy requests, including inside a nested final
+pipeline. The public call validates the keys before transforming. When a flag
+reaches a mutable first step on a dense Float32 or Float64 array, the step
+receives an independent workspace, preserving the caller's input. Run the
+[log-probability comparison](../../tests/pipeline/optional_log_probability_parity.py)
+with the compiled `tests/pipeline/test_pipeline_probability.mojo` binary to
+check direct and nested dispatch against the pinned scikit-learn Pipeline.
+
 For example, `make_pipeline(StandardScaler(), GaussianMixture(n_components=2))`
 exposes `predict_proba`. Its columns follow the fitted mixture's component
 order and retain the mixture's Float32 or Float64 output dtype. The

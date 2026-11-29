@@ -56,18 +56,53 @@ def main():
                 with warnings.catch_warnings():
                     warnings.filterwarnings("ignore", message="Label .* is present in all training examples")
                     model.fit(X, y, training=weights)
-                probabilities = model.predict_proba(X).ravel()
-                counts = np.concatenate([
-                    e.class_count_ for e in model.estimators_ if hasattr(e, "class_count_")
-                ])
-                np.testing.assert_array_equal(np.fromstring(next(lines), sep=" "), model.classes_)
-                np.testing.assert_array_equal(np.fromstring(next(lines), sep=" "), model.predict(X).ravel())
-                native = np.fromstring(next(lines), sep=" ")
-                np.testing.assert_allclose(native, probabilities, rtol=1e-12, atol=1e-14)
-                error = max(error, np.max(np.abs(native - probabilities)))
-                np.testing.assert_array_equal(np.fromstring(next(lines), sep=" "), counts)
+                error = max(error, check_checkpoint(lines, model, X))
+
+            y = classes[labels]
+            child = naive_bayes.MultinomialNB(alpha=0.5).set_fit_request(sample_weight="training")
+            model = multiclass.OneVsRestClassifier(child, n_jobs=2)
+            np.testing.assert_raises(
+                UnsetMetadataPassedError, model.partial_fit, X[:2], y[:2],
+                classes=classes[::-1], sample_weight=weights[:2],
+            )
+            child.set_partial_fit_request(sample_weight=False)
+            np.testing.assert_raises(
+                TypeError, model.partial_fit, X[:2], y[:2],
+                classes=classes[::-1], sample_weight=weights[:2],
+            )
+            child.set_partial_fit_request(sample_weight=True)
+            model.partial_fit(X[:2], y[:2], classes=classes[::-1], sample_weight=weights[:2])
+            assert next(lines).split() == [dtype.__name__, "incremental-first"]
+            error = max(error, check_checkpoint(lines, model, X))
+
+            child.set_partial_fit_request(sample_weight="batch")
+            model.partial_fit(X[2:], y[2:], batch=weights[2:])
+            assert next(lines).split() == [dtype.__name__, "incremental-next"]
+            error = max(error, check_checkpoint(lines, model, X))
+
+            model.partial_fit(X[2:], y[2:])
+            assert next(lines).split() == [dtype.__name__, "incremental-unweighted"]
+            error = max(error, check_checkpoint(lines, model, X))
+
+            model.fit(X, np.eye(3, dtype=np.int64)[labels])
+            model.partial_fit(X, np.eye(3, dtype=np.int64)[labels], batch=weights)
+            assert next(lines).split() == [dtype.__name__, "incremental-multilabel"]
+            error = max(error, check_checkpoint(lines, model, X))
     assert next(lines, None) is None
-    print(f"PASS: 4 weighted OvR/MultinomialNB cases match pinned sklearn. Max probability error {error:.3g}.")
+    print(f"PASS: 12 OvR/MultinomialNB metadata checkpoints match pinned sklearn. Max probability error {error:.3g}.")
+
+
+def check_checkpoint(lines, model, X):
+    probabilities = model.predict_proba(X).ravel()
+    counts = np.concatenate([
+        e.class_count_ for e in model.estimators_ if hasattr(e, "class_count_")
+    ])
+    np.testing.assert_array_equal(np.fromstring(next(lines), sep=" "), model.classes_)
+    np.testing.assert_array_equal(np.fromstring(next(lines), sep=" "), model.predict(X).ravel())
+    native = np.fromstring(next(lines), sep=" ")
+    np.testing.assert_allclose(native, probabilities, rtol=1e-12, atol=1e-14)
+    np.testing.assert_array_equal(np.fromstring(next(lines), sep=" "), counts)
+    return np.max(np.abs(native - probabilities))
 
 
 if __name__ == "__main__":

@@ -140,6 +140,12 @@ owned `SampleWeightRequest` before or after fit. OneClassSVM implements this
 trait, and a parent can resolve weights with `route(metadata)` for its
 weighted fit overload.
 
+`PartialFitMetadataRequestProvider.get_partial_fit_request()` returns an owned
+`SampleWeightRequest` for incremental updates. Parents can resolve it with
+the same `route(metadata)` method and forward the value using
+`WeightedIncrementalClassifier`. The caller supplies the class declaration
+through the typed `classes` argument.
+
 ## Estimator tags
 
 Estimators can opt into `EstimatorTagsProvider` from `moxie.base`. Call

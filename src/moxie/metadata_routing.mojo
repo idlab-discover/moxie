@@ -106,3 +106,11 @@ trait FitScoreMetadataRequestProvider(BaseEstimator):
     def get_metadata_routing(self) -> FitScoreMetadataRequest:
         """Return an independently owned snapshot of both method requests."""
         ...
+
+
+trait PartialFitMetadataRequestProvider(BaseEstimator):
+    """Expose an incremental sample-weight request to generic parents."""
+
+    def get_partial_fit_request(self) -> SampleWeightRequest:
+        """Return an independently owned snapshot of the partial-fit request."""
+        ...

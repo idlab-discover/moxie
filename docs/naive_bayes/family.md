@@ -372,10 +372,12 @@ var incremental = model.get_partial_fit_request()
 ```
 
 The accessors return independently owned snapshots, including before fit.
-Generic callers use `FitScoreMetadataRequestProvider` from
-`moxie.metadata_routing` for fit and score and `NaiveBayesMetadataRequestProvider`
-from `moxie.naive_bayes` to also read the incremental request. A parent owns
-incoming key validation and uses `request.route(metadata)` to resolve weights.
+Generic callers use `FitScoreMetadataRequestProvider` and
+`PartialFitMetadataRequestProvider` from `moxie.metadata_routing`.
+`NaiveBayesMetadataRequestProvider` from `moxie.naive_bayes` combines those traits.
+MultinomialNB and GaussianNB implement `WeightedIncrementalClassifier` with
+`List[Float64]` weights. A parent owns incoming key validation and uses
+`request.route(metadata)` to resolve weights.
 Native calls pass the `classes` argument to `partial_fit` explicitly.
 Compositions need their own metadata forwarding support.
 

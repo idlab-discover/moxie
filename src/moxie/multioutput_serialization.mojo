@@ -10,14 +10,14 @@ from ._multioutput import ChainOrder
 from .model_selection import IndexSplit, KFold, StratifiedKFold
 from .model_selection._indices import IndexArray
 from .multioutput import (
-    ChainCV, ChainFolds, ChainMethod, ClassifierChain, MultiOutputClassifier,
+    ChainCV, ChainFolds, ChainMethod, ChainSplitter, ClassifierChain, MultiOutputClassifier,
     MultiOutputRegressor, RegressorChain, _supports_chain_method,
 )
 from .serialization import BinaryReader, BinaryWriter, ModelArchive, ModelSchema
 
 
-def _write_component(
-    mut writer: BinaryWriter, mut archive: ModelArchive, index: Int,
+def _write_child(
+    mut writer: BinaryWriter, mut archive: ModelArchive, prefix: String,
     var component: ModelArchive,
 ) raises:
     component.validate()
@@ -25,21 +25,19 @@ def _write_component(
     writer.integer(component.schema_version)
     writer.bytes(Span(component.manifest))
     writer.uint(UInt64(len(component.payloads)))
-    var prefix = String(index) + "/"
     for payload in component.payloads:
         var array = payload.copy()
         array.name = prefix + array.name
         archive.payloads.append(array^)
 
 
-def _read_component(
-    mut reader: BinaryReader[_], archive: ModelArchive, index: Int,
+def _read_child(
+    mut reader: BinaryReader[_], archive: ModelArchive, prefix: String,
     mut array_index: Int,
 ) raises -> ModelArchive:
     var component = ModelArchive(reader.string(4096), reader.integer())
     component.manifest.extend(reader.bytes(reader.remaining()))
     var count = reader.count(len(archive.payloads) - array_index)
-    var prefix = String(index) + "/"
     for _ in range(count):
         var array = archive.payloads[array_index].copy()
         if not array.name.startswith(prefix):
@@ -50,6 +48,20 @@ def _read_component(
         array_index += 1
     component.validate()
     return component^
+
+
+def _write_component(
+    mut writer: BinaryWriter, mut archive: ModelArchive, index: Int,
+    var component: ModelArchive,
+) raises:
+    _write_child(writer, archive, String(index) + "/", component^)
+
+
+def _read_component(
+    mut reader: BinaryReader[_], archive: ModelArchive, index: Int,
+    mut array_index: Int,
+) raises -> ModelArchive:
+    return _read_child(reader, archive, String(index) + "/", array_index)
 
 
 def _validate_layout(
@@ -288,6 +300,50 @@ def _read_cv(mut reader: BinaryReader[_]) raises -> ChainCV:
     raise Error("ModelSchemaError: unknown chain CV kind")
 
 
+struct _BuiltInChainCVSchema(ModelSchema):
+    comptime Model = ChainCV
+    comptime _type_id = "moxie.multioutput.ChainCV"
+
+    @staticmethod
+    def encode(model: ChainCV) raises -> ModelArchive:
+        var archive = ModelArchive(Self._type_id, 1)
+        var writer = BinaryWriter()
+        _write_cv(writer, model)
+        archive.manifest = writer^.finish()
+        return archive^
+
+    @staticmethod
+    def decode(archive: ModelArchive) raises -> ChainCV:
+        archive.validate()
+        archive.expect(Self._type_id, 1)
+        var reader = BinaryReader(Span(archive.manifest))
+        var cv = _read_cv(reader)
+        _finish_components(reader, archive, 0)
+        return cv^
+
+
+def _write_chain_cv[Schema: ModelSchema](
+    mut writer: BinaryWriter, mut archive: ModelArchive, cv: Schema.Model,
+) raises:
+    # Keep the existing inline CV representation for built-in files.
+    comptime if Schema == _BuiltInChainCVSchema:
+        _write_cv(writer, rebind[ChainCV](cv))
+    else:
+        writer.uint(5)
+        _write_child(writer, archive, "cv/", Schema.encode(cv))
+
+
+def _read_chain_cv[Schema: ModelSchema](
+    mut reader: BinaryReader[_], archive: ModelArchive, mut array_index: Int,
+) raises -> Schema.Model:
+    comptime if Schema == _BuiltInChainCVSchema:
+        return rebind_var[Schema.Model](_read_cv(reader))
+    else:
+        if reader.uint() != 5:
+            raise Error("ModelSchemaError: expected custom chain splitter")
+        return Schema.decode(_read_child(reader, archive, "cv/", array_index))
+
+
 def _validate_learned_order(order: List[Int], outputs: Int) raises:
     if outputs > 0:
         _ = ChainOrder(order, outputs)
@@ -442,10 +498,14 @@ struct RegressorChainSchema[
     dtype: DType = DType.float64,
     label: DType = dtype,
     feature_dtype: DType = dtype,
-](ModelSchema) where Component.Model == E:
-    """Persist a regressor chain with built-in CV and links in learned order."""
+    Splitter: Copyable & Deinitable = ChainCV,
+    cv_schema: ModelSchema = _BuiltInChainCVSchema,
+](ModelSchema) where Component.Model == E and cv_schema.Model == Splitter and (
+    Splitter == ChainCV or conforms_to(Splitter, ChainSplitter)
+):
+    """Persist a regressor chain with CV configuration and links in learned order."""
 
-    comptime Model = RegressorChain[Self.E, Self.dtype, Self.label, ChainCV, Self.feature_dtype]
+    comptime Model = RegressorChain[Self.E, Self.dtype, Self.label, Self.Splitter, Self.feature_dtype]
     comptime _type_id = "moxie.multioutput.RegressorChain"
 
     @staticmethod
@@ -468,7 +528,7 @@ struct RegressorChainSchema[
         writer.boolean(model.random_order)
         writer.boolean(model.verbose)
         writer.string(model.chain_method)
-        _write_cv(writer, model.cv)
+        _write_chain_cv[Self.cv_schema](writer, archive, rebind[Self.cv_schema.Model](model.cv))
         _write_order(writer, model.order_)
         _write_component(
             writer, archive, 0, Self.Component.encode(rebind[Self.Component.Model](model.estimator)),
@@ -499,17 +559,16 @@ struct RegressorChainSchema[
         var random_order = reader.boolean()
         var verbose = reader.boolean()
         var method = reader.string(reader.remaining())
-        var cv = _read_cv(reader)
+        var array_index = 0
+        var cv = rebind_var[Self.Splitter](_read_chain_cv[Self.cv_schema](reader, archive, array_index))
         var learned_order = _read_order(reader)
         _validate_learned_order(learned_order, layout.outputs)
         if layout.outputs >= reader.remaining() // 32:
             raise Error("ModelSchemaError: missing regressor chain component headers")
 
-        var array_index = 0
         var estimator = Self.Component.decode(_read_component(reader, archive, 0, array_index))
         var model = Self.Model(
-            rebind_var[Self.E](estimator^), order=order^, random_state=seed, random_order=random_order,
-            verbose=verbose, chain_method=method, cv=cv^,
+            rebind_var[Self.E](estimator^), cv, order, seed, random_order, verbose, method,
         )
         model.n_jobs = layout.jobs
         for i in range(layout.outputs):
@@ -533,10 +592,14 @@ struct ClassifierChainSchema[
     dtype: DType = DType.float64,
     label: DType = DType.int64,
     feature_dtype: DType = dtype,
-](ModelSchema) where Component.Model == E:
-    """Persist a classifier chain with built-in CV and classes in learned link order."""
+    Splitter: Copyable & Deinitable = ChainCV,
+    cv_schema: ModelSchema = _BuiltInChainCVSchema,
+](ModelSchema) where Component.Model == E and cv_schema.Model == Splitter and (
+    Splitter == ChainCV or conforms_to(Splitter, ChainSplitter)
+):
+    """Persist a classifier chain with CV configuration and classes in learned link order."""
 
-    comptime Model = ClassifierChain[Self.E, Self.dtype, Self.label, ChainCV, Self.feature_dtype]
+    comptime Model = ClassifierChain[Self.E, Self.dtype, Self.label, Self.Splitter, Self.feature_dtype]
     comptime _type_id = "moxie.multioutput.ClassifierChain"
 
     @staticmethod
@@ -560,7 +623,7 @@ struct ClassifierChainSchema[
         writer.boolean(model.random_order)
         writer.boolean(model.verbose)
         _write_chain_method(writer, model.chain_method)
-        _write_cv(writer, model.cv)
+        _write_chain_cv[Self.cv_schema](writer, archive, rebind[Self.cv_schema.Model](model.cv))
         _write_order(writer, model.order_)
         writer.string(model.chain_method_)
         _write_component(
@@ -593,7 +656,8 @@ struct ClassifierChainSchema[
         var random_order = reader.boolean()
         var verbose = reader.boolean()
         var method = _read_chain_method(reader)
-        var cv = _read_cv(reader)
+        var array_index = 0
+        var cv = rebind_var[Self.Splitter](_read_chain_cv[Self.cv_schema](reader, archive, array_index))
         var learned_order = _read_order(reader)
         _validate_learned_order(learned_order, layout.outputs)
         var learned_method = reader.string(reader.remaining())
@@ -603,11 +667,9 @@ struct ClassifierChainSchema[
         if reader.remaining() < 32 or layout.outputs > (reader.remaining() - 32) // 48:
             raise Error("ModelSchemaError: missing classifier chain component headers")
 
-        var array_index = 0
         var estimator = Self.Component.decode(_read_component(reader, archive, 0, array_index))
         var model = Self.Model(
-            rebind_var[Self.E](estimator^), order=order^, random_state=seed, random_order=random_order,
-            verbose=verbose, chain_method=method^, cv=cv^,
+            rebind_var[Self.E](estimator^), cv, order, seed, random_order, verbose, method^,
         )
         model.n_jobs = layout.jobs
         for i in range(layout.outputs):

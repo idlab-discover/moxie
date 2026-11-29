@@ -101,6 +101,38 @@ def oracle(named=False, persistence=False):
             *chain.predict(features)[0].tolist(), *chain.predict_proba(features)[0].tolist(),
             chain.score(features, targets),
         ]
+        class WidthKFold:
+            def __init__(self, folds, seed):
+                self.folds = folds
+                self.seed = seed
+
+            def get_n_splits(self, features, target=None, groups=None):
+                return self.folds + features.shape[1] - 1
+
+            def split(self, features, target=None, groups=None):
+                folds = self.get_n_splits(features, target, groups)
+                return KFold(folds, shuffle=True, random_state=self.seed).split(features)
+
+        rows = np.arange(6)
+        features = rows.astype(float).reshape(-1, 1)
+        y = np.column_stack([rows, rows * 10, 5 - rows]).astype(float)
+        targets = np.column_stack([rows // 3, rows % 2, rows >= 2])
+        reg = module.RegressorChain(
+            DummyRegressor(), order=[2, 0, 1], cv=WidthKFold(2, 7),
+        ).fit(features, y)
+        clf = module.ClassifierChain(
+            DummyClassifier(), chain_method='predict_proba', cv=WidthKFold(2, 7),
+        ).fit(features, targets)
+        reg.set_params(cv=WidthKFold(6, 9))
+        clf.set_params(cv=WidthKFold(6, 9))
+        expected['regressor-chain-custom'] = [
+            *np.asarray(reg.order_).tolist(), *reg.predict(features)[0].tolist(),
+            reg.score(features, y),
+        ]
+        expected['classifier-chain-custom'] = [
+            *np.asarray(clf.order_).tolist(), *clf.predict(features)[0].tolist(),
+            *clf.predict_proba(features)[0].tolist(), clf.score(features, targets),
+        ]
         print(json.dumps(expected))
         return
     expected = {}

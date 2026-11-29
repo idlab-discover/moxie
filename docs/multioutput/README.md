@@ -116,10 +116,24 @@ chain's input, target and augmentation dtypes when selecting the schema.
 the configured `chain_method` string or preference list separately from the
 resolved `chain_method_` used by the fitted links. Fixed fold indices are
 stored in the manifest and count toward its size limit.
-The schemas support the built-in `ChainCV` type. A custom `ChainSplitter`
-stored on the chain requires a separate schema. A per-fit provider or borrowed
-random stream is fit input, and its learned effects are saved in the links
-and order.
+For a custom constructor `cv`, pass the concrete `ChainSplitter` type and
+a matching `ModelSchema`. The splitter schema owns its archive ID, version,
+configuration validation, and reconstruction.
+
+```mojo
+comptime Schema = RegressorChainSchema[
+    DummyRegressor[], DummyRegressorSchema[],
+    Splitter=MySplitter, cv_schema=MySplitterSchema,
+]
+save_model[Schema](chain, "chain.moxie")
+var restored = load_model[Schema]("chain.moxie")
+```
+
+The same parameters work with `ClassifierChainSchema`. The caller selects the
+schema when loading. Splitter arrays use the `cv/` prefix and count toward
+shared archive limits. The restored splitter supplies CV on a subsequent fit.
+A per-fit provider or borrowed random stream is fit input, and its learned
+effects are saved in the links and order.
 
 After building `tests/multioutput/test_serialization.mojo`, run
 `python tests/multioutput/parity.py --persistence` to compare the restored
@@ -129,7 +143,9 @@ The independent estimators exercise Float32 and Float64 features. The
 chain fixtures check exact predictions, scores and learned orders with Float32
 input and Float64 augmentation. The regressor uses seeded KFold. The classifier
 uses integer CV and checks class order and probabilities after changing the
-configured chain method.
+configured chain method. The custom splitter fixtures compare both restored
+chains against scikit-learn with seeded folds that depend on the augmented
+feature count.
 
 ## Capability contracts
 

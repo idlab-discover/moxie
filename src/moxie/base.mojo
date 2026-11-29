@@ -281,6 +281,17 @@ trait WeightedSupervisedEstimator(SupervisedEstimator):
         ...
 
 
+trait WeightedFitTransformer(FitTransformer):
+    """Fit and transform a prefix using per-sample weights."""
+
+    comptime FitTransformWeight: Movable
+
+    def fit_transform(
+        mut self, X: Self.Input, *, sample_weight: Self.FitTransformWeight,
+    ) raises -> Self.Transformed:
+        ...
+
+
 trait IncrementalRegressor(RegressorMixin):
     def partial_fit[
         origin: MutOrigin,

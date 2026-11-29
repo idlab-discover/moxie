@@ -247,6 +247,52 @@ def check_pipeline_projection(output):
     print(f'PASS: pinned sklearn scaler → LDA labeled projection, four comparisons (max errors {errors})')
 
 
+def check_pipeline_routed_fit(output):
+    probabilities = defaultdict(list)
+    means = defaultdict(list)
+    for line in output.splitlines():
+        if line.startswith('routed_fit '):
+            _, dtype, kind, *values = line.split()
+            probabilities[dtype, kind].append([float(value) for value in values])
+        elif line.startswith('routed_fit_mean '):
+            _, dtype, kind, mean = line.split()
+            means[dtype, kind].append(float(mean))
+    models = {'lda': DA.LinearDiscriminantAnalysis, 'qda': DA.QuadraticDiscriminantAnalysis}
+    dtypes = (np.float32, np.float64)
+    assert set(probabilities) == {(dtype.__name__, kind) for dtype in dtypes for kind in models}
+    assert set(means) == set(probabilities)
+
+    for dtype in dtypes:
+        X = composition_features(52).astype(dtype)
+        y = np.arange(45) % 3
+        weights = (1 + np.arange(45) % 7).astype(dtype)
+        for kind, model in models.items():
+            scaler = ORACLE['data'].StandardScaler()
+            pipe = ORACLE['pipeline'].make_pipeline(scaler, model())
+            with config_context(enable_metadata_routing=True):
+                with np.testing.assert_raises(UnsetMetadataPassedError):
+                    pipe.fit(X[:45], y, sample_weight=weights)
+                scaler.set_fit_request(sample_weight=False)
+                with np.testing.assert_raises_regex(TypeError, 'unexpected argument'):
+                    pipe.fit(X[:45], y, sample_weight=weights)
+                scaler.set_fit_request(sample_weight=True)
+                pipe.fit(X[:45], y, sample_weight=weights)
+                standard = pipe.predict_proba(X[45:])
+                scaler.set_fit_request(sample_weight='training_weight')
+                pipe.fit(X[:45], y, training_weight=weights)
+                expected = pipe.predict_proba(X[45:])
+            np.testing.assert_array_equal(expected, standard)
+            # Float32 scaling and solver rounding can shift held-out probabilities.
+            tolerance = 2e-5 if dtype == np.float32 else 1e-10
+            np.testing.assert_allclose(means[dtype.__name__, kind], scaler.mean_,
+                                       atol=1e-12, rtol=1e-12,
+                                       err_msg=f'{dtype.__name__} {kind} weighted means')
+            np.testing.assert_allclose(probabilities[dtype.__name__, kind], expected,
+                                       atol=tolerance, rtol=tolerance,
+                                       err_msg=f'{dtype.__name__} {kind} routed fit')
+    print('PASS: pinned sklearn scaler → LDA/QDA fit weight routing, four comparisons')
+
+
 def check_pipeline_routed_scores(output):
     records = {}
     for line in output.splitlines():
@@ -492,6 +538,7 @@ def main():
     composition = ROOT / 'builds/tests/discriminant_analysis/composition'
     output = subprocess.check_output([str(composition), '--composition-parity'], text=True)
     check_pipeline_projection(output)
+    check_pipeline_routed_fit(output)
     check_pipeline_routed_scores(output)
     check_lda_search(output)
     check_named_input(DA, ROOT / 'builds/tests/discriminant_analysis/serialization')

@@ -251,6 +251,24 @@ allow rounding differences in standardization. Native tests also check
 generic trait dispatch, cloning, borrowed inputs, renamed nested steps, and
 validation of keys before any prefix is fitted.
 
+## Prefix sample-weight routing
+
+A supervised Pipeline with an unweighted final fit can route `fit` metadata
+to a prefix that implements `WeightedFitTransformer` and exposes a fit
+request. For example, StandardScaler can consume weights before fitting LDA
+or QDA on the scaled features.
+
+```mojo
+_ = pipe.transformer.set_fit_request(sample_weight=String("training_weight"))
+_ = pipe.fit(X, y, metadata={"training_weight": weights.copy()})
+```
+
+Use `True` for the standard `sample_weight` key or a string for an alias.
+An unset request raises for the standard key. A declined request or any
+unconsumed key raises before either step is fitted. An empty dictionary uses
+ordinary `fit(X, y)`. The explicit, typed `metadata` argument selects routing
+per call in Mojo. The prefix validates the weight array as part of weighted fit.
+
 ## Probability prediction
 
 `predict_proba(X)` is available when the final estimator implements
@@ -545,7 +563,8 @@ from the pinned checkout, after building `test_pipeline_cluster.mojo` and
 
 ## Current boundary
 
-This implementation exposes fit, final-step weighted fit, conditional fit_predict,
+This implementation exposes fit, final-step weighted fit, prefix fit-weight
+routing, conditional fit_predict,
 predict, conditional transforms and score, per-sample scores, decision and probability methods,
 ordered class labels, feature names, input feature counts, configuration,
 typed step access, a typed `named_steps()` view, read-only slicing, length,
@@ -555,8 +574,8 @@ API is **deferred** (absent from the typed API, so use fails at compile time):
 - `passthrough`/`None` steps;
 - constructor options `memory`, `verbose` and `transform_input`;
 - arbitrary fit parameters beyond terminal sample weights, metadata routing
-  outside final supervised scoring, callbacks, `set_output` and
-  `feature_names_in_`.
+  beyond prefix fit weights and terminal score weights, callbacks,
+  `set_output` and `feature_names_in_`.
 
 [Dense FeatureUnion](feature-union.md) is implemented and can be a Pipeline
 prefix. Sparse execution remains deferred. This is not full sklearn parity.

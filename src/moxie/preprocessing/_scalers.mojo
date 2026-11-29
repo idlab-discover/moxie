@@ -7,6 +7,7 @@ keeps O(features) state and never materializes masks, casts or residual
 tables. Affine application uses `_dense_transforms`. See docs/api/scalers.md.
 """
 from moxie._feature_metadata import FeatureNamesOut as NativeFeatureNamesOut, InputFeatureCount
+from moxie.base import WeightedFitTransformer
 from std.math import sqrt, log, isnan, abs, inf, nan
 from numojo import NDArray, Shape, NDArrayStrides
 from moxie.metadata_routing import (
@@ -193,6 +194,7 @@ struct StandardScaler[dtype: DType = DType.float64](
     InputFeatureCount,
     FitMetadataRequestProvider,
     PartialFitMetadataRequestProvider,
+    WeightedFitTransformer,
 ):
     """Standardize features by removing the mean and scaling to unit variance.
 
@@ -203,6 +205,7 @@ struct StandardScaler[dtype: DType = DType.float64](
     comptime Input = NDArray[Self.dtype]
     comptime Target = NDArray[Self.dtype]
     comptime Transformed = NDArray[Self.dtype]
+    comptime FitTransformWeight = NDArray[Self.dtype]
     var copy_input: Bool
     var with_mean: Bool
     var with_std: Bool

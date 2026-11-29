@@ -127,6 +127,7 @@ same steps give by hand.
 * Select a native output container at runtime with `set_output(transform="table")`
   on the [four scalers](api/scalers.md#runtime-output-selection),
   [QuantileTransformer and PowerTransformer](api/quantiles.md#runtime-output-selection),
+  [PolynomialFeatures and SplineTransformer](api/polynomial.md#runtime-output-selection),
   and [KBinsDiscretizer](api/discretization.md#runtime-output-selection).
 * A dense `Pipeline(StandardScaler(), Ridge())` supports `cross_val_score` and
   `GridSearchCV` through a `DenseSupervisedAdapter[type_of(pipe)]`. The adapter

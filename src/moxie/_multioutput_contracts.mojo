@@ -1,6 +1,7 @@
 """Capability contracts for dense multioutput estimators."""
 from moxie.base import (
-    ClassifierMixin, ProbabilityPredictor, RegressorMixin, SupervisedEstimator,
+    ClassifierMixin, IncrementalClassifier, IncrementalRegressor,
+    ProbabilityPredictor, RegressorMixin, SupervisedEstimator,
 )
 
 
@@ -13,6 +14,29 @@ trait MultiOutputFitParameters(SupervisedEstimator):
         mut self, X: Self.Input, y: Self.Target, fit_params: Self.FitParams,
     ) raises:
         """Fit on one output column, borrowing the shared fit arguments."""
+        ...
+
+
+trait MultiOutputRegressorPartialFitParameters(IncrementalRegressor):
+    """Accept component-defined per-call arguments for incremental regression."""
+
+    comptime PartialFitParams: Movable
+
+    def partial_fit_with_params(
+        mut self, X: Self.Input, y: Self.Target, partial_fit_params: Self.PartialFitParams,
+    ) raises:
+        ...
+
+
+trait MultiOutputClassifierPartialFitParameters(IncrementalClassifier):
+    """Accept component-defined per-call arguments for incremental classification."""
+
+    comptime PartialFitParams: Movable
+
+    def partial_fit_with_params(
+        mut self, X: Self.Input, y: Self.Target, classes: Optional[Self.Classes],
+        partial_fit_params: Self.PartialFitParams,
+    ) raises:
         ...
 
 

@@ -49,9 +49,9 @@ original sample order.
   updates can route per-output class declarations through a separate typed map
   when the component exposes a classes request.
   Independent fits and full-data chain fits also accept a component-defined
-  `fit_params` record for direct forwarding. General request routing for
-  additional metadata fields, incremental fit parameter records, and Python
-  reflection remain open.
+  `fit_params` record for direct forwarding. Independent updates also accept
+  `partial_fit_params` from opt-in components. General request routing for
+  additional metadata fields and Python reflection remain open.
 - Numeric `ColumnTable` input preserves fitted feature names at the wrapper.
   Components receive positional matrices in schema order, including when the
   table mixes numeric or Boolean column dtypes. See the [API](api-surface.md)

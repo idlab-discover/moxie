@@ -43,6 +43,9 @@ Run `python tests/multioutput/parity.py --fit-params` after building
 `test_fit_params` to compare predictions after independent and chain fits
 with additional component arguments, repeated fits, and the feature passed
 to the second chain link with and without CV. These comparisons are exact.
+Run `python tests/multioutput/parity.py --partial-fit-params` after building
+`test_partial_fit_params` to compare incremental predictions and classifier
+class order exactly against the pinned reference.
 Incremental metadata parity covers standard-name weights and aliases across
 successive GaussianNB and MLPRegressor batches, including signed weights for
 GaussianNB. MLPRegressor predictions use 2e-6 for Float32 and 1e-12 for

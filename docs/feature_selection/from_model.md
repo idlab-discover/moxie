@@ -4,7 +4,8 @@
 features by their importances. It delegates optimization to the wrapped model.
 The family supplies adapters for the live dense Lasso, ElasticNet, LinearRegression,
 BayesianRidge, Ridge, RidgeClassifier, MultiTaskLasso, MultiTaskElasticNet,
-Lars, LassoLars, LinearSVC, linear-kernel SVC,
+Lars, LarsCV, LassoLars, LassoLarsCV, LassoLarsIC, OrthogonalMatchingPursuit,
+OrthogonalMatchingPursuitCV, LinearSVC, linear-kernel SVC,
 LogisticRegression, LogisticRegressionCV, DecisionTreeClassifier, RandomForest and ExtraTrees classifiers
 and regressors, and IncrementalPCA implementations.
 Both Float32 and Float64 features are supported.
@@ -37,7 +38,8 @@ original order. Features equal to the threshold are retained.
 
 Thresholds accept `ModelThreshold(Float64(...))`, `"mean"`, `"median"`, and
 scaled strings such as `"1.25*mean"`, wrapped as above. The default is `1e-5`
-for Lasso, LassoLars, ElasticNet whose `l1_ratio` is close to one, and LinearSVC
+for Lasso, LassoLars, LassoLarsCV, LassoLarsIC, ElasticNet whose `l1_ratio`
+is close to one, and LinearSVC
 with `penalty="l1"`. LogisticRegression uses scikit-learn’s threshold heuristic
 based on the configured penalty and L1 ratio. The usual L2 configuration
 and other supplied models use the mean.
@@ -118,6 +120,33 @@ The runner compares masks and rankings exactly and checks selected alphas, coeff
 predictions, weighted scores, and serial and parallel RFECV.
 Numerical tolerances account for solver and reduction rounding
 with `rtol=5e-5, atol=3e-6` for Float32 and `rtol=1e-9, atol=1e-10` for Float64.
+
+### Orthogonal matching pursuit
+
+Wrap the native regressors with
+`OrthogonalMatchingPursuitImportance(OrthogonalMatchingPursuit[DType.float64]())`
+or `OrthogonalMatchingPursuitCVImportance(OrthogonalMatchingPursuitCV[DType.float64](cv=OMPCV(3)))`.
+The adapters infer Float32 or Float64 from the model and work with
+SelectFromModel, RFE, and `RFECV[DenseSupervisedCV[Adapter, Adapter.dtype]]`.
+Both `"auto"` and `"coef_"` return owned coefficients. OrthogonalMatchingPursuit
+preserves the model's vector or multi-output matrix shape. Both adapters use
+mean importance as the default SelectFromModel threshold.
+
+OrthogonalMatchingPursuitCV requires one target and at least two input
+features. Set `min_features_to_select=2` or higher in RFECV and keep at least
+two features in RFE. Use `OMPCV` for the estimator's inner folds and
+`SequentialCV` for RFECV's outer folds. Use the model's default
+`max_iter` during elimination so each inner fit adapts to its feature count.
+An explicit OrthogonalMatchingPursuit coefficient count must fit the smallest
+subset evaluated. Fitting is unweighted. RFE and RFECV accept optional
+same-dtype weights when scoring R².
+
+After assembling `builds/deps`, run
+`python tests/feature_selection/parity_omp_importance.py` in the pinned oracle
+environment. It compares supports and rankings exactly and checks coefficient
+shapes and dtypes, thresholds, predictions, weighted R² and nested CV scores.
+It uses `rtol=5e-5, atol=3e-6` for Float32 and `rtol=1e-9, atol=1e-10` for
+Float64 to allow for solver and reduction rounding.
 
 ### Multi-task regressors
 

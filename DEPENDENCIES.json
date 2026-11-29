@@ -467,6 +467,9 @@
         "moxie.feature_selection._model_importance": {
           "file": "src/moxie/feature_selection/_model_importance.mojo"
         },
+        "moxie.feature_selection._omp_importance": {
+          "file": "src/moxie/feature_selection/_omp_importance.mojo"
+        },
         "moxie.feature_selection._mutual_info": {
           "file": "src/moxie/feature_selection/_mutual_info.mojo"
         },
@@ -984,6 +987,8 @@
             "LassoLarsCVImportance": "moxie.feature_selection._least_angle_importance",
             "LassoLarsICImportance": "moxie.feature_selection._least_angle_importance",
             "LassoLarsImportance": "moxie.feature_selection._least_angle_importance",
+            "OrthogonalMatchingPursuitCVImportance": "moxie.feature_selection._omp_importance",
+            "OrthogonalMatchingPursuitImportance": "moxie.feature_selection._omp_importance",
             "MultiTaskElasticNetImportance": "moxie.feature_selection._multitask_importance",
             "MultiTaskLassoImportance": "moxie.feature_selection._multitask_importance",
             "SVCImportance": "moxie.feature_selection._svc_importance",

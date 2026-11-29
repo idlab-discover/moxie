@@ -14,6 +14,7 @@ from tree_parity import pinned_tree_oracle
 
 
 DRIVER = BUILD / "hdbscan_estimator_driver"
+BOOLEAN_METRICS = ("dice", "jaccard", "rogerstanimoto", "russellrao", "sokalsneath", "yule")
 
 
 def _distance(left, right):
@@ -90,6 +91,14 @@ def _cut_membership(labels):
         first_rows.setdefault(label, row) if label >= 0 else label
         for row, label in enumerate(labels)
     ]
+
+
+def _boolean_rows(seed, flip_probability):
+    rng = np.random.default_rng(seed)
+    masks = (np.array([1] * 4 + [0] * 6), np.array([0] * 4 + [1] * 4 + [0] * 2))
+    binary = np.vstack([mask ^ (rng.random((8, 10)) < flip_probability) for mask in masks])
+    # Signed, unequal nonzero coordinates must count as true, including in medoids.
+    return binary * np.arange(1, 11) * np.where(rng.random(binary.shape) < .5, -1, 1)
 
 
 def check_case(oracle, X, layout, options, cuts):
@@ -316,6 +325,32 @@ def main():
         "metric": "correlation", "metric_params": {"w": correlation_weights},
         "n_jobs": 2, "min_samples": 3,
     }))
+    boolean_rows = _boolean_rows(314, .10)
+    boolean_weights = [1., 3., 7., 2., 6., 8., 4., 5., 0., .5]
+    for metric, jobs in itertools.product(BOOLEAN_METRICS, (1, 2)):
+        cases.append(("weighted_boolean", boolean_rows, {
+            "metric": metric, "metric_params": {"w": boolean_weights},
+            "algorithm": "brute", "n_jobs": jobs, "min_cluster_size": 3,
+            "min_samples": 3, "store_centers": "both", "alpha": 1.25,
+        }))
+    # Weighted Jaccard changes the medoid in the second cluster on these rows.
+    cases.append(("weighted_jaccard_medoid", _boolean_rows(318, .12), {
+        "metric": "jaccard", "metric_params": {"w": boolean_weights}, "algorithm": "brute",
+        "min_cluster_size": 3, "min_samples": 3, "store_centers": "both", "alpha": 1.25,
+    }))
+    for jobs in (1, 2):
+        cases.append(("weighted_russellrao_diagonal", boolean_rows, {
+            "metric": "russellrao", "metric_params": {"w": boolean_weights},
+            "algorithm": "brute", "n_jobs": jobs, "min_cluster_size": 3, "min_samples": 1,
+        }))
+    cases.append(("weighted_yule_auto", boolean_rows, {
+        "metric": "yule", "metric_params": {"w": [1., 1., 1., 1., 1., 1., 1., 1., 1., 2.]},
+        "min_samples": 3, "min_cluster_size": 3, "store_centers": "both",
+    }))
+    for metric in ("jaccard", "yule"):
+        cases.append(("zero_boolean_weights", boolean_rows, {
+            "metric": metric, "metric_params": {"w": [0.] * 10}, "algorithm": "brute",
+        }))
     for backend in ("auto", "kd_tree", "ball_tree"):
         cases.append(("infinity_alias", groups, {
             "metric": "infinity", "algorithm": backend, "store_centers": "centroid",
@@ -436,7 +471,7 @@ def main():
     metric_errors += tuple(
         ({"metric": metric, "algorithm": "brute", "metric_params": {"w": weights}},
          ValueError, message)
-        for metric in ("braycurtis", "canberra", "chebyshev", "sqeuclidean", "correlation")
+        for metric in ("braycurtis", "canberra", "chebyshev", "sqeuclidean", "correlation", *BOOLEAN_METRICS)
         for weights, message in (
             ([1., -2., 3.], "finite and nonnegative"), ([1., 2.], "match features"),
         )
@@ -455,6 +490,19 @@ def main():
         ({"metric": "correlation", "algorithm": backend, "metric_params": {"w": [1., 2., 3.]}},
          ValueError, "does not support correlation")
         for backend in ("kd_tree", "ball_tree")
+    )
+    tree_boolean_metrics = (*BOOLEAN_METRICS[:-1], "sokalmichener")
+    metric_errors += tuple(
+        ({"metric": metric, "algorithm": algorithm, "metric_params": {"w": [1., 2., 3.]}},
+         TypeError, f"TypeError: ball_tree {metric} does not accept feature weights")
+        for metric, algorithm in itertools.product(tree_boolean_metrics, ("auto", "ball_tree"))
+    ) + tuple(
+        ({"metric": metric, "algorithm": backend, "metric_params": {"w": [1., 2., 3.]}},
+         ValueError, f"{backend} does not support {metric}")
+        for metric, backend in [
+            *((name, "kd_tree") for name in (*tree_boolean_metrics, "yule")),
+            ("yule", "ball_tree"),
+        ]
     )
     for (options, reference_error, message), dtype in itertools.product(
         metric_errors, float32_and_float64
@@ -480,12 +528,24 @@ def main():
             "metric": metric, "metric_params": {"w": weights},
         })
         assert result.returncode and message in result.stderr + result.stdout, result
+    boolean_undefined = [
+        (metric, weights, message)
+        for metric, (weights, message) in itertools.product(BOOLEAN_METRICS, undefined_weights[2:])
+    ] + [
+        (metric, [0., 0., 0.], "undefined or negative distance")
+        for metric in ("dice", "rogerstanimoto", "russellrao", "sokalsneath")
+    ]
+    for (metric, weights, message), dtype in itertools.product(boolean_undefined, float32_and_float64):
+        result = native(x.astype(dtype), "contiguous", {
+            "metric": metric, "algorithm": "brute", "metric_params": {"w": weights},
+        })
+        assert result.returncode and message in result.stderr + result.stdout, result
 
     report = {
         "reference": REVISION, "source_hashes": hashes, "cases": checked,
         "cuts_per_case": len(cuts),
         "rejections": (len(rejected) + len(metric_errors)) * len(float32_and_float64),
-        "undefined_weight_rejections": len(undefined_cases) * len(float32_and_float64),
+        "undefined_weight_rejections": (len(undefined_cases) + len(boolean_undefined)) * len(float32_and_float64),
     }
     (BUILD / "hdbscan-estimator-parity.json").write_text(json.dumps(report, indent=2, default=np.ndarray.tolist) + "\n")
     print(

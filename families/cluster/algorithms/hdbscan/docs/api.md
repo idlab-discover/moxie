@@ -84,6 +84,17 @@ var cut_labels = model.dbscan_clustering(0.5, min_cluster_size=5)
   of a pair in the same operand order. SciPy's sliced pairwise calls can
   round the two directions differently, which can change the cluster ID
   order at a DBSCAN* cut when reachability weights tie.
+- For weighted `"dice"`, `"jaccard"`, `"rogerstanimoto"`, `"russellrao"`,
+  `"sokalsneath"`, and `"yule"`, pass
+  `metric_params=Metric[DType.float64](name, w=weights)` with the matching metric
+  name and one finite, nonnegative weight per feature. Use `algorithm="brute"`.
+  For `"yule"`, `"auto"` also selects brute. For the other five metrics,
+  `"auto"` selects BallTree, which rejects weights in the pinned reference.
+  A coordinate is true when its value is nonzero. The native implementation
+  checks that predicate as it accumulates distances, so it emits no
+  `DataConversionWarning`. Centroids and medoid rows keep their original
+  feature values. Undefined distances fail the fit with a `ValueError`.
+  All-zero weights give zero distance for Jaccard and Yule.
 - In the pinned sklearn and SciPy environment, `"p"` and `"infinity"` are tree
   aliases for `"minkowski"` and `"chebyshev"`. Use the canonical names
   for brute fits and medoids. `"sokalmichener"` uses BallTree linkage and
@@ -119,10 +130,11 @@ var cut_labels = model.dbscan_clustering(0.5, min_cluster_size=5)
   `HDBSCANCopy` from `moxie.cluster._hdbscan`. Default-copy and disconnected
   minimum spanning tree warnings are available in `fit_warnings`.
 - `n_jobs` is retained as configuration. The current linkage and center
-  kernels run serially. For cosine and weighted correlation linkage, explicit
-  values greater than one use the computed self-distances that sklearn gets
-  from its sliced pairwise calls. The other accepted settings use a zero
-  diagonal. The estimator raises on zero for feature input.
+  kernels run serially. For cosine, weighted correlation, and weighted
+  Boolean brute linkage, explicit values greater than one use the computed
+  self-distances that sklearn gets from sliced pairwise calls. The other
+  accepted settings use a zero diagonal for these metrics. The estimator
+  raises on zero for feature input.
   This native API uses the shared dense metrics and Mojo estimator traits.
   Python dictionaries, arbitrary Python callables, automatic feature name
   extraction and metadata routing are outside the native interface.
@@ -165,6 +177,9 @@ and `n_jobs=2`, and medoids returned in their original feature units.
 Weighted correlation cases cover excluded coordinates, signed-stride weight
 views, both selection methods, serial and sliced pairwise calls, nonfinite
 row filtering, and zero weighted variance.
+Weighted Boolean cases cover signed features, zero and reversed-stride
+weights, medoids, serial and sliced pairwise calls, and invalid weights
+and backend selections.
 
 The [HDBSCAN notebook](../../../../../notebooks/cluster/plot_hdbscan.ipynb)
 replays the two upstream blob datasets, including rescaling, minimum cluster

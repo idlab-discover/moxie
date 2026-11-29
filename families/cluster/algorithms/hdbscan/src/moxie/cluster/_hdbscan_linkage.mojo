@@ -268,12 +268,61 @@ def _weighted_correlation(
     return min(Float64(2), max(Float64(0), distance)) if isfinite(distance) else Float64("nan")
 
 
+def _scipy_boolean_metric(name: String) -> Bool:
+    return name in ("dice", "jaccard", "rogerstanimoto", "russellrao", "sokalsneath", "yule")
+
+
+def _weighted_boolean_distance(
+    X: nm.NDArray[DType.float64], i: Int, j: Int,
+    name: String, weights: nm.NDArray[DType.float64], weight_sum: Float64,
+) raises -> Float64:
+    var both_true: Float64 = 0
+    var both_false: Float64 = 0
+    var left_only: Float64 = 0
+    var right_only: Float64 = 0
+    var different: Float64 = 0
+    var either_true: Float64 = 0
+    var stride = Int(weights.strides[0])
+    for feature in range(X.shape[1]):
+        var left = at(X, i, feature) != 0
+        var right = at(X, j, feature) != 0
+        var weight = weights.unsafe_get(feature * stride)
+        if left or right:
+            either_true += weight
+        if left != right:
+            different += weight
+            if left:
+                left_only += weight
+            else:
+                right_only += weight
+        elif left:
+            both_true += weight
+        else:
+            both_false += weight
+
+    if name == "dice":
+        return different / (2 * both_true + different)
+    if name == "jaccard":
+        return 0 if either_true == 0 else different / either_true
+    if name == "rogerstanimoto":
+        return 2 * different / (weight_sum + different)
+    if name == "russellrao":
+        return (weight_sum - both_true) / weight_sum
+    if name == "sokalsneath":
+        return 2 * different / (2 * different + both_true)
+    var mismatch_product = left_only * right_only
+    return 0 if mismatch_product == 0 else (
+        2 * mismatch_product / (both_true * both_false + mismatch_product)
+    )
+
+
 struct BruteFeatureMetric(Movable):
     """Prepare self-query parameters for brute linkage or medoid selection."""
 
     var _metric: Metric[DType.float64]
     var _weight_sum: Float64
     var _correlation_anchor: Int
+    var _weighted_boolean: Bool
 
     def __init__(
         out self, X: nm.NDArray[DType.float64], metric: Metric[DType.float64],
@@ -282,7 +331,11 @@ struct BruteFeatureMetric(Movable):
         var anchor = -1
         var name = metric.name
         var normalized_weights = name == "hamming" or name == "correlation"
-        if metric.w and (normalized_weights or name in ("braycurtis", "canberra", "chebyshev", "sqeuclidean")):
+        var weighted_boolean = Bool(metric.w) and _scipy_boolean_metric(name)
+        if metric.w and (
+            normalized_weights or weighted_boolean
+            or name in ("braycurtis", "canberra", "chebyshev", "sqeuclidean")
+        ):
             ref weights = metric.w.value()
             var label = "Hamming" if name == "hamming" else name
             if weights.ndim != 1 or weights.shape[0] != X.shape[1]:
@@ -291,7 +344,7 @@ struct BruteFeatureMetric(Movable):
                 var weight = weights.unsafe_get(feature * Int(weights.strides[0]))
                 if not isfinite(weight) or weight < 0:
                     raise Error(t"ValueError: HDBSCAN {label} weights must be finite and nonnegative")
-                if normalized_weights:
+                if normalized_weights or name == "rogerstanimoto" or name == "russellrao":
                     weight_sum += weight
                 if anchor < 0 and weight > 0:
                     anchor = feature
@@ -306,6 +359,7 @@ struct BruteFeatureMetric(Movable):
             self._metric = metric.self_query_metric(X)
         self._weight_sum = weight_sum
         self._correlation_anchor = anchor
+        self._weighted_boolean = weighted_boolean
 
     def distance(
         self, X: nm.NDArray[DType.float64], i: Int, j: Int, *,
@@ -325,6 +379,10 @@ struct BruteFeatureMetric(Movable):
             return NormalizedCosine().distance(X, i, X, j)
         if self._metric.name == "braycurtis":
             return _brute_braycurtis(X, i, j, self._metric.w)
+        if self._weighted_boolean:
+            return _weighted_boolean_distance(
+                X, i, j, self._metric.name, self._metric.w.value(), self._weight_sum,
+            )
         if self._metric.w:
             if self._metric.name == "correlation":
                 return _weighted_correlation(
@@ -385,9 +443,11 @@ def _feature_hierarchy(
         if metric.name == "mahalanobis" and metric.V:
             raise Error("ValueError: brute Mahalanobis accepts VI, not covariance V")
         var prepared = BruteFeatureMetric(X, metric)
-        # Explicit multiworker pairwise calls compute angular self-distances.
-        var angular = metric.name == "cosine" or (metric.name == "correlation" and Bool(metric.w))
-        var zero_diagonal = not angular or n_jobs <= 1
+        # Sliced cdist evaluates self-distances that pdist + squareform skips.
+        var compute_diagonal = metric.name == "cosine" or (
+            Bool(metric.w) and (metric.name == "correlation" or _scipy_boolean_metric(metric.name))
+        )
+        var zero_diagonal = not compute_diagonal or n_jobs <= 1
 
         def brute_distance(
             i: Int, j: Int,
@@ -409,6 +469,10 @@ def _feature_hierarchy(
         raise Error("TypeError: BallTree Hamming does not accept feature weights; use algorithm='brute'")
     if metric.w:
         var name = metric.name
+        if _scipy_boolean_metric(name) or name == "sokalmichener":
+            if backend == "kd_tree" or name == "yule":
+                raise Error(t"ValueError: {backend} does not support {name} distance")
+            raise Error(t"TypeError: {backend} {name} does not accept feature weights; use algorithm='brute'")
         if name == "chebyshev" or (backend == "ball_tree" and name in ("braycurtis", "canberra")):
             raise Error(t"TypeError: {backend} {name} does not accept feature weights; use algorithm='brute'")
     if backend == "ball_tree" and metric.name == "mahalanobis" and not metric.VI and metric.V:

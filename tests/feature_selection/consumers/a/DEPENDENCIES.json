@@ -157,6 +157,8 @@
             "ForestImportance": "moxie.feature_selection._forest_importance",
             "DecisionTreeClassifierImportance": "moxie.feature_selection._tree_importance",
             "LinearSVCImportance": "moxie.feature_selection._linear_svc_importance",
+            "LarsImportance": "moxie.feature_selection._least_angle_importance",
+            "LassoLarsImportance": "moxie.feature_selection._least_angle_importance",
             "MultiTaskElasticNetImportance": "moxie.feature_selection._multitask_importance",
             "MultiTaskLassoImportance": "moxie.feature_selection._multitask_importance",
             "SVCImportance": "moxie.feature_selection._svc_importance",
@@ -330,6 +332,9 @@
         },
         "moxie.feature_selection._linear_svc_importance": {
           "file": "src/moxie/feature_selection/_linear_svc_importance.mojo"
+        },
+        "moxie.feature_selection._least_angle_importance": {
+          "file": "src/moxie/feature_selection/_least_angle_importance.mojo"
         },
         "moxie.feature_selection._multitask_importance": {
           "file": "src/moxie/feature_selection/_multitask_importance.mojo"
@@ -674,6 +679,9 @@
             "ElasticNetParams": "moxie.linear_model._coordinate_descent",
             "Lasso": "moxie.linear_model._coordinate_descent",
             "LassoParams": "moxie.linear_model._coordinate_descent",
+            "Lars": "moxie.linear_model._lars_estimator",
+            "LassoLars": "moxie.linear_model._lars_estimator",
+            "LeastAngleParams": "moxie.linear_model._lars_estimator",
             "MultiTaskElasticNet": "moxie.linear_model._multitask",
             "MultiTaskLasso": "moxie.linear_model._multitask"
           }
@@ -693,6 +701,12 @@
         },
         "moxie.linear_model._coordinate_descent": {
           "file": "src/moxie/linear_model/_coordinate_descent.mojo"
+        },
+        "moxie.linear_model._lars_estimator": {
+          "file": "src/moxie/linear_model/_lars_estimator.mojo"
+        },
+        "moxie.linear_model._least_angle": {
+          "file": "src/moxie/linear_model/_least_angle.mojo"
         },
         "moxie.linear_model._multitask": {
           "file": "src/moxie/linear_model/_multitask.mojo"

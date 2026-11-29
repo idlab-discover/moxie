@@ -497,6 +497,9 @@
         "moxie.feature_selection._linear_svc_importance": {
           "file": "src/moxie/feature_selection/_linear_svc_importance.mojo"
         },
+        "moxie.feature_selection._least_angle_importance": {
+          "file": "src/moxie/feature_selection/_least_angle_importance.mojo"
+        },
         "moxie.feature_selection._multitask_importance": {
           "file": "src/moxie/feature_selection/_multitask_importance.mojo"
         },
@@ -967,6 +970,8 @@
             "ForestImportance": "moxie.feature_selection._forest_importance",
             "DecisionTreeClassifierImportance": "moxie.feature_selection._tree_importance",
             "LinearSVCImportance": "moxie.feature_selection._linear_svc_importance",
+            "LarsImportance": "moxie.feature_selection._least_angle_importance",
+            "LassoLarsImportance": "moxie.feature_selection._least_angle_importance",
             "MultiTaskElasticNetImportance": "moxie.feature_selection._multitask_importance",
             "MultiTaskLassoImportance": "moxie.feature_selection._multitask_importance",
             "SVCImportance": "moxie.feature_selection._svc_importance",

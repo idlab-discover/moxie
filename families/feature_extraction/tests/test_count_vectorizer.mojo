@@ -370,6 +370,26 @@ def test_token_pattern_lookahead() raises:
             _ = CountVectorizer(token_pattern=pattern).build_tokenizer()
 
 
+def test_token_pattern_lookbehind() raises:
+    var capture = CountVectorizer(token_pattern="(?<=(.))").build_tokenizer()
+    assert_equal(capture("é😀"), ["é", "😀"])
+    assert_equal(len(capture("")), 0)
+    var exclusion = CountVectorizer(token_pattern="(?<!é).").build_tokenizer()
+    assert_equal(exclusion("aé😀a"), ["a", "é", "a"])
+
+    var retry = CountVectorizer(token_pattern="(?<=(a))|a").build_tokenizer()
+    assert_equal(retry("aa"), ["", "a", "", "a"])
+
+    for pattern in ["(?<=a+", "(?<!a", "(?<a)", "(?<=(a))(b)"]:
+        with assert_raises(contains="token"):
+            _ = CountVectorizer(token_pattern=pattern).build_tokenizer()
+    for pattern in ["(?<=a+)", "(?<!a|bc)", "(?<=(?:ab)?c)d"]:
+        with assert_raises(contains="lookbehind requires fixed width"):
+            _ = CountVectorizer(token_pattern=pattern).build_tokenizer()
+    with assert_raises(contains="lookbehind width is too large"):
+        _ = CountVectorizer(token_pattern="(?<=(?:ab){4294967294})").build_tokenizer()
+
+
 def test_verbose_token_patterns() raises:
     var tokenize = CountVectorizer(
         token_pattern="(?x) # enable ASCII classes\n (?a) ([\\w# ] +?) \\s* :",
@@ -644,6 +664,7 @@ def main() raises:
     test_bounded_group_repetition()
     test_unbounded_group_repetition()
     test_token_pattern_lookahead()
+    test_token_pattern_lookbehind()
     test_verbose_token_patterns()
     test_scoped_token_pattern_flags()
     test_position_assertions()

@@ -537,6 +537,26 @@ def _project_table_step_with_copy[E: LabeledTransformer](
     return step.transform_table(X)
 
 
+trait _PipelineOutputConfiguration(BaseEstimator):
+    def set_output[origin: MutOrigin](
+        ref[origin] self, *, transform: Optional[String] = None,
+    ) raises -> ref[self] Self:
+        ...
+
+
+comptime _SupportsOutputConfiguration[Step: BaseEstimator] = (
+    conforms_to(Step, ConfigurableTransformOutput)
+    or conforms_to(Step, _PipelineOutputConfiguration)
+)
+
+
+def _set_step_output[Step: BaseEstimator](mut step: Step, transform: Optional[String]) raises:
+    comptime if conforms_to(Step, ConfigurableTransformOutput):
+        _ = step.set_output(transform=transform)
+    elif conforms_to(Step, _PipelineOutputConfiguration):
+        _ = step.set_output(transform=transform)
+
+
 struct Pipeline[
     P: TransformerMixin & Deinitable,
     E: SupervisedEstimator & Predictor & Deinitable,
@@ -553,6 +573,7 @@ struct Pipeline[
   FitTransformer where conforms_to(E, FitTransformer) or conforms_to(E, TransformerMixin),
   LabeledTransformer where conforms_to(E, LabeledTransformer),
   ConfigurableTransformOutput where conforms_to(E, ConfigurableTransformOutput),
+  _PipelineOutputConfiguration where _SupportsOutputConfiguration[P] or _SupportsOutputConfiguration[E],
   _OutputProjectionCopyRoutingPipeline where _RoutesOutputProjectionCopy[P, E],
   _LabeledProjectionCopyRoutingPipeline where _RoutesTableProjectionCopy[P, E],
   SupervisedScorer where conforms_to(E, SupervisedScorer),
@@ -1399,9 +1420,12 @@ struct Pipeline[
 
     def set_output[origin: MutOrigin](
         ref[origin] self, *, transform: Optional[String] = None,
-    ) raises -> ref[self] Self where conforms_to(Self.E, ConfigurableTransformOutput):
-        """Select the terminal estimator's public projection container."""
-        _ = self.estimator.set_output(transform=transform)
+    ) raises -> ref[self] Self where (
+        _SupportsOutputConfiguration[Self.P] or _SupportsOutputConfiguration[Self.E]
+    ):
+        """Configure the public transform container of each supporting step."""
+        _set_step_output(self.transformer, transform)
+        _set_step_output(self.estimator, transform)
         return self
 
     def transform_output(
@@ -2341,6 +2365,7 @@ struct TransformerPipeline[
     TransformingPipeline where conforms_to(E, TransformerMixin),
     LabeledTransformer where conforms_to(E, LabeledTransformer),
     ConfigurableTransformOutput where conforms_to(E, ConfigurableTransformOutput),
+    _PipelineOutputConfiguration where _SupportsOutputConfiguration[P] or _SupportsOutputConfiguration[E],
     _OutputProjectionCopyRoutingPipeline where _RoutesOutputProjectionCopy[P, E],
     _LabeledProjectionCopyRoutingPipeline where _RoutesTableProjectionCopy[P, E],
     _ProjectionCopyRoutingPipeline where conforms_to(E, TransformerMixin) and (
@@ -2858,9 +2883,12 @@ struct TransformerPipeline[
 
     def set_output[origin: MutOrigin](
         ref[origin] self, *, transform: Optional[String] = None,
-    ) raises -> ref[self] Self where conforms_to(Self.E, ConfigurableTransformOutput):
-        """Select the terminal estimator's public projection container."""
-        _ = self.estimator.set_output(transform=transform)
+    ) raises -> ref[self] Self where (
+        _SupportsOutputConfiguration[Self.P] or _SupportsOutputConfiguration[Self.E]
+    ):
+        """Configure the public transform container of each supporting step."""
+        _set_step_output(self.transformer, transform)
+        _set_step_output(self.estimator, transform)
         return self
 
     def transform_output(

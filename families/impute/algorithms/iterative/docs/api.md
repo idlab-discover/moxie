@@ -105,6 +105,22 @@ output and uses positional rows. Invalid mode names raise at the setter.
 The labeled-output parity driver also checks both runtime modes, switching
 after fit, and posterior training and replay through the runtime table mode.
 
+A [Pipeline](../../../../../docs/pipeline/sequential.md#supervised-predictors-with-transforms)
+forwards `set_output` to its IterativeImputer, including in nested pipelines
+that end in a predictor. The imputer's `transform_output` exposes its selected
+container. The Pipeline passes the statically typed `fit_transform` and
+`transform` results between steps.
+
+From the repository root with the locked toolchain active, compare propagated
+output configuration against pinned scikit-learn:
+
+```sh
+mkdir -p builds/pr6-pipeline-output
+python shared/assembly/tools/assemble_family.py --consumer . --lock DEPENDENCIES.json --output builds/deps
+mojo build -O3 --fp-mode=contract=off -I builds/deps families/impute/algorithms/iterative/tests/integration/pipeline_output.mojo -o builds/pr6-pipeline-output/pipeline_output
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python families/impute/algorithms/iterative/tests/pipeline_output_parity.py builds/pr6-pipeline-output/pipeline_output
+```
+
 ## Iteration and regressors
 
 Supported orders are `ascending`, `descending`, `roman`, `arabic` and

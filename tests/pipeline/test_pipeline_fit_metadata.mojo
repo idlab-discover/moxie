@@ -141,7 +141,7 @@ def check_selected_output[dtype: DType](
     assert_false(fresh.__sklearn_is_fitted__())
     var training = fresh.fit_transform_output(X, y.copy())
     assert_true(training.isa[Table]())
-    assert_true(fresh.transformer.transform_output(X).isa[Dense]())
+    assert_true(fresh.transformer.transform_output(X).isa[Table]())
     assert_equal(training[Table].schema().names, ["isotonicregression0"])
     assert_equal(training[Table].schema().dtypes, [String(dtype)])
     result.add("output_nested_table_training", training[Table].values())

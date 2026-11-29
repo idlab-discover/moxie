@@ -353,7 +353,7 @@ def add_selected_projection_cases[dtype: DType](
         _ = pipe.transform_table(query, metadata={"scale_copy": False})
     with assert_raises(contains="NotFittedError"):
         _ = pipe.transform_output(query, metadata={"scale_copy": False})
-    with assert_raises(contains="PolynomialFeatures output must be"):
+    with assert_raises(contains="StandardScaler output must be"):
         _ = pipe.set_output(transform="invalid")
 
     var dense = pipe.fit_transform_output(X)
@@ -376,7 +376,7 @@ def add_selected_projection_cases[dtype: DType](
     line.add("selected_table_training", training[Table].values())
     var selected = pipe.transform_output(query)
     assert_true(selected.isa[Table]())
-    assert_true(pipe.transformer.transform_output(query).isa[Dense]())
+    assert_true(pipe.transformer.transform_output(query).isa[Table]())
     assert_equal(selected[Table].schema().names, names)
     line.add("selected_table_query", selected[Table].values())
     line.add("ordinary_transform", pipe.transform(query))

@@ -102,6 +102,22 @@ struct IsotonicCVAdapter[dtype: DType = DType.float64, list_inputs: Bool = False
     def __init__(out self):
         pass
 
+    def route_fit_metadata(
+        self, estimator: Self.Scorer.Estimator, metadata: Dict[String, Self.Scorer.Target]
+    ) raises -> Self.Scorer.Metadata:
+        """Resolve the training weights for cross_val_predict."""
+        var requests = estimator.get_metadata_routing()
+        ref request = requests.fit
+        var name = request.requested_name()
+        var rejects_standard_name = request.value().isa[NoneType]()
+        for key in metadata.keys():
+            if (name and key == name.value()) or (
+                rejects_standard_name and key == "sample_weight"
+            ):
+                continue
+            raise Error("TypeError: unexpected metadata " + key)
+        return request.route(metadata)
+
     def route_metadata(
         self, estimator: Self.Scorer.Estimator, metadata: Dict[String, Self.Scorer.Target]
     ) raises -> IsotonicRoutedMetadata[Self.Scorer.Target]:

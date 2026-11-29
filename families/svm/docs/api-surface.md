@@ -88,7 +88,7 @@ strings through `pipe.classes_()`.
 
 ## SVC cross-validation and grid search
 
-`cross_val_score` and `GridSearchCV` accept a pipeline built with
+`cross_validate`, `cross_val_score`, and `GridSearchCV` accept
 `make_pipeline(StandardScaler(), SVC())`. Each fold clones both steps and
 fits the scaler on that fold's training rows. The
 [SVC search example](../examples/model_selection_adapter.mojo) uses
@@ -109,18 +109,26 @@ training rows without weights. The final refit uses the full fit-weight
 vector. Transfer each vector with `^` or copy it to keep it for another call.
 
 Use `scaled_svc_search_adapter("balanced_accuracy")` to configure the default
-scorer on a `NamedScaledSVCSearch` adapter for `GridSearchCV`. Pass the same
-adapter to `cross_val_score[NamedScaledSVCSearch]` with
-`scoring="balanced_accuracy"` or another registered name. The keyword selects
-the scorer for that call and an unknown name raises before fitting. Transfer
-an explicit fold list with `cv=folds^` or pass a splitter.
+scorer on a `NamedScaledSVCSearch` adapter for `GridSearchCV`. Both
+`cross_validate[NamedScaledSVCSearch]` and `cross_val_score[NamedScaledSVCSearch]`
+accept that adapter and a `scoring=` keyword. The keyword overrides the
+adapter's scorer for the call, and an unknown name raises before fitting.
+Transfer an explicit fold list with `cv=folds^` or pass a splitter.
+
+`cross_validate` returns a typed result. For one scorer, the score arrays
+have shape `(1, n_splits, 1)` and the metric column is named `"score"`.
+With `return_train_score=True`, the training scores use the training rows of
+the score-weight vector. Set `return_estimator=True` and
+`return_indices=True` to retrieve the fitted pipelines and their ordered
+train/test splits.
 
 The [RBF parameters notebook](../../../notebooks/svm/plot_rbf_parameters.ipynb)
-compares both compositions with pinned scikit-learn, including the exact
+compares these compositions with pinned scikit-learn, including the exact
 train and test index order from seeded `StratifiedShuffleSplit`, candidate
 order, per-fold scores, ranks, best parameters, and refit predictions.
-Pipeline cross-validation and grid search use weighted balanced accuracy with
-distinct fit and score weights.
+The weighted balanced-accuracy comparison checks the default stratified
+folds, train and test scores, and held-out predictions from the fitted
+pipelines. Grid search uses the same distinct fit and score weights.
 
 For binary ROC AUC, pass `scoring="roc_auc"` to cross-validation or use
 `scaled_svc_search_adapter("roc_auc")` as the grid-search adapter.

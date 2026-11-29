@@ -117,10 +117,10 @@ OvO supports sample-weight routing into [batch fit](one_vs_one.md#batch-fit-meta
 and [incremental fit](one_vs_one.md#incremental-fit-metadata).
 OutputCode supports [batch fit sample-weight routing](output_code.md#batch-fit-metadata).
 All three wrappers support numeric `ColumnTable` batch fits and record ordered
-feature names. See [named OvR inputs](one_vs_rest.md#named-batch-inputs),
+feature names. See [named OvR inputs](one_vs_rest.md#named-inputs),
 [named OvO inputs](one_vs_one.md#named-inputs), and
 [named OutputCode inputs](output_code.md#named-batch-inputs).
-OvO also accepts named tables for incremental updates.
+OvR and OvO also accept named tables for incremental updates.
 All three wrappers support native model files when the component has a schema.
 See [OvR model files](one_vs_rest.md#native-model-files),
 [OvO model files](one_vs_one.md#native-model-files) and

@@ -474,6 +474,34 @@ struct OneVsRestClassifier[
         self._partial_fit(X, y, classes, update_component)
         return self
 
+    def partial_fit(
+        mut self, X: ColumnTable[Self.dtype], y: Self.Target,
+        classes: Optional[Self.Classes] = None,
+    ) raises -> ref[self] Self where conforms_to(Self.E, IncrementalClassifier):
+        """Update on named columns, recording their order on the first call."""
+        var first_call = not self.__sklearn_is_fitted__()
+        self._check_feature_names(X)
+        _ = self.partial_fit(X._numeric_input(), y, classes)
+        if first_call:
+            self.feature_names_in_ = X.schema().names.copy()
+        return self
+
+    def partial_fit(
+        mut self, X: ColumnTable[Self.dtype], y: Self.Target,
+        classes: Optional[Self.Classes] = None,
+        *, metadata: Dict[String, Self._PartialFitWeight],
+    ) raises -> ref[self] Self where (
+        conforms_to(Self.E, WeightedIncrementalClassifier & PartialFitMetadataRequestProvider)
+        and conforms_to(Self._PartialFitWeight, Copyable & Deinitable)
+    ):
+        """Update on named columns with routed sample weights."""
+        var first_call = not self.__sklearn_is_fitted__()
+        self._check_feature_names(X)
+        _ = self.partial_fit(X._numeric_input(), y, classes, metadata=metadata)
+        if first_call:
+            self.feature_names_in_ = X.schema().names.copy()
+        return self
+
     def _partial_fit[
         F: def(mut Self.E, Self.E.Input, Self.E.Target, Optional[BinaryTarget]) raises -> None,
     ](
@@ -613,11 +641,14 @@ struct OneVsRestClassifier[
 
     # ----- inference -------------------------------------------------------
 
+    def _check_feature_names(self, X: ColumnTable[Self.dtype]) raises:
+        if self.feature_names_in_ and X.schema().names != self.feature_names_in_.value():
+            raise Error("ValueError: feature names must match the names and order used during fit")
+
     def _table_input(self, X: ColumnTable[Self.dtype]) raises -> Self.Input:
         if not self.__sklearn_is_fitted__():
             raise Error(_NOT_FITTED)
-        if self.feature_names_in_ and X.schema().names != self.feature_names_in_.value():
-            raise Error("ValueError: feature names must match the names and order used during fit")
+        self._check_feature_names(X)
         return X._numeric_input()
 
     def predict(self, X: ColumnTable[Self.dtype]) raises -> Self.Prediction:

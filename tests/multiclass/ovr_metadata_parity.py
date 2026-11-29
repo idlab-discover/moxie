@@ -39,6 +39,9 @@ def main():
     if sys.argv[2:] == ["--feature-names"]:
         check_feature_names(Path(sys.argv[1]).resolve())
         return
+    if sys.argv[2:] == ["--incremental-feature-names"]:
+        check_incremental_feature_names(Path(sys.argv[1]).resolve())
+        return
 
     serialized = sys.argv[2:] == ["--serialized"]
     command = [Path(sys.argv[1]).resolve()]
@@ -240,6 +243,53 @@ def check_feature_names(binary):
 
     assert next(lines, None) is None
     print(f"PASS: 4 named OvR/MultinomialNB checkpoints match pinned sklearn. Max probability error {error:.3g}.")
+
+
+def check_incremental_feature_names(binary):
+    import pandas as pd
+
+    lines = iter(subprocess.check_output(
+        [binary, "incremental-feature-names"], text=True,
+    ).splitlines())
+    names = ["tokens", "counts", "flags"]
+    rows = np.arange(6)
+    labels = rows % 3
+    y = -7 + 5 * labels
+    weights = [1, 2, 4, 3, 5, 8]
+    error = 0.0
+    with config_context(enable_metadata_routing=True):
+        for dtype in (np.float32, np.float64):
+            X = np.zeros((6, 3), dtype=dtype)
+            X[rows, labels] = 5 + rows
+            X[rows, (labels + 1) % 3] = 1
+            table = pd.DataFrame(X, columns=names)
+            child = naive_bayes.MultinomialNB(alpha=0.5)
+            child.set_partial_fit_request(sample_weight="batch")
+            model = multiclass.OneVsRestClassifier(child)
+            model.partial_fit(table, y, classes=[3, -2, -7])
+            assert next(lines).split() == [dtype.__name__, "named-incremental-first"]
+            assert next(lines).split() == names
+            assert not hasattr(model, "feature_names_in_")
+            assert model.n_features_in_ == table.shape[1]
+            error = max(error, check_checkpoint(lines, model, table, y))
+
+            reordered = table[["counts", "tokens", "flags"]]
+            renamed = table.rename(columns={"flags": "other"})
+            np.testing.assert_raises_regex(ValueError, "feature names", model.partial_fit, reordered, y)
+            np.testing.assert_raises_regex(
+                ValueError, "feature names", model.partial_fit, renamed, y, batch=weights,
+            )
+            model.partial_fit(table, y, batch=weights)
+            assert next(lines).split() == [dtype.__name__, "named-incremental-weighted"]
+            assert next(lines).split() == names
+            for component in model.estimators_:
+                assert component.feature_names_in_.tolist() == names
+                np.testing.assert_array_equal(component.classes_, [0, 1])
+            error = max(error, check_checkpoint(lines, model, table, y))
+
+    assert next(lines, None) is None
+    print(f"PASS: 4 named incremental OvR/MultinomialNB checkpoints match pinned sklearn. "
+          f"Max probability error {error:.3g}.")
 
 
 def check_checkpoint(lines, model, X, y):

@@ -128,6 +128,10 @@ def main() raises:
             check_feature_names[DType.float32]()
             check_feature_names[DType.float64]()
             return
+        if String(args[1]) == "incremental-feature-names":
+            check_incremental_feature_names[DType.float32]()
+            check_incremental_feature_names[DType.float64]()
+            return
         check_verbose(String(args[1]), Int(String(args[2])), Int(String(args[3])))
         return
     check_native_target[DType.float32]()
@@ -216,6 +220,80 @@ def check_feature_names[dtype: DType]() raises:
     _ = model.fit(X, y)
     assert_false(Bool(model.feature_names_in_))
     assert_equal(model.score(renamed, y), model.score(X, y))
+
+
+def check_incremental_feature_names[dtype: DType]() raises:
+    comptime Component = MultinomialNB[NumericDomain[DType.int64], dtype]
+    comptime Model = OneVsRestClassifier[Component, dtype]
+    var X = nm.zeros[dtype](Shape(6, 3))
+    var y = nm.zeros[DType.int64](Shape(6))
+    var classes = nm.zeros[DType.int64](Shape(3))
+    for row in range(6):
+        var label = row % 3
+        X[Item(row, label)] = Scalar[dtype](5 + row)
+        X[Item(row, (label + 1) % 3)] = 1
+        y[Item(row)] = Int64(-7 + 5 * label)
+        classes[Item(2 - label)] = y.item(row)
+
+    var names: List[String] = ["tokens", "counts", "flags"]
+    var table = ColumnTable(X, names)
+    var reordered = ColumnTable(X, ["counts", "tokens", "flags"])
+    var renamed = ColumnTable(X, ["tokens", "counts", "other"])
+    var model = Model(Component(alpha=0.5), n_jobs=2)
+    _ = model.estimator.set_partial_fit_request(sample_weight=String("batch"))
+    var metadata = Dict[String, List[Float64]]()
+    metadata["batch"] = [1.0, 2.0, 4.0, 3.0, 5.0, 8.0]
+    var bad = Dict[String, List[Float64]]()
+    bad["batch"] = [1.0]
+
+    with assert_raises(contains="classes must be passed"):
+        _ = model.partial_fit(table, y)
+    with assert_raises(contains="sample_weight"):
+        _ = model.partial_fit(table, y, classes.copy(), metadata=bad)
+    assert_false(model.__sklearn_is_fitted__())
+    assert_false(Bool(model.feature_names_in_))
+
+    var score = model.partial_fit(table, y, classes.copy()).score(table, y)
+    assert_equal(score, model.score(X, y))
+    assert_equal(model.feature_names_in_.value(), names)
+    assert_equal(model.n_features_in_.value(), 3)
+    print(dtype, "named-incremental-first")
+    print(" ".join(model.feature_names_in_.value()))
+    print_result(model, X, y)
+
+    model = round_trip[dtype](model)
+    assert_equal(model.feature_names_in_.value(), names)
+    var before = model.predict_proba(table).item(0, 0)
+    with assert_raises(contains="feature names"):
+        _ = model.partial_fit(reordered, y)
+    with assert_raises(contains="feature names"):
+        _ = model.partial_fit(renamed, y, metadata=metadata)
+    with assert_raises(contains="sample_weight"):
+        _ = model.partial_fit(table, y, metadata=bad)
+    assert_equal(model.feature_names_in_.value(), names)
+    assert_equal(model.predict_proba(table).item(0, 0), before)
+    _ = model.partial_fit(table, y, metadata=metadata)
+    for component in model.estimators_:
+        ref child = component.estimator()
+        assert_equal(child.classes_.item(0), 0)
+        assert_equal(child.classes_.item(1), 1)
+        assert_false(Bool(child.feature_names_in_))
+    print(dtype, "named-incremental-weighted")
+    print(" ".join(model.feature_names_in_.value()))
+    print_result(model, X, y)
+
+    _ = model.partial_fit(X, y)
+    assert_equal(model.feature_names_in_.value(), names)
+    var fresh = clone(model)
+    assert_false(Bool(fresh.feature_names_in_))
+    _ = fresh.partial_fit(table, y, classes.copy(), metadata=metadata)
+    assert_equal(fresh.feature_names_in_.value(), names)
+    _ = fresh.fit(X, y)
+    _ = fresh.partial_fit(renamed, y)
+    assert_false(Bool(fresh.feature_names_in_))
+    _ = fresh.fit(table, y)
+    _ = fresh.partial_fit(table, y)
+    assert_equal(fresh.feature_names_in_.value(), names)
 
 
 def check_verbose(kind: String, verbose: Int, jobs: Int) raises:

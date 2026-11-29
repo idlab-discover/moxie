@@ -1,6 +1,6 @@
 """FactorAnalysis lifecycle, ownership, invalid settings and dtype contracts."""
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
-from std.math import abs
+from std.math import abs, isnan, nan
 from numojo import NDArray, Shape, zeros, NDArrayStrides
 from moxie.base import clone
 from moxie.decomposition import FactorAnalysis
@@ -83,6 +83,14 @@ def check[dtype: DType]() raises:
 def inplace() raises:
     var x = matrix[DType.float64](10, 3)
     var model = FactorAnalysis(1, copy=False)
+    assert_false(model.copy_input)
+    assert_false(model.get_params().copy_input)
+    var snapshot = model.copy()
+    assert_false(snapshot.copy_input)
+    assert_false(snapshot.__sklearn_is_fitted__())
+    _ = snapshot.set_params(copy=True)
+    assert_true(snapshot.copy_input)
+    assert_false(model.copy_input)
     model.fit_inplace(x)
     for j in range(3):
         var total: Float64 = 0
@@ -93,13 +101,32 @@ def inplace() raises:
 def warnings[dtype: DType]() raises:
     comptime Schema = FactorAnalysisSchema[dtype]
     var x = matrix[dtype](12, 4)
-    var model = FactorAnalysis[dtype](2, max_iter=1)
+    var initial_noise: List[Float64] = [1.0, 1.0, 1.0, 1.0]
+    var model = FactorAnalysis[dtype](
+        2, max_iter=1, noise_variance_init=initial_noise^
+    )
     assert_equal(len(model.fit_warnings), 0)
     _ = model.fit_transform(x)
     assert_equal(len(model.fit_warnings), 1)
     assert_equal(model.fit_warnings[0].category, "ConvergenceWarning")
     assert_equal(model.fit_warnings[0].message,
         "FactorAnalysis did not converge. You might want to increase the number of iterations.")
+    var snapshot = model.copy()
+    assert_true(snapshot.__sklearn_is_fitted__())
+    assert_equal(snapshot.score(x), model.score(x))
+    var missing = nan[DType.float64]()
+    snapshot.components_.value().unsafe_set(0, missing)
+    snapshot.noise_variance_.value().unsafe_set(0, missing)
+    snapshot.mean_.value().unsafe_set(0, missing)
+    snapshot.noise_variance_init.value()[0] = missing
+    snapshot.loglike_.clear()
+    snapshot.fit_warnings.clear()
+    assert_false(isnan(model.components_.value().unsafe_get(0)))
+    assert_false(isnan(model.noise_variance_.value().unsafe_get(0)))
+    assert_false(isnan(model.mean_.value().unsafe_get(0)))
+    assert_equal(model.noise_variance_init.value()[0], 1.0)
+    assert_equal(len(model.loglike_), 1)
+    assert_equal(len(model.fit_warnings), 1)
     var unfitted = clone(model)
     assert_equal(len(unfitted.fit_warnings), 0)
     var archive = Schema.encode(model)

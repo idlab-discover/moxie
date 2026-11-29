@@ -70,7 +70,13 @@ def ortho_rotation(components: NDArray[DType.float64], method: String, *, tol: F
     return (components @ rotation).T()
 
 
-struct FactorAnalysis[dtype: DType = DType.float64](DecompositionTransformer, UnsupervisedScorer, FeatureNamesOut, InputFeatureCount):
+struct FactorAnalysis[dtype: DType = DType.float64](
+    Copyable,
+    DecompositionTransformer,
+    UnsupervisedScorer,
+    FeatureNamesOut,
+    InputFeatureCount,
+):
     """Factor analysis on dense Float32/Float64 input; learned state is Float64.
 
     `svd_method="lapack"` uses the exact economy SVD; `"randomized"` (default)
@@ -84,7 +90,7 @@ struct FactorAnalysis[dtype: DType = DType.float64](DecompositionTransformer, Un
 
     var n_components: Optional[Int]
     var tol: Float64
-    var copy: Bool
+    var copy_input: Bool
     var max_iter: Int
     var noise_variance_init: Optional[List[Float64]]
     var svd_method: String
@@ -108,7 +114,7 @@ struct FactorAnalysis[dtype: DType = DType.float64](DecompositionTransformer, Un
         comptime assert Self.dtype == DType.float32 or Self.dtype == DType.float64
         self.n_components = n_components
         self.tol = tol
-        self.copy = copy
+        self.copy_input = copy
         self.max_iter = max_iter
         self.noise_variance_init = noise_variance_init.copy()
         self.svd_method = svd_method
@@ -124,14 +130,14 @@ struct FactorAnalysis[dtype: DType = DType.float64](DecompositionTransformer, Un
         self.n_features_in_ = 0
 
     def get_params(self, deep: Bool = True) raises -> Self.Params:
-        return Self.Params(self.n_components, self.tol, self.copy, self.max_iter,
+        return Self.Params(self.n_components, self.tol, self.copy_input, self.max_iter,
             self.noise_variance_init.copy(), self.svd_method, self.iterated_power,
             self.rotation, self.random_state)
 
     def set_params[origin: MutOrigin, params_origin: ImmOrigin](ref[origin] self, ref[params_origin] params: Self.Params) raises -> ref[self] Self:
         self.n_components = params.n_components
         self.tol = params.tol
-        self.copy = params.copy_input
+        self.copy_input = params.copy_input
         self.max_iter = params.max_iter
         self.noise_variance_init = params.noise_variance_init.copy()
         self.svd_method = params.svd_method
@@ -150,7 +156,7 @@ struct FactorAnalysis[dtype: DType = DType.float64](DecompositionTransformer, Un
         """Partial update; omitted keywords keep their values."""
         if n_components: self.n_components = n_components.value()
         if tol: self.tol = tol.value()
-        if copy: self.copy = copy.value()
+        if copy: self.copy_input = copy.value()
         if max_iter: self.max_iter = max_iter.value()
         if noise_variance_init: self.noise_variance_init = noise_variance_init.value().copy()
         if svd_method: self.svd_method = svd_method.value()
@@ -160,7 +166,7 @@ struct FactorAnalysis[dtype: DType = DType.float64](DecompositionTransformer, Un
         return self
 
     def __sklearn_clone__(self) raises -> Self:
-        return Self(self.n_components, tol=self.tol, copy=self.copy, max_iter=self.max_iter,
+        return Self(self.n_components, tol=self.tol, copy=self.copy_input, max_iter=self.max_iter,
             noise_variance_init=self.noise_variance_init.copy(), svd_method=self.svd_method,
             iterated_power=self.iterated_power, rotation=self.rotation, random_state=self.random_state)
 
@@ -185,7 +191,7 @@ struct FactorAnalysis[dtype: DType = DType.float64](DecompositionTransformer, Un
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Self.Input, y: Optional[Self.Target] = None) raises -> ref[self] Self:
         """Fit by EM on a private Float64 copy of X; X is never modified."""
-        if not self.copy:
+        if not self.copy_input:
             raise Error("ValueError: FactorAnalysis copy=False requires fit_inplace with a mutable input")
         var work = as_float64(X)
         self._fit(X, work)
@@ -196,7 +202,7 @@ struct FactorAnalysis[dtype: DType = DType.float64](DecompositionTransformer, Un
         var work = as_float64(X)
         self._fit(X, work)
         comptime if Self.dtype == DType.float64:
-            if not self.copy:
+            if not self.copy_input:
                 for i in range(X.shape[0]):
                     for j in range(X.shape[1]):
                         set2(X, i, j, get2(work, i, j))

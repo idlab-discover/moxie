@@ -697,6 +697,47 @@ def check_mixed_fastica():
     )
 
 
+def check_mixed_factor_analysis():
+    source = "sklearn/decomposition/_factor_analysis.py"
+    base_source = "sklearn/base.py"
+    reference = io.verify_reference([source, base_source])
+    factor_analysis = io.load_pinned(source).FactorAnalysis
+    base = io.load_pinned(base_source)
+    factor_analysis.fit_transform = base.TransformerMixin.fit_transform
+    factor_analysis.get_feature_names_out = base.ClassNamePrefixFeaturesOutMixin.get_feature_names_out
+    for method, path in [
+        (factor_analysis.fit, source),
+        (factor_analysis.fit_transform, base_source),
+        (factor_analysis.transform, source),
+        (factor_analysis.get_feature_names_out, base_source),
+    ]:
+        io.pinned_code(method, path)
+
+    train = pd.DataFrame({
+        "count": [2, 3, 7, 8, 10, 12],
+        "reading": [1.0, np.nan, 2.0, 4.0, 5.0, 7.0],
+        "color": pd.Categorical(["red", "blue", "red", "amber", "blue", "amber"]),
+    })
+    test = pd.DataFrame({
+        "reading": [np.nan, 4.0, 3.0],
+        "color": pd.Categorical(["green", None, "red"]),
+        "count": [0, 6, 9],
+    })
+    numeric = pipeline.make_pipeline(
+        impute.SimpleImputer(strategy="median"),
+        factor_analysis(n_components=1, random_state=0),
+    )
+    model = compose.ColumnTransformer([
+        ("num", numeric, compose.make_column_selector(dtype_include="number")),
+        ("cat", encoders.OneHotEncoder(sparse_output=False, handle_unknown="ignore"),
+         compose.make_column_selector(dtype_include="category")),
+    ])
+    check_composition(
+        "mixed_factor_analysis", model, train, test, ("cloned_transform",),
+        extra_sources=reference, labeled=True,
+    )
+
+
 if __name__ == "__main__":
     check_mixed("mixed", "color", ["red", "blue", "red", "amber", "blue"], ["green", None, "red"])
     check_mixed_numeric_categories()
@@ -717,3 +758,4 @@ if __name__ == "__main__":
     check_mixed_incremental_pca()
     check_mixed_kernel_pca()
     check_mixed_fastica()
+    check_mixed_factor_analysis()

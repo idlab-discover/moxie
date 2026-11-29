@@ -512,7 +512,7 @@ struct FactorAnalysisSchema[dtype: DType = DType.float64](ModelSchema):
         writer.uint(UInt64(dtype_code[Self.dtype]()))
         _write_optional_int(writer, model.n_components)
         writer.scalar(model.tol)
-        writer.boolean(model.copy)
+        writer.boolean(model.copy_input)
         writer.integer(model.max_iter)
         writer.boolean(Bool(model.noise_variance_init))
         if model.noise_variance_init:
@@ -551,7 +551,7 @@ struct FactorAnalysisSchema[dtype: DType = DType.float64](ModelSchema):
         _check_dtype[Self.dtype](reader)
         var model = Self.Model(_read_optional_int(reader))
         model.tol = reader.scalar[DType.float64]()
-        model.copy = reader.boolean()
+        model.copy_input = reader.boolean()
         model.max_iter = reader.integer()
         if reader.boolean():
             model.noise_variance_init = _read_float64_list(reader)

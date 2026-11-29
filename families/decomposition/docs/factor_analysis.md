@@ -36,6 +36,11 @@ Language adaptations, each covered by contract tests:
 - `copy=False` needs `fit_inplace(mut X)`; for Float64 input it leaves X
   centered like sklearn. `fit` with `copy=False` raises instead of mutating an
   immutable borrow.
+- Read the input-copy setting as `model.copy_input` or
+  `model.get_params().copy_input`. The constructor and keyword
+  `set_params(copy=...)` use scikit-learn's parameter name. The Mojo
+  `model.copy()` method owns independent configuration, learned arrays and
+  diagnostics, so FactorAnalysis can serve as a typed pipeline step.
 - `fit_warnings` records the reference `ConvergenceWarning` when the EM loop
   exhausts its budget. Convergence on the final allowed iteration leaves the
   list empty. Successful fits replace the list, failed fits preserve it, and

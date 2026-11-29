@@ -199,6 +199,13 @@ def oracle(named=False, persistence=False, string_labels=False, chain_string_lab
             routed_reg_chain.fit(X, y, **metadata)
             routed_cls_chain = module.ClassifierChain(cls_component, cv=KFold(3), order=order)
             routed_cls_chain.fit(X, labels, **metadata)
+
+            parent_reg = make_pipeline('passthrough', clone(routed_reg)).fit(X, y, **metadata)
+            parent_cls = make_pipeline('passthrough', clone(routed_cls)).fit(X, labels, **metadata)
+            parent_reg_chain = make_pipeline('passthrough', clone(routed_reg_chain))
+            parent_reg_chain.fit(X, y, **metadata)
+            parent_cls_chain = make_pipeline('passthrough', clone(routed_cls_chain))
+            parent_cls_chain.fit(X, labels, **metadata)
         print(json.dumps({
             'regressor': regressor_predictions.ravel().tolist(),
             'regressor_default': regressor.predict(X).ravel().tolist(),
@@ -218,6 +225,12 @@ def oracle(named=False, persistence=False, string_labels=False, chain_string_lab
             'routed_regressor_chain_cv_prefix': [float(routed_reg_chain.estimators_[1].first_prefix_)],
             'routed_classifier_chain': routed_cls_chain.predict(X).ravel().tolist(),
             'routed_classifier_chain_cv_prefix': [float(routed_cls_chain.estimators_[1].first_prefix_)],
+            'parent_regressor': parent_reg.predict(X).ravel().tolist(),
+            'parent_classifier': parent_cls.predict(X).ravel().tolist(),
+            'parent_regressor_chain': parent_reg_chain.predict(X).ravel().tolist(),
+            'parent_regressor_chain_cv_prefix': [float(parent_reg_chain[-1].estimators_[1].first_prefix_)],
+            'parent_classifier_chain': parent_cls_chain.predict(X).ravel().tolist(),
+            'parent_classifier_chain_cv_prefix': [float(parent_cls_chain[-1].estimators_[1].first_prefix_)],
         }))
         return
     if nested_fit_metadata:

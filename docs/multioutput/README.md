@@ -44,8 +44,9 @@ Run `python tests/multioutput/parity.py --fit-params` after building
 with additional component arguments, repeated fits, and the feature passed
 to the second chain link with and without CV. The same fixture covers
 routing a list by alias and a Boolean by its original name, including
-cloning a configured wrapper and fitting both chains with CV. These
-comparisons are exact.
+cloning a configured wrapper and fitting both chains with CV. It also
+compares trait-generic parent forwarding for all four wrappers with
+scikit-learn Pipeline routing. These comparisons are exact.
 Run `python tests/multioutput/parity.py --partial-fit-params` after building
 `test_partial_fit_params` to compare incremental predictions and classifier
 class order exactly against the pinned reference. The fixture covers direct

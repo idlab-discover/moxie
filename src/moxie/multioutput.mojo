@@ -771,6 +771,8 @@ struct MultiOutputRegressor[E: SupervisedEstimator & Predictor & Deinitable, dty
         conforms_to(E, FitMetadataRequestProvider) or conforms_to(E, FitScoreMetadataRequestProvider)
     ),
     FitWeightRouter where conforms_to(E, FitWeightRouter),
+    MultiOutputFitParameters where conforms_to(E, MultiOutputFitParameters),
+    MultiOutputFitMetadata where conforms_to(E, MultiOutputFitMetadata),
     IncrementalRegressor where conforms_to(E, IncrementalRegressor),
     WeightedIncrementalRegressor where conforms_to(E, WeightedIncrementalRegressor),
     PartialFitMetadataRequestProvider where conforms_to(
@@ -956,13 +958,25 @@ struct MultiOutputRegressor[E: SupervisedEstimator & Predictor & Deinitable, dty
         self.feature_names_in_ = names^
         return self
 
+    def fit_with_params(
+        mut self, X: Self.Input, y: Self.Target, fit_params: Self.FitParams[],
+    ) raises where conforms_to(Self.E, MultiOutputFitParameters):
+        """Fit with the resolved arguments supplied by a typed parent."""
+        _ = self.fit(X, y, fit_params=fit_params)
+
+    def route_fit_metadata(
+        self, metadata: Self.FitMetadata[],
+    ) raises -> Self.FitParams[] where conforms_to(Self.E, MultiOutputFitMetadata):
+        """Resolve metadata using the configured component's requests."""
+        return self.estimator.route_fit_metadata(metadata)
+
     def fit[
         origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin, metadata_origin: ImmOrigin,
     ](
         ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
         *, ref[metadata_origin] fit_metadata: Self.FitMetadata[],
     ) raises -> ref[self] Self where conforms_to(Self.E, MultiOutputFitMetadata):
-        var params = self.estimator.route_fit_metadata(fit_metadata)
+        var params = self.route_fit_metadata(fit_metadata)
         _ = self.fit(X, y, fit_params=params)
         return self
 
@@ -972,7 +986,7 @@ struct MultiOutputRegressor[E: SupervisedEstimator & Predictor & Deinitable, dty
         ref[origin] self, ref[x_origin] X: ColumnTable[Self.dtype], ref[y_origin] y: Self.Target,
         *, ref[metadata_origin] fit_metadata: Self.FitMetadata[],
     ) raises -> ref[self] Self where conforms_to(Self.E, MultiOutputFitMetadata):
-        var params = self.estimator.route_fit_metadata(fit_metadata)
+        var params = self.route_fit_metadata(fit_metadata)
         _ = self.fit(X, y, fit_params=params)
         return self
 
@@ -1219,6 +1233,8 @@ struct MultiOutputClassifier[
         conforms_to(E, FitMetadataRequestProvider) or conforms_to(E, FitScoreMetadataRequestProvider)
     ),
     FitWeightRouter where conforms_to(E, FitWeightRouter),
+    MultiOutputFitParameters where conforms_to(E, MultiOutputFitParameters),
+    MultiOutputFitMetadata where conforms_to(E, MultiOutputFitMetadata),
     IncrementalClassifier where conforms_to(E, IncrementalClassifier),
     PartialFitClassesRequestProvider where conforms_to(
         E, IncrementalClassifier & PartialFitClassesRequestProvider
@@ -1513,13 +1529,25 @@ struct MultiOutputClassifier[
         self.feature_names_in_ = names^
         return self
 
+    def fit_with_params(
+        mut self, X: Self.Input, y: Self.Target, fit_params: Self.FitParams[],
+    ) raises where conforms_to(Self.E, MultiOutputFitParameters):
+        """Fit with the resolved arguments supplied by a typed parent."""
+        _ = self.fit(X, y, fit_params=fit_params)
+
+    def route_fit_metadata(
+        self, metadata: Self.FitMetadata[],
+    ) raises -> Self.FitParams[] where conforms_to(Self.E, MultiOutputFitMetadata):
+        """Resolve metadata using the configured component's requests."""
+        return self.estimator.route_fit_metadata(metadata)
+
     def fit[
         origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin, metadata_origin: ImmOrigin,
     ](
         ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
         *, ref[metadata_origin] fit_metadata: Self.FitMetadata[],
     ) raises -> ref[self] Self where conforms_to(Self.E, MultiOutputFitMetadata):
-        var params = self.estimator.route_fit_metadata(fit_metadata)
+        var params = self.route_fit_metadata(fit_metadata)
         _ = self.fit(X, y, fit_params=params)
         return self
 
@@ -1529,7 +1557,7 @@ struct MultiOutputClassifier[
         ref[origin] self, ref[x_origin] X: ColumnTable[Self.dtype], ref[y_origin] y: Self.Target,
         *, ref[metadata_origin] fit_metadata: Self.FitMetadata[],
     ) raises -> ref[self] Self where conforms_to(Self.E, MultiOutputFitMetadata):
-        var params = self.estimator.route_fit_metadata(fit_metadata)
+        var params = self.route_fit_metadata(fit_metadata)
         _ = self.fit(X, y, fit_params=params)
         return self
 
@@ -1959,6 +1987,8 @@ struct RegressorChain[
         conforms_to(E, FitMetadataRequestProvider) or conforms_to(E, FitScoreMetadataRequestProvider)
     ),
     FitWeightRouter where conforms_to(E, FitWeightRouter),
+    MultiOutputFitParameters where conforms_to(E, MultiOutputFitParameters),
+    MultiOutputFitMetadata where conforms_to(E, MultiOutputFitMetadata),
 ):
     comptime Input = NDArray[Self.dtype]
     comptime _AugmentedInput = NDArray[Self.feature_dtype]
@@ -2186,13 +2216,25 @@ struct RegressorChain[
         self.feature_names_in_ = names^
         return self
 
+    def fit_with_params(
+        mut self, X: Self.Input, y: Self.Target, fit_params: Self.FitParams[],
+    ) raises where conforms_to(Self.E, MultiOutputFitParameters):
+        """Fit with the resolved arguments supplied by a typed parent."""
+        _ = self.fit(X, y, fit_params=fit_params)
+
+    def route_fit_metadata(
+        self, metadata: Self.FitMetadata[],
+    ) raises -> Self.FitParams[] where conforms_to(Self.E, MultiOutputFitMetadata):
+        """Resolve metadata using the configured component's requests."""
+        return self.estimator.route_fit_metadata(metadata)
+
     def fit[
         origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin, metadata_origin: ImmOrigin,
     ](
         ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
         *, ref[metadata_origin] fit_metadata: Self.FitMetadata[],
     ) raises -> ref[self] Self where conforms_to(Self.E, MultiOutputFitMetadata):
-        var params = self.estimator.route_fit_metadata(fit_metadata)
+        var params = self.route_fit_metadata(fit_metadata)
         _ = self.fit(X, y, fit_params=params)
         return self
 
@@ -2202,7 +2244,7 @@ struct RegressorChain[
         ref[origin] self, ref[x_origin] X: ColumnTable[Self.dtype], ref[y_origin] y: Self.Target,
         *, ref[metadata_origin] fit_metadata: Self.FitMetadata[],
     ) raises -> ref[self] Self where conforms_to(Self.E, MultiOutputFitMetadata):
-        var params = self.estimator.route_fit_metadata(fit_metadata)
+        var params = self.route_fit_metadata(fit_metadata)
         _ = self.fit(X, y, fit_params=params)
         return self
 
@@ -2352,6 +2394,8 @@ struct ClassifierChain[
         conforms_to(E, FitMetadataRequestProvider) or conforms_to(E, FitScoreMetadataRequestProvider)
     ),
     FitWeightRouter where conforms_to(E, FitWeightRouter),
+    MultiOutputFitParameters where conforms_to(E, MultiOutputFitParameters),
+    MultiOutputFitMetadata where conforms_to(E, MultiOutputFitMetadata),
     MultiOutputProbability where conforms_to(E, ProbabilityPredictor),
 ):
     comptime Input = NDArray[Self.dtype]
@@ -2606,13 +2650,25 @@ struct ClassifierChain[
         self.feature_names_in_ = names^
         return self
 
+    def fit_with_params(
+        mut self, X: Self.Input, y: Self.Target, fit_params: Self.FitParams[],
+    ) raises where conforms_to(Self.E, MultiOutputFitParameters):
+        """Fit with the resolved arguments supplied by a typed parent."""
+        _ = self.fit(X, y, fit_params=fit_params)
+
+    def route_fit_metadata(
+        self, metadata: Self.FitMetadata[],
+    ) raises -> Self.FitParams[] where conforms_to(Self.E, MultiOutputFitMetadata):
+        """Resolve metadata using the configured component's requests."""
+        return self.estimator.route_fit_metadata(metadata)
+
     def fit[
         origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin, metadata_origin: ImmOrigin,
     ](
         ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
         *, ref[metadata_origin] fit_metadata: Self.FitMetadata[],
     ) raises -> ref[self] Self where conforms_to(Self.E, MultiOutputFitMetadata):
-        var params = self.estimator.route_fit_metadata(fit_metadata)
+        var params = self.route_fit_metadata(fit_metadata)
         _ = self.fit(X, y, fit_params=params)
         return self
 
@@ -2622,7 +2678,7 @@ struct ClassifierChain[
         ref[origin] self, ref[x_origin] X: ColumnTable[Self.dtype], ref[y_origin] y: Self.Target,
         *, ref[metadata_origin] fit_metadata: Self.FitMetadata[],
     ) raises -> ref[self] Self where conforms_to(Self.E, MultiOutputFitMetadata):
-        var params = self.estimator.route_fit_metadata(fit_metadata)
+        var params = self.route_fit_metadata(fit_metadata)
         _ = self.fit(X, y, fit_params=params)
         return self
 

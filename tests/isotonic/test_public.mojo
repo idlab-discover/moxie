@@ -172,6 +172,20 @@ def exercise_dense_helpers[dtype: DType]() raises:
         _ = isotonic_regression(ascending, sample_weight=empty)
     with assert_raises(contains="weights must be positive"):
         _ = isotonic_regression(ascending, sample_weight=ascending)
+    var negative_infinite: List[Scalar[dtype]] = [1, Scalar[dtype](Float64("-inf")), 1]
+    with assert_raises(contains="weights must be positive"):
+        _ = isotonic_regression(ascending, sample_weight=array(negative_infinite, [3]))
+
+    var model = IsotonicRegression[dtype]()
+    _ = model.fit(ascending, ascending)
+    for value in [Scalar[dtype](Float64("nan")), Scalar[dtype](Float64("inf"))]:
+        var nonfinite: List[Scalar[dtype]] = [1, value, 1]
+        var invalid_weights = array(nonfinite, [3])
+        with assert_raises(contains="sample_weight must contain only finite"):
+            _ = model.fit(ascending, descending, sample_weight=invalid_weights)
+        with assert_raises(contains="sample_weight must contain only finite"):
+            _ = model.score(ascending, ascending, sample_weight=invalid_weights)
+    assert_equal(model.predict(ascending).tolist(), ascending.tolist())
 
 
 def exercise_output[dtype: DType]() raises:

@@ -169,10 +169,11 @@ one-column X, while the helpers require one-dimensional vectors.
 
 `isotonic_regression(y, sample_weight=None, y_min=None, y_max=None,
 increasing=True)` fits an **already ordered** target sequence. All options
-are keyword-only. Unlike the estimator, this helper requires strictly positive
-weights, matching the reference's SciPy implementation. It returns a new
-vector with the same length, dtype and container type as y and never sorts
-its inputs.
+are keyword-only. The helper follows SciPy's weight check and rejects values
+less than or equal to zero. NaN and positive infinity participate in the
+pooling arithmetic and can produce NaN results. Estimator fit and score
+require finite caller-supplied weights. The helper returns a new vector with
+the same length, dtype and container type as y and preserves input order.
 
 `check_increasing(x, y)` returns a Bool from Spearman's rank correlation.
 The vectors must have equal lengths. Infinities participate in ranking. Empty
@@ -311,7 +312,7 @@ strided arrays, direction, bounds, weighted R², and native persistence.
 `pixi run python tools/isotonic_checks.py parity` compares deterministic
 Float64 and Float32 cases, including cancellation in pooled blocks, Float32
 R² underflow and overflow, extreme interpolation and scalar and multidimensional
-`f_` queries in both dtypes,
+`f_` queries in both dtypes, nonfinite helper weights, overflow in tied weights,
 both public helpers with Lists and NDArrays, default and labeled transform
 output, scaler pipeline predictions, labeled tables and weighted scoring,
 scoring dense column targets with and without weights directly and through a

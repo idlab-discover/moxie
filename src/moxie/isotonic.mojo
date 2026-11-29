@@ -73,11 +73,14 @@ def _validate[dtype: DType = DType.float64](values: List[Scalar[dtype]], name: S
             )
 
 
-def _weights[dtype: DType = DType.float64](n: Int, weights: Optional[List[Scalar[dtype]]]) raises -> List[Scalar[dtype]]:
+def _weights[dtype: DType = DType.float64, require_finite: Bool = True](
+    n: Int, weights: Optional[List[Scalar[dtype]]],
+) raises -> List[Scalar[dtype]]:
     if weights:
         if len(weights.value()) != n:
             raise Error("ValueError: inconsistent number of sample weights")
-        _validate(weights.value(), "sample_weight")
+        comptime if require_finite:
+            _validate(weights.value(), "sample_weight")
         return weights.value().copy()
     var result = List[Scalar[dtype]]()
     for _ in range(n):
@@ -260,13 +263,15 @@ def isotonic_regression(
 ) raises -> List[Float64]:
     """Weighted least-squares isotonic fit of already ordered observations.
 
-    Weights must be strictly positive. Inputs are never modified. PAVA uses
-    O(n) time and storage. Bounds clip the solution after pooling.
+    Weights less than or equal to zero are rejected. Inputs are never modified.
+    PAVA uses O(n) time and storage. Bounds clip the solution after pooling.
     """
     _validate(y, "y")
     if (y_min and isnan(y_min.value())) or (y_max and isnan(y_max.value())):
         raise Error("ValueError: bounds must not be NaN")
-    var weights = _weights[DType.float64](len(y), sample_weight)
+    # SciPy checks weight sign without requiring finiteness. Estimator
+    # fit and score validate caller weights separately.
+    var weights = _weights[DType.float64, require_finite=False](len(y), sample_weight)
     for weight in weights:
         if weight <= 0:
             raise Error(
@@ -322,10 +327,12 @@ def isotonic_regression(
     for block in range(len(means)):
         var end = starts[block + 1] if block + 1 < len(means) else len(y)
         var value = means[block]
-        if y_min:
-            value = max(value, y_min.value())
-        if y_max:
-            value = min(value, y_max.value())
+        # NumPy clip propagates NaN, while Mojo min/max select the bound.
+        if not isnan(value):
+            if y_min:
+                value = max(value, y_min.value())
+            if y_max:
+                value = min(value, y_max.value())
         for i in range(starts[block], end):
             var j = i if increasing else len(y) - 1 - i
             result[j] = value
@@ -367,10 +374,11 @@ def isotonic_regression[dtype: DType](
         raise Error("ValueError: bounds must not be NaN")
     for value in fitted:
         var rounded = Scalar[dtype](value)
-        if y_min:
-            rounded = max(rounded, Scalar[dtype](y_min.value()))
-        if y_max:
-            rounded = min(rounded, Scalar[dtype](y_max.value()))
+        if not isnan(rounded):
+            if y_min:
+                rounded = max(rounded, Scalar[dtype](y_min.value()))
+            if y_max:
+                rounded = min(rounded, Scalar[dtype](y_max.value()))
         result.append(rounded)
     return result^
 

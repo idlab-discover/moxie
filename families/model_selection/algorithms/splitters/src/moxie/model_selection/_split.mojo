@@ -1395,17 +1395,65 @@ def _stratify(stratify: SplitLabels, n: Int) raises -> IndexArray:
     return stratify.stratify_codes()
 
 
+def _split_sample_count[dtype: DType](array: NDArray[dtype]) raises -> Int:
+    if array.ndim != 1 and array.ndim != 2:
+        raise Error("ValueError: expected rank-one or rank-two dense inputs")
+    return array.shape[0]
+
+
+def _split_labeled_indices(
+    n_samples: Int, mut rng: RandomState,
+    test_size: Optional[SplitSize], train_size: Optional[SplitSize],
+    shuffle: Bool, stratify: Optional[SplitLabels],
+) raises -> IndexSplit:
+    var codes: Optional[IndexArray] = None
+    if stratify:
+        codes = _stratify(stratify.value(), n_samples)
+    return _train_test_indices(n_samples, rng, test_size, train_size, shuffle, codes)
+
+
+def train_test_split[dx: DType, dy: DType, dz: DType](
+    X: NDArray[dx], y: NDArray[dy], z: NDArray[dz], mut rng: RandomState, *,
+    test_size: Optional[SplitSize] = None, train_size: Optional[SplitSize] = None,
+    shuffle: Bool = True, stratify: Optional[SplitLabels] = None,
+) raises -> Tuple[NDArray[dx], NDArray[dx], NDArray[dy], NDArray[dy], NDArray[dz], NDArray[dz]]:
+    """Use one split to return owned train/test pairs for three dense arrays."""
+    var n_samples = _split_sample_count(X)
+    var y_samples = _split_sample_count(y)
+    var z_samples = _split_sample_count(z)
+    if y_samples != n_samples or z_samples != n_samples:
+        raise Error("ValueError: inconsistent sample counts")
+    var pair = _split_labeled_indices(n_samples, rng, test_size, train_size, shuffle, stratify)
+    return (
+        _rows(X, pair.train), _rows(X, pair.test),
+        _rows(y, pair.train), _rows(y, pair.test),
+        _rows(z, pair.train), _rows(z, pair.test),
+    )
+
+
+def train_test_split[dx: DType, dy: DType, dz: DType](
+    X: NDArray[dx], y: NDArray[dy], z: NDArray[dz], *,
+    test_size: Optional[SplitSize] = None, train_size: Optional[SplitSize] = None,
+    random_state: Optional[Int] = None, shuffle: Bool = True,
+    stratify: Optional[SplitLabels] = None,
+) raises -> Tuple[NDArray[dx], NDArray[dx], NDArray[dy], NDArray[dy], NDArray[dz], NDArray[dz]]:
+    """Return the three train/test pairs in input order, preserving each dtype."""
+    var rng = _seed(random_state, shuffle)
+    return train_test_split(
+        X, y, z, rng, test_size=test_size, train_size=train_size,
+        shuffle=shuffle, stratify=stratify,
+    )
+
+
 def _collection_size[dtype: DType](arrays: List[NDArray[dtype]]) raises -> Int:
     if len(arrays) == 0:
         raise Error("ValueError: train_test_split requires at least one array")
     var n_samples = 0
     for i in range(len(arrays)):
-        ref input = arrays[i]
-        if input.ndim != 1 and input.ndim != 2:
-            raise Error("ValueError: expected rank-one or rank-two dense inputs")
+        var count = _split_sample_count(arrays[i])
         if i == 0:
-            n_samples = input.shape[0]
-        elif input.shape[0] != n_samples:
+            n_samples = count
+        elif count != n_samples:
             raise Error("ValueError: inconsistent sample counts")
     return n_samples
 
@@ -1415,10 +1463,7 @@ def _split_collection[dtype: DType](
     test_size: Optional[SplitSize], train_size: Optional[SplitSize],
     shuffle: Bool, stratify: Optional[SplitLabels],
 ) raises -> List[NDArray[dtype]]:
-    var codes: Optional[IndexArray] = None
-    if stratify:
-        codes = _stratify(stratify.value(), n_samples)
-    var pair = _train_test_indices(n_samples, rng, test_size, train_size, shuffle, codes)
+    var pair = _split_labeled_indices(n_samples, rng, test_size, train_size, shuffle, stratify)
     var result = List[NDArray[dtype]](capacity=2 * len(arrays))
     for i in range(len(arrays)):
         result.append(_rows(arrays[i], pair.train))

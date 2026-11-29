@@ -22,6 +22,17 @@ def dataset[dtype: DType]() raises -> List[NDArray[dtype]]:
     return arrays^
 
 
+def emit_part[dtype: DType](name: String, index: Int, part: NDArray[dtype]) raises:
+    var columns = part.shape[1] if part.ndim == 2 else 1
+    print(name, index, part.ndim, part.shape[0], columns, String(dtype))
+    for row in range(part.shape[0]):
+        if part.ndim == 1:
+            print(part[Item(row)])
+        else:
+            for column in range(columns):
+                print(part[Item(row, column)])
+
+
 def emit[dtype: DType](name: String, parts: List[NDArray[dtype]]) raises:
     assert_equal(len(parts), 8)
     for index in range(len(parts)):
@@ -30,13 +41,7 @@ def emit[dtype: DType](name: String, parts: List[NDArray[dtype]]) raises:
         assert_equal(part.ndim, 1 if columns == 1 else 2)
         if part.ndim == 2:
             assert_equal(part.shape[1], columns)
-        print(name, index, part.ndim, part.shape[0], columns)
-        for row in range(part.shape[0]):
-            if part.ndim == 1:
-                print(Int(part[Item(row)]))
-            else:
-                for column in range(columns):
-                    print(Int(part[Item(row, column)]))
+        emit_part(name, index, part)
 
 
 def check_errors() raises:
@@ -70,6 +75,54 @@ def check_errors() raises:
     assert_equal(arrays[0][Item(1)], 10)
 
 
+def emit_mixed(name: String, parts: Tuple[
+    NDArray[DType.float32], NDArray[DType.float32],
+    NDArray[DType.int64], NDArray[DType.int64],
+    NDArray[DType.float64], NDArray[DType.float64],
+]) raises:
+    emit_part(name, 0, parts[0])
+    emit_part(name, 1, parts[1])
+    emit_part(name, 2, parts[2])
+    emit_part(name, 3, parts[3])
+    emit_part(name, 4, parts[4])
+    emit_part(name, 5, parts[5])
+
+
+def check_mixed() raises:
+    var first = dataset[DType.float32]()
+    var second = dataset[DType.int64]()
+    var third = dataset[DType.float64]()
+    var labels: List[String] = ["z", "h", "z", "q", "h", "q", "h", "z", "q", "h", "q", "z"]
+    var check_rng = RandomState(13)
+    var control = RandomState(13)
+    with assert_raises(contains="inconsistent sample counts"):
+        _ = train_test_split(first[0], second[1], NDArray[DType.float64](Shape(11)), check_rng)
+    with assert_raises(contains="rank-one or rank-two"):
+        _ = train_test_split(first[0], second[1], NDArray[DType.float64](Shape(12, 2, 2)), check_rng)
+    with assert_raises(contains="stratification requires shuffle"):
+        _ = train_test_split(first[0], second[1], third[2], check_rng, shuffle=False, stratify=SplitLabels(labels))
+    assert_equal(check_rng.next_uint32(), control.next_uint32())
+
+    var parts = train_test_split(
+        first[0], second[1], third[2], shuffle=False,
+        train_size=SplitSize(7), test_size=SplitSize(3),
+    )
+    emit_mixed("mixed_ordered", parts)
+    first[0][Item(0)] = -999
+    assert_equal(parts[0][Item(0)], 11)
+    first[0][Item(0)] = 11
+    parts[4][Item(0, 0)] = -999
+    assert_equal(third[2][Item(0, 0)], 200)
+
+    emit_mixed("mixed_stratified", train_test_split(
+        first[0], second[1], third[2], random_state=42, test_size=SplitSize(0.4),
+        stratify=SplitLabels(labels),
+    ))
+    var rng = RandomState(13)
+    emit_mixed("mixed_stream_first", train_test_split(first[0], second[1], third[2], rng))
+    emit_mixed("mixed_stream_second", train_test_split(first[0], second[1], third[2], rng))
+
+
 def main() raises:
     check_errors()
     var single = dataset[DType.float32]()
@@ -82,3 +135,4 @@ def main() raises:
     emit("stratified", train_test_split(wide, random_state=42, test_size=SplitSize(0.4), stratify=SplitLabels(groups)))
     emit("stream_first", train_test_split(indices, rng))
     emit("stream_second", train_test_split(indices, rng))
+    check_mixed()

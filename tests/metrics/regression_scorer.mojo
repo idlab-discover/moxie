@@ -4,6 +4,7 @@ from std.testing import assert_false
 from moxie.dummy import DummyRegressor
 from moxie.metrics import MetricScorer, make_scorer
 from moxie.metrics import d2_pinball_score, mean_pinball_loss, r2_score, root_mean_squared_error
+from moxie.metrics import d2_tweedie_score, mean_tweedie_deviance
 from moxie.model_selection import DenseSupervisedAdapter
 from moxie.model_selection import CVAdapter, ErrorPolicy, IndexArray, IndexSplit
 from moxie.model_selection import KFold, TypedScorer, cross_val_score, select_rows
@@ -20,6 +21,14 @@ def pinball90(y: Dense, pred: Dense, weights: Weights) raises -> Float64:
 
 def d2_pinball90(y: Dense, pred: Dense, weights: Weights) raises -> Float64:
     return d2_pinball_score(y, pred, sample_weight=weights, alpha=0.9)
+
+
+def tweedie(y: Dense, pred: Dense, weights: Weights) raises -> Float64:
+    return mean_tweedie_deviance(y, pred, sample_weight=weights, power=1.5)
+
+
+def d2_tweedie(y: Dense, pred: Dense, weights: Weights) raises -> Float64:
+    return d2_tweedie_score(y, pred, sample_weight=weights, power=1.5)
 
 
 @fieldwise_init
@@ -96,18 +105,21 @@ def main() raises:
         )
 
     comptime Scorer = MetricScorer[Regressor, Dense, Dense, Dense, Weights]
-    comptime PinballAdapter = DenseSupervisedAdapter[Regressor, Dense, S=Scorer]
-    for use_d2 in [False, True]:
-        var scorer = (
-            make_scorer[Regressor](d2_pinball90) if use_d2
-            else make_scorer[Regressor](pinball90, greater_is_better=False)
-        )
-        var scores = cross_val_score[PinballAdapter](
-            model, X, y, PinballAdapter(scoring=scorer.copy()), scorer^, splits,
+    comptime MetricAdapter = DenseSupervisedAdapter[Regressor, Dense, S=Scorer]
+    var scorers: List[Tuple[String, Scorer]] = [
+        ("neg_pinball90", make_scorer[Regressor](pinball90, greater_is_better=False)),
+        ("d2_pinball90", make_scorer[Regressor](d2_pinball90)),
+        ("neg_tweedie", make_scorer[Regressor](tweedie, greater_is_better=False)),
+        ("d2_tweedie", make_scorer[Regressor](d2_tweedie)),
+    ]
+    for entry in scorers:
+        var scorer = entry[1].copy()
+        var scores = cross_val_score[MetricAdapter](
+            model, X, y, MetricAdapter(scoring=scorer.copy()), scorer^, splits,
             sw.view(), sw.view(), error_score=ErrorPolicy(True, 0),
         )
         assert_false(model.__sklearn_is_fitted__())
         print(
-            "d2_pinball90" if use_d2 else "neg_pinball90",
+            entry[0],
             scores.unsafe_get(0), scores.unsafe_get(1), scores.unsafe_get(2),
         )

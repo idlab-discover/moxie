@@ -591,6 +591,9 @@ def check_regression(executable, scorer):
         # Native Float32 and mixed inputs reduce in Float64. Per-output order
         # and shape are checked by both the native assertions and this comparison.
         tolerance = 2e-6 if name.startswith(("float32_", "mixed_")) else 1e-14
+        if name == "tweedie_near_limits":
+            # As in sklearn's continuity test, allow cancellation near powers 1 and 2.
+            tolerance = 1e-5
         np.testing.assert_allclose(
             actual[name], values, atol=tolerance, rtol=tolerance, equal_nan=True, err_msg=name,
         )

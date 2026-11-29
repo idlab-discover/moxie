@@ -1,7 +1,8 @@
 """Stable pipeline capability traits, re-exported by moxie.pipeline."""
 from moxie.base import (
     BaseEstimator, ClassifierClasses, DecisionFunction, InputEstimator, InverseTransformer,
-    LogProbabilityPredictor, Predictor, ProbabilityPredictor, SampleScorer, SupervisedScorer,
+    LogProbabilityPredictor, Predictor, ProbabilityAvailability, ProbabilityPredictor,
+    SampleScorer, SupervisedScorer,
     TransformerMixin, UnsupervisedScorer, WeightedUnsupervisedScorer,
 )
 from moxie._feature_metadata import FeatureNamesOut
@@ -304,6 +305,13 @@ struct PipelineSlice[
     ) raises -> Self.Prediction where Self._size > 0 and conforms_to(Self.Selected, Predictor):
         return self.estimator().predict(X)
 
+    def has_predict_proba(self) raises -> Bool:
+        """Query the selected final step's current probability capability."""
+        comptime if Self._size > 0 and conforms_to(Self.Selected, ProbabilityAvailability):
+            return self.estimator().has_predict_proba()
+        else:
+            return Self._size > 0 and conforms_to(Self.Selected, ProbabilityPredictor)
+
     def predict_proba(
         self, X: Self.Input,
     ) raises -> Self.Probabilities where Self._size > 0 and conforms_to(Self.Selected, ProbabilityPredictor):
@@ -503,6 +511,13 @@ struct FlatPipelineSlice[
                 comptime assert False, "pipeline needs destructible intermediate values"
         else:
             return self._selected().predict(rebind[Self._Selected.Input](X))
+
+    def has_predict_proba(self) raises -> Bool:
+        """Query the selected final step's current probability capability."""
+        comptime if Self._size > 0 and conforms_to(Self._Selected, ProbabilityAvailability):
+            return self._selected().has_predict_proba()
+        else:
+            return Self._size > 0 and conforms_to(Self._Selected, ProbabilityPredictor)
 
     def predict_proba(
         self, X: Self.Input,

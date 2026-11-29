@@ -9,10 +9,25 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.neighbors import LocalOutlierFactor
 from sklearn.pipeline import Pipeline, make_pipeline
 from sklearn.preprocessing import StandardScaler
+from sklearn.svm import SVC
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 import compose_parity_io as io
+
+
+def probability_availability():
+    pipe = make_pipeline(StandardScaler(), StandardScaler(), SVC(probability=False))
+    nested = Pipeline([("first", pipe[0]), ("tail", pipe[1:])])
+    views = (
+        nested[:], nested[-1:], pipe[:], pipe[1:], pipe[-1:],
+        nested[:-1], pipe[:-1], nested[:0], pipe[:0],
+    )
+    flags = []
+    for enabled in (False, True, False):
+        pipe[-1].set_params(probability=enabled)
+        flags.append([hasattr(view, "predict_proba") for view in views])
+    return flags
 
 
 def main(binary):
@@ -21,10 +36,13 @@ def main(binary):
         StandardScaler: "sklearn/preprocessing/_data.py",
         LogisticRegression: "sklearn/linear_model/_logistic.py",
         LocalOutlierFactor: "sklearn/neighbors/_lof.py",
+        SVC: "sklearn/svm/_classes.py",
     }
-    io.verify_reference(sources.values())
+    svm_base = "sklearn/svm/_base.py"
+    io.verify_reference([*sources.values(), svm_base])
     for estimator, relative in sources.items():
         assert Path(getfile(estimator)).read_bytes() == (io.REFERENCE / relative).read_bytes()
+    assert Path(getfile(SVC._check_proba)).read_bytes() == (io.REFERENCE / svm_base).read_bytes()
 
     X = np.array([[-6, -3], [-5, -2], [-4, -3], [-3, -2], [3, 3],
                   [4, 2], [5, 3], [6, 2], [0, 9]], dtype=np.float64)
@@ -82,7 +100,10 @@ def main(binary):
     expected_outlier["refitted_tail"] = tail.score_samples(outlier[0].transform(query))
 
     actual = io.parse_results(io.run(ROOT, binary, capture=True).stdout)
-    assert actual.keys() == {"classifier", "outlier", "classes"}
+    assert actual.keys() == {"classifier", "outlier", "classes", "probability_availability"}
+    assert actual["probability_availability"].keys() == {"flags"}
+    np.testing.assert_array_equal(actual["probability_availability"]["flags"], probability_availability())
+    print("PASS: slice probability availability matches sklearn across configuration changes")
     assert actual["classes"].keys() == expected_classes.keys()
     for key, value in expected_classes.items():
         np.testing.assert_array_equal(actual["classes"][key], value, err_msg=key)

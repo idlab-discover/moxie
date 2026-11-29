@@ -3,6 +3,7 @@ from moxie.linear_model import LogisticRegression
 from moxie.neighbors import LocalOutlierFactor
 from moxie.pipeline import make_pipeline
 from moxie.preprocessing import StandardScaler
+from moxie.svm import Probability, SVC
 from numojo import NDArray, Shape
 from parity_io import ResultLine
 from std.testing import assert_equal, assert_raises
@@ -17,7 +18,34 @@ def assert_same_values(
         assert_equal(actual.item(i), expected.item(i))
 
 
+def check_probability_availability() raises:
+    var pipe = make_pipeline(StandardScaler(), StandardScaler(), SVC(probability=False))
+    var immediate = pipe.slice[]()
+    var immediate_tail = pipe.slice[-1]()
+    var full = pipe.flat_slice[]()
+    var tail = pipe.flat_slice[1]()
+    var leaf = pipe.flat_slice[-1]()
+    var configurations: List[Bool] = [False, True, False]
+    var flags = NDArray[DType.int64](Shape(len(configurations), 9))
+    for configuration in range(len(configurations)):
+        var enabled = configurations[configuration]
+        pipe.estimator.estimator.probability = Probability(enabled)
+        var available: List[Bool] = [
+            immediate.has_predict_proba(), immediate_tail.has_predict_proba(),
+            full.has_predict_proba(), tail.has_predict_proba(), leaf.has_predict_proba(),
+            pipe.slice[stop=-1]().has_predict_proba(), pipe.flat_slice[stop=-1]().has_predict_proba(),
+            pipe.slice[stop=0]().has_predict_proba(), pipe.flat_slice[stop=0]().has_predict_proba(),
+        ]
+        for i in range(len(available)):
+            assert_equal(available[i], enabled and i < 5)
+            flags.unsafe_set(configuration * len(available) + i, Int64(1 if available[i] else 0))
+    var line = ResultLine("probability_availability")
+    line.add("flags", flags)
+    line.emit()
+
+
 def main() raises:
+    check_probability_availability()
     var X = training_data[DType.float64]()
     var query = query_data[DType.float64]()
     var y = NDArray[DType.int64](Shape(9))
@@ -31,6 +59,8 @@ def main() raises:
     var immediate = classifier.slice[]()
     var class_tail = classifier.flat_slice[1]()
     var last = classifier.flat_slice[-1]()
+    assert_equal(immediate.has_predict_proba(), True)
+    assert_equal(last.has_predict_proba(), True)
     with assert_raises(contains="NotFittedError"):
         _ = full.predict_log_proba(query)
     with assert_raises(contains="NotFittedError"):

@@ -234,9 +234,11 @@ The OpenML download is cached under `builds/titanic-reference`. Both routes use
 the gallery's 80/20 split with seed 0. The named route encodes passenger class
 alongside embarkation and sex. Moxie represents passenger class with string
 labels in that route so all three columns share the encoder's categorical
-domain. The dtype route stores passenger class as Int64 and selects it for
-median imputation and scaling alongside age and fare. Missing embarkation
-values stay missing through the notebook's exchange with Mojo.
+domain. Both routes combine raw strings for sex with nullable categories for
+embarkation. The native dtype route selects both `"category"` and `"string"`
+for encoding. It stores passenger class as Int64 and selects it for median
+imputation and scaling alongside age and fare. Missing embarkation values
+stay missing through the notebook's exchange with Mojo.
 
 Both routes compare transformed values, feature names, output spans, and
 classifier predictions, probabilities, and accuracy. The dtype route also

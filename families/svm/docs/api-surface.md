@@ -91,17 +91,25 @@ strings through `pipe.classes_()`.
 `cross_val_score` and `GridSearchCV` accept a pipeline built with
 `make_pipeline(StandardScaler(), SVC())`. Each fold clones both steps and
 fits the scaler on that fold's training rows. The
-[typed SVC search adapter](../examples/model_selection_adapter.mojo) shows
-how to use `EstimatorScore` for accuracy and `select_rows` to subset the
-feature matrix and List targets. Its numeric grid keys are `C` and `gamma`
-for bare SVC or `svc__C` and `svc__gamma` for the default named pipeline.
-The adapter maps these keys into the typed parameter record and supplies
-five unshuffled stratified folds when search omits `cv`. Pass materialized
+[SVC search example](../examples/model_selection_adapter.mojo) uses
+`DenseSupervisedAdapter` with `List[Float64]` labels. The family callbacks map
+`C` and `gamma` for bare SVC or `svc__C` and `svc__gamma` for the default
+named pipeline into the typed parameter record. Both examples use five
+unshuffled stratified folds when search omits `cv`. The pipeline adapter
+selects classification explicitly with `classifier=True`. Pass materialized
 `IndexSplit` folds to use a different splitter.
+
+Supply separate Float64 vectors for fit and score weights through
+`fit_metadata=` and `score_metadata=` in cross-validation, or as the two
+metadata arguments to `GridSearchCV.fit`. The adapter selects training
+weights for SVC and test weights for accuracy. StandardScaler fits on the
+training rows without weights. The final refit uses the full fit-weight
+vector. Transfer each vector with `^` or copy it to keep it for another call.
 
 The [RBF parameters notebook](../../../notebooks/svm/plot_rbf_parameters.ipynb)
 compares both compositions with pinned scikit-learn, including candidate order,
 per-fold scores, ranks, best parameters, and predictions from the refitted model.
+The pipeline grid uses distinct fit and score weights.
 
 ## Routed fit weights in multioutput models
 

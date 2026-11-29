@@ -599,7 +599,38 @@ mojo build -O3 --fp-mode=contract=off -I builds/deps tests/pipeline/test_dense_c
 python tests/pipeline/dense_cross_val_predict_parity.py builds/dense_cross_val_predict
 ```
 
-No performance claim is made.
+### SVC permutation timing
+
+Run `--svc-permutations-only` before timing. Use the locked toolchain Python
+with `pyperf` 2.10.0 and the same native binary. Each sample runs both gallery
+cases in one process pinned to a single logical CPU. Each dataset uses 1,000
+permutations, two stratified folds, a linear SVC seeded with 7, and splitter
+and permutation seeds of 0. The Gaussian noise features use NumPy's
+`RandomState(0)`.
+
+```bash
+parity="$validation/tests/parity.py"
+mkdir -p benchmarks
+out=$(mktemp -d benchmarks/svc-permutations.XXXXXX)
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 BLIS_NUM_THREADS=1
+python "$parity" --oracle --write-svc-permutation-fixtures "$out/data"
+cpu=$(python -c 'import os; print(min(os.sched_getaffinity(0)))')
+options=(--processes 2 --values 2 --warmups 1 --loops 1 --affinity "$cpu"
+         --inherit-environ OMP_NUM_THREADS,OPENBLAS_NUM_THREADS,MKL_NUM_THREADS,BLIS_NUM_THREADS
+         --name svc-permutations)
+python -m pyperf command "${options[@]}" -o "$out/native.json" -- \
+  builds/permutation_svc "$out/data/iris" "$out/data/noise"
+python -m pyperf command "${options[@]}" -o "$out/sklearn.json" -- \
+  python "$parity" --oracle --svc-permutation-reference-only
+python -m pyperf compare_to "$out/sklearn.json" "$out/native.json"
+```
+
+Times include process startup, input preparation, fitting, scoring and
+printing the score vectors and p-values. The native process reads prepared
+Float64 fixtures. The reference process checks the oracle revision, loads
+pinned functions and Iris data, and generates the same Gaussian features.
+Timing excludes compilation and native fixture generation. These measurements
+describe end-to-end runtime for these two workloads.
 
 ## Native displays and incremental validation
 

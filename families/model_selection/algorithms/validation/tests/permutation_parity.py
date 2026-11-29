@@ -10,8 +10,7 @@ from sklearn.metrics import make_scorer, r2_score
 from sklearn.svm import SVC
 
 
-def check_svc_permutations(ns, stratified_kfold, oracle, binary):
-    """Compare the Iris and noise scenarios from the pinned gallery."""
+def svc_permutation_datasets(oracle):
     iris_path = "sklearn/datasets/data/iris.csv"
     assert not subprocess.check_output(
         ["git", "-C", str(oracle), "status", "--porcelain", "--", iris_path],
@@ -20,36 +19,54 @@ def check_svc_permutations(ns, stratified_kfold, oracle, binary):
     iris = np.loadtxt(oracle / iris_path, skiprows=1, delimiter=",")
     X, y = iris[:, :-1], iris[:, -1].astype(np.int64)
     noise = np.random.RandomState(0).normal(size=(len(y), 20))
-    datasets = {"iris": X, "noise": noise}
-    n_permutations = 1000
-    with TemporaryDirectory() as directory:
-        paths = []
-        for name, features in datasets.items():
-            case = Path(directory) / name
-            paths.append(case)
-            with case.open("w") as fixture:
-                print(*features.shape, file=fixture)
-                # Pass Float64 feature bits as signed integers for exact input.
-                for label, row in zip(y, features.view(np.int64)):
-                    print(label, *row, file=fixture)
-        values = subprocess.check_output([str(binary), *paths], text=True)
+    return {"iris": X, "noise": noise}, y
 
-    actual = np.array([float(line) for line in values.splitlines()])
-    actual = actual.reshape(len(datasets), n_permutations + 2)
-    for native, (name, features) in zip(actual, datasets.items()):
+
+def write_svc_permutation_fixtures(directory, datasets, y):
+    paths = []
+    for name, features in datasets.items():
+        case = directory / name
+        paths.append(case)
+        with case.open("w") as fixture:
+            print(*features.shape, file=fixture)
+            # Pass Float64 feature bits as signed integers for exact input.
+            for label, row in zip(y, features.view(np.int64)):
+                print(label, *row, file=fixture)
+    return paths
+
+
+SVC_PERMUTATIONS = 1000
+
+
+def svc_permutation_reference(ns, stratified_kfold, datasets, y):
+    for name, features in datasets.items():
         model = SVC(kernel="linear", random_state=7)
         cv = stratified_kfold(2, shuffle=True, random_state=0)
         score, null_scores, pvalue = ns["permutation_test_score"](
             model, features, y, scoring="accuracy", cv=cv,
-            n_permutations=n_permutations, random_state=0, n_jobs=1,
+            n_permutations=SVC_PERMUTATIONS, random_state=0, n_jobs=1,
         )
+        yield name, score, null_scores, pvalue
+
+
+def check_svc_permutations(ns, stratified_kfold, oracle, binary):
+    """Compare the Iris and noise scenarios from the pinned gallery."""
+    datasets, y = svc_permutation_datasets(oracle)
+    with TemporaryDirectory() as directory:
+        paths = write_svc_permutation_fixtures(Path(directory), datasets, y)
+        values = subprocess.check_output([str(binary), *paths], text=True)
+
+    actual = np.array([float(line) for line in values.splitlines()])
+    actual = actual.reshape(len(datasets), SVC_PERMUTATIONS + 2)
+    reference = svc_permutation_reference(ns, stratified_kfold, datasets, y)
+    for native, (name, score, null_scores, pvalue) in zip(actual, reference, strict=True):
         # Accuracies are ratios of counts. Allow Float64 rounding of fold means.
         np.testing.assert_allclose(
             native[:-1], np.r_[score, null_scores], rtol=0, atol=1e-15, err_msg=name,
         )
         assert native[-1] == pvalue, name
         print(f"PASS pinned permutation_test_score with linear SVC ({name}): "
-              f"{n_permutations + 1} scores and exact p-value {pvalue}")
+              f"{SVC_PERMUTATIONS + 1} scores and exact p-value {pvalue}")
 
 
 def check_permutations(ns, split, dummy, root):

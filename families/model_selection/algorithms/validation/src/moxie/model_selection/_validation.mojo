@@ -520,6 +520,53 @@ def cross_validate[C: CrossValidator, //, A: DefaultCVAdapter](
     )
 
 
+def cross_validate[E: UnsupervisedScorer & Deinitable, dtype: DType](
+    estimator: E, X: NDArray[dtype], *, cv: List[IndexSplit],
+    scoring: Optional[_TargetlessScoreFunction[E, dtype]] = None,
+    return_train_score: Bool = False, return_estimator: Bool = False,
+    return_indices: Bool = False,
+    error_score: ErrorPolicy = ErrorPolicy(False, bitcast[DType.float64](UInt64(0x7ff8000000000000))),
+) raises -> CVResult[E]:
+    """Evaluate unsupervised clones on explicit splits in the supplied order."""
+    comptime Adapter = DenseUnsupervisedAdapter[E, dtype]
+    return cross_validate[Adapter](
+        estimator, X, None, Adapter(), List[Adapter.Scorer]([Adapter.Scorer(scoring)]),
+        ["score"], cv, None, None, return_train_score=return_train_score,
+        return_estimator=return_estimator, return_indices=return_indices, error_score=error_score,
+    )
+
+
+def cross_validate[C: CrossValidator, //, E: UnsupervisedScorer & Deinitable, dtype: DType](
+    estimator: E, X: NDArray[dtype], *, cv: C,
+    var split_target: Optional[C.Target] = None, groups: Optional[C.Groups] = None,
+    scoring: Optional[_TargetlessScoreFunction[E, dtype]] = None,
+    return_train_score: Bool = False, return_estimator: Bool = False,
+    return_indices: Bool = False,
+    error_score: ErrorPolicy = ErrorPolicy(False, bitcast[DType.float64](UInt64(0x7ff8000000000000))),
+) raises -> CVResult[E] where C.Input == Int and conforms_to(C.Input, Deinitable) and conforms_to(C.Target, Deinitable) and conforms_to(C.Splits, SplitCursor & Deinitable):
+    """Evaluate unsupervised clones on folds from a configured splitter."""
+    var n = DenseUnsupervisedAdapter[E, dtype]().n_samples(X, None)
+    var folds = _splitter_folds(cv, n, None, split_target^, groups)
+    return cross_validate(
+        estimator, X, cv=folds, scoring=scoring, return_train_score=return_train_score,
+        return_estimator=return_estimator, return_indices=return_indices, error_score=error_score,
+    )
+
+
+def cross_validate[E: UnsupervisedScorer & Deinitable, dtype: DType](
+    estimator: E, X: NDArray[dtype], *, cv: Int = 5,
+    scoring: Optional[_TargetlessScoreFunction[E, dtype]] = None,
+    return_train_score: Bool = False, return_estimator: Bool = False,
+    return_indices: Bool = False,
+    error_score: ErrorPolicy = ErrorPolicy(False, bitcast[DType.float64](UInt64(0x7ff8000000000000))),
+) raises -> CVResult[E]:
+    """Evaluate unsupervised clones on the requested number of unshuffled folds."""
+    return cross_validate(
+        estimator, X, cv=KFold(cv), scoring=scoring, return_train_score=return_train_score,
+        return_estimator=return_estimator, return_indices=return_indices, error_score=error_score,
+    )
+
+
 def cross_val_score[A: CVAdapter](estimator: A.Scorer.Estimator, X: A.Scorer.Input, y: A.Scorer.Target, adapter: A, var scorer: A.Scorer, cv: List[IndexSplit], fit_metadata: A.Scorer.Metadata, score_metadata: A.Scorer.Metadata, *, error_score: ErrorPolicy = ErrorPolicy(False, bitcast[DType.float64](UInt64(0x7ff8000000000000)))) raises -> NDArray[DType.float64]:
     var scorers = List[A.Scorer]()
     scorers.append(scorer^)

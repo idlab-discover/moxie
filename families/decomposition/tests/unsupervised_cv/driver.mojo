@@ -139,6 +139,15 @@ def evaluate[dtype: DType](X: NDArray[dtype]) raises:
     assert_equal(default_scores.shape, Shape(5))
     emit("pca_default", default_scores)
     emit("pca_three", cross_val_score(model, X, cv=3))
+    var default_result = cross_validate(model, X)
+    assert_equal(default_result.scores.test_scores.shape, Shape(1, 5, 1))
+    assert_equal(default_result.scores.metric_names[0], "score")
+    assert_false(Bool(default_result.scores.train_scores))
+    assert_false(Bool(default_result.estimators))
+    assert_false(Bool(default_result.indices))
+    for fold in range(default_scores.size):
+        assert_equal(default_result.scores.test_scores.item(0, fold, 0), default_scores.item(fold))
+    assert_false(model.__sklearn_is_fitted__())
 
     comptime Adapter = DenseUnsupervisedAdapter[PCA[dtype], dtype]
     var adapter = Adapter(4)
@@ -196,12 +205,43 @@ def evaluate[dtype: DType](X: NDArray[dtype]) raises:
     for fold in range(fallback.size):
         assert_equal(fallback.item(fold), -123.0)
 
-    var detailed = cross_validate[Adapter](
-        model, X, None, adapter, fit_metadata=None, score_metadata=None,
-        cv=reordered^, return_estimator=True, return_indices=True,
+    var detailed = cross_validate(
+        model, X, cv=reordered, return_estimator=True, return_indices=True,
     )
     assert_equal(detailed.estimators.value()[0].n_samples_, X.shape[0] - folds[3].test.size)
     assert_equal(detailed.indices.value()[0].test.item(0), folds[3].test.item(0))
+    emit("pca_validate_explicit", detailed.scores.test_scores)
+    assert_equal(model.score(X), previous_score)
+
+    var perplexity = cross_validate(
+        lda, X, cv=GroupKFold(3), groups=groups.copy(),
+        scoring=lda_perplexity_score[dtype], return_train_score=True,
+        return_estimator=True, return_indices=True, error_score=ErrorPolicy(True, 0),
+    )
+    assert_equal(perplexity.scores.test_scores.shape, Shape(1, 3, 1))
+    assert_equal(perplexity.scores.train_scores.value().shape, Shape(1, 3, 1))
+    assert_equal(len(perplexity.status), 3)
+    assert_equal(len(perplexity.estimators.value()), 3)
+    assert_equal(len(perplexity.indices.value()), 3)
+    emit("lda_validate_test", perplexity.scores.test_scores)
+    emit("lda_validate_train", perplexity.scores.train_scores.value())
+    for fold in range(3):
+        assert_false(perplexity.status[fold].failed)
+        ref fitted = perplexity.estimators.value()[fold]
+        assert_true(fitted.__sklearn_is_fitted__())
+        emit("lda_validate_components", fitted.components_.value())
+        emit("lda_validate_train_" + String(fold), perplexity.indices.value()[fold].train)
+        emit("lda_validate_test_" + String(fold), perplexity.indices.value()[fold].test)
+    assert_false(lda.__sklearn_is_fitted__())
+
+    var failed = cross_validate(
+        lda, X, cv=3, scoring=failing_lda_score[dtype], return_train_score=True,
+        error_score=ErrorPolicy(False, -123.0),
+    )
+    for fold in range(3):
+        assert_equal(failed.scores.test_scores.item(0, fold, 0), -123.0)
+        assert_equal(failed.scores.train_scores.value().item(0, fold, 0), -123.0)
+        assert_false(failed.status[fold].failed)
 
     emit("kde", cross_val_score(KernelDensity[dtype](bandwidth=1.3), X))
 

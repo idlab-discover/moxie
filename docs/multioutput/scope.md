@@ -84,7 +84,13 @@ original sample order.
   Independent classifiers honor the fitted probability-column order of
   components implementing `ClassifierClasses`. Other components must use sorted
   observed labels or the complete class vectors passed to first `partial_fit`.
-  Chains derive classes from the targets and expect sorted component classes.
+  Chains use the fitted class order of components implementing
+  `ClassifierClasses`, in learned link order. Components without that trait
+  use sorted observed labels. Binary inference selects the last fitted class's
+  probability. Native CV uses the component's second column for complete folds
+  and aligns incomplete folds by global class code before selecting a column.
+  UTF-8 predictions decode the chain's sorted internal codes independently of
+  the exposed probability-column order.
 
 These limits mean this is not full scikit-learn parity. See
 [API usage](api-surface.md) for native calls and [plumbing](plumbing.md) for the

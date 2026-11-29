@@ -253,7 +253,9 @@ def oracle(named=False, persistence=False, string_labels=False, chain_string_lab
         }))
         return
     if persistence:
+        import warnings
         from sklearn.dummy import DummyClassifier
+        from sklearn.model_selection import cross_val_predict
 
         expected = {}
         for dtype in (np.float64, np.float32):
@@ -297,6 +299,24 @@ def oracle(named=False, persistence=False, string_labels=False, chain_string_lab
             *(label for classes in ordered.classes_ for label in classes.tolist()),
             *(value for proba in ordered.predict_proba(X) for value in proba[0].tolist()),
         ]
+        chain_X = np.zeros((6, 1))
+        chain_targets = np.array([[11, 21], [-3, 20], [-3, 21], [11, 20], [-3, 20], [-3, 20]])
+        ordered_chain = module.ClassifierChain(
+            ReversedDummy(), order=[1, 0], chain_method='predict_proba', cv=2,
+        ).fit(chain_X, chain_targets)
+        expected['chain-component-order'] = [
+            *(label for classes in ordered_chain.classes_ for label in classes.tolist()),
+            *ordered_chain.predict_proba(chain_X)[0].tolist(),
+        ]
+        complete = cross_val_predict(
+            ReversedDummy(), chain_X, [0, 1, 1, 1, 0, 0], cv=KFold(2), method='predict_proba',
+        )
+        with warnings.catch_warnings():
+            warnings.filterwarnings('ignore', message='Number of classes in training fold')
+            missing = cross_val_predict(
+                ReversedDummy(), chain_X, [0, 1, 1, 1, 2, 2], cv=KFold(2), method='predict_proba',
+            )
+        expected['chain-fold-class-order'] = [*complete[[0, 3], 1].tolist(), *missing[[0, 3], 1].tolist()]
         features = X.astype(np.float32)
         chain = module.RegressorChain(
             DummyRegressor(), order=[1, 0], random_state=17,

@@ -10,7 +10,7 @@ from moxie.dummy_serialization import DummyClassifierSchema, DummyRegressorSchem
 from moxie.model_selection import KFold, StratifiedKFold
 from moxie.multioutput import (
     ChainCV, ChainFolds, ChainSplitter, ClassifierChain, MultiOutputClassifier, MultiOutputRegressor, RegressorChain,
-    StringTarget,
+    StringTarget, _SplitterResponses,
 )
 from moxie.multioutput_serialization import (
     ClassifierChainSchema, MultiOutputClassifierSchema, MultiOutputRegressorSchema, RegressorChainSchema,
@@ -214,6 +214,66 @@ def component_class_order() raises:
     restored.classes_[0] = nm.array[DType.int64]([-3, 11], [2])
     with assert_raises(contains="component's fitted class order"):
         _ = Schema.encode(restored)
+
+
+def chain_component_class_order() raises:
+    comptime Schema = ClassifierChainSchema[ReversedDummy, ReversedDummySchema]
+    var model = Schema.Model(
+        ReversedDummy(DummyClassifier()), order=List[Int]([1, 0]),
+        chain_method="predict_proba", cv=2,
+    )
+    var x = nm.zeros[DType.float64](Shape(6, 1))
+    var y = nm.array[DType.int64]([11, 21, -3, 20, -3, 21, 11, 20, -3, 20, -3, 20], [6, 2])
+    _ = model.fit(x, y)
+    assert_equal(model.classes_[0].tolist(), [21, 20])
+    assert_equal(model.classes_[1].tolist(), [11, -3])
+    var archive = Schema.encode(model)
+    assert_equal(archive.schema_version, 1)
+    var restored = Schema.decode(archive)
+    assert_equal(restored.classes_[0].tolist(), model.classes_[0].tolist())
+    assert_equal(restored.classes_[1].tolist(), model.classes_[1].tolist())
+    var probabilities = restored.predict_proba(x)
+    assert_equal(probabilities.tolist(), model.predict_proba(x).tolist())
+    print(
+        "PARITY chain-component-order",
+        restored.classes_[0].item(0), restored.classes_[0].item(1),
+        restored.classes_[1].item(0), restored.classes_[1].item(1),
+        probabilities.item(0, 0), probabilities.item(0, 1),
+    )
+    restored.classes_[0] = nm.array[DType.int64]([20, 21], [2])
+    with assert_raises(contains="component's fitted class order"):
+        _ = Schema.encode(restored)
+
+    comptime Strings = ClassifierChainSchema[ReversedDummy, ReversedDummySchema, string_labels=True]
+    var string_model = Strings.Model(ReversedDummy(DummyClassifier()), order=List[Int]([1, 0]))
+    var labels = StringTarget(
+        ["zzz", "écru", "a\0z", "bleu", "a\0z", "écru",
+         "zzz", "bleu", "a\0z", "bleu", "a\0z", "bleu"], 6, 2,
+    )
+    _ = string_model.fit(x, labels)
+    var strings = Strings.decode(Strings.encode(string_model))
+    assert_equal(strings.classes_[0], List[String](["écru", "bleu"]))
+    assert_equal(strings.classes_[1], List[String](["zzz", "a\0z"]))
+    var prediction = strings.predict(x)
+    assert_equal(prediction.get(0, 0), "a\0z")
+    assert_equal(prediction.get(0, 1), "bleu")
+    assert_equal(strings.predict_proba(x).tolist(), probabilities.tolist())
+
+
+def chain_fold_class_order() raises:
+    var model = ReversedDummy(DummyClassifier())
+    var x = nm.zeros[DType.float64](Shape(6, 1))
+    var cv = _SplitterResponses[ReversedDummy, DType.float64, DType.int64, ChainCV](KFold(2))
+    var complete = nm.array[DType.int64]([0, 1, 1, 1, 0, 0], [6])
+    var missing = nm.array[DType.int64]([0, 1, 1, 1, 2, 2], [6])
+    var complete_response = cv.cross_val_response(model, x, complete, "predict_proba")
+    var missing_response = cv.cross_val_response(model, x, missing, "predict_proba")
+    assert_equal(complete_response.tolist(), [2.0/3, 2.0/3, 2.0/3, 1.0/3, 1.0/3, 1.0/3])
+    assert_equal(missing_response.tolist(), [1.0/3, 1.0/3, 1.0/3, 2.0/3, 2.0/3, 2.0/3])
+    print(
+        "PARITY chain-fold-class-order", complete_response.item(0), complete_response.item(3),
+        missing_response.item(0), missing_response.item(3),
+    )
 
 
 def classifier_round_trip[dtype: DType, label: DType]() raises:
@@ -973,6 +1033,8 @@ def main() raises:
     regressor_chain_round_trip()
     print("PASS: regressor chain fitted and unfitted model files")
     classifier_chain_round_trip()
+    chain_component_class_order()
+    chain_fold_class_order()
     wide_chain_labels()
     string_classifier_chain_round_trip()
     print("PASS: classifier chain fitted and unfitted model files")

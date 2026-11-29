@@ -142,6 +142,40 @@ def compare[dtype: DType](
             )
 
 
+def check_named_scorer[
+    dtype: DType, list_inputs: Bool,
+](
+    X: IsotonicCVAdapter[dtype, list_inputs].Scorer.Input,
+    y: IsotonicCVAdapter[dtype, list_inputs].Scorer.Target,
+    fit_weights: IsotonicCVAdapter[dtype, list_inputs].Scorer.Target,
+    score_weights: IsotonicCVAdapter[dtype, list_inputs].Scorer.Target,
+    name: String, folds: List[Float64], candidates: List[Float64],
+    best_index: Int, prediction: List[Scalar[dtype]], context: String,
+) raises:
+    comptime Adapter = IsotonicCVAdapter[dtype, list_inputs]
+    comptime tolerance = 2e-6 if dtype == DType.float32 else 2e-12
+    var model = IsotonicRegression[dtype](out_of_bounds="clip")
+    var adapter = Adapter()
+    var scores = cross_val_score[Adapter](
+        model, X, y, adapter, scoring=name.copy(),
+        fit_metadata=fit_weights.copy(), score_metadata=score_weights.copy(),
+    )
+    compare(scores.tolist(), folds, context + " folds", tolerance)
+    var grid = Dict[String, List[IsotonicSearchValue]]()
+    grid["y_max"] = [IsotonicSearchValue(4.0), IsotonicSearchValue(8.0)]
+    var search = GridSearchCV[Adapter](model, grid, adapter, scoring=name.copy())
+    _ = search.fit(X, y, fit_weights.copy(), score_weights.copy())
+    compare(search.cv_results_().mean_test_score.tolist(), candidates,
+            context + " candidate scores", tolerance)
+    assert_equal(search.best_index_(), best_index)
+    var actual: List[Scalar[dtype]]
+    comptime if list_inputs:
+        actual = search.best_estimator_().predict(rebind[List[Scalar[dtype]]](X))
+    else:
+        actual = search.predict(X).tolist()
+    compare(actual, prediction, context + " refit", tolerance)
+
+
 def run_cases[dtype: DType]() raises:
     # The comparator must reject finite/NaN mismatches in either direction.
     with assert_raises():
@@ -197,6 +231,24 @@ def run_cases[dtype: DType]() raises:
                     context + " candidate scores", tolerance)
             assert_equal(String(search.best_index_()), String(fields[8]))
             compare(search.predict(X).tolist(), vector[dtype](String(fields[9])), context + " refit")
+        elif kind == "model_selection_named":
+            var x = vector[dtype](String(fields[1]))
+            var y = vector[dtype](String(fields[2]))
+            var fit = vector[dtype](String(fields[3]))
+            var score = vector[dtype](String(fields[4]))
+            var name = String(fields[5])
+            var folds = vector[DType.float64](String(fields[6]))
+            var candidates = vector[DType.float64](String(fields[7]))
+            var best = Int(String(fields[8]))
+            var prediction = vector[dtype](String(fields[9]))
+            check_named_scorer[dtype, True](
+                x, y, fit, score, name, folds, candidates, best, prediction, context,
+            )
+            check_named_scorer[dtype, False](
+                array(x, [len(x), 1]), array(y, [len(y)]),
+                array(fit, [len(fit)]), array(score, [len(score)]),
+                name, folds, candidates, best, prediction, context,
+            )
         elif kind == "tags":
             var model = IsotonicRegression[dtype]()
             if fields[1] == "true":

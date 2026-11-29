@@ -173,6 +173,34 @@ def main():
                 score_alias, scores, search.cv_results_["mean_test_score"],
                 str(search.best_index_), search.predict(x))
 
+    def model_selection_named_scorers():
+        x = np.arange(10, dtype=dtype)
+        y = np.asarray([0, 2, 1, 4, 3, 6, 5, 8, 7, 9], dtype=dtype)
+        fit_weights = np.asarray([1, 2, 5, 3, 1, 4, 2, 4, 8, 6], dtype=dtype)
+        score_weights = np.asarray([5, 1, 9, 3, 6, 13, 8, 2, 4, 19], dtype=dtype)
+        for name in ("r2", "neg_mean_absolute_error", "neg_mean_squared_error"):
+            metric, negative = {
+                "r2": (regression.r2_score, False),
+                "neg_mean_absolute_error": (regression.mean_absolute_error, True),
+                "neg_mean_squared_error": (regression.mean_squared_error, True),
+            }[name]
+            with sklearn.config_context(enable_metadata_routing=True):
+                scorer = sklearn.metrics.make_scorer(metric, greater_is_better=not negative)
+                scorer.set_score_request(sample_weight="scoring")
+                model = reference.IsotonicRegression(out_of_bounds="clip")
+                model.set_fit_request(sample_weight="training")
+                metadata = {"training": fit_weights, "scoring": score_weights}
+                scores = cross_val_score(
+                    model, x, y, scoring=scorer, params=metadata, error_score="raise"
+                )
+                search = GridSearchCV(
+                    model, {"y_max": [4.0, 8.0]}, scoring=scorer, error_score="raise"
+                )
+                search.fit(x, y, **metadata)
+            add("model_selection_named", x, y, fit_weights, score_weights, name,
+                scores, search.cv_results_["mean_test_score"],
+                str(search.best_index_), search.predict(x))
+
     def routing_requests():
         source = args.sklearn_checkout / "sklearn/utils/_metadata_requests.py"
         spec = importlib.util.spec_from_file_location("sklearn.utils._moxie_reference_metadata", source)
@@ -572,6 +600,7 @@ def main():
     estimator_tags()
     model_selection_rejects_misaligned_weights()
     model_selection_routes_aliases()
+    model_selection_named_scorers()
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         for i in range(240):
@@ -648,6 +677,7 @@ def main():
     estimator_tags()
     model_selection_rejects_misaligned_weights()
     model_selection_routes_aliases()
+    model_selection_named_scorers()
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         for i in range(150):

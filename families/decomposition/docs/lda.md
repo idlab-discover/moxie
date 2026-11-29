@@ -27,6 +27,24 @@ bound; `bound_` stores final training perplexity. `n_iter_`, `n_batch_iter_`,
 `doc_topic_prior_`, `topic_word_prior_` and `n_features_in_` follow the reference.
 No sample weights or inverse transform are part of this estimator.
 
+For cross-validation, the default score is the variational bound. To evaluate
+held-out perplexity, pass a typed scorer and negate the loss so higher scores
+indicate better fits.
+
+```mojo
+from moxie.decomposition import LatentDirichletAllocation
+from moxie.model_selection import cross_val_score
+from numojo import NDArray
+
+def negative_perplexity(
+    model: LatentDirichletAllocation[DType.float64], X_test: NDArray[DType.float64],
+) raises -> Float64:
+    return -model.perplexity(X_test)
+
+var model = LatentDirichletAllocation(random_state=0)
+var scores = cross_val_score(model, counts, cv=3, scoring=negative_perplexity)
+```
+
 Mojo adaptations: fit/partial_fit/set_params mutate and return a mutable reference to self;
 get_params returns a typed record and clone is unfitted. `model.copy()`
 preserves fitted arrays, the batch counter and the random stream independently,

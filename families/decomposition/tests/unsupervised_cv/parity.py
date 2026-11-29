@@ -80,6 +80,10 @@ def compare_grid(x, got, tol, estimator, parameter, candidates, prefix):
         assert_close(got[key], expected, tol, f"{x.dtype} {key}")
 
 
+def negative_perplexity(estimator, x):
+    return -estimator.perplexity(x)
+
+
 for dtype in (np.float32, np.float64):
     x = samples.astype(dtype)
     got = run_native(driver, dtype, [x])
@@ -110,6 +114,16 @@ for dtype in (np.float32, np.float64):
         groups=groups, error_score="raise",
     )
     assert_close(got["fa_grouped"], grouped_scores, tol, f"{dtype} fa_grouped")
+    for name, cv in (
+        ("lda_perplexity_default", None),
+        ("lda_perplexity_explicit", [folds[3], folds[0]]),
+        ("lda_perplexity_shuffled", split.KFold(4, shuffle=True, random_state=42)),
+    ):
+        expected = validation.cross_val_score(
+            lda.LatentDirichletAllocation(n_components=2, random_state=0, max_iter=3),
+            x, cv=cv, scoring=negative_perplexity, error_score="raise",
+        )
+        assert_close(got[name], expected, tol, f"{dtype} {name}")
     compare_grid(x, got, tol, pca.PCA(svd_solver="full"), "n_components", [2, 1, 3], "grid_")
     compare_grid(x, got, tol, reducer, "pca__n_components", [3, 1, 2], "pipeline_grid_")
-print(f"PASS: 20 targetless CV cases and 4 PCA and pipeline grid searches against sklearn {REVISION}")
+print(f"PASS: 26 targetless CV cases and 4 PCA and pipeline grid searches against sklearn {REVISION}")

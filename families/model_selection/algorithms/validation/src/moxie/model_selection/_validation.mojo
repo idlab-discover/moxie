@@ -41,6 +41,11 @@ trait DefaultCVAdapter(CVAdapter):
         ...
 
 
+comptime _TargetlessScoreFunction[E: UnsupervisedScorer, dtype: DType] = def(
+    E, NDArray[dtype],
+) thin raises -> Float64
+
+
 struct _TargetlessEstimatorScore[
     E: UnsupervisedScorer & Deinitable, dtype: DType,
 ](TypedScorer, Copyable, Defaultable):
@@ -49,10 +54,17 @@ struct _TargetlessEstimatorScore[
     comptime Target = NoneType
     comptime Metadata = NoneType
 
+    var _scoring: Optional[_TargetlessScoreFunction[Self.E, Self.dtype]]
+
     def __init__(out self):
-        pass
+        self._scoring = None
+
+    def __init__(out self, scoring: Optional[_TargetlessScoreFunction[Self.E, Self.dtype]]):
+        self._scoring = scoring
 
     def score(self, estimator: Self.E, X: Self.Input, y: NoneType, metadata: NoneType) raises -> Float64:
+        if self._scoring:
+            return self._scoring.value()(estimator, X)
         var target = Optional[downcast[Self.E.Target, Movable & Deinitable]](None)
         return estimator.score(rebind[Self.E.Input](X), rebind[Optional[Self.E.Target]](target))
 
@@ -642,25 +654,27 @@ def cross_val_score[C: CrossValidator, //, A: DefaultCVAdapter](
 
 def cross_val_score[E: UnsupervisedScorer & Deinitable, dtype: DType](
     estimator: E, X: NDArray[dtype], *, cv: List[IndexSplit],
+    scoring: Optional[_TargetlessScoreFunction[E, dtype]] = None,
     error_score: ErrorPolicy = ErrorPolicy(False, bitcast[DType.float64](UInt64(0x7ff8000000000000))),
 ) raises -> NDArray[DType.float64]:
     """Score fresh clones on explicit splits in the supplied order."""
     comptime Adapter = DenseUnsupervisedAdapter[E, dtype]
-    var adapter = Adapter()
     return cross_val_score[Adapter](
-        estimator, X, None, adapter, adapter.default_scorer(), cv, None, None,
+        estimator, X, None, Adapter(), Adapter.Scorer(scoring), cv, None, None,
         error_score=error_score,
     )
 
 
 def cross_val_score[E: UnsupervisedScorer & Deinitable, dtype: DType](
     estimator: E, X: NDArray[dtype], *, cv: Int = 5,
+    scoring: Optional[_TargetlessScoreFunction[E, dtype]] = None,
     error_score: ErrorPolicy = ErrorPolicy(False, bitcast[DType.float64](UInt64(0x7ff8000000000000))),
 ) raises -> NDArray[DType.float64]:
     """Score fresh clones on the requested number of unshuffled folds."""
     comptime Adapter = DenseUnsupervisedAdapter[E, dtype]
     return cross_val_score[Adapter](
         estimator, X, None, Adapter(cv), fit_metadata=None, score_metadata=None,
+        scoring=Adapter.Scorer(scoring),
         error_score=error_score,
     )
 
@@ -668,6 +682,7 @@ def cross_val_score[E: UnsupervisedScorer & Deinitable, dtype: DType](
 def cross_val_score[C: CrossValidator, //, E: UnsupervisedScorer & Deinitable, dtype: DType](
     estimator: E, X: NDArray[dtype], *, cv: C,
     var split_target: Optional[C.Target] = None, groups: Optional[C.Groups] = None,
+    scoring: Optional[_TargetlessScoreFunction[E, dtype]] = None,
     error_score: ErrorPolicy = ErrorPolicy(False, bitcast[DType.float64](UInt64(0x7ff8000000000000))),
 ) raises -> NDArray[DType.float64] where C.Input == Int and conforms_to(C.Input, Deinitable) and conforms_to(C.Target, Deinitable) and conforms_to(C.Splits, SplitCursor & Deinitable):
     """Score fresh clones using a configured splitter and optional split-only labels."""
@@ -675,6 +690,7 @@ def cross_val_score[C: CrossValidator, //, E: UnsupervisedScorer & Deinitable, d
     return cross_val_score[Adapter](
         estimator, X, None, Adapter(), cv=cv, split_target=split_target^, groups=groups,
         fit_metadata=None, score_metadata=None, error_score=error_score,
+        scoring=Adapter.Scorer(scoring),
     )
 
 

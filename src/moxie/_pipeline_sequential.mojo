@@ -7,7 +7,8 @@ from moxie._feature_metadata import InputFeatureCount
 from moxie.frozen._base import FrozenEstimatorAPI
 from moxie.base import (
     BaseEstimator, SupervisedEstimator, UnsupervisedEstimator, Predictor,
-    TransformerMixin, FitTransformer, LabeledTransformer, ConfigurableTransformOutput,
+    TransformerMixin, FitTransformer, LabeledTransform, LabeledTransformer,
+    ConfigurableTransformOutput, TransformOutputProvider,
     InverseTransformer, SupervisedScorer, ClassifierMixin, RegressorMixin, clone,
     ProbabilityAvailability, ProbabilityPredictor, LogProbabilityPredictor, DecisionFunction, SampleScorer,
     ClassifierClasses, NumericClassifierClasses, WeightedFitTransformer,
@@ -35,11 +36,11 @@ from moxie.metadata_routing import (
     FitTransformWeightRouter,
     FitWeightRouter, MetadataRequest,
     InverseTransformCopyRequestProvider, MutableTransformCopyRequestProvider,
-    MutableTransformOutputCopyRequestProvider,
-    MutableTransformTableCopyRequestProvider,
+    MutableTransformOutputCopyRequest,
+    MutableTransformTableCopyRequest,
     PredictCopyRequestProvider,
     SampleWeightRequest, ScoreMetadataRequestProvider, TransformCopyRequestProvider,
-    TransformOutputCopyRequestProvider, TransformTableCopyRequestProvider,
+    TransformOutputCopyRequest, TransformTableCopyRequest,
     UnsupervisedFitWeightRouter,
 )
 from moxie.utils.validation import check_is_fitted
@@ -455,7 +456,7 @@ trait _OptionalScoreCopyRoutingPipeline(UnsupervisedScorer):
         ...
 
 
-trait _LabeledProjectionCopyRoutingPipeline(LabeledTransformer):
+trait _LabeledProjectionCopyRoutingPipeline(LabeledTransform):
     def _resolve_labeled_projection_copy[mutable_input: Bool = False](
         self, metadata: Dict[String, Bool], mut accepted: Set[String],
         mut requests: List[Optional[Bool]],
@@ -473,7 +474,7 @@ trait _LabeledProjectionCopyRoutingPipeline(LabeledTransformer):
         ...
 
 
-trait _OutputProjectionCopyRoutingPipeline(ConfigurableTransformOutput):
+trait _OutputProjectionCopyRoutingPipeline(TransformOutputProvider):
     def _resolve_output_projection_copy[mutable_input: Bool = False](
         self, metadata: Dict[String, Bool], mut accepted: Set[String],
         mut requests: List[Optional[Bool]],
@@ -559,49 +560,49 @@ comptime _RoutesPrefixProjectionCopy[P: TransformerMixin] = (
     or conforms_to(P, MutableTransformCopyRequestProvider)
 )
 comptime _RoutesOutputProjectionCopy[P: TransformerMixin, E: BaseEstimator] = (
-    conforms_to(E, ConfigurableTransformOutput) and (
+    conforms_to(E, TransformOutputProvider) and (
         _RoutesPrefixProjectionCopy[P]
         or conforms_to(E, _OutputProjectionCopyRoutingPipeline)
-        or conforms_to(E, TransformOutputCopyRequestProvider)
-        or conforms_to(E, MutableTransformOutputCopyRequestProvider)
+        or conforms_to(E, TransformOutputCopyRequest)
+        or conforms_to(E, MutableTransformOutputCopyRequest)
     )
 )
 comptime _RoutesTableProjectionCopy[P: TransformerMixin, E: BaseEstimator] = (
-    conforms_to(E, LabeledTransformer) and (
+    conforms_to(E, LabeledTransform) and (
         _RoutesPrefixProjectionCopy[P]
         or conforms_to(E, _LabeledProjectionCopyRoutingPipeline)
-        or conforms_to(E, TransformTableCopyRequestProvider)
-        or conforms_to(E, MutableTransformTableCopyRequestProvider)
+        or conforms_to(E, TransformTableCopyRequest)
+        or conforms_to(E, MutableTransformTableCopyRequest)
     )
 )
 
 
-def _resolve_output_projection_step[E: ConfigurableTransformOutput](
+def _resolve_output_projection_step[E: TransformOutputProvider](
     step: E, metadata: Dict[String, Bool], mut accepted: Set[String],
     mut requests: List[Optional[Bool]],
 ) raises -> Bool:
     comptime if conforms_to(E, _OutputProjectionCopyRoutingPipeline):
         return step._resolve_output_projection_copy[True](metadata, accepted, requests)
-    elif conforms_to(E, TransformOutputCopyRequestProvider):
+    elif conforms_to(E, TransformOutputCopyRequest):
         return _resolve_copy_request(step.get_transform_request(), metadata, accepted, requests)
-    elif conforms_to(E, MutableTransformOutputCopyRequestProvider):
+    elif conforms_to(E, MutableTransformOutputCopyRequest):
         return _resolve_copy_request(step.get_transform_request(), metadata, accepted, requests)
     else:
         return False
 
 
-def _project_output_step_with_copy[E: ConfigurableTransformOutput](
+def _project_output_step_with_copy[E: TransformOutputProvider](
     step: E, mut X: E.Input, requests: List[Optional[Bool]], mut index: Int,
 ) raises -> E.TransformOutput:
     comptime if conforms_to(E, _OutputProjectionCopyRoutingPipeline):
         check_is_fitted(step)
         return step._project_output_mutable_with_copy(X, requests, index)
-    elif conforms_to(E, TransformOutputCopyRequestProvider):
+    elif conforms_to(E, TransformOutputCopyRequest):
         var copy = requests[index]
         index += 1
         if copy:
             return step.transform_output(X, copy=copy)
-    elif conforms_to(E, MutableTransformOutputCopyRequestProvider):
+    elif conforms_to(E, MutableTransformOutputCopyRequest):
         var copy = requests[index]
         index += 1
         if copy:
@@ -609,32 +610,32 @@ def _project_output_step_with_copy[E: ConfigurableTransformOutput](
     return step.transform_output(X)
 
 
-def _resolve_labeled_projection_step[E: LabeledTransformer](
+def _resolve_labeled_projection_step[E: LabeledTransform](
     step: E, metadata: Dict[String, Bool], mut accepted: Set[String],
     mut requests: List[Optional[Bool]],
 ) raises -> Bool:
     comptime if conforms_to(E, _LabeledProjectionCopyRoutingPipeline):
         return step._resolve_labeled_projection_copy[True](metadata, accepted, requests)
-    elif conforms_to(E, TransformTableCopyRequestProvider):
+    elif conforms_to(E, TransformTableCopyRequest):
         return _resolve_copy_request(step.get_transform_request(), metadata, accepted, requests)
-    elif conforms_to(E, MutableTransformTableCopyRequestProvider):
+    elif conforms_to(E, MutableTransformTableCopyRequest):
         return _resolve_copy_request(step.get_transform_request(), metadata, accepted, requests)
     else:
         return False
 
 
-def _project_table_step_with_copy[E: LabeledTransformer](
+def _project_table_step_with_copy[E: LabeledTransform](
     step: E, mut X: E.Input, requests: List[Optional[Bool]], mut index: Int,
 ) raises -> E.LabeledOutput:
     comptime if conforms_to(E, _LabeledProjectionCopyRoutingPipeline):
         check_is_fitted(step)
         return step._project_mutable_table_with_copy(X, requests, index)
-    elif conforms_to(E, TransformTableCopyRequestProvider):
+    elif conforms_to(E, TransformTableCopyRequest):
         var copy = requests[index]
         index += 1
         if copy:
             return step.transform_table(X, copy=copy)
-    elif conforms_to(E, MutableTransformTableCopyRequestProvider):
+    elif conforms_to(E, MutableTransformTableCopyRequest):
         var copy = requests[index]
         index += 1
         if copy:
@@ -681,7 +682,9 @@ struct Pipeline[
       and downcast[P, FitTransformGroupsRequestProvider].Target == E.Target
       and conforms_to(E.Target, Copyable & Deinitable)
       and conforms_to(P.Transformed, Deinitable),
+  LabeledTransform where conforms_to(E, LabeledTransform),
   LabeledTransformer where conforms_to(E, LabeledTransformer),
+  TransformOutputProvider where conforms_to(E, TransformOutputProvider),
   ConfigurableTransformOutput where conforms_to(E, ConfigurableTransformOutput),
   _PipelineOutputConfiguration where _SupportsOutputConfiguration[P] or _SupportsOutputConfiguration[E],
   _OutputProjectionCopyRoutingPipeline where _RoutesOutputProjectionCopy[P, E],
@@ -790,9 +793,9 @@ struct Pipeline[
     ) = Self.E.Transformed if conforms_to(Self.E, TransformerMixin) else (
         Self.E.Transformed if conforms_to(Self.E, FitTransformer) else NoneType
     )
-    comptime LabeledOutput where conforms_to(Self.E, LabeledTransformer) = Self.E.LabeledOutput
+    comptime LabeledOutput where conforms_to(Self.E, LabeledTransform) = Self.E.LabeledOutput
     comptime TransformOutput where conforms_to(
-        Self.E, ConfigurableTransformOutput
+        Self.E, TransformOutputProvider
     ) = Self.E.TransformOutput
     comptime PrefixWeight = _PrefixFitWeight[Self.P]
     comptime SampleWeight = _TerminalSampleWeight[Self.E]
@@ -1731,7 +1734,7 @@ struct Pipeline[
 
     def transform_output(
         self, X: Self.Input,
-    ) raises -> Self.TransformOutput where conforms_to(Self.E, ConfigurableTransformOutput):
+    ) raises -> Self.TransformOutput where conforms_to(Self.E, TransformOutputProvider):
         """Transform the prefix and return the selected final output."""
         check_is_fitted(self)
         comptime if conforms_to(Self.P.Transformed, Deinitable):
@@ -1933,7 +1936,7 @@ struct Pipeline[
 
     def transform_table(
         self, X: Self.Input,
-    ) raises -> Self.LabeledOutput where conforms_to(Self.E, LabeledTransformer):
+    ) raises -> Self.LabeledOutput where conforms_to(Self.E, LabeledTransform):
         """Transform the prefix and let the final step label its output."""
         check_is_fitted(self)
         comptime if conforms_to(Self.P.Transformed, Deinitable):
@@ -2822,7 +2825,9 @@ struct TransformerPipeline[
     LogProbabilityPredictor where conforms_to(E, LogProbabilityPredictor),
     TransformerMixin where conforms_to(E, TransformerMixin),
     TransformingPipeline where conforms_to(E, TransformerMixin),
+    LabeledTransform where conforms_to(E, LabeledTransform),
     LabeledTransformer where conforms_to(E, LabeledTransformer),
+    TransformOutputProvider where conforms_to(E, TransformOutputProvider),
     ConfigurableTransformOutput where conforms_to(E, ConfigurableTransformOutput),
     _PipelineOutputConfiguration where _SupportsOutputConfiguration[P] or _SupportsOutputConfiguration[E],
     _OutputProjectionCopyRoutingPipeline where _RoutesOutputProjectionCopy[P, E],
@@ -2921,9 +2926,9 @@ struct TransformerPipeline[
             else (Self.E.FitPredictWeight if conforms_to(Self.E, FitPredictWeightRequestProvider) else Int)
         )
     )
-    comptime LabeledOutput where conforms_to(Self.E, LabeledTransformer) = Self.E.LabeledOutput
+    comptime LabeledOutput where conforms_to(Self.E, LabeledTransform) = Self.E.LabeledOutput
     comptime TransformOutput where conforms_to(
-        Self.E, ConfigurableTransformOutput
+        Self.E, TransformOutputProvider
     ) = Self.E.TransformOutput
     comptime Prediction where conforms_to(Self.E, Predictor) = Self.E.Prediction
     comptime Probabilities where conforms_to(Self.E, ProbabilityPredictor) = Self.E.Probabilities
@@ -3509,7 +3514,7 @@ struct TransformerPipeline[
 
     def transform_output(
         self, X: Self.Input,
-    ) raises -> Self.TransformOutput where conforms_to(Self.E, ConfigurableTransformOutput):
+    ) raises -> Self.TransformOutput where conforms_to(Self.E, TransformOutputProvider):
         """Transform the prefix and return the selected final output."""
         check_is_fitted(self)
         comptime if conforms_to(Self.P.Transformed, Deinitable):
@@ -3705,7 +3710,7 @@ struct TransformerPipeline[
 
     def transform_table(
         self, X: Self.Input,
-    ) raises -> Self.LabeledOutput where conforms_to(Self.E, LabeledTransformer):
+    ) raises -> Self.LabeledOutput where conforms_to(Self.E, LabeledTransform):
         """Transform the prefix and let the final step label its output."""
         check_is_fitted(self)
         comptime if conforms_to(Self.P.Transformed, Deinitable):

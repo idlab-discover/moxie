@@ -8,9 +8,11 @@ from moxie.base import (
     FitPredictor,
     FitTransformer,
     InverseTransformer,
+    LabeledTransform,
     LabeledTransformer,
     Predictor,
     SupervisedEstimator,
+    TransformOutputProvider,
     TransformerMixin,
     UnsupervisedEstimator,
 )
@@ -255,8 +257,8 @@ trait TransformCopyRequestProvider(TransformerMixin):
         ...
 
 
-trait TransformOutputCopyRequestProvider(
-    TransformCopyRequestProvider, ConfigurableTransformOutput,
+trait TransformOutputCopyRequest(
+    TransformCopyRequestProvider, TransformOutputProvider,
 ):
     """Use the borrowed-input copy request for the selected result container."""
 
@@ -266,8 +268,16 @@ trait TransformOutputCopyRequestProvider(
         ...
 
 
-trait TransformTableCopyRequestProvider(
-    TransformCopyRequestProvider, LabeledTransformer,
+trait TransformOutputCopyRequestProvider(
+    TransformOutputCopyRequest, ConfigurableTransformOutput,
+):
+    """Expose inference copy requests and the corresponding training output."""
+
+    pass
+
+
+trait TransformTableCopyRequest(
+    TransformCopyRequestProvider, LabeledTransform,
 ):
     """Use the borrowed-input copy request for the labeled result."""
 
@@ -275,6 +285,14 @@ trait TransformTableCopyRequestProvider(
         self, X: Self.Input, *, copy: Optional[Bool],
     ) raises -> Self.LabeledOutput:
         ...
+
+
+trait TransformTableCopyRequestProvider(
+    TransformTableCopyRequest, LabeledTransformer,
+):
+    """Expose inference copy requests and the corresponding training output."""
+
+    pass
 
 
 trait MutableTransformCopyRequestProvider(TransformerMixin):
@@ -291,8 +309,8 @@ trait MutableTransformCopyRequestProvider(TransformerMixin):
         ...
 
 
-trait MutableTransformOutputCopyRequestProvider(
-    MutableTransformCopyRequestProvider, ConfigurableTransformOutput,
+trait MutableTransformOutputCopyRequest(
+    MutableTransformCopyRequestProvider, TransformOutputProvider,
 ):
     """Use the same copy request for the runtime-selected transform result."""
 
@@ -303,8 +321,16 @@ trait MutableTransformOutputCopyRequestProvider(
         ...
 
 
-trait MutableTransformTableCopyRequestProvider(
-    MutableTransformCopyRequestProvider, LabeledTransformer,
+trait MutableTransformOutputCopyRequestProvider(
+    MutableTransformOutputCopyRequest, ConfigurableTransformOutput,
+):
+    """Expose inference copy requests and the corresponding training output."""
+
+    pass
+
+
+trait MutableTransformTableCopyRequest(
+    MutableTransformCopyRequestProvider, LabeledTransform,
 ):
     """Use the same copy request for the statically labeled transform result."""
 
@@ -313,6 +339,14 @@ trait MutableTransformTableCopyRequestProvider(
     ) raises -> Self.LabeledOutput:
         """Return labeled output, allowing mutation when copy is false."""
         ...
+
+
+trait MutableTransformTableCopyRequestProvider(
+    MutableTransformTableCopyRequest, LabeledTransformer,
+):
+    """Expose inference copy requests and the corresponding training output."""
+
+    pass
 
 
 trait InverseTransformCopyRequestProvider(InverseTransformer):

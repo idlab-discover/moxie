@@ -3,7 +3,8 @@
 from std.testing import assert_equal, assert_false, assert_raises, assert_true
 
 from moxie.base import (
-    FitTransformer, SupervisedEstimator, WeightedIncrementalClassifier,
+    ConfigurableTransformOutput, FitTransformer, LabeledTransformer,
+    SupervisedEstimator, WeightedIncrementalClassifier,
     WeightedUnsupervisedEstimator, clone,
 )
 from moxie.compose import ColumnTable
@@ -169,7 +170,9 @@ def check_transform_results[dtype: DType]() raises:
     var labeled = scaler.copy()
     _ = labeled.set_output(transform="table")
     var frozen = FrozenEstimator(scaler^)
-    var configured = clone(FrozenEstimator(labeled^))
+    var configured = FrozenEstimator(clone(FrozenEstimator(labeled^)))
+    comptime assert not conforms_to(type_of(configured), ConfigurableTransformOutput)
+    comptime assert not conforms_to(type_of(configured), LabeledTransformer)
     _ = configured.fit(query)
     var copy = configured.get_transform_request().route({"scaler_copy": False})
     var dense = frozen.transform_output(query)
@@ -186,6 +189,18 @@ def check_transform_results[dtype: DType]() raises:
     ref names = table.schema().names
     assert_equal(selected[Table].schema().names, names)
     assert_equal(ordinary[Table].schema().names, names)
+    var pipe = TransformerPipeline(Passthrough[Dense](), clone(configured))
+    _ = pipe.fit(X)
+    var pipe_table = pipe.transform_table(query, metadata={"scaler_copy": False})
+    var pipe_output = pipe.transform_output(query, metadata={"scaler_copy": False})
+    assert_equal(pipe.transform_table(query).schema().names, names)
+    assert_true(pipe.transform_output(query).isa[Table]())
+    assert_equal(pipe_table.schema().names, names)
+    assert_equal(pipe_output[Table].schema().names, names)
+    assert_equal(pipe_table.values().tolist(), table.values().tolist())
+    assert_equal(pipe_output[Table].values().tolist(), table.values().tolist())
+    with assert_raises(contains="unexpected"):
+        _ = pipe.transform_output(query, metadata={"unknown_copy": False})
     assert_equal(query.tolist(), [2.0, 6.0])
     var values = table.values().tolist()
     print("frozen_scaler_" + String(dtype) + "_names", names[0])
@@ -201,7 +216,7 @@ def check_mutable_transform_results() raises:
     _ = model.set_transform_request(copy="projection_copy")
     _ = model.set_output(transform="table")
     _ = model.fit(X, y)
-    var frozen = clone(FrozenEstimator(model^))
+    var frozen = FrozenEstimator(clone(FrozenEstimator(model^)))
     var copy = frozen.get_transform_request().route({"projection_copy": False})
 
     var ordinary = frozen.transform_table(query)
@@ -222,6 +237,16 @@ def check_mutable_transform_results() raises:
     var centered = query.tolist()
     assert_equal(centered, [-2.0, 2.0])
     assert_equal(table_query.tolist(), centered)
+    var pipe = Pipeline(Passthrough[NDArray[DType.float64]](), clone(frozen))
+    _ = pipe.fit(X, y)
+    var pipe_query = array[DType.float64]([2.0, 6.0], [2, 1])
+    var pipe_table = pipe.transform_table(pipe_query, metadata={"projection_copy": False})
+    var pipe_output = pipe.transform_output(pipe_query, metadata={"projection_copy": False})
+    assert_equal(pipe_table.schema().names, names)
+    assert_equal(pipe_output[Table].schema().names, names)
+    assert_equal(pipe_table.values().tolist(), values)
+    assert_equal(pipe_output[Table].values().tolist(), values)
+    assert_equal(pipe_query.tolist(), [2.0, 6.0])
     print("frozen_projection_names", names[0])
     print("frozen_projection_output_input", centered[0], centered[1])
     print("frozen_projection_output_scores", values[0], values[1])

@@ -409,11 +409,19 @@ def main():
         query = np.array([[2.0], [6.0]])
         projected_output_observations = {}
         for dtype in (np.float32, np.float64):
-            fitted_scaler = FitOnlyScaler(with_std=False).fit(features.astype(dtype))
+            fitted_scaler = (
+                FitOnlyScaler(with_std=False)
+                .set_transform_request(copy="scaler_copy")
+                .fit(features.astype(dtype))
+            )
             scaler = clone(Frozen(fitted_scaler))
             dense = scaler.transform(query.astype(dtype))
             scaler.set_output(transform="pandas")
-            frame = scaler.transform(query.astype(dtype), copy=False)
+            nested_scaler = Frozen(clone(scaler))
+            pipe = reference_pipeline.make_pipeline(
+                FunctionTransformer(np.copy), nested_scaler
+            ).fit(features.astype(dtype))
+            frame = pipe.transform(query.astype(dtype), scaler_copy=False)
             assert frame.to_numpy().dtype == dense.dtype == dtype
             np.testing.assert_array_equal(dense, frame.to_numpy())
             key = f"frozen_scaler_{dtype.__name__}"
@@ -423,8 +431,14 @@ def main():
         fitted_pls = PLSRegression(n_components=1, scale=False).fit(
             features, [5.0, 11.0, 17.0, 23.0],
         )
-        frozen_pls = clone(Frozen(fitted_pls.set_output(transform="pandas")))
+        fitted_pls.set_transform_request(copy="projection_copy").set_output(transform="pandas")
+        frozen_pls = Frozen(clone(Frozen(fitted_pls)))
+        pipe = reference_pipeline.make_pipeline(FunctionTransformer(np.copy), frozen_pls)
+        pipe.fit(features, [5.0, 11.0, 17.0, 23.0])
+        pipe_frame = pipe.transform(query, projection_copy=False)
         frame = frozen_pls.transform(query, copy=False)
+        np.testing.assert_array_equal(pipe_frame.to_numpy(), frame.to_numpy())
+        assert list(pipe_frame.columns) == list(frame.columns)
         expected["frozen_projection_names"] = " ".join(frame.columns)
         projected_output_observations["frozen_projection_output_input"] = query.ravel()
         projected_output_observations["frozen_projection_output_scores"] = frame.to_numpy().ravel()

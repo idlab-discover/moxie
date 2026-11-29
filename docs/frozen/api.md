@@ -71,8 +71,8 @@ also rejected. This is deliberately stricter than Python's mutable
 | `ProbabilityPredictor`, `LogProbabilityPredictor` | `predict_proba`, `predict_log_proba` |
 | `DecisionFunction` | `decision_function` |
 | `TransformerMixin`, `InverseTransformer` | `transform`, `inverse_transform` |
-| `LabeledTransformer` | `transform_table(X)` returns the child's labeled result |
-| `ConfigurableTransformOutput` | `transform_output(X)` uses the child's selected container |
+| `LabeledTransform` | `transform_table(X)` returns the child's labeled result |
+| `TransformOutputProvider` | `transform_output(X)` uses the child's selected container |
 | `SampleScorer`, `DensityMixin` | `score_samples`, estimator-specific density `score` |
 | `OutlierMixin` | Corresponding trait identity and inference methods |
 | `FeatureNamesOut` (`moxie._feature_metadata`) | `get_feature_names_out(input_features=None)`, so `Pipeline.get_feature_names_out` works through a frozen step |
@@ -101,18 +101,21 @@ preserved. There are no conversions or numerical kernels in the wrapper.
 `fit_predict` and `fit_transform` are not exposed.
 
 For labeled or runtime-selected output, configure and fit the child before
-transferring it into `FrozenEstimator`. The wrapper exposes these inference
-methods directly. The shared output traits also require training methods
-and, for configurable output, mutable configuration. The wrapper's output
-methods operate on an immutable borrow of the child.
+transferring it into `FrozenEstimator`. The wrapper exposes the shared
+inference traits through an immutable borrow of the child. These traits also
+work through nested frozen wrappers and as the final step of a `Pipeline`
+or `TransformerPipeline`. Training output and output configuration require
+the corresponding capabilities on a mutable estimator.
 
 `transform_table(X, copy=...)` and `transform_output(X, copy=...)` use the
 child's corresponding copy overload when it implements that capability.
 Resolve an alias with `frozen.get_transform_request().route(metadata)` for a
-direct call. StandardScaler preserves its borrowed input for both flags.
+direct call or pass `metadata` to the pipeline's inference method.
+StandardScaler preserves its borrowed input for both flags.
 PLSRegression uses a mutable input borrow for explicit copy flags and can
-center the input in place for `copy=False`. The parity test compares native
-labeled tables with scikit-learn's pandas output after freezing and cloning.
+center the input in place for `copy=False`. As a final pipeline step it
+receives the preceding transform's result. The parity test compares native
+labeled tables with scikit-learn's pandas output after cloning and nesting.
 
 ### Dense cross-validation and search
 

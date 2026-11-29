@@ -36,8 +36,10 @@ recorded revision when adding algorithms; upstream main may have changed.
 | Feature importances | `FeatureImportancesProvider` | `get_feature_importances()` returns an owned copy of the fitted importances in input feature order and raises before fit. The estimator declares the result type. |
 | Transformation | `TransformerMixin`, `FitTransformer`, `InverseTransformer` | Independently opt into each capability |
 | Weighted fit and transform | `WeightedFitTransformer` | Fit with a typed `sample_weight` argument and return transformed training rows |
-| Labeled transformation | `LabeledTransformer` | Return the estimator's statically typed labeled result from `transform_table` and `fit_transform_table` |
-| Configurable transformation output | `ConfigurableTransformOutput` | Select a container with `set_output` and return the estimator's associated result type from `transform_output` and `fit_transform_output` |
+| Labeled inference | `LabeledTransform` | Return the estimator's statically typed labeled result from `transform_table` |
+| Labeled training output | `LabeledTransformer` | Extend `LabeledTransform` with `fit_transform_table` |
+| Selected inference container | `TransformOutputProvider` | Return the currently selected container from `transform_output` |
+| Configurable transformation output | `ConfigurableTransformOutput` | Extend `TransformOutputProvider` with `set_output` and `fit_transform_output` |
 | Training labels | `FitPredictor` | `fit_predict(X, y=None)` labels the training rows |
 | Cluster identity | `ClusterIdentity` | `moxie.base.is_clusterer(estimator)` recognizes this trait independently of fitted state |
 | Clustering | `ClusterMixin` | Includes `ClusterIdentity` and requires `fit_predict`; unseen-data prediction is separate |
@@ -240,10 +242,11 @@ result as `Optional[Bool]`. Both Boolean values are present metadata. The
 child's transform contract determines how it handles copying and ownership.
 StandardScaler implements this capability.
 
-`TransformOutputCopyRequestProvider` and `TransformTableCopyRequestProvider`
-extend that borrowed-input contract with keyword-only `copy` overloads for
-`transform_output` and `transform_table`, respectively. StandardScaler
-implements both and returns an owned result for either flag.
+`TransformOutputCopyRequest` and `TransformTableCopyRequest` extend that
+borrowed-input contract with keyword-only `copy` overloads for
+`transform_output` and `transform_table`, respectively. The corresponding
+`Provider` traits also require the training output traits.
+StandardScaler implements both and returns an owned result for either flag.
 
 `MutableTransformCopyRequestProvider` exposes the same request snapshot with a
 keyword-only `transform(X, copy=...)` overload that borrows X mutably. An
@@ -251,16 +254,10 @@ explicit `False` may let the child modify X. The ordinary `transform(X)`
 still borrows X immutably. PLSRegression, PLSCanonical, CCA and their
 `TableProjection` wrappers implement this capability.
 
-`MutableTransformOutputCopyRequestProvider` extends this contract to
-`transform_output(X, copy=...)` for estimators implementing
-`ConfigurableTransformOutput`. The overload returns the selected container
-and uses the same request and mutable-input semantics as `transform`.
-PLSRegression, PLSCanonical and CCA implement this capability.
-
-`MutableTransformTableCopyRequestProvider` exposes the same request through
-`transform_table(X, copy=...)` for estimators implementing `LabeledTransformer`.
-The overload borrows X mutably and returns the estimator's labeled output.
-PLSRegression, PLSCanonical and CCA implement this capability.
+`MutableTransformOutputCopyRequest` and `MutableTransformTableCopyRequest`
+extend the mutable-input contract to the selected and labeled output
+overloads. The corresponding `Provider` traits also require the training
+output traits. PLSRegression, PLSCanonical and CCA implement both.
 
 ## Inverse transform copy requests
 

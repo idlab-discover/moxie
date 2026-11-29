@@ -991,6 +991,10 @@ the corresponding borrowed-input or mutable projection copy provider.
 One dictionary reaches the requesting steps across nested pipelines.
 The pipeline validates all supplied keys before any transform runs.
 
+A frozen final step can supply labeled or selected output for inference,
+including an aliased copy request. Configure the estimator's output before
+freezing it. The pipeline uses that setting when returning the final result.
+
 ```mojo
 _ = poly.transformer.set_transform_request(copy="scale_copy")
 var routed = poly.transform_output(X_query, metadata={"scale_copy": False})

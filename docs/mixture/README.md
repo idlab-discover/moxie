@@ -106,14 +106,14 @@ application to the same shared adapter. It supplies a typed
 `SearchScorer` through `scoring`. The notebook compares fold scores, rankings
 and held-out scores after refitting.
 
-The notebook also compares `make_pipeline(StandardScaler(), GaussianMixture(2,
-random_state=0))` with the equivalent pinned scikit-learn Pipeline. It checks
-held-out labels, component probabilities and log likelihoods through
-`predict`, `predict_proba`, `score_samples` and `score`. Use
-`clone(pipe)` for an unfitted copy and update the nested estimator
-record through `pipe.get_params()` and `pipe.set_params(params)`. Both mixtures
-expose their existing training labels through the shared `FitPredictor` trait,
-so `pipe.fit_predict(X)` can fit the updated pipeline and return its labels.
+The notebook compares `make_pipeline(StandardScaler(), mixture)` with the
+equivalent pinned scikit-learn pipelines for both Gaussian and Bayesian
+mixtures. It checks held-out labels, component probabilities and log likelihoods
+through `predict`, `predict_proba`, `score_samples` and `score`. Use
+`clone(pipe)` for an unfitted copy and update the nested estimator record
+through `pipe.get_params()` and `pipe.set_params(params)`. Both mixtures expose
+their training labels through the shared `FitPredictor` trait, so
+`pipe.fit_predict(X)` can fit the updated pipeline and return its labels.
 
 Benchmark tooling remains at `tests/mixture/{gaussian,bayesian}/benchmark.py`;
 run with `pixi run python` after building. It writes under `benchmarks/mixture/`.

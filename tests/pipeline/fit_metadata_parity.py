@@ -7,17 +7,15 @@ import sys
 import numpy as np
 from sklearn import clone, config_context
 from sklearn.exceptions import UnsetMetadataPassedError
-from sklearn.isotonic import IsotonicRegression
-from sklearn.pipeline import Pipeline
-from sklearn.preprocessing import StandardScaler
 from sklearn.utils.metadata_routing import MetadataRouter
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "tools"))
+sys.path[:0] = [str(ROOT / "tools"), str(ROOT / "tests/isotonic")]
 import compose_parity_io as io
+from check_parity import load_reference
 
 
-def check_nested(X, y, scale_weights, model_weights):
+def check_nested(X, y, scale_weights, model_weights, Pipeline, StandardScaler, IsotonicRegression):
     outer = StandardScaler().set_fit_request(sample_weight=True)
     inner = StandardScaler().set_fit_request(sample_weight=True)
     model = IsotonicRegression()
@@ -58,15 +56,18 @@ def check_nested(X, y, scale_weights, model_weights):
 
 
 def main():
-    sources = {
-        Pipeline: "sklearn/pipeline.py",
-        StandardScaler: "sklearn/preprocessing/_data.py",
-        IsotonicRegression: "sklearn/isotonic.py",
-        MetadataRouter: "sklearn/utils/_metadata_requests.py",
-    }
-    io.verify_reference(list(sources.values()))
-    for estimator, relative in sources.items():
-        assert Path(getfile(estimator)).read_bytes() == (io.REFERENCE / relative).read_bytes()
+    pipeline_source = "sklearn/pipeline.py"
+    scaler_source = "sklearn/preprocessing/_data.py"
+    routing_source = "sklearn/utils/_metadata_requests.py"
+    io.verify_reference([pipeline_source, scaler_source, routing_source])
+    assert Path(getfile(MetadataRouter)).read_bytes() == (io.REFERENCE / routing_source).read_bytes()
+    Pipeline = io.load_pinned(pipeline_source).Pipeline
+    StandardScaler = io.load_pinned(scaler_source).StandardScaler
+    reference = load_reference(io.REFERENCE)
+    sys.modules[reference.__name__] = reference
+    IsotonicRegression = reference.IsotonicRegression
+    io.pinned_code(Pipeline.fit_transform, pipeline_source)
+    io.pinned_code(StandardScaler.fit, scaler_source)
 
     binary = ROOT / "builds/tests/pipeline/test_pipeline_fit_metadata"
     actual = io.parse_results(io.run(ROOT, binary, capture=True).stdout)
@@ -84,11 +85,25 @@ def main():
             scale.set_fit_request(sample_weight=True)
             with np.testing.assert_raises(UnsetMetadataPassedError):
                 pipe.fit(X, y, sample_weight=model_weights)
+            with np.testing.assert_raises(UnsetMetadataPassedError):
+                pipe.fit_transform(X, y, sample_weight=model_weights)
             scale.set_fit_request(sample_weight="scale_weights")
             model.set_fit_request(sample_weight="model_weights")
             separate = {"scale_weights": scale_weights, "model_weights": model_weights}
             with np.testing.assert_raises(TypeError):
                 pipe.fit(X, y, **separate, typo=scale_weights)
+            with np.testing.assert_raises(TypeError):
+                pipe.fit_transform(X, y, **separate, typo=scale_weights)
+            expected["separate_training"] = pipe.fit_transform(X, y, **separate)
+            expected["separate_training_mean"] = scale.mean_.copy()
+            pipe.set_output(transform="pandas")
+            labeled = pipe.fit_transform(X, y, **separate)
+            assert labeled.shape == (len(X), 1)
+            assert labeled.columns.tolist() == ["isotonicregression0"]
+            assert labeled.dtypes.iloc[0] == dtype
+            np.testing.assert_array_equal(labeled.index, np.arange(len(X)))
+            expected["separate_labeled_training"] = labeled.to_numpy()
+            pipe.set_output(transform="default")
             expected["separate"] = pipe.fit(X, y, **separate).predict(X)
             expected["separate_mean"] = scale.mean_.copy()
 
@@ -96,21 +111,29 @@ def main():
             model.set_fit_request(sample_weight=True)
             expected["shared"] = pipe.fit(X, y, sample_weight=model_weights).predict(X)
             expected["shared_mean"] = scale.mean_.copy()
+            expected["shared_training"] = pipe.fit_transform(X, y, sample_weight=model_weights)
 
             model.set_fit_request(sample_weight=False)
             expected["prefix_only"] = pipe.fit(X, y, sample_weight=model_weights).predict(X)
+            expected["prefix_only_training"] = pipe.fit_transform(X, y, sample_weight=model_weights)
             model.set_fit_request(sample_weight=True)
             scale.set_fit_request(sample_weight=False)
             expected["declined"] = pipe.fit(X, y, sample_weight=model_weights).predict(X)
             expected["declined_mean"] = scale.mean_.copy()
             expected["empty"] = pipe.fit(X, y).predict(X)
+            expected["empty_training"] = pipe.fit_transform(X, y)
 
             terminal = Pipeline([
                 ("identity", "passthrough"),
                 ("model", IsotonicRegression().set_fit_request(sample_weight=True)),
             ])
             expected["terminal_only"] = terminal.fit(X, y, sample_weight=model_weights).predict(X)
-            expected.update(check_nested(X, y, scale_weights, model_weights))
+            expected["terminal_only_training"] = terminal.fit_transform(
+                X, y, sample_weight=model_weights
+            )
+            expected.update(check_nested(
+                X, y, scale_weights, model_weights, Pipeline, StandardScaler, IsotonicRegression
+            ))
 
         outputs = actual[np.dtype(dtype).name]
         assert outputs.keys() == expected.keys()
@@ -118,7 +141,8 @@ def main():
             io.close(outputs[name], value, 0, tolerance, name)
             for name, value in expected.items()
         )
-        print(f"PASS: {np.dtype(dtype).name} fit metadata. Maximum absolute error {largest:.3g}.")
+        print(f"PASS: {np.dtype(dtype).name} fit and training transform metadata. "
+              f"Maximum absolute error {largest:.3g}.")
 
 
 if __name__ == "__main__":

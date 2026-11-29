@@ -1,4 +1,4 @@
-"""Compare the three-argument PCR factory to the pinned scikit-learn sources."""
+"""Compare three-argument supervised and unsupervised pipelines to pinned scikit-learn."""
 from pathlib import Path
 import sys
 from unittest.mock import patch
@@ -10,6 +10,14 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 import compose_parity_io as io
 
+io.verify_reference((
+    "sklearn/pipeline.py",
+    "sklearn/preprocessing/_data.py",
+    "sklearn/linear_model/_base.py",
+    "sklearn/utils/_array_api.py",
+    "sklearn/decomposition/_base.py",
+    "sklearn/decomposition/_pca.py",
+))
 pipeline = io.load_pinned("sklearn/pipeline.py")
 scalers = io.load_pinned("sklearn/preprocessing/_data.py")
 linear = io.load_pinned("sklearn/linear_model/_base.py")
@@ -45,10 +53,11 @@ fixture.write_text("\n".join(
 output = io.run(ROOT, binary, fixture, capture=True).stdout
 actual = io.parse_results(output)
 assert actual.keys() == cases.keys()
+name_lines = ("names ", "duplicates ", "reducer_names ", "reducer_features ")
 names = {
     (kind, case): step_names
     for kind, case, *step_names in (
-        line.split() for line in output.splitlines() if line.startswith(("names ", "duplicates "))
+        line.split() for line in output.splitlines() if line.startswith(name_lines)
     )
 }
 for case, arrays in cases.items():
@@ -63,13 +72,28 @@ for case, arrays in cases.items():
     assert names["names", case] == list(reference.named_steps)
     assert names["duplicates", case] == list(duplicate.named_steps)
     assert actual[case]["width"] == reference.n_features_in_
+    reducer = pipeline.make_pipeline(
+        scalers.StandardScaler(with_std=False), scalers.StandardScaler(with_mean=False),
+        pca.PCA(n_components=2, svd_solver="full"),
+    )
+    training = reducer.fit_transform(X)
+    projected = reducer.transform(query)
+    reducer_clone = pipeline.clone(reducer).set_params(pca__n_components=1).fit(X)
+    assert names["reducer_names", case] == list(reducer.named_steps)
+    assert names["reducer_features", case] == list(reducer.get_feature_names_out())
+    assert actual[case]["reducer_width"] == reducer.n_features_in_
     prediction = reference.predict(query)
     assert prediction.dtype == X.dtype
     # PCA and least squares use different factorization kernels.
     tol = 3e-4 if X.dtype == np.float32 else 2e-8
     for key, expected in {
         "predict": prediction, "refit_predict": fresh.predict(query), "score": reference.score(X, y),
+        "reducer_training": training,
+        "reducer_transform": projected,
+        "reducer_inverse": reducer.inverse_transform(projected),
+        "reducer_score": reducer.score(query),
+        "reducer_refit": reducer_clone.transform(query),
     }.items():
         io.close(actual[case][key], expected, tol, tol, f"{case} {key}")
 
-print(f"PASS: three-step PCR predictions, score, refit, names and width across both dtypes against sklearn {io.REVISION}")
+print(f"PASS: three-step PCR and transformer pipeline parity in both dtypes against sklearn {io.REVISION}")

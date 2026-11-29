@@ -14,7 +14,8 @@ REVISION = '4358542a1bd39af2e7e1cbace8b9fed067473c5b'
 def oracle(named=False, persistence=False, string_labels=False, chain_string_labels=False,
            nested_fit_metadata=False, fit_params=False, partial_fit_params=False,
            probability_availability=False, boolean_targets=False, strided_responses=False,
-           strided_fit_weights=False, int32_chain_cv=False, chain_cv_warnings=False):
+           strided_fit_weights=False, int32_chain_cv=False, chain_cv_warnings=False,
+           shuffled_chain_cv=False):
     import numpy as np
     import sklearn.multioutput
     from sklearn import config_context
@@ -60,6 +61,31 @@ def oracle(named=False, persistence=False, string_labels=False, chain_string_lab
     spec = importlib.util.spec_from_file_location('sklearn.multioutput', path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    if shuffled_chain_cv:
+        rows = np.arange(12)
+        links = np.arange(1, 4)
+        X = (10 * (1 << rows)).astype(np.float64).reshape(-1, 1)
+        y = ((rows[:, None] * links) % 13) / 16
+        labels = (rows[:, None] // links) % 2
+        np.random.seed(37)
+        reg = module.RegressorChain(
+            KNeighborsRegressor(n_neighbors=1), order='random', cv=KFold(3, shuffle=True),
+        )
+        clf = module.ClassifierChain(
+            KNeighborsClassifier(n_neighbors=1), order='random',
+            cv=StratifiedKFold(3, shuffle=True), chain_method='predict_proba',
+        )
+        result = {}
+        for _ in range(2):
+            for key, chain, target in [('regression', reg, y), ('classification', clf, labels)]:
+                chain.fit(X, target)
+                result.setdefault(f'{key}_order', []).extend(chain.order_.tolist())
+                for estimator in chain.estimators_:
+                    result.setdefault(f'{key}_training', []).extend(estimator._fit_X.ravel().tolist())
+                result.setdefault(f'{key}_predictions', []).extend(chain.predict(X).ravel().tolist())
+        result['remaining_stream'] = np.random.permutation(12).tolist()
+        print(json.dumps(result))
+        return
     if int32_chain_cv:
         X = np.arange(8, dtype=np.float64).reshape(-1, 1)
         query = np.array([0.25, 2.75, 4.25, 6.75]).reshape(-1, 1)
@@ -1278,6 +1304,7 @@ if __name__ == '__main__':
             strided_fit_weights='--strided-fit-weights' in sys.argv,
             int32_chain_cv='--int32-chain-cv' in sys.argv,
             chain_cv_warnings='--chain-cv-warnings' in sys.argv,
+            shuffled_chain_cv='--shuffled-chain-cv' in sys.argv,
         )
     else:
         # The oracle runtime is validation-only and can be supplied explicitly.
@@ -1317,6 +1344,7 @@ if __name__ == '__main__':
             ('--boolean-targets', 'test_boolean_targets', 'Boolean targets'),
             ('--strided-fit-weights', 'test_strided_fit_weights', 'strided fit weights'),
             ('--int32-chain-cv', 'test_int32_chain_cv', 'Int32 chain CV'),
+            ('--shuffled-chain-cv', 'test_shuffled_chain_cv', 'unseeded shuffled chain CV'),
         ]:
             if flag not in sys.argv:
                 continue

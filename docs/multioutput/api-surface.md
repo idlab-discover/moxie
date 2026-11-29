@@ -300,8 +300,14 @@ Boolean-target component such as `GaussianNB[NumericDomain[DType.bool]]`.
 Both classifiers preserve the Boolean prediction dtype.
 Scikit-learn's `ClassifierChain.predict` returns Float64.
 Integer CV uses unshuffled KFold, with stratification for a classifier
-component and binary or multiclass targets. A shuffled native splitter
-requires an integer `random_state`.
+component and binary or multiclass targets. With `shuffle=True` and
+`random_state=None`, built-in KFold and StratifiedKFold draw from the shared
+default stream when generating folds for each link that needs held-out
+responses. If chain order also uses the default stream, it draws its
+permutation first. An integer splitter seed restarts its sequence for each
+link. A mutable stream passed to
+`fit(random_state=...)` controls chain order, while the splitter uses its own
+seed or the shared default stream.
 
 Read `fit_warnings` on either chain after fit. Built-in stratified CV records
 a `UserWarning` when the least frequent class has fewer members than folds.

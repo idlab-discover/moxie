@@ -22,9 +22,14 @@ SCORERS = (
     "recall_micro", "recall_weighted",
     "roc_auc", "roc_auc_ovr", "roc_auc_ovr_weighted", "roc_auc_ovo",
     "roc_auc_ovo_weighted", "average_precision", "top_k_accuracy",
+    "jaccard", "jaccard_macro", "jaccard_micro", "jaccard_weighted",
 )
-BINARY_LABEL_SCORERS = (6, 10, 14)
-AVERAGED_LABEL_SCORERS = tuple(i for i in range(6, 18) if i not in BINARY_LABEL_SCORERS)
+JACCARD, JACCARD_MACRO, JACCARD_MICRO, JACCARD_WEIGHTED = range(25, 29)
+BINARY_LABEL_SCORERS = (6, 10, 14, JACCARD)
+AVERAGED_LABEL_SCORERS = (
+    *range(7, 10), *range(11, 14), *range(15, 18),
+    JACCARD_MACRO, JACCARD_MICRO, JACCARD_WEIGHTED,
+)
 ROC_AUC, ROC_OVR, ROC_OVR_WEIGHTED, ROC_OVO, ROC_OVO_WEIGHTED, AP, TOP_K = range(18, 25)
 
 
@@ -233,7 +238,7 @@ def cases():
         y = np.empty(rows)
         y[order] = np.repeat(np.arange(classes) * 11 - 7, rows // classes)
         weights = rng.integers(1, 17, rows) / 8
-        for scoring in (1, 2, 3, 4, 5, 7, ROC_OVR_WEIGHTED):
+        for scoring in (1, 2, 3, 4, 5, 7, ROC_OVR_WEIGHTED, JACCARD_WEIGHTED):
             yield Case(X, X[:17], y, classes, weights, 0, mode, 0, False,
                        21, initial=2, scoring=scoring)
         if classes == 3:
@@ -253,6 +258,7 @@ def main():
     exact_count = float_count = 0
     with threadpool_limits(limits=1), warnings.catch_warnings():
         warnings.filterwarnings("ignore", message=r"'k' \(2\) greater", category=UndefinedMetricWarning)
+        warnings.filterwarnings("ignore", message="Jaccard is ill-defined", category=UndefinedMetricWarning)
         for index, case in enumerate(all_cases):
             attrs, expected = case.reference()
             context = (

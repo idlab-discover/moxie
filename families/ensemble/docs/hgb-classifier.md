@@ -42,12 +42,13 @@ Early stopping defaults to `"loss"`, the negative training objective
 computed from raw margins. The optional string
 `scoring` accepts `"accuracy"`, `"balanced_accuracy"`, `"neg_log_loss"`,
 and `"neg_brier_score"`. Set `scoring=None` for the classifier's default
-accuracy score. For `"precision"`, `"recall"`, and `"f1"`, the positive
-label is the numeric value 1. A binary or single-class model must include
-that label among its fitted classes. Add `_macro`, `_micro`, or `_weighted`
-to score binary or multiclass targets, including strings. The `_samples` variants
-raise because sample averaging requires multilabel targets. Each metric uses
-the supplied training and validation weights.
+accuracy score. For `"precision"`, `"recall"`, `"f1"`, and `"jaccard"`, the
+positive label is the numeric value 1. A binary or single-class model must
+include that label among its fitted classes. Add `_macro`, `_micro`, or
+`_weighted` to any of these four scorer names to score binary or multiclass
+targets, including strings. The `_samples` variants raise because sample
+averaging requires multilabel targets. Each metric uses the supplied training
+and validation weights.
 The probability scorers use `predict_proba`. Log loss clips probabilities at
 Float64 epsilon, and Brier scoring uses the binary half-scale convention.
 Log-loss scoring and multiclass Brier scoring require every fitted class to
@@ -121,7 +122,7 @@ use absolute and relative tolerances of 1e-12 for reduction and math rounding.
 The classifier reuses the family grower, classification loss and row gather,
 the model-selection stratified splitter and its class quota calculation, and
 the native classification metrics. Label scorers use the encoded classes.
-Binary precision, recall, and F1 resolve the numeric positive label before
+Binary precision, recall, F1, and Jaccard resolve the numeric positive label before
 scoring, as does binary average precision. Ranking delegates tie handling,
 sample weights, and averaging to the shared ranking metrics. Ranking and
 probability scorers borrow the raw margins for full splits and gather only

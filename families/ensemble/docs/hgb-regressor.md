@@ -29,7 +29,15 @@ Early stopping defaults to `scoring="loss"`. Use `scoring=None` or
 `"neg_mean_absolute_error"`, `"neg_mean_squared_error"`,
 `"neg_root_mean_squared_error"`, `"neg_median_absolute_error"`, and
 `"neg_max_error"`. Use `"explained_variance"` to score the fraction of target
-variance explained. These metrics use predictions after the inverse link,
+variance explained. Additional scorers are `"neg_mean_absolute_percentage_error"`,
+`"neg_mean_squared_log_error"`, `"neg_root_mean_squared_log_error"`,
+`"neg_mean_poisson_deviance"`, and `"neg_mean_gamma_deviance"`.
+The logarithmic scorers require targets and predictions greater than −1.
+Poisson deviance requires nonnegative targets and positive predictions.
+Gamma deviance requires both to be positive. Violations raise Mojo `Error`
+with a `ValueError` prefix. Percentage error floors the absolute target
+at Float64 machine epsilon, so zero targets can produce large scores.
+These metrics use predictions after the inverse link,
 including for Gamma and Poisson losses. `"neg_max_error"` requires unweighted
 scoring data. Supplying weights for training or validation raises a Mojo
 `Error` with a `TypeError` prefix.
@@ -93,8 +101,14 @@ trees. Train/holdout selection gathers only requested rows in shuffle order.
 The consumed NuMojo `NDArray.take(axis=0)` materializes a contiguous copy of
 the entire input before each gather, including already-contiguous inputs.
 The row gather writes directly to the result while honoring source strides
-and offset. MAE, MSE and RMSE scoring accumulate weighted residuals from linked
-predictions without building an error vector or a weighted product vector.
+and offset. Mean-error and deviance scorers accumulate weighted terms from
+linked predictions without building an error vector or a weighted product
+vector. Numax tensor logarithms would require materializing the predictions
+and transformed targets. The scorer loop uses Numax `core.libm.log` and
+handles the zero-target Poisson term before taking the logarithm. The locked
+compiler's scalar `std.math.log1p` missed the 1e-12 score tolerance. The
+logarithmic scorers use the same Numax scalar logarithm with a correction for
+rounding in `1 + x`.
 Numax `stats.statistics.average` requires a row-major tensor and allocates
 the elementwise product for weighted input. R² reuses the tree regressor's
 weighted score calculation. Explained variance, median absolute error and max

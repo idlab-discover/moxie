@@ -85,6 +85,32 @@ def cases():
         yield ("poisson", 0.5, X, query, y, None, 15, mode, 0, False, 17, 0, 0,
                "neg_max_error")
 
+    for scorer in (
+        "neg_mean_absolute_percentage_error", "neg_mean_squared_log_error",
+        "neg_root_mean_squared_log_error", "neg_mean_poisson_deviance",
+        "neg_mean_gamma_deviance",
+    ):
+        modes = (1, 2) if scorer == "neg_mean_gamma_deviance" else (1, 2, 3)
+        for mode in modes:
+            for weighted in (False, True):
+                yield ("poisson", 0.5, X, query, y, weights if weighted else None,
+                       15, mode, 0, False, 17, 0, 0, scorer)
+        yield ("squared_error", 0.5, X, query, y, weights, 15, 2, 0, False, 17, 2, 0, scorer)
+
+    signed = np.clip(X[:, 0] / 3, -0.999, 0.9)
+    signed[::11] = 0
+    signed[1::11] = np.finfo(np.float64).eps / 2
+    signed[2] = np.nextafter(-1.0, 0.0)
+    for scorer in ("neg_mean_absolute_percentage_error", "neg_mean_squared_log_error",
+                   "neg_root_mean_squared_log_error"):
+        yield ("squared_error", 0.5, X, query, signed, weights, 12, 1, 0, False, 17, 0, 0, scorer)
+    with_zeros = y.copy()
+    with_zeros[::9] = 0
+    yield ("poisson", 0.5, X, query, with_zeros, weights, 12, 2, 0, False, 17, 0, 0,
+           "neg_mean_poisson_deviance")
+    yield ("gamma", 0.5, X, query, y, weights, 12, 2, 0, False, 17, 0, 0,
+           "neg_mean_gamma_deviance")
+
     X = rng.normal(size=(10_043, 2))
     y = X[:, 0] + rng.normal(size=len(X))
     weights = rng.uniform(0.1, 2, len(y))
@@ -172,6 +198,7 @@ def main():
                 predictions += len(expected)
     assert next(records, None) is None
     check_weighted_max_error(fixtures)
+    check_invalid_error_domains(fixtures)
     print(f"PASS: {len(all_cases)} regression cases, {scores} scores, {predictions} predictions")
 
 
@@ -196,6 +223,38 @@ def check_weighted_max_error(fixtures):
         assert rejected.returncode != 0
         assert "TypeError: max_error does not accept sample_weight" in diagnostic, diagnostic
     print("PASS: max-error scorer rejects weighted training and validation splits")
+
+
+def check_invalid_error_domains(fixtures):
+    X = np.arange(16, dtype=np.float64).reshape(-1, 1)
+    for scorer, y, mode, reference_message, native_message in (
+        ("neg_mean_squared_log_error", X[:, 0] - 1, 1,
+         "less than or equal to -1", "greater than -1"),
+        ("neg_root_mean_squared_log_error", X[:, 0] - 1, 1,
+         "less than or equal to -1", "greater than -1"),
+        ("neg_mean_poisson_deviance", X[:, 0] - 1, 1,
+         "non-negative y and strictly positive y_pred", "nonnegative targets and positive predictions"),
+        ("neg_mean_poisson_deviance", np.zeros(len(X)), 1,
+         "strictly positive y_pred", "positive predictions"),
+        ("neg_mean_gamma_deviance", X[:, 0] + 1, 3,
+         "strictly positive y and y_pred", "positive targets and predictions"),
+    ):
+        case = ("squared_error", 0.5, X, X[:4], y, None, 4, mode, 0, False, 17, 0, 0, scorer)
+        try:
+            reference(case)
+        except ValueError as error:
+            assert reference_message in str(error), error
+        else:
+            raise AssertionError(f"scikit-learn accepted inputs outside the domain of {scorer}")
+        invalid_fixture = fixtures.with_name("hgb_regressor_invalid_scorer_domain.txt")
+        invalid_fixture.write_text(f"{fixture(case)}\n")
+        rejected = subprocess.run(
+            [BUILDS / "hgb_regressor_driver", invalid_fixture], capture_output=True, text=True,
+        )
+        diagnostic = rejected.stdout + rejected.stderr
+        assert rejected.returncode != 0
+        assert "ValueError:" in diagnostic and native_message in diagnostic, diagnostic
+    print("PASS: logarithmic and deviance scorers reject out-of-domain targets and predictions")
 
 
 if __name__ == "__main__":

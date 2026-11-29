@@ -130,6 +130,10 @@ Nonempty slices forward `transform`, `predict`, `predict_proba`,
 `get_feature_names_out` when the selected estimator supports them.
 The log-probability, decision and per-sample score methods take only `X`
 and return the selected estimator's result with its original type and shape.
+Use `view.inverse_transform(X)` when the selected estimator implements
+`InverseTransformer`. Pass data in the last selected step's output space.
+The slice applies the inverse transforms in reverse order and returns data
+in the first selected step's input space. The slice method takes only `X`.
 `view.estimator()` borrows that estimator for other read-only capabilities.
 An empty slice has length zero and reports fitted, with no inference methods.
 The source must outlive use of its slice. The view observes a later fit on the
@@ -646,10 +650,17 @@ to the three-step range. Only stride 1 is supported. The slice borrows the
 original fitted steps and reads through to later fits of the source. Use
 `step[index]()` or `named_step[Estimator](name)` within the selected range.
 Nonempty flat slices expose the same inference methods as immediate slices.
-Pass input in the feature space of the first selected step. For example,
-`pcr.flat_slice[stop=-1]().transform(X)` returns the scaled PCA scores. Fitted
-status follows the last selected step other than passthrough. Empty slices
-and slices containing only passthrough steps report fitted status.
+Pass data in the first selected step's feature space for forward methods.
+`pcr.flat_slice[stop=-1]().transform(X)` returns the scaled PCA scores.
+Fitted status follows the last selected step other than passthrough. Empty
+slices and slices containing only passthrough steps report fitted status.
+Both steps of a two-step flat prefix must implement `InverseTransformer`.
+For StandardScaler followed by PCA,
+`pcr.flat_slice[stop=-1]().inverse_transform(scores)` reconstructs rows in the
+original feature space. The [inverse transform comparison](../../tests/pipeline/slice_inverse_parity.py)
+checks immediate and flat slices, including after refit, against pinned
+scikit-learn. Absolute tolerances of `1e-5` for Float32 and `1e-12` for Float64
+allow for PCA and scaling roundoff.
 
 The [slice response comparison](../../tests/pipeline/slice_responses_parity.py)
 checks log probabilities and decisions from LogisticRegression and sample

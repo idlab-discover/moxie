@@ -1,6 +1,6 @@
 """Stable pipeline capability traits, re-exported by moxie.pipeline."""
 from moxie.base import (
-    BaseEstimator, DecisionFunction, InputEstimator, LogProbabilityPredictor, Predictor,
+    BaseEstimator, DecisionFunction, InputEstimator, InverseTransformer, LogProbabilityPredictor, Predictor,
     ProbabilityPredictor, SampleScorer, TransformerMixin,
 )
 from moxie._feature_metadata import FeatureNamesOut
@@ -281,6 +281,11 @@ struct PipelineSlice[
     ) raises -> Self.Transformed where Self._size > 0 and conforms_to(Self.Selected, TransformerMixin):
         return self.estimator().transform(X)
 
+    def inverse_transform(
+        self, X: Self.Transformed,
+    ) raises -> Self.Input where Self._size > 0 and conforms_to(Self.Selected, InverseTransformer):
+        return self.estimator().inverse_transform(X)
+
     def predict(
         self, X: Self.Input,
     ) raises -> Self.Prediction where Self._size > 0 and conforms_to(Self.Selected, Predictor):
@@ -416,6 +421,24 @@ struct FlatPipelineSlice[
                 comptime assert False, "pipeline needs destructible intermediate values"
         else:
             return self._selected().transform(rebind[Self._Selected.Input](X))
+
+    def inverse_transform(
+        self, X: Self.Transformed,
+    ) raises -> Self.Prefix.Input where Self._size > 0 and Self._prefix_pair and conforms_to(
+        Self._Selected, InverseTransformer
+    ) and conforms_to(Self.Prefix, InverseTransformer):
+        comptime if conforms_to(Self._Selected.Input, Deinitable):
+            var intermediate = self._selected().inverse_transform(X)
+            return self._prefix().inverse_transform(rebind[Self.Prefix.Transformed](intermediate))
+        else:
+            comptime assert False, "pipeline needs destructible intermediate values"
+
+    def inverse_transform(
+        self, X: Self.Transformed,
+    ) raises -> Self.Input where Self._size > 0 and not Self._prefix_pair and conforms_to(
+        Self._Selected, InverseTransformer
+    ):
+        return rebind_var[Self.Input](self._selected().inverse_transform(X))
 
     def predict(
         self, X: Self.Input,

@@ -10,6 +10,8 @@ and pseudoinverse rotations. All fit arithmetic is Float64, as in scikit-learn.
 Factorizations use mojo-linalg's economy Jacobi `svd` and its minimum-norm
 `SVDFactor.solve`, which provides the pseudoinverse with an explicit cutoff.
 """
+from std.builtin.sort import sort
+from std.collections import Set
 from std.math import sqrt, isfinite, isnan
 import numojo as nm
 from numojo import NDArray, Shape
@@ -821,14 +823,48 @@ def r2_score(
     return total / Float64(q)
 
 
+def _feature_name_difference(names: List[String], reference: List[String]) -> List[String]:
+    var known = Set[String]()
+    for name in reference:
+        known.add(name)
+    var difference = List[String]()
+    for name in names:
+        if name not in known:
+            difference.append(name)
+    sort(difference)
+    return difference^
+
+
+def _append_feature_names(mut message: String, heading: String, names: List[String]):
+    if len(names) == 0:
+        return
+    message += heading + "\n"
+    for i in range(min(len(names), 5)):
+        message += "- " + names[i] + "\n"
+    if len(names) > 5:
+        message += "- ...\n"
+
+
 def check_named_input[dtype: DType](
     X: ColumnTable[dtype], fitted_names: Optional[List[String]]
 ) raises:
-    if fitted_names:
-        if X.schema().names != fitted_names.value():
-            raise Error(
-                "ValueError: The feature names should match those that were passed during fit."
-            )
+    if not fitted_names:
+        return
+    var schema = X.schema()
+    ref expected = fitted_names.value()
+    if schema.names == expected:
+        return
+
+    # Match the named-column diagnostics in sklearn.utils.validation.
+    var unexpected = _feature_name_difference(schema.names, expected)
+    var missing = _feature_name_difference(expected, schema.names)
+    var message = "ValueError: The feature names should match those that were passed during fit.\n"
+    if len(unexpected) == 0 and len(missing) == 0:
+        message += "Feature names must be in the same order as they were in fit.\n"
+    else:
+        _append_feature_names(message, "Feature names unseen at fit time:", unexpected)
+        _append_feature_names(message, "Feature names seen at fit time, yet now missing:", missing)
+    raise Error(message^)
 
 
 def prefixed_feature_names(

@@ -240,13 +240,21 @@ Use `fit_transform` or `transform` when you need the Boolean matrix directly.
 
 Float32 and Float64 `MissingIndicator` accept a same-dtype `ColumnTable`
 in `fit`, `transform`, `fit_transform`, and the labeled and runtime output
-methods. The table can contain separately stored Float32, Float64, Int64,
-and Boolean columns. Like floating `SimpleImputer`, the indicator converts
-these columns to the estimator's selected dtype before comparing with the
-missing marker. This can round wide integers when the table uses a floating
-dtype. Use an integer `MissingIndicator` on an integer array when exact
-integer marker comparisons are needed. Fits on a table record its column
-names in order. Table transforms check any fitted names against that order.
+methods. One table can combine dense or separately stored Float32, Float64,
+Int64 and Boolean arrays, raw strings, and categorical columns from any of
+the shared string and numeric domains. Like floating `SimpleImputer`, the
+indicator casts raw numeric columns to the estimator's selected dtype before
+comparing with the marker. Use an integer `MissingIndicator` on an integer
+array for exact wide-integer comparisons. Raw strings, including empty strings
+and literal `"nan"`, are always observed with this numeric marker interface.
+Use `StringMissingIndicator` for a string-valued marker.
+
+For a table with categorical columns, use the default NaN marker. Native
+categorical missing tags and raw numeric NaNs then contribute to the same
+mask. A finite marker raises for tables containing categorical columns, as
+it does for typed categorical lists. The shared categorical storage has one
+missing tag per column and one scalar domain per column. Table fits record
+names in schema order, and table transforms validate any fitted names.
 Arrays, `StringMatrix`, and lists of typed categorical columns use generated
 names on `fit_transform_table`. To keep custom names for those inputs, use
 `fit_named` followed by `transform_table`.
@@ -257,7 +265,7 @@ select the result of `fit_transform_output(X)` and `transform_output(X)`.
 These methods return an owned `Variant[NDArray[DType.bool], ColumnTable[DType.float64]]`.
 The default mode selects the Boolean array. Table mode preserves the Boolean
 column dtype and positional rows, including when there are zero columns.
-Numeric tables and typed categorical input lists are accepted by the numeric
+Named tables and typed categorical input lists are accepted by the numeric
 indicator's runtime methods. Refit, clone, parameter updates, and a call
 to `set_output()` preserve the selected mode. Unsupported mode names raise
 `ValueError`. Typed `fit_transform` and `transform` still return Boolean
@@ -265,7 +273,8 @@ arrays in either mode.
 
 With the locked toolchain active, run the focused parity check from the
 repository root. It compares array output with the reference default and
-native tables with the reference pandas output by position:
+native tables with the reference pandas output by position, including mixed
+tables whose categorical missing tags correspond to pandas categorical NaNs:
 
 ```sh
 simple=families/impute/algorithms/simple

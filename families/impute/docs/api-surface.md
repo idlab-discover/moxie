@@ -50,7 +50,7 @@ for requesting weighted regressors.
 | SimpleImputer, string data | `StringSimpleImputer`, `MixedStringSimpleImputer` for retained empty most-frequent columns | Inverse and heterogeneous inputs |
 | SimpleImputer, typed categorical columns | `CategoricalStringImputer`, `CategoricalNumericImputer` | One category domain per stage, most-frequent and constant; separate indicator stage |
 | MissingIndicator, dense numeric data | `MissingIndicator` | Sparse output and unsupported numeric dtypes |
-| MissingIndicator, typed categorical columns | `MissingIndicator` | One category domain per call, using the column missing tag |
+| MissingIndicator, typed categorical columns | `MissingIndicator` | Uses the column missing tag. A named table may mix domains across columns, while a typed column list uses a single domain. |
 | MissingIndicator, string data | `StringMissingIndicator` | Heterogeneous categories; sparse output |
 | KNNImputer, dense floating, integer and Boolean data | `KNNImputer` using the live neighbors query engine | Concrete integer and Boolean inputs promote to Float64 |
 | IterativeImputer | Dense deterministic and posterior imputation, native regressors and integer and Boolean input promotion to Float64 | See the iterative API for uncertainty and RNG contracts |

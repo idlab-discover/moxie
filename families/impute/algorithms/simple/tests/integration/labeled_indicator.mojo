@@ -152,8 +152,9 @@ def mixed_numeric[dtype: DType]() raises where dtype == DType.float32 or dtype =
     with assert_raises(contains="differ from fitted names"):
         _ = model.transform(renamed)
     var unsupported = ColumnTable(nm.ones[dtype](nm.Shape(3, 3)), ["count", "rate", "active"])
-    unsupported.add_strings("price", ["one", "one", "one"])
-    with assert_raises(contains="requires numeric storage"):
+    var price: List[Optional[String]] = ["one", None, "one"]
+    unsupported.add_categorical("price", categorical_column(price))
+    with assert_raises(contains="require the column missing tag"):
         _ = model.fit(unsupported)
     assert_equal(
         model.get_feature_names_out(),
@@ -162,6 +163,69 @@ def mixed_numeric[dtype: DType]() raises where dtype == DType.float32 or dtype =
     assert_equal(model.transform(query).shape, nm.Shape(3, 3))
     _ = model.fit(nm.ones[dtype](nm.Shape(3, 4)))
     assert_true(not model.feature_names_in_)
+
+
+def add_category[dtype: DType, table_dtype: DType](
+    mut table: ColumnTable[table_dtype], name: String, missing_row: Int,
+) raises:
+    var missing = nm.zeros[DType.bool](nm.Shape(3))
+    missing.unsafe_set(missing_row, True)
+    table.add_categorical(
+        name, categorical_column(nm.ones[dtype](nm.Shape(3)), Optional(missing^)),
+    )
+
+
+def heterogeneous_table[dtype: DType](query: Bool) raises -> ColumnTable[dtype]:
+    var values = nm.ones[dtype](nm.Shape(3, 2))
+    values.unsafe_set(4 if query else 2, nan[dtype]())
+    if query:
+        values.unsafe_set(1, nan[dtype]())
+    var table = ColumnTable(values, ["rate", "price"])
+    var colors: List[Optional[String]] = ["blue", None, "red"]
+    if query:
+        colors = [None, "green", "red"]
+    table.add_categorical("color", categorical_column(colors), position=1)
+    table.add_strings("label", ["nan", "", "None"], position=0)
+    add_category[DType.int64](table, "count", 0 if query else 2)
+    add_category[DType.bool](table, "active", 1 if query else 0)
+    add_category[DType.float32](table, "fraction", 2 if query else 1)
+    add_category[DType.float64](table, "amount", 0 if query else 2)
+    return table^
+
+
+def heterogeneous[dtype: DType]() raises where dtype == DType.float32 or dtype == DType.float64:
+    var train = heterogeneous_table[dtype](False)
+    var query = heterogeneous_table[dtype](True)
+    var model = MissingIndicator[dtype](error_on_new=False)
+    with assert_raises(contains="NotFittedError"):
+        _ = model.transform(query)
+    emit(model.fit_transform(train))
+    assert_equal(model.features_, [1, 2, 4, 5, 6, 7])
+    assert_equal(model.n_features_in_, 8)
+    emit(model.fit(train).transform(query))
+    emit(model.fit_transform_table(train))
+    emit(model.transform_table(query))
+    var selected = model.set_output(transform="table").fit_transform_output(train)
+    emit(selected[Table])
+    emit(model.transform_output(query)[Table])
+    var all = MissingIndicator[dtype](features="all")
+    emit(all.fit_transform_table(train))
+    emit(all.transform_table(query))
+
+    var strict = MissingIndicator[dtype]()
+    _ = strict.fit(train)
+    with assert_raises(contains="new missing feature"):
+        _ = strict.transform(query)
+    var renamed = ColumnTable(nm.ones[dtype](nm.Shape(3, 8)), [
+        "rate", "label", "color", "price", "count", "active", "fraction", "amount",
+    ])
+    with assert_raises(contains="differ from fitted names"):
+        _ = model.transform(renamed)
+
+    var finite_input = ColumnTable(nm.zeros[dtype](nm.Shape(3, 1)), ["n"])
+    finite_input.add_strings("label", ["0", "", "nan"], position=0)
+    var finite = MissingIndicator[dtype](missing_values=MissingValue[dtype](0), features="all")
+    emit(finite.fit_transform_table(finite_input))
 
 
 def table_cast[dtype: DType]() raises where dtype == DType.float32 or dtype == DType.float64:
@@ -178,6 +242,8 @@ def main() raises:
     dense[DType.float64]()
     mixed_numeric[DType.float32]()
     mixed_numeric[DType.float64]()
+    heterogeneous[DType.float32]()
+    heterogeneous[DType.float64]()
     table_cast[DType.float32]()
     table_cast[DType.float64]()
     var X = nm.zeros[DType.int64](nm.Shape(2, 2))

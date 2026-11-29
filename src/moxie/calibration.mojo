@@ -26,6 +26,8 @@ from ._calibration_model_selection import (
     CalibratedCVAdapter,
     CalibratedNumericCVAdapter,
     CalibratedStringCVAdapter,
+    GroupedCalibratedCVAdapter,
+    GroupedCalibrationMetadata,
 )
 
 from ._calibration_adapter import ClassifierCalibrationAdapter, adapt_classifier

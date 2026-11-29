@@ -207,6 +207,16 @@ configured chain method. The custom splitter fixtures compare both restored
 chains against scikit-learn with seeded folds that depend on the augmented
 feature count.
 
+## Boolean target validation
+
+After compiling `tests/multioutput/test_boolean_targets.mojo`, run
+`python tests/multioutput/parity.py --boolean-targets`. The fixture uses a
+Boolean-target GaussianNB in both classifier wrappers. It compares labels,
+class order and scores exactly, and probabilities within 1e-12 relative or
+1e-14 absolute tolerance for floating-point differences in GaussianNB.
+It covers integer CV, explicit native splitters, and class-column alignment
+when one training fold sees only `True`.
+
 ## Capability contracts
 
 | Contract | Shared capabilities |

@@ -658,7 +658,7 @@ struct _SplitterResponses[
             return _materialize_chain_folds(KFold(cv[Int]).split(y.size))
 
     def cross_val_response(self, estimator: Self.E, X: Self.Input, y: Self.Target, method: String) raises -> Self.Response:
-        comptime if Self.label in (DType.int64, DType.float32, DType.float64):
+        comptime if Self.label in (DType.bool, DType.int64, DType.float32, DType.float64):
             comptime if conforms_to(Self.CV, ChainSplitter):
                 comptime assert Self.CV.Input == Self.Input, "splitter input must match chain input"
                 comptime assert Self.CV.Target == Self.Target, "splitter target must match a chain target column"
@@ -672,7 +672,7 @@ struct _SplitterResponses[
                     return self._fit_folds(estimator, X, y, method, cv[ChainFolds]._splits)
                 return self._fit_folds(estimator, X, y, method, self._splits(cv, y))
         else:
-            raise Error("ValueError: native chain CV targets must use Int64, Float32 or Float64")
+            raise Error("ValueError: native chain CV targets must use Boolean, Int64, Float32 or Float64")
 
     def _fit_folds(
         self, estimator: Self.E, X: Self.Input, y: Self.Target, method: String,

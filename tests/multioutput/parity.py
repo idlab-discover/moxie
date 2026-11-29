@@ -13,7 +13,7 @@ REVISION = '4358542a1bd39af2e7e1cbace8b9fed067473c5b'
 
 def oracle(named=False, persistence=False, string_labels=False, chain_string_labels=False,
            nested_fit_metadata=False, fit_params=False, partial_fit_params=False,
-           probability_availability=False):
+           probability_availability=False, boolean_targets=False):
     import numpy as np
     import sklearn.multioutput
     from sklearn import config_context
@@ -57,6 +57,34 @@ def oracle(named=False, persistence=False, string_labels=False, chain_string_lab
     spec = importlib.util.spec_from_file_location('sklearn.multioutput', path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    if boolean_targets:
+        from sklearn.naive_bayes import GaussianNB
+
+        X = np.arange(8, dtype=np.float64).reshape(-1, 1)
+        y = np.column_stack((X[:, 0] >= 4, X[:, 0] % 2 == 0))
+        component = GaussianNB()
+        independent = module.MultiOutputClassifier(component).fit(X, y)
+        chain = module.ClassifierChain(
+            component, order=[1, 0], chain_method='predict_proba', cv=2,
+        ).fit(X, y)
+        result = {
+            'independent_labels': independent.predict(X).ravel().tolist(),
+            'independent_second_classes': independent.classes_[1].tolist(),
+            'independent_second_proba': independent.predict_proba(X)[1].ravel().tolist(),
+            'independent_score': [independent.score(X, y)],
+            'chain_labels': chain.predict(X).ravel().tolist(),
+            'chain_proba': chain.predict_proba(X).ravel().tolist(),
+            'chain_score': [chain.score(X, y)],
+        }
+        y[:, 1] = X[:, 0] != 0
+        chain.set_params(cv=KFold(2)).fit(X, y)
+        result.update(
+            rare_chain_labels=chain.predict(X).ravel().tolist(),
+            rare_chain_proba=chain.predict_proba(X).ravel().tolist(),
+            rare_chain_first_classes=chain.classes_[0].tolist(),
+        )
+        print(json.dumps(result))
+        return
     if probability_availability:
         from sklearn.base import clone
         from sklearn.svm import SVC
@@ -1122,6 +1150,7 @@ if __name__ == '__main__':
             fit_params='--fit-params' in sys.argv,
             partial_fit_params='--partial-fit-params' in sys.argv,
             probability_availability='--probability-availability' in sys.argv,
+            boolean_targets='--boolean-targets' in sys.argv,
         )
     else:
         # The oracle runtime is validation-only and can be supplied explicitly.
@@ -1132,6 +1161,7 @@ if __name__ == '__main__':
             ('--fit-params', 'test_fit_params', 'fit parameters'),
             ('--partial-fit-params', 'test_partial_fit_params', 'partial_fit parameters'),
             ('--probability-availability', 'test_probability_availability', 'probability availability'),
+            ('--boolean-targets', 'test_boolean_targets', 'Boolean targets'),
         ]:
             if flag not in sys.argv:
                 continue
@@ -1145,8 +1175,21 @@ if __name__ == '__main__':
             for line in output.splitlines():
                 key, value = line.split()
                 actual.setdefault(key, []).append(float(value))
-            assert actual == reference, (actual, reference)
-            print(f'PASS: {len(reference)} exact sklearn comparisons for multioutput {subject}')
+            if flag == '--boolean-targets':
+                assert actual.keys() == reference.keys(), (actual.keys(), reference.keys())
+                for key, expected in reference.items():
+                    if key.endswith('_proba'):
+                        assert len(actual[key]) == len(expected), key
+                        assert all(
+                            math.isclose(a, b, rel_tol=1e-12, abs_tol=1e-14)
+                            for a, b in zip(actual[key], expected)
+                        ), (key, actual[key], expected)
+                    else:
+                        assert actual[key] == expected, (key, actual[key], expected)
+                print(f'PASS: {len(reference)} sklearn comparisons for multioutput {subject}')
+            else:
+                assert actual == reference, (actual, reference)
+                print(f'PASS: {len(reference)} exact sklearn comparisons for multioutput {subject}')
             sys.exit(0)
         if '--nested-fit-metadata' in sys.argv:
             reference = json.loads(subprocess.check_output(

@@ -5,6 +5,7 @@ from moxie.base import (
     ClassifierMixin,
     DecisionFunction,
     LogProbabilityPredictor,
+    ProbabilityAvailability,
     WeightedSupervisedEstimator,
 )
 from moxie.svm import SVC
@@ -19,6 +20,7 @@ struct SVCImportance[
     ClassifierMixin,
     DecisionFunction,
     LogProbabilityPredictor,
+    ProbabilityAvailability,
     WeightedSupervisedEstimator,
 ):
     """Expose the linear-kernel SVC's one-vs-one coefficients to selectors."""
@@ -122,6 +124,9 @@ struct SVCImportance[
             return self.model.decision_function(rebind[Self.Model.Input](X))
         else:
             return self.model.decision_function(Self._promote(X))
+
+    def has_predict_proba(self) raises -> Bool:
+        return self.model.has_predict_proba()
 
     def predict_proba(self, X: Self.Input) raises -> Self.Probabilities:
         comptime if Self.dtype == DType.float64:

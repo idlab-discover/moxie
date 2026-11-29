@@ -1,4 +1,5 @@
-"""Compare linear-kernel SVC selectors to pinned sklearn and pinned LIBSVM."""
+"""Compare linear-kernel SVC selectors to pinned sklearn and LIBSVM."""
+import argparse
 import importlib.util
 import json
 from pathlib import Path
@@ -17,9 +18,10 @@ import parity_io as oracle
 
 HEADER = """\
 import numojo as nm
-from std.testing import assert_equal
+from std.testing import assert_equal, assert_raises
+from moxie.base import ProbabilityAvailability, clone
 from moxie.feature_selection import (
-    DenseSupervisedCV, FeatureCount, RFE, RFECV, SVCImportance,
+    DenseFeatureImportance, DenseSupervisedCV, FeatureCount, RFE, RFECV, SVCImportance,
     SelectFromModel, SequentialCV,
 )
 from moxie.svm import SVC
@@ -54,7 +56,7 @@ def pinned_estimators():
     return svc, (from_model.SelectFromModel, rfe.RFE, rfe.RFECV)
 
 
-def fixture(dtype, labels, selector_type, svc):
+def fixture(dtype, labels, selector_type, svc, typed_coefficients):
     rng = np.random.default_rng(118)
     groups = rng.permutation(np.tile(np.arange(len(labels)), 12))
     X = rng.normal(scale=0.22, size=(len(groups), 4))
@@ -72,8 +74,17 @@ def fixture(dtype, labels, selector_type, svc):
     reference.fit(X, y, **({"sample_weight": weights} if weighted else {}))
 
     label = "String" if isinstance(labels[0], str) else "Int64"
-    lines = [HEADER, f"comptime dtype = DType.{np.dtype(dtype).name}",
-             f"comptime E = SVCImportance[{label}, dtype]", "def main() raises:"]
+    lines = [HEADER, f"comptime dtype = DType.{np.dtype(dtype).name}"]
+    if typed_coefficients:
+        lines.extend([
+            f"comptime Model = SVC[{label}]",
+            "def coefficients(model: Model) raises -> nm.NDArray[dtype]:",
+            "    return model.coef_()",
+            "comptime E = DenseFeatureImportance[Model, dtype, coefficients=coefficients]",
+        ])
+    else:
+        lines.append(f"comptime E = SVCImportance[{label}, dtype]")
+    lines.append("def main() raises:")
     numbers = []
     exact_count = 0
 
@@ -117,6 +128,20 @@ def fixture(dtype, labels, selector_type, svc):
         "RFECV": 'RFECV[DenseSupervisedCV[E, dtype]](estimator^, cv=SequentialCV(3), importance_getter="coef_")',
     }
     add(f"var selector = {constructors[name]}")
+    if name == "SelectFromModel":
+        add("comptime assert conforms_to(E, ProbabilityAvailability)")
+        exact("selector.estimator.has_predict_proba()", True)
+        if typed_coefficients:
+            add(f'var nonlinear = E(SVC[{label}](kernel="rbf", C=0.7))')
+            exact("nonlinear.has_predict_proba()", False)
+            add("with assert_raises(contains=\"NotFittedError\"):")
+            add("    _ = nonlinear.selection_importances()")
+            add("_ = nonlinear.fit(X, y)")
+            add('with assert_raises(contains="only available when using a linear kernel"):')
+            add("    _ = nonlinear.selection_importances()")
+    else:
+        add("comptime assert conforms_to(type_of(selector), ProbabilityAvailability)")
+        exact("selector.has_predict_proba()", True)
     target = "y.copy()" if name == "SelectFromModel" else "y"
     add(f'_ = selector.fit(X, {target}{", sample_weight=weights" if weighted else ""})')
     exact("selector.get_support()[List[Bool]]", reference.get_support())
@@ -150,18 +175,34 @@ def fixture(dtype, labels, selector_type, svc):
                     exact(f"{key}[{row}]", entries)
             else:
                 dump(f'results["{key}"][nm.NDArray[DType.float64]]', values)
+    if name != "SelectFromModel":
+        add(f'selector.estimator = E(SVC[{label}](kernel="linear", C=0.7, probability=False))')
+        exact("selector.has_predict_proba()", True)
+        add("var cloned = clone(selector)")
+        exact("cloned.has_predict_proba()", False)
+        add("_ = selector.fit(X, y)")
+        exact("selector.has_predict_proba()", False)
+        add('with assert_raises(contains="probability=True"):')
+        add("    _ = selector.predict_proba(X)")
     return "\n".join(lines) + "\n", numbers, exact_count
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--typed-coefficients", action="store_true", help="test the generic Float64 adapter")
+    args = parser.parse_args()
     warnings.filterwarnings("ignore", category=FutureWarning, module="sklearn")
     svc, selector_types = pinned_estimators()
     OUTPUT.mkdir(parents=True, exist_ok=True)
     count = 0
+    datasets = [(np.float64, [2**53 + 1, 2**53])]
+    if not args.typed_coefficients:
+        datasets.append((np.float32, ["é", "alpha", "z"]))
+    prefix = "typed-" if args.typed_coefficients else ""
     for selector_type in selector_types:
-        for dtype, labels in ((np.float64, [2**53 + 1, 2**53]), (np.float32, ["é", "alpha", "z"])):
-            code, expected, comparisons = fixture(dtype, labels, selector_type, svc)
-            source = OUTPUT / f"{selector_type.__name__}-{np.dtype(dtype).name}.mojo"
+        for dtype, labels in datasets:
+            code, expected, comparisons = fixture(dtype, labels, selector_type, svc, args.typed_coefficients)
+            source = OUTPUT / f"{prefix}{selector_type.__name__}-{np.dtype(dtype).name}.mojo"
             source.write_text(code)
             binary = source.with_suffix("")
             log = source.with_suffix(".log")

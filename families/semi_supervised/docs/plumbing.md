@@ -56,9 +56,11 @@ NuMojo matrix multiplication. RBF uses shared squared norms and matrix products.
 - `predict_proba(X) raises -> NDArray[float64]`, returning owned probabilities.
 
 The associated `uses_integer_sentinel` value defaults to whether `Label` is
-`Int`. Self-training uses it to select its public target type. Adapters with
-floating-point scalar aliases can declare `False` explicitly so Mojo 1.0
-resolves the target type in generic callers such as pipelines.
+`Int`. Self-training uses it as the default for its `integer_sentinel`
+parameter. An `Int` adapter or its caller can select `False` to allow
+any base-supported class label in a `List[Optional[Int]]` target. Adapters
+with floating-point scalar aliases can declare `False` explicitly so Mojo
+1.0 resolves the target type in generic callers such as pipelines.
 
 `ScoringEstimatorAdapter` optionally adds delegated `score(X, y)`.
 `ScoreWeightEstimatorAdapter` extends it with `score_with_weights(X, y, weights)`

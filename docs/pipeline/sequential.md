@@ -911,6 +911,12 @@ weight type must match the routing-capable steps. The ordinary
 `fit_transform` path uses a step's weighted `fit_transform` when available,
 or calls weighted unsupervised `fit` followed by `transform`. Prefix weights
 also work with a training-only final step such as `ClassicalMDS`.
+An optional-target pipeline that supports both kinds of routing accepts
+`fit_transform(X, metadata=weight_requests, copy_metadata=copy_flags)`.
+Both dictionaries are checked before the first step fits. A nested dense
+`ColumnTransformer` can consume both dictionaries in the same branch, including
+when it takes a named table through `as_table_transformer()`. An empty
+dictionary delegates to the overload for the other dictionary.
 For `fit`, the terminal estimator receives its requested weight through
 `WeightedUnsupervisedEstimator.fit` when it supports that trait. A terminal
 transformer implementing `UnsupervisedFitWeightRouter`, such as IterativeImputer

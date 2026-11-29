@@ -270,7 +270,16 @@ def check_mixed_integer_columns():
         io.pinned_code(wrapped.fit, PIPELINE)
         with np.testing.assert_raises(TypeError):
             wrapped.fit_transform(train, other=weights)
+        with np.testing.assert_raises(TypeError):
+            wrapped.fit_transform(train, scale_weight=weights, terminal_weight=weights, extra=False)
+        joint_fit = wrapped.fit_transform(train, scale_weight=weights, terminal_weight=weights, train_copy=False)
+        with np.testing.assert_raises(TypeError):
+            wrapped.fit_transform(train, other=weights, train_copy=False)
         reference_outputs = {
+            "joint_pipeline_fit": joint_fit,
+            "joint_pipeline_after_invalid_refit": wrapped.transform(test),
+            "joint_pipeline_no_copy": wrapped.fit_transform(train, scale_weight=weights, terminal_weight=weights),
+            "joint_pipeline_no_weights": wrapped.fit_transform(train, train_copy=False),
             "weighted_pipeline_fit": wrapped.fit_transform(train, scale_weight=weights, terminal_weight=weights),
             "weighted_pipeline_transform": wrapped.transform(test),
         }
@@ -372,6 +381,11 @@ def check_column_training_copy():
                 np.testing.assert_array_equal(
                     actual["pipeline_named" + suffix], wrapped.fit_transform(named, **terminal_flags),
                 )
+                for label, source in (("positional", X), ("named", named)):
+                    np.testing.assert_array_equal(
+                        actual[f"joint_pipeline_{label}{suffix}"],
+                        wrapped.fit_transform(source, train_weight=weights, **terminal_flags),
+                    )
                 wrapped.fit(named, **flags)
                 np.testing.assert_array_equal(
                     actual["pipeline_named_after_fit" + suffix], wrapped.transform(named),
@@ -386,7 +400,7 @@ def check_column_training_copy():
             with np.testing.assert_raises(TypeError):
                 direct.fit_transform(X, unused_copy=False)
         np.testing.assert_array_equal(X, np.zeros_like(X))
-        print(f"column_training_copy Float{bits}: 25 outputs match exactly")
+        print(f"column_training_copy Float{bits}: {len(actual)} outputs match exactly")
 
 
 def check_mixed_boolean_columns():

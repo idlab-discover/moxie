@@ -2898,17 +2898,40 @@ struct TransformerPipeline[
 
     def fit_transform(
         mut self, X: Self.Input, y: Optional[Self.Target] = None,
+        *, metadata: Dict[String, Self.FitMetadataWeight], copy_metadata: Dict[String, Bool],
+    ) raises -> Self.Transformed where conforms_to(
+        Self, _OptionalRoutedFitTransformer & _TrainingCopyRouter
+    ) and Self.RoutesFitTransformWeight and conforms_to(Self.FitMetadataWeight, Copyable & Deinitable):
+        """Route sample weights and copy requests in one training projection."""
+        if len(metadata) == 0:
+            return self.fit_transform(X, y, metadata=copy_metadata)
+        if len(copy_metadata) == 0:
+            return self.fit_transform(X, y, metadata=metadata)
+        var keys = self._training_weight_keys[False, Self.FitMetadataWeight](metadata, "fit_transform")
+        var requests = self._training_copy_requests(copy_metadata)
+        var index = 0
+        var copy_index = 0
+        return self._fit_transform_optional_routed(X, y, metadata, keys, index, requests, copy_index)
+
+    def fit_transform(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
         *, metadata: Dict[String, Bool],
     ) raises -> Self.Transformed where conforms_to(Self, _TrainingCopyRouter):
         """Route copy requests to the transforms that produce training features."""
         if len(metadata) == 0:
             return self.fit_transform(X, y)
+        var requests = self._training_copy_requests(metadata)
+        var index = 0
+        return self._fit_transform_with_copy(X, y, requests, index)
+
+    def _training_copy_requests(
+        self, metadata: Dict[String, Bool],
+    ) raises -> List[Optional[Bool]] where conforms_to(Self, _TrainingCopyRouter):
         var accepted = Set[String]()
         var requests = List[Optional[Bool]]()
         var unset = self._resolve_training_copy(metadata, accepted, requests)
         _validate_copy_metadata("fit_transform", len(metadata), len(accepted), unset)
-        var index = 0
-        return self._fit_transform_with_copy(X, y, requests, index)
+        return requests^
 
     def _resolve_training_copy(
         self, metadata: Dict[String, Bool], mut accepted: Set[String],

@@ -1,6 +1,7 @@
 """Public fit/partial_fit sequences for mlp_incremental_parity.py."""
 
-from numojo import NDArray, Shape, zeros
+from numojo import NDArray, NDArrayStrides, Shape, zeros
+from std.testing import assert_raises
 from moxie._random import RandomState
 from moxie.base import clone
 from moxie.multioutput import MultiOutputClassifier
@@ -165,8 +166,68 @@ def routed_classifier[dtype: DType]() raises:
             emit(fitted.predict_log_proba(X))
 
 
+def boolean_classifier[dtype: DType, solver: StaticString]() raises:
+    comptime Label = NDArray[DType.bool]
+    comptime Estimator = MLPClassifier[dtype, DType.bool]
+    comptime parameter_dtype = DType.float64 if solver == "lbfgs" else dtype
+    var model = Estimator([3], solver=solver, batch_size=3, max_iter=2, random_state=42)
+    var domain = zeros[DType.bool](Shape(2))
+    domain.unsafe_set(0, True)
+    for step in range(5 if solver != "lbfgs" else 3):
+        var batch = data[dtype](step)
+        ref X = batch[0]
+        ref weights = batch[1]
+        var rows = X.shape[0]
+        var labels = zeros[DType.bool](Shape(rows))
+        for row in range(rows):
+            labels.unsafe_set(rows - 1 - row, step in (0, 3) or row % 2 == 0)
+        var y: Label
+        if step == 2:
+            y = zeros[DType.bool](Shape(rows, 2))
+            for row in range(rows):
+                y.unsafe_set(2 * row, row == 0)
+                y.unsafe_set(2 * row + 1, row == 1)
+        else:
+            y = labels.view_with_layout(Shape(rows), NDArrayStrides(-1), rows - 1)
+        if step < 3:
+            _ = model.fit(X, y, sample_weight=weights)
+        elif step == 3:
+            model = clone(model)
+            with assert_raises(contains="classes must be provided"):
+                _ = model.partial_fit(X, y)
+            _ = model.partial_fit(X, y, classes=domain.copy(), sample_weight=weights)
+        else:
+            _ = model.partial_fit(X, y, sample_weight=weights)
+        if step == 2:
+            var too_wide = zeros[DType.bool](Shape(rows, 3))
+            with assert_raises(contains="multilabel column indices must fit"):
+                _ = model.fit(X, too_wide)
+
+        print(model.parameter_dtype() == DType.float64)
+        emit_model(
+            (model.n_iter_(), model.t_(), model.n_outputs_(), model.n_layers_(),
+             model.get_n_features_in()), model.out_activation_(), model.loss_(),
+            model.best_loss_(), model.score(X, y, weights.copy()), model.loss_curve_(),
+            model.coefs_[parameter_dtype](), model.intercepts_[parameter_dtype](),
+            model.fit_warnings,
+        )
+        var classes: Label = model.classes_()
+        var prediction: Label = model.predict(X)
+        emit(classes)
+        emit(prediction)
+        emit(model.predict_proba(X))
+        emit(model.predict_log_proba(X))
+        comptime if solver == "lbfgs" and dtype == DType.float32:
+            emit(model.predict_proba[DType.float64](X))
+            emit(model.predict_log_proba[DType.float64](X))
+
+
 def main() raises:
     cases[DType.float32]()
     cases[DType.float64]()
     routed_classifier[DType.float32]()
     routed_classifier[DType.float64]()
+    comptime solvers = ("lbfgs", "sgd", "adam")
+    comptime for index in range(len(solvers)):
+        boolean_classifier[DType.float32, solvers[index]]()
+        boolean_classifier[DType.float64, solvers[index]]()

@@ -34,6 +34,12 @@ batch supplies weights and uses the stored domains. The pinned oracle resolves
 the class alias with the Python router and supplies the result through the
 parent's explicit `classes` argument. The public comparison below applies the
 same fitted-state and prediction tolerances to both routes.
+It also checks Boolean targets in 26 snapshots across both feature dtypes,
+including one-class and binary fits on reversed views, two-column indicators,
+and weighted SGD and Adam updates starting with an incomplete batch domain.
+The native checks verify Boolean predictions and classes through a
+StandardScaler pipeline, and reject indicator widths whose column indices
+cannot fit in the declared label dtype.
 
 Numerical comparisons run original method bodies from local scikit-learn revision
 `4358542a1bd39af2e7e1cbace8b9fed067473c5b`. They cover six RBM kernel workloads

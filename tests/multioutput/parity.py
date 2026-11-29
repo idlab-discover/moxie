@@ -60,7 +60,7 @@ def oracle(named=False, persistence=False, string_labels=False, chain_string_lab
     labels = np.column_stack([np.arange(4)%2, (np.arange(4)//2)%2])
     query = np.array([[0.4], [1.7], [2.6]])
     if nested_fit_metadata:
-        from sklearn.linear_model import Ridge, _ridge
+        from sklearn.linear_model import Ridge, RidgeClassifier, _ridge
         from sklearn.naive_bayes import GaussianNB
         from sklearn.preprocessing import StandardScaler, _data
 
@@ -151,6 +151,41 @@ def oracle(named=False, persistence=False, string_labels=False, chain_string_lab
             'CLASS_CHAIN_PARENT_LABELS': chain_parent.predict(X).ravel().tolist(),
             'CLASS_CHAIN_PARENT_PROBA': chain_parent.predict_proba(X).ravel().tolist(),
             'CLASS_CHAIN_OUTER': chain_parent[0].mean_.tolist(),
+        })
+        i = np.arange(8)
+        second = (i * 5) % 7
+        X = np.column_stack([i, second]).astype(np.float32)
+        y = np.column_stack([i * i - 3 * i, (i * 11) % 13]).astype(np.float32)
+        labels = np.column_stack([np.where(i < 4, -2, 7), np.where(second < 3, -3, 5)])
+        metadata = {
+            'scale': (1 + i % 3).astype(np.float32),
+            'center': (1 + i % 5).astype(np.float32),
+        }
+        with config_context(enable_metadata_routing=True):
+            scaling = StandardScaler(with_mean=False).set_fit_request(sample_weight='scale')
+            centering = StandardScaler(with_std=False).set_fit_request(sample_weight='center')
+            regressor = make_pipeline(scaling, centering, Ridge(alpha=0.5, fit_intercept=False))
+            model = module.MultiOutputRegressor(regressor).fit(X, y, **metadata)
+            chain = module.RegressorChain(regressor, cv=2, order=[1, 0]).fit(X, y, **metadata)
+            parent = make_pipeline(
+                StandardScaler().set_fit_request(sample_weight='outer'),
+                module.RegressorChain(regressor, cv=2, order=[1, 0]),
+            ).fit(X, y, outer=(8 - i).astype(np.float32), **metadata)
+            classifier = make_pipeline(scaling, centering, RidgeClassifier(alpha=0.5))
+            multi = module.MultiOutputClassifier(classifier).fit(X, labels, **metadata)
+            class_chain = module.ClassifierChain(classifier, cv=2, order=[1, 0]).fit(
+                X, labels, **metadata,
+            )
+        result.update({
+            'F32_REG': model.predict(X).ravel().tolist(),
+            'F32_REG_CHAIN': chain.predict(X).ravel().tolist(),
+            'F32_REG_CHAIN_CENTER': chain.estimators_[1][1].mean_.tolist(),
+            'F32_REG_PARENT': parent.predict(X).ravel().tolist(),
+            'F32_REG_OUTER': parent[0].mean_.tolist(),
+            'F32_CLASS_LABELS': multi.predict(X).ravel().tolist(),
+            'F32_CLASS_CENTER': multi.estimators_[1][1].mean_.tolist(),
+            'F32_CLASS_CHAIN_LABELS': class_chain.predict(X).ravel().tolist(),
+            'F32_CLASS_CHAIN_CENTER': class_chain.estimators_[1][1].mean_.tolist(),
         })
         print(json.dumps(result))
         return
@@ -813,8 +848,10 @@ if __name__ == '__main__':
                 else:
                     # Scaling, Ridge solves, and GaussianNB moments and
                     # normalization can differ in operation order.
+                    # Float32 chains also keep their configured augmentation dtype.
+                    tolerance = 2e-5 if key.startswith('F32_') else 1e-12
                     matches = len(observed) == len(expected) and all(
-                        math.isclose(a, b, rel_tol=1e-12, abs_tol=1e-12)
+                        math.isclose(a, b, rel_tol=tolerance, abs_tol=tolerance)
                         for a, b in zip(observed, expected)
                     )
                 assert matches, (key, observed, expected)

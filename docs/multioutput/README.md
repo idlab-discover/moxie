@@ -63,6 +63,8 @@ step. The chain comparisons cover teacher forcing and unweighted out-of-fold
 responses with weighted full-data links. Classifier labels compare exactly.
 Probabilities, fitted scaler statistics, GaussianNB class counts, and Ridge
 predictions use absolute and relative tolerances of `1e-12` for Float64 rounding.
+The Float32 routing fixture uses `2e-5` for scaler statistics and Ridge
+predictions to account for Float32 arithmetic and chain augmentation.
 
 Run `python tests/multioutput/parity.py --chain-string-labels` after building
 `test_chain_string_labels`. The oracle fits scikit-learn chains on sorted

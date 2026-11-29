@@ -46,6 +46,9 @@ mismatch errors, incremental updates, weights and CV. With pandas available in t
 oracle's Python environment, run `python tests/multioutput/parity.py --named`
 after building the family test binaries. This also checks the four scikit-learn
 wrappers with named DataFrame inputs, including rejection of renamed columns.
+Mixed numeric tables use Float32, Float64, Int64 and Boolean columns. The
+named oracle compares all four wrappers' predictions and both classifiers'
+probabilities exactly on that fixture.
 Side-by-side notebooks for the gallery examples live in `notebooks/multioutput/`.
 The classifier-chain notebook uses dense logistic regression for independent
 fits and the ten-chain probability ensemble, with seeded synthetic count data

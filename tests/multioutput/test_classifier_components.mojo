@@ -1,8 +1,9 @@
 """Dense classifier components with list probabilities or list weights."""
 import numojo as nm
 from numojo import NDArray, Shape
+from std.math import nan
 from std.testing import assert_equal, assert_raises
-from moxie.base import clone
+from moxie.base import WeightedIncrementalClassifier, clone
 from moxie.compose import ColumnTable
 from moxie.discriminant_analysis import LinearDiscriminantAnalysis
 from moxie.dummy import DummyClassifier, Label
@@ -34,6 +35,13 @@ def parity[name: StaticString, dtype: DType](values: NDArray[dtype]) raises:
         for j in range(values.shape[1]):
             line += " " + String(Float64(values.item(i, j)))
     print(line)
+
+
+def weighted_update[E: WeightedIncrementalClassifier](
+    mut model: E, X: E.Input, y: E.Target, classes: Optional[E.Classes],
+    weights: E.PartialFitWeight,
+) raises:
+    _ = model.partial_fit(X, y, classes, sample_weight=weights)
 
 
 def main() raises:
@@ -158,6 +166,40 @@ def main() raises:
     _ = incremental.partial_fit(second_X, second_y)
     parity["ComponentsGaussianNBListIncrementalLabels"](incremental.predict(X))
     parity["ComponentsGaussianNBListIncrementalProba"](incremental.predict_proba(X)[1])
+
+    var weighted = MultiOutputClassifier(GaussianNB(), n_jobs=2)
+    var first_weights = nm.array[DType.float64]([1, 2, 3, 1, 2, 3], [6])
+    var second_weights = nm.array[DType.float64]([3, 0, 2, 2, 1, 1], [6])
+    var first_table = ColumnTable(first_X, List[String](["time"]))
+    var rank_two_weights = first_weights.reshape(Shape(6, 1))
+    with assert_raises(contains="one value per sample"):
+        _ = weighted.partial_fit(first_table, first_y, sample_weight=rank_two_weights)
+    with assert_raises(contains="first partial_fit requires classes"):
+        _ = weighted.partial_fit(first_table, first_y, sample_weight=first_weights)
+    with assert_raises(contains="total sample weight"):
+        _ = weighted.partial_fit(
+            first_table, first_y, list_bayes.classes_.copy(),
+            sample_weight=nm.zeros[DType.float64](Shape(6)),
+        )
+    assert_equal(weighted.__sklearn_is_fitted__(), False)
+    assert_equal(Bool(weighted.feature_names_in_), False)
+    _ = weighted.partial_fit(
+        first_table, first_y, classes=list_bayes.classes_.copy(), sample_weight=first_weights,
+    )
+    assert_equal(weighted.feature_names_in_.value()[0], "time")
+    assert_equal(weighted.estimators_[0].class_count_.item(0), 12.0)
+    var nonfinite = second_weights.copy()
+    nonfinite.unsafe_set(0, nan[DType.float64]())
+    with assert_raises(contains="sample weights must be finite"):
+        _ = weighted.partial_fit(second_X, second_y, sample_weight=nonfinite)
+    assert_equal(weighted.estimators_[0].class_count_.item(1), 0.0)
+    weighted_update(weighted, second_X, second_y, None, second_weights)
+    assert_equal(weighted.estimators_[0].class_count_.item(1), 9.0)
+    parity["ComponentsGaussianNBWeightedIncrementalLabels"](weighted.predict(table))
+    parity["ComponentsGaussianNBWeightedIncrementalFirstProba"](weighted.predict_proba(table)[0])
+    parity["ComponentsGaussianNBWeightedIncrementalSecondProba"](weighted.predict_proba(table)[1])
+    with assert_raises(contains="NotFittedError"):
+        _ = clone(weighted).predict(X)
 
     var list_chain = ClassifierChain(GaussianNB(), chain_method="predict_proba", cv=3)
     var integer_binary = binary.astype[DType.int64]()

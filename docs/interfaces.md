@@ -43,6 +43,7 @@ recorded revision when adding algorithms; upstream main may have changed.
 | Outliers | `OutlierMixin` | +1 inliers, -1 outliers; zero decision boundary |
 | Weighted fit | `WeightedSupervisedEstimator` | Explicit opt-in overload |
 | Incremental learning | `IncrementalClassifier`, `IncrementalRegressor`, `IncrementalTransformer` | Preserve state according to estimator rules |
+| Weighted classifier updates | `WeightedIncrementalClassifier` | Explicit `partial_fit(X, y, classes, sample_weight=...)` overload |
 
 Input, target, prediction, probability, and other result types are associated
 Mojo types. They may represent dense or sparse arrays, multiple outputs,
@@ -106,8 +107,11 @@ process-wide warning filters and emission.
   additionally enforce configuration-dependent availability (SVC probability,
   LOF novelty, solver-dependent transforms, etc.).
 - The weighted-fit trait requires an explicit `sample_weight` value on its
-  overload. Score accepts optional weights. Incremental weight support and
-  estimator-specific extra fit arguments are added by the concrete algorithm.
+  overload. Score accepts optional weights. The incremental classifier weight
+  trait independently specifies its `PartialFitWeight` type. Concrete
+  algorithms define the accepted weights and any extra fit arguments.
+  Trait-generic callers can forward an explicit `Optional[E.Classes]` for
+  later batches when using the locked compiler.
 - Python reflection, rich repr, pandas output, automatic metadata forwarding,
   full sklearn tags, and Python bindings are outside this scaffold. They must
   be designed and tested before claiming compatibility with those facilities.

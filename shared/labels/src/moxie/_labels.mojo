@@ -127,7 +127,9 @@ def _codes[T: Copyable & Comparable & Deinitable](values: List[T], classes: List
 
 
 def _numeric_dtype[dtype: DType]():
-    comptime assert dtype in (DType.bool, DType.int64, DType.float32, DType.float64), "labels support Boolean, Int64, Float32 and Float64"
+    comptime assert dtype in (
+        DType.bool, DType.int32, DType.int64, DType.float32, DType.float64,
+    ), "labels support Boolean, Int32, Int64, Float32 and Float64"
 
 
 def _columns[dtype: DType](y: NDArray[dtype]) raises -> Int:

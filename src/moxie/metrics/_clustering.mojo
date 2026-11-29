@@ -38,6 +38,8 @@ def _cluster_index[Labels: Movable](labels: Labels) raises -> _Partition:
         for row in range(len(integers)):
             values[Item(row)] = Int64(integers[row])
         return _numeric_cluster_index(values)
+    elif Labels == NDArray[DType.int32]:
+        return _numeric_cluster_index(rebind[NDArray[DType.int32]](labels))
     elif Labels == NDArray[DType.int64]:
         return _numeric_cluster_index(rebind[NDArray[DType.int64]](labels))
     elif Labels == NDArray[DType.float32]:

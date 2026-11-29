@@ -123,16 +123,18 @@ struct DenseUnsupervisedSearchAdapter[
 
 comptime _IsDenseArray[P: AnyType] = (
     P == NDArray[DType.float32] or P == NDArray[DType.float64] or P == IndexArray
-    or P == NDArray[DType.bool]
+    or P == NDArray[DType.bool] or P == NDArray[DType.int32]
 )
 comptime _DenseArrayDType[P: AnyType] = (
     DType.float32 if P == NDArray[DType.float32] else
+    DType.int32 if P == NDArray[DType.int32] else
     DType.int64 if P == IndexArray else
     DType.bool if P == NDArray[DType.bool] else DType.float64
 )
 comptime _DenseListLabel[P: AnyType] = (
     Scalar[DType.bool] if P == List[Scalar[DType.bool]] else
     Int if P == List[Int] else
+    Int32 if P == List[Int32] else
     Int64 if P == List[Int64] else
     Float32 if P == List[Float32] else
     Float64 if P == List[Float64] else
@@ -208,8 +210,8 @@ struct DenseSupervisedAdapter[
         comptime assert Self.Y == Self.E.Target, "Target must match the estimator"
         comptime assert Self.Weight == Self.E.SampleWeight, "Weight must match the estimator"
         comptime assert Self._IsArray or Self._Label != NoneType, (
-            "Expected Boolean, Float32, Float64 or Int64 arrays, or Boolean,"
-            " String, Int, Int64, Float32 or Float64 lists"
+            "Expected Boolean, Float32, Float64, Int32 or Int64 arrays, or Boolean,"
+            " String, Int, Int32, Int64, Float32 or Float64 lists"
         )
         self._apply_params = apply_params
         self._classifier = classifier
@@ -346,6 +348,7 @@ struct DenseSupervisedAdapter[
             comptime dtype = (
                 DType.bool if Self._Label == Scalar[DType.bool] else
                 DType.float32 if Self._Label == Float32 else
+                DType.int32 if Self._Label == Int32 else
                 DType.int64 if Self._Label == Int64 else DType.float64
             )
             ref target = rebind[List[Scalar[dtype]]](y)

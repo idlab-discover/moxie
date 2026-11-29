@@ -6,7 +6,7 @@ weighted sum. Probabilities use Float32 or Float64 NuMojo storage. A vector or
 one-column matrix supplies the positive-class probability, which is complemented
 in the input dtype. A wider matrix supplies one column per class.
 
-Targets accept dense Int64, Float32 or Float64 vectors and column matrices,
+Targets accept dense Int32, Int64, Float32 or Float64 vectors and column matrices,
 `List[Int]`, `List[String]`, `StringTarget`, and dense numeric indicator
 matrices. Use a typed label list to supply the full class domain when a test
 fold omits classes. Probability columns follow sorted class order, and unsorted

@@ -21,8 +21,8 @@ multilabel targets.
 
 The two targets use the same representation and dtype. Use `List[Int]`,
 `List[String]`, `moxie._labels.StringTarget`, or a NuMojo `NDArray` of
-Boolean, Int64, Float32, or Float64. Numeric labels must be finite and integral.
-A vector and a single-column matrix can be paired inside the same
+Boolean, Int32, Int64, Float32, or Float64. Numeric labels must be finite and
+integral. A vector and a single-column matrix can be paired inside the same
 representation. Numeric multilabel indicators must have matching widths and
 pass the shared [label validation](../../shared/labels/docs/labels.md).
 NuMojo array inputs can be strided. Inputs are borrowed for the call.
@@ -58,7 +58,7 @@ unless you pass `labels`. Pass `display_labels` to rename the ticks without
 changing which classes contribute. `from_estimator(classifier, X, y)` calls
 the fitted classifier's typed `predict` once. The target and prediction
 representations must match. Both factories support `List[Int]`,
-`List[String]`, single-column `StringTarget`, and Boolean, Int64, Float32,
+`List[String]`, single-column `StringTarget`, and Boolean, Int32, Int64, Float32,
 and Float64 label arrays. They inherit the dense confusion matrix's target
 validation, including rejection of empty targets and all-zero weights.
 
@@ -622,3 +622,31 @@ four direct scores and six weighted CV scores at an absolute tolerance of
 mojo build -I builds/deps tests/metrics/multimetric_scoring.mojo -o builds/metrics/multimetric_scoring
 "$SKLEARN_PYTHON" tests/metrics/multimetric_scoring_parity.py builds/metrics/multimetric_scoring
 ```
+
+## Int32 labels with named scorers
+
+Pass `NDArray[DType.int32]` to dense classification metrics that accept
+numeric label arrays. Values, including adjacent classes above the Float32
+exact-integer range, retain their Int32 identity. For an estimator such as
+`SVC[Int32]`, named classification scorers also accept its `List[Int32]`
+target and prediction. They materialize those lists as Int32 vectors for
+the metrics. The dense model selection adapter preserves the estimator's
+list or array representation while selecting folds and collecting predictions.
+
+Run the focused checks from the repository root with the locked Mojo toolchain
+on `PATH` and the pinned scikit-learn Python environment for the comparator.
+
+```bash
+mkdir -p builds/metrics/int32-classification
+python shared/assembly/tools/assemble_family.py --consumer . --lock DEPENDENCIES.json --output builds/deps
+mojo build -O1 --fp-mode=contract=off -I builds/deps tests/metrics/int32_classification.mojo -o builds/metrics/int32-classification/int32_classification
+python tests/metrics/int32_classification_parity.py builds/metrics/int32-classification/int32_classification
+```
+
+The check compares strided labels, confusion counts, weighted multilabel metrics,
+and stratified cross-validation with SVC and logistic regression. It also
+asserts label output types and invalid-input errors in Mojo. The comparator
+allows absolute error of `1e-7` for logistic regression probability scores
+because the independently fitted LBFGS solvers can terminate at different
+iterates. Direct metric values and other fold scores use `1e-14` for Float64
+rounding. Counts and predicted labels must match exactly.

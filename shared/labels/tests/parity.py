@@ -59,8 +59,8 @@ def literal(x, dtype):
         return json.dumps(str(x), ensure_ascii=False)
     if dtype == 'Scalar[DType.bool]':
         return f'{dtype}({bool(x)})'
-    if dtype == 'Int64':
-        return f'Int64({int(x)})'
+    if dtype in ('Int32', 'Int64'):
+        return f'{dtype}({int(x)})'
     return f'{dtype}({float(x)!r})'
 
 
@@ -97,7 +97,7 @@ def main():
     ns = oracle()
     rng = np.random.RandomState(849)
     cases = []
-    for dtype in (np.int64, np.float32, np.float64):
+    for dtype in (np.int32, np.int64, np.float32, np.float64):
         arrays = [[], [9], [9, 2, 9, -1], [2, 1], [0, 0, 0], [[1], [2]],
                   [[0, 1], [1, 0]], [[-3, 3]], [[1, 2], [3, 1]],
                   [[7, 7], [7, 7]], [[1, 0, 2]], [0, -0.0]]
@@ -108,12 +108,13 @@ def main():
         for shape in ((17,), (23, 1), (23, 3), (7, 4)):
             for _ in range(3):
                 cases.append((rng.randint(-5, 9, size=shape).astype(dtype), True))
-        if dtype != np.int64:
+        if np.issubdtype(dtype, np.floating):
             cases.extend([(np.array(a, dtype=dtype), False) for a in
                           [[1.25, 1.5, 1.25], [1.0, 1.0001, 2.0], [[1.25, 2], [3, 4.5]],
                            [2.0**63], [-2.0**63], [2.0**64]]])
-        else:
+        elif dtype == np.int64:
             cases.append((np.array([-(2**63), 2**63-1, 2**53+1, 2**53, -(2**63)], dtype=dtype), True))
+    cases.append((np.array([-(2**31), 2**31 - 1, 2**24 + 1, 2**24], dtype=np.int32), True))
     for a in ([], [True], [False], [True, False, True], [[True], [False]],
               [[True, False], [True, True]], [[True, True]], [[False, False]]):
         cases.append((np.array(a, dtype=bool), True))
@@ -130,9 +131,9 @@ def main():
     count = 0
     for case, (y, classification) in enumerate(cases):
         is_string = y.dtype.kind == 'U'
-        dtype = {'U': 'String', 'b': 'Scalar[DType.bool]', 'i': 'Int64',
+        dtype = {'U': 'String', 'b': 'Scalar[DType.bool]', 'i': 'Int32' if y.dtype.itemsize == 4 else 'Int64',
                  'f': 'Float32' if y.dtype.itemsize == 4 else 'Float64'}[y.dtype.kind]
-        mdtype = {'Scalar[DType.bool]': 'DType.bool', 'Int64': 'DType.int64',
+        mdtype = {'Scalar[DType.bool]': 'DType.bool', 'Int32': 'DType.int32', 'Int64': 'DType.int64',
                   'Float32': 'DType.float32', 'Float64': 'DType.float64'}.get(dtype)
         rows, columns = y.shape[0], (-1 if y.ndim == 1 else y.shape[1])
         with warnings.catch_warnings():

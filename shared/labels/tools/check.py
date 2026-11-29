@@ -38,7 +38,7 @@ def main():
         rejected = subprocess.run(['mojo', 'build', '-I', str(ROOT/'builds/deps'),
                                    str(ROOT/'tests/negative/dtype.mojo'), '-o', str(ROOT/'builds/unsupported')],
                                   capture_output=True, text=True)
-        assert rejected.returncode != 0 and 'labels support Boolean, Int64, Float32 and Float64' in rejected.stderr
+        assert rejected.returncode != 0 and 'labels support Boolean, Int32, Int64, Float32 and Float64' in rejected.stderr
         print('PASS unsupported dtype rejected explicitly')
         for name in ('a', 'b'):
             run(ROOT / 'tests/consumers' / name / 'builds/probe')

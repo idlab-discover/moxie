@@ -28,6 +28,10 @@ from moxie.metrics._regression import (
 from moxie.model_selection._evaluation import TypedScorer, _NamedScorer
 from numojo import Item, NDArray, Shape, array
 
+comptime _LABEL_DTYPES: InlineArray[DType, 5] = [
+    DType.int64, DType.float32, DType.float64, DType.bool, DType.int32,
+]
+
 
 def _score_labels[dtype: DType, //, metric: StaticString](
     y: NDArray[dtype], predicted: NDArray[dtype],
@@ -116,7 +120,7 @@ def _score_partition[Labels: Movable](
     comptime if (
         Labels == List[Int] or Labels == List[String] or Labels == StringTarget
         or Labels == NDArray[DType.int64] or Labels == NDArray[DType.float32]
-        or Labels == NDArray[DType.float64]
+        or Labels == NDArray[DType.float64] or Labels == NDArray[DType.int32]
     ):
         if metric == "adjusted_mutual_info_score":
             return adjusted_mutual_info_score(y, predicted)
@@ -138,9 +142,9 @@ def _score_partition[Labels: Movable](
             return v_measure_score(y, predicted)
         raise Error(t"ValueError: unknown partition scorer '{metric}'")
     else:
-        comptime for i in range(3):
-            comptime dtype = DType.int64 if i == 0 else DType.float32 if i == 1 else DType.float64
-            comptime if Labels == List[Scalar[dtype]]:
+        comptime for i in range(len(_LABEL_DTYPES)):
+            comptime dtype = _LABEL_DTYPES[i]
+            comptime if dtype != DType.bool and Labels == List[Scalar[dtype]]:
                 ref actual = rebind[List[Scalar[dtype]]](y)
                 ref estimates = rebind[List[Scalar[dtype]]](predicted)
                 return _score_partition(
@@ -428,11 +432,8 @@ struct _MetricScorer[
                 estimator, target.values(), response, weights,
             )
         else:
-            comptime for i in range(4):
-                comptime label_dtype = (
-                    DType.int64 if i == 0 else DType.float32 if i == 1
-                    else DType.float64 if i == 2 else DType.bool
-                )
+            comptime for i in range(len(_LABEL_DTYPES)):
+                comptime label_dtype = _LABEL_DTYPES[i]
                 comptime if Self.Target == NDArray[label_dtype]:
                     return self._score_array_response[from_probabilities](
                         estimator, rebind[NDArray[label_dtype]](y), response, weights,
@@ -522,11 +523,8 @@ struct _MetricScorer[
                 weights, self._average,
             )
         else:
-            comptime for i in range(4):
-                comptime dtype = (
-                    DType.int64 if i == 0 else DType.float32 if i == 1
-                    else DType.float64 if i == 2 else DType.bool
-                )
+            comptime for i in range(len(_LABEL_DTYPES)):
+                comptime dtype = _LABEL_DTYPES[i]
                 comptime if Self.Target == NDArray[dtype]:
                     return _score_labels[metric](
                         rebind[NDArray[dtype]](y), rebind[NDArray[dtype]](predicted),

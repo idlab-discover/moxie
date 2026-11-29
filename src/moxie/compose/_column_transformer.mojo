@@ -14,7 +14,7 @@ from std.sys import num_logical_cores
 from std.memory import Pointer
 from max.algorithm import parallelize
 from moxie._feature_metadata import EstimatorClassName, FeatureNamesOut as NativeFeatureNamesOut, InputFeatureCount
-from moxie.base import BaseEstimator, FitTransformer, TransformerMixin, UnsupervisedEstimator, clone
+from moxie.base import BaseEstimator, FitTransformer, LabeledTransformer, TransformerMixin, UnsupervisedEstimator, clone
 from moxie.utils.validation import check_is_fitted
 from moxie.compose._base import ColumnComposer, NamedColumnTransformers
 from moxie.compose._plumbing import (
@@ -1089,7 +1089,7 @@ comptime _CONSTRUCTOR_PARAMS: List[String] = [
 ]
 
 
-struct ColumnTransformer[L: ColumnList, R: ColumnComponent = NoTransformer[L.dtype]](ColumnComposer, Copyable, NativeFeatureNamesOut, InputFeatureCount, NamedColumnTransformers):
+struct ColumnTransformer[L: ColumnList, R: ColumnComponent = NoTransformer[L.dtype]](ColumnComposer, Copyable, NativeFeatureNamesOut, InputFeatureCount, LabeledTransformer, NamedColumnTransformers):
     """Applies transformers to columns of a dense array and concatenates the results.
 
     `ColumnTransformer(ColumnEntry("num", Scaler(), [0, 1]), ColumnEntry("raw", "passthrough", [3]),
@@ -1111,6 +1111,7 @@ struct ColumnTransformer[L: ColumnList, R: ColumnComponent = NoTransformer[L.dty
     comptime Input = NDArray[Self.dtype]
     comptime Target = NDArray[Self.dtype]
     comptime Transformed = NDArray[Self.dtype]
+    comptime LabeledOutput = ColumnTable[Self.dtype]
     comptime Params = ColumnTransformerParams[Self.L, Self.R]
 
     var transformers: Self.L
@@ -1487,6 +1488,22 @@ struct ColumnTransformer[L: ColumnList, R: ColumnComponent = NoTransformer[L.dty
         self._validate_params()
         return self._fit_transform(_ColumnSource(Pointer(to=X)), len(schema.names), y, schema^)
 
+    def fit_transform_table(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> Self.LabeledOutput:
+        """Fit and label the dense training output with the generated feature names."""
+        self._validate_params()
+        self._check_input(X)
+        return self._fit_transform[labeled=True](_ColumnSource(Pointer(to=X)), X.shape[1], y)
+
+    def fit_transform_table(
+        mut self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+    ) raises -> Self.LabeledOutput:
+        """Fit and label the dense training output using the input table schema."""
+        var schema = X.schema()
+        self._validate_params()
+        return self._fit_transform[labeled=True](_ColumnSource(Pointer(to=X)), len(schema.names), y, schema^)
+
     def fit[
         origin: MutOrigin,
         x_origin: ImmOrigin,
@@ -1498,7 +1515,10 @@ struct ColumnTransformer[L: ColumnList, R: ColumnComponent = NoTransformer[L.dty
         _ = self.fit_transform(X, y)
         return self
 
-    def _fit_transform(mut self, X: _ColumnSource[Self.dtype, _], n_features: Int, y: Optional[Self.Target], schema: Optional[ColumnSchema] = None) raises -> Self.Transformed:
+    def _fit_transform[labeled: Bool = False](
+        mut self, X: _ColumnSource[Self.dtype, _], n_features: Int,
+        y: Optional[Self.Target], schema: Optional[ColumnSchema] = None,
+    ) raises -> (Self.LabeledOutput if labeled else Self.Transformed):
         """Fit all transformers and return the horizontally stacked outputs.
 
         Learned state (including `n_features_in_`) is replaced only on success.
@@ -1564,6 +1584,21 @@ struct ColumnTransformer[L: ColumnList, R: ColumnComponent = NoTransformer[L.dty
                 raise Error(String("ValueError: The output of the '", names[b], "' transformer should be 2D ",
                                    "(numpy array, scipy sparse array, dataframe)."))
         var output = zeros[Self.dtype](Shape(X.rows(), 0)) if len(blocks) == 0 else _hstack(blocks)
+        # Mojo 1.0 needs an explicit rebind for each branch of a conditional result type.
+        comptime Result = Self.LabeledOutput if labeled else Self.Transformed
+        var result: Result
+        comptime if labeled:
+            var input_names = schema.value().names.copy() if schema else _positional_names(n_features)
+            var groups = List[Tuple[String, List[String]]]()
+            fitted.feature_names(input_names, groups)
+            if included:
+                remainder.feature_names(input_names, groups)
+            result = rebind_var[Result](self._label_output(output, self._format_feature_names(groups), X.rows()))
+        else:
+            result = rebind_var[Result](output^)
+        var spans: Optional[Dict[String, OutputSpan]] = None
+        if len(blocks) > 0:
+            spans = self._output_indices(blocks, names)
         # Every step succeeded: publish the fitted state.
         self._fitted_transformers = fitted^
         if included:
@@ -1573,11 +1608,8 @@ struct ColumnTransformer[L: ColumnList, R: ColumnComponent = NoTransformer[L.dty
         self.n_features_in_ = n_features
         self.feature_names_in_ = schema.value().names.copy() if schema else Optional[List[String]](None)
         self.sparse_output_ = False
-        if len(blocks) > 0:
-            self.output_indices_ = self._output_indices(blocks, names)
-        else:
-            self.output_indices_ = None
-        return output^
+        self.output_indices_ = spans^
+        return result^
 
     def _output_indices(self, blocks: List[NDArray[Self.dtype]], names: List[String]) raises -> Dict[String, OutputSpan]:
         var layout = BlockLayout(blocks[0].shape[0])
@@ -1630,6 +1662,21 @@ struct ColumnTransformer[L: ColumnList, R: ColumnComponent = NoTransformer[L.dty
             mapping.append(positions[name] if name in positions else -1)
         return self._transform(_ColumnSource(Pointer(to=X)), mapping)
 
+    def transform_table(self, X: Self.Input) raises -> Self.LabeledOutput:
+        """Return dense output with the fitted or generated feature names."""
+        var output = self.transform(X)
+        return self._label_output(output, self.get_feature_names_out(), X.shape[0])
+
+    def transform_table(self, X: Self.LabeledOutput) raises -> Self.LabeledOutput:
+        """Return named output after aligning the required columns by fitted name."""
+        var output = self.transform(X)
+        return self._label_output(output, self.get_feature_names_out(), X.rows())
+
+    def _label_output(self, output: Self.Transformed, names: List[String], rows: Int) raises -> Self.LabeledOutput:
+        if output.shape[0] != rows:
+            raise Error("ValueError: ColumnTransformer table output must preserve the number of input rows")
+        return Self.LabeledOutput(output, names)
+
     def _transform(self, X: _ColumnSource[Self.dtype, _], mapping: List[Int] = List[Int]()) raises -> Self.Transformed:
         var blocks = List[NDArray[Self.dtype]]()
         var names = List[String]()
@@ -1674,7 +1721,7 @@ struct ColumnTransformer[L: ColumnList, R: ColumnComponent = NoTransformer[L.dty
         """Output feature names; `x0, x1, ...` input names when none are given."""
         check_is_fitted(self)
         var n = self.n_features_in_.value()
-        var names = List[String]()
+        var names: List[String]
         if input_features:
             if len(input_features.value()) != n:
                 raise Error(String("ValueError: input_features should have length equal to number of features (",
@@ -1687,12 +1734,14 @@ struct ColumnTransformer[L: ColumnList, R: ColumnComponent = NoTransformer[L.dty
         elif self.feature_names_in_:
             names = self.feature_names_in_.value().copy()
         else:
-            for i in range(n):
-                names.append(String("x", i))
+            names = _positional_names(n)
         var groups = List[Tuple[String, List[String]]]()
         self._fitted_transformers.value().feature_names(names, groups)
         if self._remainder_entry:
             self._remainder_entry.value().feature_names(names, groups)
+        return self._format_feature_names(groups)
+
+    def _format_feature_names(self, groups: List[Tuple[String, List[String]]]) raises -> List[String]:
         var out = List[String]()
         if self.verbose_feature_names_out.enabled:
             for group in groups:
@@ -1729,6 +1778,13 @@ struct ColumnTransformer[L: ColumnList, R: ColumnComponent = NoTransformer[L.dty
             if rest:
                 return rest.value().copy()
         raise Error(String("KeyError: '", name, "' is not a valid transformer name"))
+
+
+def _positional_names(width: Int) -> List[String]:
+    var names = List[String](capacity=width)
+    for i in range(width):
+        names.append(String("x", i))
+    return names^
 
 
 def _check_unique(names: List[String]) raises:
@@ -1775,7 +1831,7 @@ def _check_unique(names: List[String]) raises:
 
 @fieldwise_init
 struct TableColumnTransformer[L: ColumnList, R: ColumnComponent](
-    TransformerMixin, FitTransformer, UnsupervisedEstimator, Copyable,
+    TransformerMixin, FitTransformer, LabeledTransformer, UnsupervisedEstimator, Copyable,
     NativeFeatureNamesOut, InputFeatureCount, EstimatorClassName,
 ):
     """Expose a ColumnTransformer's native table input to generic composition."""
@@ -1783,6 +1839,7 @@ struct TableColumnTransformer[L: ColumnList, R: ColumnComponent](
     comptime Input = ColumnTable[Self.L.dtype]
     comptime Target = NDArray[Self.L.dtype]
     comptime Transformed = NDArray[Self.L.dtype]
+    comptime LabeledOutput = Self.Input
     comptime Params = ColumnTransformerParams[Self.L, Self.R]
 
     var columns: ColumnTransformer[Self.L, Self.R]
@@ -1819,6 +1876,14 @@ struct TableColumnTransformer[L: ColumnList, R: ColumnComponent](
 
     def transform(self, X: Self.Input) raises -> Self.Transformed:
         return self.columns.transform(X)
+
+    def transform_table(self, X: Self.Input) raises -> Self.LabeledOutput:
+        return self.columns.transform_table(X)
+
+    def fit_transform_table(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> Self.LabeledOutput:
+        return self.columns.fit_transform_table(X, y)
 
     def get_n_features_in(self) raises -> Int:
         return self.columns.get_n_features_in()

@@ -19,6 +19,7 @@ var ct = ColumnTransformer(
 )
 var Xt = ct.fit_transform(X)        # or ct.fit(X, y); ct.transform(X_new)
 var names = ct.get_feature_names_out()            # x0.. or given input names
+var labeled = ct.transform_table(X_new)           # ColumnTable with the output names
 
 var auto = make_column_transformer(ColumnEntry(MyScaler(), [0]), ColumnEntry("passthrough", [1]))
 # names: "myscaler", "passthrough" (duplicates get -1, -2, ...)
@@ -65,7 +66,8 @@ the remainder row appears when it has columns, or always for all-mask keys),
 `named_transformers_[T](name)` (copy of the fitted — or, for an empty
 selection, configured — transformer of type `T`; `drop`/`passthrough` raise
 TypeError), `get_feature_names_out(input_features)`, `fit`, `fit_transform`,
-`transform`, `get_params`, `set_params`, `set_transformer[T](name, value)`,
+`transform`, `fit_transform_table`, `transform_table`, `get_params`, `set_params`,
+`set_transformer[T](name, value)`,
 `set_transformer_params[T](name, params)`, `set_output(transform=)`,
 `__sklearn_clone__`.
 
@@ -107,9 +109,18 @@ TypeError), `get_feature_names_out(input_features)`, `fit`, `fit_transform`,
 - `make_pipeline(SimpleImputer(), StandardScaler())` returns a
   `TransformerPipeline` that can be used as one entry. Its stages must agree
   on the target type and on the intermediate array type.
+- Call `fit_transform_table(X, y)` or `transform_table(X)` for native labeled
+  output. Both accept an array or a `ColumnTable` and return an owned numeric
+  `ColumnTable` with the same float dtype and the names from
+  `get_feature_names_out()`. Labeled output requires unique names and one
+  output row per input row. Failed labeled fits preserve the previous fitted
+  state. Mojo selects the output type by method, while scikit-learn selects it
+  at runtime with `set_output`. Native tables carry column names and row order.
+  `set_output(transform="default")` accepts the array output setting.
 - Use `as_table_transformer()` to move a ColumnTransformer into a
   `TableColumnTransformer` when a generic pipeline expects a native table
-  input. See [predictive pipelines on mixed tables](../named-columns.md#predictive-pipelines-on-mixed-tables).
+  input. Both types implement the shared `LabeledTransformer` trait for their
+  associated input type. See [predictive pipelines on mixed tables](../named-columns.md#predictive-pipelines-on-mixed-tables).
 - Errors are Mojo `Error`s whose text starts with the sklearn exception type
   and message (`InvalidParameterError: The 'remainder' parameter ...`).
 

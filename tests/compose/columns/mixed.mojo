@@ -1,6 +1,6 @@
 """Real numeric and categorical branches of a single ColumnTransformer."""
 from moxie._categorical import categorical_column
-from moxie.base import clone
+from moxie.base import LabeledTransformer, clone
 from moxie.compose import ColumnEntry, ColumnTable, ColumnTransformer, make_column_selector
 from moxie.impute import SimpleImputer
 from moxie.pipeline import make_pipeline
@@ -9,6 +9,10 @@ from numojo import Shape, zeros
 from parity_io import ResultLine
 from std.math import inf, nan
 from std.testing import assert_equal, assert_false, assert_raises
+
+
+def labeled_transform[T: LabeledTransformer](model: T, X: T.Input) raises -> T.LabeledOutput:
+    return model.transform_table(X)
 
 
 def main() raises:
@@ -70,7 +74,11 @@ def main() raises:
     assert_equal(fresh.transform(test).shape[1], 1)
 
     var line = ResultLine("mixed")
-    line.add("fit", model.fit_transform(train_table))
+    var labeled_fit = model.fit_transform_table(train_table)
+    line.add("fit", labeled_fit.values())
+    assert_equal(labeled_fit.schema().names, model.get_feature_names_out())
+    var expected_dtypes: List[String] = ["float64", "float64", "float64", "float64"]
+    assert_equal(labeled_fit.schema().dtypes, expected_dtypes)
     line.add("transform", model.transform(test_table))
     with assert_raises(contains="columns are missing"):
         _ = model.transform(ColumnTable(test, age_name))
@@ -85,14 +93,24 @@ def main() raises:
     with assert_raises(contains="requires numeric storage"):
         _ = model.transform(wrong_kind)
     line.add("after_failed_refit", model.transform(test_table))
+    _ = model.set_params(verbose_feature_names_out="duplicate")
+    with assert_raises(contains="unique"):
+        _ = model.fit_transform_table(test_table)
+    _ = model.set_params(verbose_feature_names_out=True)
+    var adapted = model^.as_table_transformer()
+    var labeled_test = labeled_transform(adapted, test_table)
+    line.add("labeled_transform", labeled_test.values())
+    assert_equal(labeled_test.schema().names, labeled_fit.schema().names)
+    assert_equal(labeled_test.schema().dtypes, expected_dtypes)
+    assert_equal(labeled_test.rows(), test_table.rows())
     line.emit()
-    for name in model.get_feature_names_out():
+    for name in adapted.get_feature_names_out():
         print(String("name|", name))
-    ref spans = model.output_indices_.value()
+    ref spans = adapted.columns.output_indices_.value()
     for name in ["num", "cat", "remainder"]:
         ref span = spans[name]
         print(String("span|", name, "|", span.start, "|", span.stop))
-    var cloned = clone(model)
+    var cloned = clone(adapted)
     assert_false(cloned.__sklearn_is_fitted__())
     _ = cloned.fit(test_table)
     assert_equal(cloned.get_feature_names_out()[1], "cat__color_green")

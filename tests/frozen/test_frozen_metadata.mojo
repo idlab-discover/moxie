@@ -418,6 +418,31 @@ def check_pipeline_fit_transform_copy() raises:
     ).tolist(), result)
 
 
+def check_optional_pipeline_training_copy() raises:
+    var backing = array[DType.float64]([99, 7, 99, 5, 99, 3, 99, 1], [4, 2])
+    var X = backing.view_with_layout(Shape(4, 1), NDArrayStrides(-2, 1), 7)
+    var center = StandardScaler[DType.float64](with_std=False)
+    _ = center.set_transform_request(copy="center_copy").fit(X)
+    var pipe = TransformerPipeline(
+        StandardScaler[DType.float64](with_mean=False, with_std=False),
+        TransformerPipeline(FrozenEstimator(center^), StandardScaler[DType.float64]()),
+    )
+    _ = pipe.fit(X, metadata={"center_copy": False})
+    var query = array[DType.float64]([3.5, 4.5], [2, 1])
+    var projected = pipe.transform(query).tolist()
+    _ = pipe.fit(X, metadata={"center_copy": True})
+    assert_equal(pipe.transform(query).tolist(), projected)
+    print("optional_pipeline_fit_copy_scores", projected[0], projected[1])
+
+    var transformed = pipe.fit_transform(X, metadata={"center_copy": False}).tolist()
+    assert_equal(pipe.fit_transform(X, metadata={"center_copy": True}).tolist(), transformed)
+    assert_equal(backing.tolist(), [99, 7, 99, 5, 99, 3, 99, 1])
+    print("optional_pipeline_fit_transform_copy_scores", transformed[0], transformed[1], transformed[2], transformed[3])
+
+    var union = FeatureUnion(union_step[DType.float64]("pipeline", pipe^))
+    assert_equal(union.fit_transform(X, metadata={"center_copy": False}).tolist(), transformed)
+
+
 def check_feature_union_copy() raises:
     comptime dtype = DType.float64  # PLS always returns Float64 scores.
     var X = array[dtype]([1, 3, 5, 7], [4, 1])
@@ -720,6 +745,7 @@ def main() raises:
     check_feature_union_copy()
     check_pipeline_training_copy()
     check_pipeline_fit_transform_copy()
+    check_optional_pipeline_training_copy()
     check_inverse_transform_request()
     check_predict_request()
     check_pipeline_predict_request()

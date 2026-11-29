@@ -23,8 +23,15 @@ from ._calibration_estimator import (
 )
 from ._labels import StringTarget, encode_column
 from .base import (
-    ClassifierClasses, ClassifierMixin, NumericClassifierClasses, ProbabilityPredictor,
-    WeightedSupervisedEstimator, clone,
+    ClassifierClasses,
+    ClassifierMixin,
+    EstimatorTags,
+    EstimatorTagsProvider,
+    InputTags,
+    NumericClassifierClasses,
+    ProbabilityPredictor,
+    WeightedSupervisedEstimator,
+    clone,
 )
 from .compose._table import ColumnTable
 from .metadata_routing import (
@@ -303,7 +310,7 @@ def _table_features[dtype: DType](X: ColumnTable[dtype]) raises -> Array:
 
 
 struct CalibratedClassifierCV[E: CalibrationEstimator = _DefaultCalibrationEstimator](
-    CalibratedClassifier, CalibrationDisplayEstimator,
+    CalibratedClassifier, CalibrationDisplayEstimator, EstimatorTagsProvider,
     FitScoreMetadataRequestProvider, FitWeightRouter, Copyable, Movable,
 ):
     comptime Input = Array
@@ -418,6 +425,9 @@ struct CalibratedClassifierCV[E: CalibrationEstimator = _DefaultCalibrationEstim
         cloned._fit_request = self._fit_request.copy()
         cloned._score_request = self._score_request.copy()
         return cloned^
+
+    def __sklearn_tags__(self) -> EstimatorTags:
+        return EstimatorTags(InputTags(one_d_array=False, two_d_array=True))
 
     def __sklearn_is_fitted__(self) -> Bool:
         return len(self.calibrated_classifiers_) > 0
@@ -766,7 +776,7 @@ struct CalibratedClassifierCV[E: CalibrationEstimator = _DefaultCalibrationEstim
 
 
 struct CalibratedStringClassifierCV[E: ClassifierClasses & Deinitable](
-    CalibratedClassifier, ClassifierClasses, WeightedSupervisedEstimator,
+    CalibratedClassifier, ClassifierClasses, EstimatorTagsProvider, WeightedSupervisedEstimator,
     FitScoreMetadataRequestProvider, FitWeightRouter, Copyable, Movable,
 ):
     """Calibrate a dense classifier with rank-one StringTarget labels."""
@@ -846,6 +856,9 @@ struct CalibratedStringClassifierCV[E: ClassifierClasses & Deinitable](
 
     def get_metadata_routing(self) -> FitScoreMetadataRequest:
         return self._model.get_metadata_routing()
+
+    def __sklearn_tags__(self) -> EstimatorTags:
+        return self._model.__sklearn_tags__()
 
     def __sklearn_is_fitted__(self) -> Bool:
         return self._model.__sklearn_is_fitted__()
@@ -976,7 +989,7 @@ struct CalibratedNumericClassifierCV[
     label_dtype: DType = DType.int64,
     TargetStorage: Copyable & Deinitable = downcast[E.Target, Copyable & Deinitable],
 ](
-    CalibratedClassifier, NumericClassifierClasses, WeightedSupervisedEstimator,
+    CalibratedClassifier, NumericClassifierClasses, EstimatorTagsProvider, WeightedSupervisedEstimator,
     FitScoreMetadataRequestProvider, FitWeightRouter, Copyable, Movable,
 ):
     """Calibrate a classifier with native numeric list or rank-one array labels.
@@ -1068,6 +1081,9 @@ struct CalibratedNumericClassifierCV[
 
     def get_metadata_routing(self) -> FitScoreMetadataRequest:
         return self._model.get_metadata_routing()
+
+    def __sklearn_tags__(self) -> EstimatorTags:
+        return self._model.__sklearn_tags__()
 
     def __sklearn_is_fitted__(self) -> Bool:
         return self._model.__sklearn_is_fitted__()

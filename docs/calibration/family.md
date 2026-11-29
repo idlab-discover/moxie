@@ -40,6 +40,13 @@ a failed fit preserves the previous successful fit. `clone` clones the base
 estimator configuration and returns an unfitted calibrator. A frozen base
 estimator's clone retains its own fitted state.
 
+Call `moxie.base.get_tags(model)` on any of the Float64-array,
+numeric-label, or string-label calibrators. The [native tag record](../interfaces.md#estimator-tags)
+reports two-dimensional feature input, disables the one-dimensional feature
+flag, and leaves `_skip_test` false. These fields are available before and
+after fit, independent of the base classifier and calibration method.
+scikit-learn's sparse and Array API support flags are outside the native record.
+
 Pass a numeric `moxie.compose.ColumnTable` to the same four methods to use
 feature names. For example, `model.fit(ColumnTable(X, ["mass", "height"]), y)`
 records those names in order as `feature_names_in_`.
@@ -701,7 +708,7 @@ limits.
 
 Remaining gaps include sparse estimators, a common typed label-domain
 contract, arbitrary fit metadata, fit metadata in other parent estimators,
-estimator tags, and persistence for other base estimators.
+and persistence for other base estimators.
 Temperature ensemble folds with missing training classes
 are rejected explicitly.
 

@@ -351,8 +351,25 @@ struct AgglomerativeClustering[dtype: DType = DType.float64](Clusterer, Copyable
         return self.labels_.copy()
 
 
+trait FeaturePooling(Copyable, Deinitable):
+    """Reduce one sample's values for a nonempty group of features."""
+
+    def pool[dtype: DType](self, values: Span[Scalar[dtype], _]) raises -> Float64:
+        ...
+
+
+struct _MeanFeaturePooling(FeaturePooling):
+    def pool[dtype: DType](self, values: Span[Scalar[dtype], _]) -> Float64:
+        var total: Float64 = 0
+        for value in values:
+            total += Float64(value)
+        return total / Float64(len(values))
+
+
 @fieldwise_init
-struct FeatureAgglomerationParams[dtype: DType](Copyable, Movable):
+struct FeatureAgglomerationParams[dtype: DType, Pool: FeaturePooling = _MeanFeaturePooling](
+    Copyable, Movable,
+):
     var n_clusters: Optional[Int]
     var metric: String
     var memory: Optional[String]
@@ -362,12 +379,15 @@ struct FeatureAgglomerationParams[dtype: DType](Copyable, Movable):
     var distance_threshold: Optional[Float64]
     var compute_distances: Bool
     var pooling_func: String
+    var native_pooling: Optional[Self.Pool]
 
 
-struct FeatureAgglomeration[dtype: DType = DType.float64](
+struct FeatureAgglomeration[
+    dtype: DType = DType.float64, Pool: FeaturePooling = _MeanFeaturePooling,
+](
     UnsupervisedEstimator, TransformerMixin, FitTransformer, FeatureNamesOut, Copyable, Movable,
 ):
-    comptime Params = FeatureAgglomerationParams[Self.dtype]
+    comptime Params = FeatureAgglomerationParams[Self.dtype, Self.Pool]
     comptime Input = nm.NDArray[Self.dtype]
     comptime Target = nm.NDArray[Self.dtype]
     comptime Labels = nm.NDArray[DType.int64]
@@ -385,10 +405,11 @@ struct FeatureAgglomeration[dtype: DType = DType.float64](
                  memory: Optional[String] = None, connectivity: Optional[Self.Input] = None,
                  compute_full_tree: FullTree = FullTree(), linkage: String = "ward",
                  pooling_func: String = "mean",
+                 native_pooling: Optional[Self.Pool] = None,
                  distance_threshold: Optional[Float64] = None, compute_distances: Bool = False) raises:
         comptime assert Self.dtype == DType.float32 or Self.dtype == DType.float64
         self.params = Self.Params(n_clusters, metric, memory.copy(), connectivity.copy(), compute_full_tree,
-            linkage, distance_threshold, compute_distances, pooling_func)
+            linkage, distance_threshold, compute_distances, pooling_func, native_pooling.copy())
         self.labels_ = nm.zeros[DType.int64](nm.Shape(0))
         self.children_ = nm.zeros[DType.int64](nm.Shape(0, 2))
         self.distances_ = None
@@ -409,6 +430,7 @@ struct FeatureAgglomeration[dtype: DType = DType.float64](
                    connectivity: Optional[Optional[Self.Input]] = None,
                    compute_full_tree: Optional[FullTree] = None, linkage: Optional[String] = None,
                    pooling_func: Optional[String] = None,
+                   native_pooling: Optional[Optional[Self.Pool]] = None,
                    distance_threshold: Optional[Optional[Float64]] = None,
                    compute_distances: Optional[Bool] = None) raises -> ref[self] Self:
         if n_clusters: self.params.n_clusters = n_clusters.value()
@@ -420,6 +442,8 @@ struct FeatureAgglomeration[dtype: DType = DType.float64](
         if distance_threshold: self.params.distance_threshold = distance_threshold.value()
         if compute_distances: self.params.compute_distances = compute_distances.value()
         if pooling_func: self.params.pooling_func = pooling_func.value().copy()
+        if native_pooling:
+            self.params.native_pooling = native_pooling.value().copy()
         return self
 
     def __sklearn_clone__(self) raises -> Self:
@@ -435,7 +459,7 @@ struct FeatureAgglomeration[dtype: DType = DType.float64](
         _finite(X)
         if X.shape[1] < 2: raise Error("ValueError: feature agglomeration requires at least two features")
         if self.params.pooling_func != "mean":
-            raise Error("NotImplementedError: pooling_func currently supports mean only")
+            raise Error("NotImplementedError: pass custom pooling with native_pooling")
         var data = X.T()
         var result = _fit_tree(data, self.params.n_clusters, self.params.metric, self.params.memory,
             self.params.connectivity, self.params.compute_full_tree, self.params.linkage,
@@ -460,7 +484,34 @@ struct FeatureAgglomeration[dtype: DType = DType.float64](
         if not self.__sklearn_is_fitted__(): raise Error("NotFittedError: FeatureAgglomeration is not fitted")
         _finite(X)
         if X.shape[1] != self.n_features_in_: raise Error("ValueError: feature count differs from fit")
-        if self.params.pooling_func != "mean": raise Error("NotImplementedError: pooling_func currently supports mean only")
+        if self.params.pooling_func != "mean":
+            raise Error("NotImplementedError: pass custom pooling with native_pooling")
+        if self.params.native_pooling:
+            return self._transform_with_pool(X, self.params.native_pooling.value())
+        return self._transform_mean(X)
+
+    def _transform_with_pool(self, X: Self.Input, pool: Self.Pool) raises -> Self.Transformed:
+        var groups = List[List[Int]](capacity=self.n_clusters_)
+        for _ in range(self.n_clusters_):
+            groups.append(List[Int]())
+        for column in range(self.n_features_in_):
+            groups[Int(self.labels_.item(column))].append(column)
+
+        var max_size = 0
+        for group in groups:
+            max_size = max(max_size, len(group))
+        var values = List[Scalar[Self.dtype]](capacity=max_size)
+        values.resize(max_size, fill=0)
+        var output = nm.zeros[DType.float64](nm.Shape(X.shape[0], self.n_clusters_))
+        for row in range(X.shape[0]):
+            for cluster in range(self.n_clusters_):
+                ref group = groups[cluster]
+                for index in range(len(group)):
+                    values[index] = X.item(row, group[index])
+                output[nm.Item(row, cluster)] = pool.pool(Span(values)[:len(group)])
+        return output^
+
+    def _transform_mean(self, X: Self.Input) raises -> Self.Transformed:
         var output = nm.zeros[DType.float64](nm.Shape(X.shape[0], self.n_clusters_))
         var counts = nm.zeros[DType.int64](nm.Shape(self.n_clusters_))
         for j in range(self.n_features_in_):

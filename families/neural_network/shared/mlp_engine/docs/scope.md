@@ -46,9 +46,10 @@ The Poisson objective evaluates `xlogy(y, y / prediction) - y + prediction`
 in the working dtype. The gradient still uses `prediction - y`. Exact
 Float32 and Float64 probes compare the loss and residual against the pinned
 reference for adjacent large values, zero targets, and zero or infinite
-predictions. Another 20 exact probes cover weighted and unweighted Float64
-squared error and Poisson reductions with single and multiple outputs,
-including the contiguous reduction boundaries at eight and 128 samples.
+predictions. Another 30 exact probes cover weighted and unweighted Poisson
+reductions in both dtypes and Float64 squared-error reductions. They cover
+single and multiple outputs, including batches on both sides of the
+contiguous reduction boundaries at eight and 128 samples.
 
 Cross-entropy probes compare the loss and residual exactly against the
 pinned reference in both dtypes for clipped binary probabilities, NaN,

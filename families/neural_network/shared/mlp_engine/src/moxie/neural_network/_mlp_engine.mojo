@@ -239,10 +239,10 @@ def _loss_and_delta[dtype: DType, weight_origin: ImmOrigin](
     comptime assert dtype.is_floating_point()
     var width = prediction.shape[1]
     var cross_entropy = loss == "log_loss" or loss == "binary_log_loss"
-    var widened_regression = dtype == DType.float32 and not cross_entropy
+    var widened_squared_error = dtype == DType.float32 and loss == "squared_error"
     # For a single output NumPy reduces along the contiguous sample axis.
     var rows = prediction.shape[0]
-    var pairwise = not widened_regression and width == 1 and rows >= 8
+    var pairwise = not widened_squared_error and width == 1 and rows >= 8
     var terms: Optional[NDArray[dtype]] = empty[dtype](Shape(rows)) if pairwise else None
     var column_sums = zeros[dtype](Shape(width))
     var widened_total: Float64 = 0
@@ -273,21 +273,16 @@ def _loss_and_delta[dtype: DType, weight_origin: ImmOrigin](
                 contribution = _xlogy(target, p)
                 if loss == "binary_log_loss":
                     contribution += _xlogy(1 - target, 1 - p)
-            if widened_regression:
-                var value = Float64(contribution)
-                if loss == "squared_error":
-                    value *= 0.5
-                widened_total += Float64(weight) * value
+            if widened_squared_error:
+                widened_total += Float64(weight) * (0.5 * Float64(contribution))
                 continue
             var weighted = weight * contribution
             if terms:
                 terms.value().unsafe_set(row, weighted)
             else:
                 column_sums.unsafe_set(j, column_sums.unsafe_get(j) + weighted)
-    if widened_regression:
-        if loss == "squared_error":
-            widened_total /= Float64(width)
-        return widened_total / normalizer
+    if widened_squared_error:
+        return (widened_total / Float64(width)) / normalizer
     if terms:
         column_sums.unsafe_set(0, Scalar[dtype](0) + _sum_contiguous(terms.value(), 0, rows))
     var divisor = normalizer.cast[dtype]()

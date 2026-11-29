@@ -395,6 +395,7 @@ def check_mutable_prefix_output(output):
                 np.testing.assert_array_equal(query, X[45:])
     print('PASS: pinned sklearn frozen PLS → LDA copy routing, 24 projection and 4 query comparisons')
     check_union_lda_projection(output, pls, frozen)
+    check_union_lda_training(output, pls, frozen)
     check_training_copy_output(output, frozen)
     check_frozen_pls_training(output, pls, frozen)
 
@@ -479,6 +480,52 @@ def check_training_copy_output(output, frozen):
                         err_msg=f'{method}, {dtype.__name__}, scale_copy={copy}',
                     )
     print('PASS: pinned sklearn nested frozen prefixes → LDA, 12 training output comparisons')
+
+
+def check_union_lda_training(output, pls, frozen):
+    """Compare training after a frozen union branch with a different target type."""
+    projections = defaultdict(list)
+    for line in output.splitlines():
+        if line.startswith('union_lda_training '):
+            _, flag, *values = line.split()
+            projections[int(flag)].append([float(value) for value in values])
+    assert set(projections) == {-1, 0, 1}
+
+    train = composition_features(45)
+    y = np.arange(len(train)) % 3
+    with config_context(enable_metadata_routing=True):
+        prefix = pls(1, scale=False).fit(train, train[:, 0])
+        prefix.set_transform_request(copy='pls_copy')
+        union = ORACLE['pipeline'].FeatureUnion([
+            ('projection', frozen(prefix)), ('raw', 'passthrough'),
+        ])
+        lda = DA.LinearDiscriminantAnalysis(n_components=1).set_output(transform='pandas')
+        pipe = ORACLE['pipeline'].make_pipeline(union, lda)
+        for flag in (-1, 0, 1):
+            if flag == 0:
+                # Give the PLS branch a workspace, matching native FeatureUnion isolation.
+                workspace = train.copy()
+                scores = prefix.transform(workspace, copy=False)
+                assert not np.array_equal(workspace, train)
+                expected = lda.fit_transform(np.column_stack((scores, train)), y)
+            else:
+                metadata = {} if flag < 0 else {'pls_copy': True}
+                expected = pipe.fit_transform(train.copy(), y, **metadata)
+            assert expected.columns.tolist() == ['lineardiscriminantanalysis0']
+            reference = expected.to_numpy().ravel()
+            actual = np.asarray(projections[flag])
+            assert actual.shape == (len(train), 5)
+            for method, values in zip(
+                ('fit then transform', 'fit_transform', 'table', 'dense output', 'table output'),
+                actual.T,
+            ):
+                if np.dot(values, reference) < 0:
+                    values = -values
+                np.testing.assert_allclose(
+                    values, reference, rtol=TOLERANCE[np.float64], atol=TOLERANCE[np.float64],
+                    err_msg=f'{method}, FeatureUnion copy flag={flag}',
+                )
+    print('PASS: pinned sklearn frozen PLS in FeatureUnion → LDA, 15 training comparisons')
 
 
 def check_union_lda_projection(output, pls, frozen):

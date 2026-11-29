@@ -139,13 +139,52 @@ def check_union_projection() raises:
         target.unsafe_set(row, x.item(row, 0))
     var pls = PLSRegression[DType.float64](1, scale=False)
     _ = pls.set_transform_request(copy="pls_copy").fit(x, target)
-    var union = FeatureUnion(UnionPair(
+    var union = FeatureUnion[target_type=List[Int]](UnionPair(
         union_step("projection", FrozenEstimator(pls^)),
         UnionSentinel("raw"),
     ))
+    var training_before = x.copy()
+    var y = labels(45)
+    _ = union.fit(x)
+    var features = union.transform(x)
     var lda = LinearDiscriminantAnalysis[](n_components=1)
-    _ = lda.fit(union.transform(x), labels(45))
-    var pipe = Pipeline(union^, lda^)
+    var expected_training = lda.fit_transform(features, y.copy())
+    var pipe = Pipeline(union^, LinearDiscriminantAnalysis[](n_components=1))
+    with assert_raises(contains="TypeError: Pipeline.fit_transform_output"):
+        _ = pipe.fit_transform_output(x, y.copy(), metadata={"unknown": True})
+    with assert_raises(contains="NotFittedError"):
+        _ = pipe.estimator.predict(features)
+    var unfitted = FeatureUnion[target_type=List[Int]](
+        union_step("projection", FrozenEstimator(PLSRegression[DType.float64](1))),
+    )
+    with assert_raises(contains="NotFittedError"):
+        _ = unfitted.fit(x, y.copy())
+    for flag in [-1, 0, 1]:
+        var metadata = Dict[String, Bool]()
+        if flag >= 0:
+            metadata["pls_copy"] = Bool(flag)
+        _ = pipe.fit(x, y, metadata=metadata)
+        var separate = pipe.transform(x)
+        var dense = pipe.fit_transform(x, y.copy(), metadata=metadata)
+        var table = pipe.fit_transform_table(x, y.copy(), metadata=metadata)
+        _ = pipe.set_output(transform="default")
+        var selected_dense = pipe.fit_transform_output(x, y.copy(), metadata=metadata)
+        _ = pipe.set_output(transform="table")
+        var selected_table = pipe.fit_transform_output(x, y.copy(), metadata=metadata)
+        same(separate, expected_training)
+        same(dense, expected_training)
+        same(table.values(), expected_training)
+        same(selected_dense[Array], expected_training)
+        same(selected_table[Table].values(), expected_training)
+        assert_equal(pipe.estimator.get_classes(), [0, 1, 2])
+        assert_equal(table.schema().names, ["lineardiscriminantanalysis0"])
+        assert_equal(selected_table[Table].schema().names, table.schema().names)
+        same(x, training_before)
+        for row in range(x.shape[0]):
+            print("union_lda_training", flag, separate.item(row, 0), dense.item(row, 0),
+                  table.values().item(row, 0), selected_dense[Array].item(row, 0),
+                  selected_table[Table].values().item(row, 0))
+    print("PASS: supervised FeatureUnion training with frozen PLS and LDA class labels")
     var expected = pipe.transform(query)
 
     var invalid = {"pls_copy": False, "unknown": True}

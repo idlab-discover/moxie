@@ -57,8 +57,10 @@ _ = model.fit(X, y)
 
 A branch with a matching target type receives the supplied target. An
 unsupervised branch with a different target type, such as PCA in this example,
-receives `None`. Supervised branches and branches exposing only
-`fit_transform` require a compatible declared target type. When a nested
+receives `None`. A frozen branch checks that its estimator is fitted and
+transforms using that fitted state regardless of the union's target type.
+Other supervised branches and branches exposing only `fit_transform`
+require a compatible declared target type. When a nested
 FeatureUnion contains a supervised branch, declare the compatible target on
 both unions. See the [Iris gallery](../../notebooks/pipeline/plot_feature_union.ipynb)
 for pinned scikit-learn comparisons through fitting and grid search.

@@ -9,12 +9,14 @@ from moxie.base import (
     TransformerMixin, FitTransformer, SupervisedEstimator, UnsupervisedEstimator, clone,
 )
 from moxie._feature_metadata import FeatureNamesOut as UnionFeatureNames, InputFeatureCount
+from moxie.frozen._base import FrozenEstimatorAPI
 from moxie._pipeline import (
     CompositionStep, PairParams, StepMode, validate_names, check_union_rows,
     _ProjectionCopyRoutingPipeline, _TrainingCopyRouter, _fit_transform_with_training_copy,
     _project_step_with_copy,
     _resolve_projection_step, _validate_copy_metadata,
 )
+from moxie.utils.validation import check_is_fitted
 
 comptime UnionWeights = Optional[Dict[String, Float64]]
 
@@ -86,7 +88,10 @@ def _fit_branch[dtype: DType, E: TransformerMixin, T: Copyable & Deinitable](
     mut estimator: E, X: NDArray[dtype], y: Optional[T],
 ) raises:
     comptime assert E.Input == NDArray[dtype], "union input must be NDArray[dtype]"
-    comptime if conforms_to(E, UnsupervisedEstimator):
+    comptime if conforms_to(E, FrozenEstimatorAPI):
+        # A frozen branch only checks fitted state. Its original target is unused.
+        check_is_fitted(estimator)
+    elif conforms_to(E, UnsupervisedEstimator):
         comptime if E.Target == T:
             _ = estimator.fit(rebind[E.Input](X), rebind[Optional[E.Target]](y))
         else:

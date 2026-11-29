@@ -18,7 +18,7 @@ from ._calibration_estimator import (
     ClassifierCalibrationAdapter,
     validate_integral_labels,
 )
-from ._calibration_splits import CalibrationCV, CalibrationSplit
+from ._calibration_splits import CalibrationCV, CalibrationSplit, is_grouped_cv
 from ._classifier_targets import NumericListTarget
 from ._discriminant_analysis._labels import ClassLabel
 from ._labels import StringTarget, encode_column
@@ -32,7 +32,7 @@ from .discriminant_analysis_serialization import (
 from .frozen import FrozenEstimator
 from .isotonic_serialization import IsotonicRegressionSchema
 from .metadata_routing import SampleWeightRequest
-from .model_selection import KFold, LeaveOneOut, StratifiedKFold
+from .model_selection import GroupKFold, KFold, LeaveOneOut, StratifiedGroupKFold, StratifiedKFold
 from .naive_bayes import (
     BernoulliNB,
     CategoricalNB,
@@ -132,12 +132,26 @@ def _write_cv(mut writer: BinaryWriter, cv: CalibrationCV):
         writer.integer(splitter.n_splits)
         writer.boolean(splitter.shuffle)
         _write_optional_int(writer, splitter.random_state)
+    elif cv.isa[GroupKFold]():
+        writer.uint(6)
+        ref splitter = cv[GroupKFold]
+        writer.integer(splitter.n_splits)
+        writer.boolean(splitter.shuffle)
+        _write_optional_int(writer, splitter.random_state)
+    elif cv.isa[StratifiedGroupKFold]():
+        writer.uint(7)
+        ref splitter = cv[StratifiedGroupKFold]
+        writer.integer(splitter.n_splits)
+        writer.boolean(splitter.shuffle)
+        _write_optional_int(writer, splitter.random_state)
     else:
         writer.uint(5)
 
 
-def _read_cv(mut reader: BinaryReader[_]) raises -> CalibrationCV:
-    var kind = reader.count(5)
+def _read_cv(mut reader: BinaryReader[_], grouped: Bool) raises -> CalibrationCV:
+    var kind = reader.count(7 if grouped else 5)
+    if grouped and kind < 6:
+        raise Error("ModelSchemaError: expected grouped calibration CV")
     if kind == 0:
         return None
     if kind == 1:
@@ -157,7 +171,11 @@ def _read_cv(mut reader: BinaryReader[_]) raises -> CalibrationCV:
     var seed = _read_optional_int(reader)
     if kind == 3:
         return KFold(folds, shuffle=shuffle, random_state=seed)
-    return StratifiedKFold(folds, shuffle=shuffle, random_state=seed)
+    if kind == 4:
+        return StratifiedKFold(folds, shuffle=shuffle, random_state=seed)
+    if kind == 6:
+        return GroupKFold(folds, shuffle=shuffle, random_state=seed)
+    return StratifiedGroupKFold(folds, shuffle=shuffle, random_state=seed)
 
 
 def _write_child(
@@ -988,6 +1006,7 @@ struct _CalibrationSchema[Codec: _AdapterCodec](ModelSchema):
     comptime _NamedStateVersion = 2
     comptime _ScoreRequestStateVersion = 3
     comptime _FitRequestStateVersion = 4
+    comptime _GroupedStateVersion = 5
 
     @staticmethod
     def encode(model: Self.Model) raises -> ModelArchive:
@@ -1014,20 +1033,26 @@ struct _CalibrationSchema[Codec: _AdapterCodec](ModelSchema):
             ref pair = model.calibrated_classifiers_[i]
             _check_pair[Self.Codec](pair, model.classes_, model.n_features_in_)
             _write_pair[Self.Codec](writer, archive, pair, "fold/" + String(i) + "/")
+        var grouped = is_grouped_cv(model.cv)
+        var has_fit_request = not model._fit_request.value().isa[NoneType]()
         var has_score_request = not model._score_request.value().isa[NoneType]()
-        if not model._fit_request.value().isa[NoneType]():
+        if grouped:
+            archive.schema_version = Self._GroupedStateVersion
+            writer.boolean(has_fit_request)
+        elif has_fit_request:
             archive.schema_version = Self._FitRequestStateVersion
-            _write_weight_request(writer, model._fit_request)
-            writer.boolean(has_score_request)
-            if has_score_request:
-                _write_weight_request(writer, model._score_request)
-            writer.boolean(Bool(model.feature_names_in_))
         elif has_score_request:
             archive.schema_version = Self._ScoreRequestStateVersion
-            _write_weight_request(writer, model._score_request)
-            writer.boolean(Bool(model.feature_names_in_))
         elif model.feature_names_in_:
             archive.schema_version = Self._NamedStateVersion
+        if has_fit_request:
+            _write_weight_request(writer, model._fit_request)
+        if grouped or has_fit_request:
+            writer.boolean(has_score_request)
+        if has_score_request:
+            _write_weight_request(writer, model._score_request)
+        if grouped or has_fit_request or has_score_request:
+            writer.boolean(Bool(model.feature_names_in_))
         if model.feature_names_in_:
             ref names = model.feature_names_in_.value()
             Self._check_feature_names(names, model.n_features_in_)
@@ -1052,7 +1077,10 @@ struct _CalibrationSchema[Codec: _AdapterCodec](ModelSchema):
         var has_score_request = archive.schema_version == Self._ScoreRequestStateVersion
         var version = Self._NamedStateVersion if named else Self.StateVersion
         var has_fit_request = archive.schema_version == Self._FitRequestStateVersion
-        if has_fit_request:
+        var grouped = archive.schema_version == Self._GroupedStateVersion
+        if grouped:
+            version = Self._GroupedStateVersion
+        elif has_fit_request:
             version = Self._FitRequestStateVersion
         elif has_score_request:
             version = Self._ScoreRequestStateVersion
@@ -1063,7 +1091,7 @@ struct _CalibrationSchema[Codec: _AdapterCodec](ModelSchema):
         _validate_classes(classes)
         var reader = BinaryReader(Span(archive.manifest))
         var method = reader.string(reader.remaining())
-        var cv = _read_cv(reader)
+        var cv = _read_cv(reader, grouped)
         var n_jobs = _read_optional_int(reader)
         var ensemble: Variant[Bool, String]
         if reader.boolean():
@@ -1086,12 +1114,15 @@ struct _CalibrationSchema[Codec: _AdapterCodec](ModelSchema):
             restore_fold(pair.estimator)
             _check_pair[Self.Codec](pair, classes, features)
             model.calibrated_classifiers_.append(pair^)
+        if grouped:
+            has_fit_request = reader.boolean()
         if has_fit_request:
             model._fit_request = _read_weight_request(reader)
+        if grouped or has_fit_request:
             has_score_request = reader.boolean()
         if has_score_request:
             model._score_request = _read_weight_request(reader)
-        if has_fit_request or has_score_request:
+        if grouped or has_fit_request or has_score_request:
             named = reader.boolean()
         if named:
             # Each name needs at least its length word.

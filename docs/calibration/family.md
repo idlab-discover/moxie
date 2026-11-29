@@ -92,6 +92,27 @@ current training data at each fit. As in sklearn, each class must have at least
 require an integer `random_state` because calibration uses the splitters' native
 seeded entry point. The same seed reproduces the folds on repeated fits.
 
+For grouped calibration use `GroupKFold` or `StratifiedGroupKFold` as
+`cv` and supply one group per row to each fit.
+
+```mojo
+from moxie.model_selection import GroupKFold, SplitLabels
+
+var model = CalibratedClassifierCV(adapt_classifier(GaussianNB()), cv=GroupKFold(3))
+_ = model.fit(X, y, groups=SplitLabels(group_ids))
+```
+
+`SplitLabels` accepts rank-one Int64, Float32 or Float64 arrays or string
+labels. The Float64, native numeric and string calibration wrappers accept the
+same keyword for dense arrays and named tables. Combine it with
+`sample_weight=`, `metadata=` or `fit_params=` using the corresponding
+fit overload. Groups go to the splitter while per-sample weights continue to
+follow their own routes. Grouped CV requires groups, and other CV settings
+reject this keyword when it carries a value. Both ensemble and pooled fits
+use the grouped folds. For pooled parity, the pinned sklearn reference needs
+precomputed folds because its pooled fit forwards only estimator fit metadata
+to `cross_val_predict`.
+
 `cv` also accepts `List[CalibrationSplit]`, where each split owns `train` and
 `test` index lists. Use this representation for externally generated folds.
 Index order and repeated training indices are preserved. Negative and
@@ -836,7 +857,9 @@ Calibration state version 4 preserves an explicit fit request, an optional
 score request, and optional fitted feature names. Earlier models load with
 an unset fit request. With an unset fit request, the schemas write version 3
 for an explicit score request, version 2 for fitted feature names alone,
-and version 1 for the remaining models.
+and version 1 for the remaining models. Version 5 preserves grouped splitter
+settings along with any fit request, score request and fitted names. Groups
+are per-fit input and are supplied again if a loaded model is refit.
 
 | Base estimator | Schema |
 | --- | --- |

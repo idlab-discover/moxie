@@ -67,6 +67,7 @@ def parity(run):
     run('uv', 'pip', 'sync', '--python', python, TESTS / 'requirements-parity.txt')
     run(python, TESTS / 'check_parity.py')
     run(python, TESTS / 'check_fit_params.py', ROOT / 'builds/tests/calibration/test_fit_params')
+    run(python, TESTS / 'check_grouped_cv.py', ROOT / 'builds/tests/calibration/test_grouped_cv')
     run(python, TESTS / 'check_cv_routing.py', ROOT / 'builds/tests/calibration/test_cv_routing')
     run(python, TESTS / 'check_permutation_routing.py', ROOT / 'builds/tests/calibration/test_permutation_routing')
     run(python, TESTS / 'check_tags.py', ROOT / 'builds/tests/calibration/test_tags')

@@ -3,7 +3,10 @@
 from numojo import Item, Shape, zeros
 from std.utils import Variant
 from ._calibration_algorithms import Array
-from .model_selection import IndexArray, KFold, LeaveOneOut, SplitCursor, StratifiedKFold
+from .model_selection import (
+    GroupKFold, IndexArray, KFold, LeaveOneOut, SplitCursor, SplitLabels,
+    StratifiedGroupKFold, StratifiedKFold,
+)
 
 
 @fieldwise_init
@@ -13,7 +16,8 @@ struct CalibrationSplit(Copyable, Movable):
 
 
 comptime CalibrationCV = Variant[
-    type_of(None), Int, List[CalibrationSplit], KFold, StratifiedKFold, LeaveOneOut
+    type_of(None), Int, List[CalibrationSplit], KFold, StratifiedKFold,
+    LeaveOneOut, GroupKFold, StratifiedGroupKFold,
 ]
 
 
@@ -77,9 +81,19 @@ def _check_fold_count(labels: IndexArray, n_classes: Int, n_splits: Int) raises:
             raise Error("ValueError: fewer than cv examples for a class")
 
 
+def is_grouped_cv(cv: CalibrationCV) -> Bool:
+    return cv.isa[GroupKFold]() or cv.isa[StratifiedGroupKFold]()
+
+
 def resolve_splits(
-    cv: CalibrationCV, labels: Array, n_classes: Int
+    cv: CalibrationCV, labels: Array, n_classes: Int,
+    groups: Optional[SplitLabels] = None,
 ) raises -> List[CalibrationSplit]:
+    var grouped = is_grouped_cv(cv)
+    if grouped and not groups:
+        raise Error("ValueError: groups are required for grouped calibration CV")
+    if groups and not grouped:
+        raise Error("TypeError: CalibratedClassifierCV.fit got unexpected metadata: groups")
     if cv.isa[List[CalibrationSplit]]():
         return cv[List[CalibrationSplit]].copy()
     if cv.isa[LeaveOneOut]():
@@ -92,6 +106,14 @@ def resolve_splits(
     for i in range(labels.size):
         codes[Item(i)] = Int64(labels.item(i))
 
+    if cv.isa[GroupKFold]():
+        ref splitter = cv[GroupKFold]
+        _check_fold_count(codes, n_classes, splitter.n_splits)
+        return _materialize(splitter.split(labels.size, groups=groups.value()))
+    if cv.isa[StratifiedGroupKFold]():
+        ref splitter = cv[StratifiedGroupKFold]
+        _check_fold_count(codes, n_classes, splitter.n_splits)
+        return _materialize(splitter.split(labels.size, codes, groups.value()))
     if cv.isa[KFold]():
         var splitter = cv[KFold].copy()
         _check_fold_count(codes, n_classes, splitter.n_splits)

@@ -42,6 +42,7 @@ from .metadata_routing import (
     SampleWeightRequest,
     SampleWeightUpdate,
 )
+from .model_selection import SplitLabels
 from .svm._linear import LinearSVC
 from ._calibration_algorithms import (
     Array,
@@ -509,16 +510,18 @@ struct CalibratedClassifierCV[E: CalibrationEstimator = _DefaultCalibrationEstim
         X: nm.NDArray[DType.float32],
         y: Self.Target,
         sample_weight: Optional[Self.SampleWeight] = None,
+        *, groups: Optional[SplitLabels] = None,
     ) raises -> ref[self] Self:
-        return self.fit(_widen_features(X), y, sample_weight)
+        return self.fit(_widen_features(X), y, sample_weight, groups=groups)
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
         ref[origin] self,
         ref[x_origin] X: Self.Input,
         ref[y_origin] y: Self.Target,
         sample_weight: Optional[Self.SampleWeight],
+        *, groups: Optional[SplitLabels] = None,
     ) raises -> ref[self] Self:
-        self._fit(X, y, _FitWeights[Self.E].direct(sample_weight))
+        self._fit(X, y, _FitWeights[Self.E].direct(sample_weight), groups)
         return self
 
     def fit[
@@ -529,6 +532,13 @@ struct CalibratedClassifierCV[E: CalibrationEstimator = _DefaultCalibrationEstim
         *, ref[sample_weight_origin] sample_weight: Self.SampleWeight,
     ) raises -> ref[self] Self:
         self._fit(X, y, _FitWeights[Self.E].direct(sample_weight))
+        return self
+
+    def fit(
+        mut self, X: Self.Input, y: Self.Target, *,
+        var groups: SplitLabels, sample_weight: Optional[Self.SampleWeight] = None,
+    ) raises -> ref[self] Self:
+        self._fit(X, y, _FitWeights[Self.E].direct(sample_weight), groups^)
         return self
 
     def get_estimator_fit_request(self) -> Optional[SampleWeightRequest]:
@@ -571,34 +581,38 @@ struct CalibratedClassifierCV[E: CalibrationEstimator = _DefaultCalibrationEstim
     def fit[dtype: DType](
         mut self, X: ColumnTable[dtype], y: Self.Target,
         sample_weight: Optional[Self.SampleWeight] = None,
+        *, groups: Optional[SplitLabels] = None,
     ) raises -> ref[self] Self:
         var names = X.schema().names.copy()
-        _ = self.fit(_table_features(X), y, sample_weight)
+        _ = self.fit(_table_features(X), y, sample_weight, groups=groups)
         self.feature_names_in_ = names^
         return self
 
     def fit[dtype: DType](
         mut self, X: ColumnTable[dtype], y: Self.Target, *,
         metadata: Dict[String, Self.SampleWeight],
+        groups: Optional[SplitLabels] = None,
     ) raises -> ref[self] Self:
         var names = X.schema().names.copy()
-        _ = self.fit(_table_features(X), y, metadata=metadata)
+        _ = self.fit(_table_features(X), y, metadata=metadata, groups=groups)
         self.feature_names_in_ = names^
         return self
 
     def fit(
         mut self, X: nm.NDArray[DType.float32], y: Self.Target, *,
         metadata: Dict[String, Self.SampleWeight],
+        groups: Optional[SplitLabels] = None,
     ) raises -> ref[self] Self:
-        return self.fit(_widen_features(X), y, metadata=metadata)
+        return self.fit(_widen_features(X), y, metadata=metadata, groups=groups)
 
     def fit(
         mut self, X: Self.Input, y: Self.Target, *,
         metadata: Dict[String, Self.SampleWeight],
+        groups: Optional[SplitLabels] = None,
     ) raises -> ref[self] Self:
         """Route base-fit weights independently of the calibration weights."""
         var routed = self._resolve_direct_fit_metadata(metadata, y.size)
-        self._fit(X, y, routed)
+        self._fit(X, y, routed, groups)
         return self
 
     def _resolve_direct_fit_metadata(
@@ -646,49 +660,52 @@ struct CalibratedClassifierCV[E: CalibrationEstimator = _DefaultCalibrationEstim
     def fit[P: CalibrationFitParams](
         mut self, X: Self.Input, y: Self.Target, *,
         fit_params: P, sample_weight: Optional[Self.SampleWeight] = None,
+        groups: Optional[SplitLabels] = None,
     ) raises -> ref[self] Self where P.Base == Self.E:
         """Forward a typed argument record to the base estimator."""
         var fit_weights = _FitWeights[Self.E].direct(sample_weight)
-        self._fit_using(X, y, fit_weights.calibration, fit_params, fit_weights.calibration)
+        self._fit_using(X, y, fit_weights.calibration, fit_params, fit_weights.calibration, groups)
         return self
 
     def fit[P: CalibrationFitParams](
         mut self, X: nm.NDArray[DType.float32], y: Self.Target, *,
         fit_params: P, sample_weight: Optional[Self.SampleWeight] = None,
+        groups: Optional[SplitLabels] = None,
     ) raises -> ref[self] Self where P.Base == Self.E:
         return self.fit(
-            _widen_features(X), y, fit_params=fit_params, sample_weight=sample_weight,
+            _widen_features(X), y, fit_params=fit_params, sample_weight=sample_weight, groups=groups,
         )
 
     def fit[dtype: DType, P: CalibrationFitParams](
         mut self, X: ColumnTable[dtype], y: Self.Target, *,
         fit_params: P, sample_weight: Optional[Self.SampleWeight] = None,
+        groups: Optional[SplitLabels] = None,
     ) raises -> ref[self] Self where P.Base == Self.E:
         var names = X.schema().names.copy()
         _ = self.fit(
-            _table_features(X), y, fit_params=fit_params, sample_weight=sample_weight,
+            _table_features(X), y, fit_params=fit_params, sample_weight=sample_weight, groups=groups,
         )
         self.feature_names_in_ = names^
         return self
 
     def _fit(
         mut self, X: Self.Input, y: Self.Target,
-        fit_weights: _FitWeights[Self.E],
+        fit_weights: _FitWeights[Self.E], groups: Optional[SplitLabels] = None,
     ) raises:
-        self._fit_using(X, y, fit_weights.calibration, fit_weights, None)
+        self._fit_using(X, y, fit_weights.calibration, fit_weights, None, groups)
 
     def _fit_using[P: CalibrationFitParams](
         mut self, X: Self.Input, y: Self.Target, calibration_weight: Optional[Array],
-        fit_params: P, base_weight: Optional[Array],
+        fit_params: P, base_weight: Optional[Array], groups: Optional[SplitLabels] = None,
     ) raises where P.Base == Self.E:
         if y.ndim == 2 and y.shape[1] == 1:
             return self._fit_using(
-                X, y.reshape(nm.Shape(y.size)), calibration_weight, fit_params, base_weight,
+                X, y.reshape(nm.Shape(y.size)), calibration_weight, fit_params, base_weight, groups,
             )
         # NuMojo's rank-one flat reads assume unit stride.
         if y.ndim == 1 and y.size > 0 and not y.is_c_contiguous():
             return self._fit_using(
-                X, y.contiguous(), calibration_weight, fit_params, base_weight,
+                X, y.contiguous(), calibration_weight, fit_params, base_weight, groups,
             )
         matrix(X)
         vector(y)
@@ -718,7 +735,7 @@ struct CalibratedClassifierCV[E: CalibrationEstimator = _DefaultCalibrationEstim
         if classes.size < 2:
             raise Error("ValueError: at least two classes are required")
         var labels = encoded(y, classes)
-        var splits = resolve_splits(self.cv, labels, classes.size)
+        var splits = resolve_splits(self.cv, labels, classes.size, groups)
         validate_splits(splits, y.size, not use_ensemble)
         var workers = min(jobs, len(splits))
         var results = List[_FoldResult[Self.E]](
@@ -1026,23 +1043,30 @@ struct CalibratedStringClassifierCV[E: ClassifierClasses & Deinitable](
     def fit[dtype: DType](
         mut self, X: ColumnTable[dtype], y: Self.Target,
         sample_weight: Optional[Self.SampleWeight] = None,
+        *, groups: Optional[SplitLabels] = None,
     ) raises -> ref[self] Self:
         var names = X.schema().names.copy()
-        var features = _table_features(X)
-        if sample_weight:
-            _ = self.fit(features, y, sample_weight=sample_weight.value())
-        else:
-            _ = self.fit(features, y)
+        self._fit(
+            _table_features(X), y, _FitWeights[Self._Adapter].direct(sample_weight), groups,
+        )
         self._model.feature_names_in_ = names^
         return self
 
     def fit[dtype: DType](
         mut self, X: ColumnTable[dtype], y: Self.Target, *,
         metadata: Dict[String, Self.SampleWeight],
+        groups: Optional[SplitLabels] = None,
     ) raises -> ref[self] Self:
         var names = X.schema().names.copy()
-        _ = self.fit(_table_features(X), y, metadata=metadata)
+        _ = self.fit(_table_features(X), y, metadata=metadata, groups=groups)
         self._model.feature_names_in_ = names^
+        return self
+
+    def fit(
+        mut self, X: Self.Input, y: Self.Target, *,
+        var groups: SplitLabels, sample_weight: Optional[Self.SampleWeight] = None,
+    ) raises -> ref[self] Self:
+        self._fit(X, y, _FitWeights[Self._Adapter].direct(sample_weight), groups^)
         return self
 
     def get_estimator_fit_request(self) -> Optional[SampleWeightRequest]:
@@ -1052,54 +1076,59 @@ struct CalibratedStringClassifierCV[E: ClassifierClasses & Deinitable](
     def fit(
         mut self, X: Self.Input, y: Self.Target, *,
         metadata: Dict[String, Self.SampleWeight],
+        groups: Optional[SplitLabels] = None,
     ) raises -> ref[self] Self:
         var routed = self._model._resolve_direct_fit_metadata(metadata, y.rows())
-        self._fit(X, y, routed)
+        self._fit(X, y, routed, groups)
         return self
 
     def fit(
         mut self, X: nm.NDArray[DType.float32], y: Self.Target, *,
         metadata: Dict[String, Self.SampleWeight],
+        groups: Optional[SplitLabels] = None,
     ) raises -> ref[self] Self:
-        return self.fit(_widen_features(X), y, metadata=metadata)
+        return self.fit(_widen_features(X), y, metadata=metadata, groups=groups)
 
     def fit[P: CalibrationFitParams](
         mut self, X: Self.Input, y: Self.Target, *,
         fit_params: P, sample_weight: Optional[Self.SampleWeight] = None,
+        groups: Optional[SplitLabels] = None,
     ) raises -> ref[self] Self where P.Base == Self._Adapter:
         """Forward a typed argument record through the native-label adapter."""
         var weights = _FitWeights[Self._Adapter].direct(sample_weight)
-        self._fit_using(X, y, weights.calibration, fit_params, weights.calibration)
+        self._fit_using(X, y, weights.calibration, fit_params, weights.calibration, groups)
         return self
 
     def fit[P: CalibrationFitParams](
         mut self, X: nm.NDArray[DType.float32], y: Self.Target, *,
         fit_params: P, sample_weight: Optional[Self.SampleWeight] = None,
+        groups: Optional[SplitLabels] = None,
     ) raises -> ref[self] Self where P.Base == Self._Adapter:
         return self.fit(
-            _widen_features(X), y, fit_params=fit_params, sample_weight=sample_weight,
+            _widen_features(X), y, fit_params=fit_params, sample_weight=sample_weight, groups=groups,
         )
 
     def fit[dtype: DType, P: CalibrationFitParams](
         mut self, X: ColumnTable[dtype], y: Self.Target, *,
         fit_params: P, sample_weight: Optional[Self.SampleWeight] = None,
+        groups: Optional[SplitLabels] = None,
     ) raises -> ref[self] Self where P.Base == Self._Adapter:
         var names = X.schema().names.copy()
         _ = self.fit(
-            _table_features(X), y, fit_params=fit_params, sample_weight=sample_weight,
+            _table_features(X), y, fit_params=fit_params, sample_weight=sample_weight, groups=groups,
         )
         self._model.feature_names_in_ = names^
         return self
 
     def _fit(
         mut self, X: Self.Input, y: Self.Target,
-        fit_weights: _FitWeights[Self._Adapter],
+        fit_weights: _FitWeights[Self._Adapter], groups: Optional[SplitLabels] = None,
     ) raises:
-        self._fit_using(X, y, fit_weights.calibration, fit_weights, None)
+        self._fit_using(X, y, fit_weights.calibration, fit_weights, None, groups)
 
     def _fit_using[P: CalibrationFitParams](
         mut self, X: Self.Input, y: Self.Target, calibration_weight: Optional[Array],
-        fit_params: P, base_weight: Optional[Array],
+        fit_params: P, base_weight: Optional[Array], groups: Optional[SplitLabels] = None,
     ) raises where P.Base == Self._Adapter:
         if y.columns() != 1:
             raise Error("ValueError: expected a string label vector or single-column matrix")
@@ -1109,7 +1138,7 @@ struct CalibratedStringClassifierCV[E: ClassifierClasses & Deinitable](
         var candidate = self._model.__sklearn_clone__()
         # Fold clones only need the domain, not the row indices from full y.
         candidate.estimator._string_encoding = ArcPointer(encode_column(classes))
-        candidate._fit_using(X, codes, calibration_weight, fit_params, base_weight)
+        candidate._fit_using(X, codes, calibration_weight, fit_params, base_weight, groups)
         candidate.estimator._string_encoding = None
         self.n_features_in_ = candidate.n_features_in_
         self.classes_ = classes^
@@ -1118,12 +1147,13 @@ struct CalibratedStringClassifierCV[E: ClassifierClasses & Deinitable](
     def fit(
         mut self, X: nm.NDArray[DType.float32], y: Self.Target,
         var sample_weight: Optional[Self.SampleWeight] = None,
+        *, groups: Optional[SplitLabels] = None,
     ) raises -> ref[self] Self:
         if sample_weight:
             ref weight = sample_weight.value()
             if weight.ndim == 1 and weight.size > 0 and not weight.is_c_contiguous():
                 sample_weight = weight.contiguous()
-        self._fit(_widen_features(X), y, _FitWeights[Self._Adapter].direct(sample_weight))
+        self._fit(_widen_features(X), y, _FitWeights[Self._Adapter].direct(sample_weight), groups)
         return self
 
     def feature_names_in_(self) -> Optional[List[String]]:
@@ -1322,23 +1352,30 @@ struct CalibratedNumericClassifierCV[
     def fit[dtype: DType](
         mut self, X: ColumnTable[dtype], y: Self.Target,
         sample_weight: Optional[Self.SampleWeight] = None,
+        *, groups: Optional[SplitLabels] = None,
     ) raises -> ref[self] Self:
         var names = X.schema().names.copy()
-        var features = _table_features(X)
-        if sample_weight:
-            _ = self.fit(features, y, sample_weight=sample_weight.value())
-        else:
-            _ = self.fit(features, y)
+        self._fit(
+            _table_features(X), y, _FitWeights[Self._Adapter].direct(sample_weight), groups,
+        )
         self._model.feature_names_in_ = names^
         return self
 
     def fit[dtype: DType](
         mut self, X: ColumnTable[dtype], y: Self.Target, *,
         metadata: Dict[String, Self.SampleWeight],
+        groups: Optional[SplitLabels] = None,
     ) raises -> ref[self] Self:
         var names = X.schema().names.copy()
-        _ = self.fit(_table_features(X), y, metadata=metadata)
+        _ = self.fit(_table_features(X), y, metadata=metadata, groups=groups)
         self._model.feature_names_in_ = names^
+        return self
+
+    def fit(
+        mut self, X: Self.Input, y: Self.Target, *,
+        var groups: SplitLabels, sample_weight: Optional[Self.SampleWeight] = None,
+    ) raises -> ref[self] Self:
+        self._fit(X, y, _FitWeights[Self._Adapter].direct(sample_weight), groups^)
         return self
 
     def get_estimator_fit_request(self) -> Optional[SampleWeightRequest]:
@@ -1348,9 +1385,10 @@ struct CalibratedNumericClassifierCV[
     def fit(
         mut self, X: Self.Input, y: Self.Target, *,
         metadata: Dict[String, Self.SampleWeight],
+        groups: Optional[SplitLabels] = None,
     ) raises -> ref[self] Self:
         var routed = self._model._resolve_direct_fit_metadata(metadata, Self._sample_count(y))
-        self._fit(X, y, routed)
+        self._fit(X, y, routed, groups)
         return self
 
     @staticmethod
@@ -1363,62 +1401,66 @@ struct CalibratedNumericClassifierCV[
     def fit(
         mut self, X: nm.NDArray[DType.float32], y: Self.Target, *,
         metadata: Dict[String, Self.SampleWeight],
+        groups: Optional[SplitLabels] = None,
     ) raises -> ref[self] Self:
-        return self.fit(_widen_features(X), y, metadata=metadata)
+        return self.fit(_widen_features(X), y, metadata=metadata, groups=groups)
 
     def fit[P: CalibrationFitParams](
         mut self, X: Self.Input, y: Self.Target, *,
         fit_params: P, sample_weight: Optional[Self.SampleWeight] = None,
+        groups: Optional[SplitLabels] = None,
     ) raises -> ref[self] Self where P.Base == Self._Adapter:
         """Forward a typed argument record through the native-label adapter."""
         var weights = _FitWeights[Self._Adapter].direct(sample_weight)
-        self._fit_using(X, y, weights.calibration, fit_params, weights.calibration)
+        self._fit_using(X, y, weights.calibration, fit_params, weights.calibration, groups)
         return self
 
     def fit[P: CalibrationFitParams](
         mut self, X: nm.NDArray[DType.float32], y: Self.Target, *,
         fit_params: P, sample_weight: Optional[Self.SampleWeight] = None,
+        groups: Optional[SplitLabels] = None,
     ) raises -> ref[self] Self where P.Base == Self._Adapter:
         return self.fit(
-            _widen_features(X), y, fit_params=fit_params, sample_weight=sample_weight,
+            _widen_features(X), y, fit_params=fit_params, sample_weight=sample_weight, groups=groups,
         )
 
     def fit[dtype: DType, P: CalibrationFitParams](
         mut self, X: ColumnTable[dtype], y: Self.Target, *,
         fit_params: P, sample_weight: Optional[Self.SampleWeight] = None,
+        groups: Optional[SplitLabels] = None,
     ) raises -> ref[self] Self where P.Base == Self._Adapter:
         var names = X.schema().names.copy()
         _ = self.fit(
-            _table_features(X), y, fit_params=fit_params, sample_weight=sample_weight,
+            _table_features(X), y, fit_params=fit_params, sample_weight=sample_weight, groups=groups,
         )
         self._model.feature_names_in_ = names^
         return self
 
     def _fit(
         mut self, X: Self.Input, y: Self.Target,
-        fit_weights: _FitWeights[Self._Adapter],
+        fit_weights: _FitWeights[Self._Adapter], groups: Optional[SplitLabels] = None,
     ) raises:
-        self._fit_using(X, y, fit_weights.calibration, fit_weights, None)
+        self._fit_using(X, y, fit_weights.calibration, fit_weights, None, groups)
 
     def _fit_using[P: CalibrationFitParams](
         mut self, X: Self.Input, y: Self.Target, calibration_weight: Optional[Array],
-        fit_params: P, base_weight: Optional[Array],
+        fit_params: P, base_weight: Optional[Array], groups: Optional[SplitLabels] = None,
     ) raises where P.Base == Self._Adapter:
         comptime if Self._Adapter._domain.supported:
             var labels = Self._Adapter._list_as_array(
                 rebind[List[Self._Adapter._domain.Label]](y)
             )
             self._fit_labels(
-                X, rebind[Self._LabelArray](labels), calibration_weight, fit_params, base_weight,
+                X, rebind[Self._LabelArray](labels), calibration_weight, fit_params, base_weight, groups,
             )
         else:
             self._fit_labels(
-                X, rebind[Self._LabelArray](y), calibration_weight, fit_params, base_weight,
+                X, rebind[Self._LabelArray](y), calibration_weight, fit_params, base_weight, groups,
             )
 
     def _fit_labels[P: CalibrationFitParams](
         mut self, X: Self.Input, y: Self._LabelArray, calibration_weight: Optional[Array],
-        fit_params: P, base_weight: Optional[Array],
+        fit_params: P, base_weight: Optional[Array], groups: Optional[SplitLabels] = None,
     ) raises where P.Base == Self._Adapter:
         if y.size == 0:
             raise Error("ValueError: expected nonempty numeric labels")
@@ -1435,7 +1477,7 @@ struct CalibratedNumericClassifierCV[
             var fitted_classes = candidate.estimator.class_labels()
             if fitted_classes.size != encoding.classes.size:
                 raise Error("ValueError: calibration labels must match the frozen classifier's classes")
-        candidate._fit_using(X, codes, calibration_weight, fit_params, base_weight)
+        candidate._fit_using(X, codes, calibration_weight, fit_params, base_weight, groups)
         candidate.estimator._numeric_domain = None
         var classes = Self._restore_labels(encoding.classes.copy())
         self.n_features_in_ = candidate.n_features_in_
@@ -1454,10 +1496,11 @@ struct CalibratedNumericClassifierCV[
     def fit(
         mut self, X: nm.NDArray[DType.float32], y: Self.Target,
         var sample_weight: Optional[Self.SampleWeight] = None,
+        *, groups: Optional[SplitLabels] = None,
     ) raises -> ref[self] Self:
         if sample_weight:
             sample_weight = sample_weight.value().contiguous()
-        self._fit(_widen_features(X), y, _FitWeights[Self._Adapter].direct(sample_weight))
+        self._fit(_widen_features(X), y, _FitWeights[Self._Adapter].direct(sample_weight), groups)
         return self
 
     def feature_names_in_(self) -> Optional[List[String]]:

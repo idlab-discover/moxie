@@ -422,8 +422,11 @@ struct _MetricScorer[
                 estimator, target.values(), response, weights,
             )
         else:
-            comptime for i in range(3):
-                comptime label_dtype = DType.int64 if i == 0 else DType.float32 if i == 1 else DType.float64
+            comptime for i in range(4):
+                comptime label_dtype = (
+                    DType.int64 if i == 0 else DType.float32 if i == 1
+                    else DType.float64 if i == 2 else DType.bool
+                )
                 comptime if Self.Target == NDArray[label_dtype]:
                     return self._score_array_response[from_probabilities](
                         estimator, rebind[NDArray[label_dtype]](y), response, weights,

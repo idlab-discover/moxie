@@ -404,6 +404,44 @@ def boolean_scores():
     return scores
 
 
+def boolean_response_scores():
+    truth = np.array([True, False, True, False])[::-1]
+    weights = np.arange(4, 0, -1, dtype=np.float64)
+    probabilities = np.array([
+        [0.875, 0.125], [0.625, 0.375], [0.125, 0.875], [0.25, 0.75],
+    ])
+    classes = [False, True]
+    binary = FixedProbabilities(probabilities, classes)
+    multilabel = FixedProbabilities(probabilities, [classes, classes])
+    indicators = np.array([[True, False], [False, True], [True, True], [False, True]])
+    decisions = FixedDecisions(np.array([-3, 2, 3, -1], dtype=np.float32), classes)
+    scores = {}
+    for name in PROBABILITY_NAMES | BRIER_NAMES | ROC_NAMES | {"roc_auc", "average_precision"}:
+        scorer = get_scorer(name)
+        scores[f"bool_probability_{name}"] = [
+            scorer(binary, None, truth[:, None], sample_weight=weights)
+        ]
+        scores[f"bool_indicator_{name}"] = [
+            scorer(multilabel, None, indicators, sample_weight=weights)
+        ]
+    with warnings.catch_warnings(record=True) as recorded:
+        warnings.simplefilter("always")
+        for name in DECISION_NAMES:
+            scores[f"bool_decision_{name}"] = [
+                get_scorer(name)(decisions, None, truth[:, None], sample_weight=weights)
+            ]
+    np.testing.assert_equal([w.category for w in recorded], [UndefinedMetricWarning])
+    for name in ("neg_log_loss", "average_precision"):
+        scores[f"bool_list_response_{name}"] = [
+            get_scorer(name)(binary, None, truth.tolist(), sample_weight=weights)
+        ]
+    with np.testing.assert_raises(ValueError):
+        get_scorer("neg_log_loss")(binary, None, [False, True])
+    with np.testing.assert_raises(ValueError):
+        get_scorer("roc_auc")(decisions, None, indicators)
+    return scores, [f"{w.category.__name__}: {w.message}" for w in recorded]
+
+
 def check_existing_aliases(executable):
     result = subprocess.run([executable.resolve()], text=True, capture_output=True, check=True)
     truth = [0, 1, 2, 0, 2, 1]
@@ -463,14 +501,17 @@ def main():
     ]
     expected_registry = get_scorer_names()
     decision_scores, expected_warnings = decision_ranking_scores()
+    boolean_responses, boolean_warnings = boolean_response_scores()
     likelihood_warnings = ["UndefinedMetricWarning: positive_likelihood_ratio is ill-defined."] * 2
-    actual = native_output(args.registry, expected_warnings=likelihood_warnings + expected_warnings)
+    actual = native_output(
+        args.registry, expected_warnings=likelihood_warnings + expected_warnings + boolean_warnings,
+    )
     actual_names = [key.removeprefix("name_") for key in actual if key.startswith("name_")]
     np.testing.assert_equal(actual_names, expected_registry)
     scores = {key: value for key, value in actual.items() if not key.startswith("name_")}
     expected = (
         named_scores(expected_names) | probability_scores() | roc_auc_scores()
-        | decision_scores | partition_scores() | boolean_scores()
+        | decision_scores | partition_scores() | boolean_scores() | boolean_responses
     )
     expected["int64_neg_mean_squared_error"] = [
         get_scorer("neg_mean_squared_error")(
@@ -499,7 +540,7 @@ def main():
         f"{sum(map(len, cv.values()))} weighted CV scores, "
         f"{sum(map(len, likelihood_cv.values()))} unweighted likelihood-ratio CV scores, "
         f"{sum(map(len, partition_cv.values()))} unweighted partition CV scores, "
-        f"{44 + 3 * len(PARTITION_NAMES)} shared error cases, "
+        f"{46 + 3 * len(PARTITION_NAMES)} shared error cases, "
         f"and {aliases} existing alias scores against sklearn {REVISION}. "
         "Native unfitted and alias validation assertions also passed."
     )

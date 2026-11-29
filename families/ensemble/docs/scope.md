@@ -10,8 +10,10 @@ probes, and namespace collision and missing-source rejection. Public
 RandomForestClassifier/Regressor and ExtraTreesClassifier/Regressor now
 use this engine; see [forests.md](forests.md) for supported types, methods and
 limits. [HistGradientBoostingClassifier](hgb-classifier.md) and
-[HistGradientBoostingRegressor](hgb-regressor.md) support dense numerical inputs. Other boosting estimators, bagging, voting,
-stacking, isolation, and random embedding remain declarations that raise.
+[HistGradientBoostingRegressor](hgb-regressor.md) support dense numerical inputs.
+[GradientBoostingRegressor](gradient-boosting-regressor.md) supports dense
+single-output regression. GradientBoostingClassifier, AdaBoost, bagging,
+voting, stacking, isolation, and random embedding remain declarations that raise.
 
 Deferred sparse branches: all CSR/CSC/COO inputs, conversions, sparse passthrough,
 and tree/forest decision_path. Reference: sklearn/ensemble/_forest.py decision_path,

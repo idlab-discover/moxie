@@ -43,12 +43,21 @@ All 2,001 Float64 logits from `-1000 / 127` through `1000 / 127`, spaced by
 `1 / 127`, also compare exactly on the locked toolchain. The previous
 Numax Float64 exponential differed from the oracle at 73 of those logits.
 
+The Float32 tanh activation evaluates NumPy 2.5.3's interval polynomials
+with fused multiply-add in the working dtype. It mutates the activation
+buffer in place and uses one fixed-size coefficient table. Mojo's standard
+tanh and the CPU libm operation round some inputs differently. Numax's
+exponential-ratio tanh loses small arguments to cancellation and can
+overflow at large positive arguments. The pinned comparison checks 4,001
+Float32 logits exactly with NumPy's x86 native-FMA dispatch and allows two
+ULPs with other dispatch targets.
+
 The Float64 tanh activation uses the CPU libm operation exposed by
 [`llvm.tanh`](https://llvm.org/docs/LangRef.html#llvm-tanh-intrinsic).
 The pinned scikit-learn comparison allows two ULPs for differences
 between libm and NumPy's dispatched implementation on 2,001 sampled
 logits. It also checks the signs of both zeros, saturation at infinities,
-and NaN propagation.
+and NaN propagation in both dtypes.
 
 Hidden logistic backpropagation multiplies the incoming gradient by the
 activation and then by its complement, rounding each product in the working
@@ -99,9 +108,11 @@ comparisons with pinned sklearn cover cancellation, pairwise block boundaries,
 widths one through three, and weighted and unweighted batches in both dtypes.
 The hidden-layer fixtures backpropagate through an identity output matrix to
 isolate the sum. A Float32 L-BFGS objective still widens the sum and division
-for multi-unit hidden layers. Using Float32 for both operations moved the
-unweighted tanh fixture from 27 iterations and 29 evaluations to 26 and 28,
-with a maximum test probability difference of about 1.62e-3.
+for multi-unit hidden layers. With the native-FMA tanh, a trial using
+Float32 for both operations matched the oracle's 27 iterations and 29
+evaluations on the unweighted binary tanh fixture. Its maximum parameter
+and prediction differences were about 1.83e-4 and 7.52e-6,
+above the fixture's tolerances.
 
 L-BFGS parity compares 76 fixtures using SciPy 1.18.1 from the root lock.
 Absolute and relative tolerances for loss and predictions are 3e-6 in

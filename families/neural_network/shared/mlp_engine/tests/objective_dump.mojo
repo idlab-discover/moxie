@@ -197,17 +197,17 @@ def dump_hidden_activation_edges[dtype: DType]() raises:
         print(Float64(delta.unsafe_get(i)))
 
 
-def dump_float64_tanh() raises:
-    var logits = zeros[DType.float64](Shape(2006, 1))
+def dump_tanh[dtype: DType](radius: Int) raises:
+    var logits = zeros[dtype](Shape(2 * radius + 6, 1))
     logits.unsafe_set(0, -0.0)
-    logits.unsafe_set(2, -inf[DType.float64]())
-    logits.unsafe_set(3, inf[DType.float64]())
-    logits.unsafe_set(4, nan[DType.float64]())
-    for i in range(-1000, 1001):
-        logits.unsafe_set(i + 1005, Float64(i) / 127)
+    logits.unsafe_set(2, -inf[dtype]())
+    logits.unsafe_set(3, inf[dtype]())
+    logits.unsafe_set(4, nan[dtype]())
+    for i in range(-radius, radius + 1):
+        logits.unsafe_set(i + radius + 5, Scalar[dtype](i) / 127)
     _activate(logits, "tanh")
     for i in range(logits.size):
-        print(logits.unsafe_get(i))
+        print(Float64(logits.unsafe_get(i)))
 
 
 def dump_poisson_loss_edges[dtype: DType]() raises:
@@ -474,7 +474,8 @@ def main() raises:
     dump_logistic_grid[DType.float64](1000, 127)
     dump_hidden_activation_edges[DType.float32]()
     dump_hidden_activation_edges[DType.float64]()
-    dump_float64_tanh()
+    dump_tanh[DType.float32](2000)
+    dump_tanh[DType.float64](1000)
     dump_poisson_loss_edges[DType.float32]()
     dump_poisson_loss_edges[DType.float64]()
     dump_cross_entropy_edges[DType.float32]()

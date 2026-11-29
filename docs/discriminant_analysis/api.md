@@ -317,6 +317,22 @@ wrapped in `FrozenEstimator` can receive `metadata={"scale_copy": False}`
 when its transform request uses that alias. The pipeline borrows the
 training input and returns the component names with native table output.
 
+When the same pipeline requests both fit weights and training copy flags, pass
+the weights in `metadata` and the flags in `copy_metadata` in one call.
+For example, a weighted StandardScaler can precede a frozen prefix requesting
+`center_copy`, followed by LDA.
+
+```mojo
+var table = pipe.fit_transform_table(
+    X, y,
+    metadata={"training_weight": weights},
+    copy_metadata={"center_copy": False},
+)
+```
+
+The same arguments work with `fit_transform_output` for either native output
+container. The pipeline validates both dictionaries before fitting.
+
 ## Native model persistence
 
 Use the experimental [Moxie archive format](../serialization.md) to save fitted

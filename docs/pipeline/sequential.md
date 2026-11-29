@@ -750,6 +750,12 @@ the final estimator's native training output method. When a mutable dense
 prefix receives `copy=False`, it works on an owned copy because the training
 input is borrowed.
 
+When the supervised pipeline supports both training routes, pass the
+sample-weight dictionary as `metadata` and the Boolean dictionary as
+`copy_metadata` in the same `fit_transform_table` or `fit_transform_output`
+call. This also applies to nested supervised pipelines. Both dictionaries
+are validated before any step fits.
+
 When a prefix implements `TransformCopyRequestProvider`, the pipeline can route
 its `copy` request through `metadata: Dict[String, Bool]`. With LDA as the final
 estimator, `transform`, `transform_table`, and `transform_output` accept this

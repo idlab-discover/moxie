@@ -22,6 +22,14 @@ comptime Scorer = ClassificationScorer[Estimator]
 comptime Adapter = DenseSupervisedAdapter[Estimator, Labels, S=Scorer]
 
 
+def partition_names() -> List[String]:
+    return [
+        "adjusted_mutual_info_score", "adjusted_rand_score", "completeness_score",
+        "fowlkes_mallows_score", "homogeneity_score", "mutual_info_score",
+        "normalized_mutual_info_score", "rand_score", "v_measure_score",
+    ]
+
+
 @fieldwise_init
 struct FixedProbabilities[Y: Movable, dtype: DType](ProbabilityPredictor):
     comptime Input = Int
@@ -102,8 +110,11 @@ def check_predictions() raises:
     var matrix = array[DType.int64]([1, 0, 1, 0, 0, 1, 1, 1], [4, 2])
     comptime Multilabel = FixedPrediction[Labels]
     var multilabel = Multilabel(array[DType.int64]([1, 0, 1, 1, 0, 1, 0, 1], [4, 2]))
+    var partitions = partition_names()
     for name in get_scorer_names():
         print("name_" + name)
+        if name in partitions:
+            continue
         if name in ("positive_likelihood_ratio", "neg_negative_likelihood_ratio"):
             var scorer = check_scoring(binary, scoring=name)
             print("binary_" + name, scorer.score(binary, 0, truth, None))
@@ -149,6 +160,32 @@ def check_predictions() raises:
             _ = get_scorer[Binary](invalid)
     with assert_raises(contains="NotFittedError"):
         _ = get_scorer[Binary]("accuracy").score(Binary(None), 0, truth, None)
+
+
+def check_partition_scores() raises:
+    comptime Model = FixedPrediction[List[Float64]]
+    var truth: List[Float64] = [-4, 7, 13, 7, 7, 7]
+    var assignments: List[Float64] = [8, 20, 8, 20, 20, 8]
+    var model = Model(assignments^)
+    comptime Text = FixedPrediction[List[String]]
+    var words: List[String] = ["ant", "elm", "zebra", "elm", "elm", "elm"]
+    var text = Text(List[String](["one", "two", "one", "two", "two", "one"]))
+    var weights = array[DType.float64]([1, 2, 3, 4, 5, 6], [6])
+    var matrix = array[DType.int64]([1, 0, 0, 1], [2, 2])
+    comptime Matrix = FixedPrediction[Labels]
+    var multilabel = Matrix(matrix.copy())
+    for name in partition_names():
+        var scorer = check_scoring(model, scoring=name)
+        print("partition_" + name, scorer.score(model, 0, truth, None))
+        print("partition_strings_" + name, get_scorer[Text](name).score(text, 0, words, None))
+        with assert_raises(contains="does not accept sample_weight"):
+            _ = scorer.score(model, 0, truth, weights.view())
+        with assert_raises(contains="ValueError:"):
+            _ = scorer.score(model, 0, [7.0], None)
+        with assert_raises(contains="cluster labels must be rank one"):
+            _ = get_scorer[Matrix](name).score(multilabel, 0, matrix, None)
+        with assert_raises(contains="NotFittedError"):
+            _ = scorer.score(Model(None), 0, truth, None)
 
 
 def check_probabilities() raises:
@@ -428,6 +465,28 @@ def check_multiclass_cv() raises:
               scores[Item(0, 1, metric)], scores[Item(0, 2, metric)])
 
 
+def check_partition_cv() raises:
+    var X = array[DType.float64]([0, 2, 4, 3, 1, 2, 3, 5, 0, 1, 3, 4], [12, 1])
+    var y = array[DType.int64]([-4, 7, 13, 7, -4, 7, 13, 13, -4, 7, 13, 7], [12])
+    var estimator = Estimator()
+    var adapter = Adapter(scoring=Scorer())
+    var names = partition_names()
+    var result = cross_validate[Adapter](
+        estimator, X, y, adapter, cv=KFold(3), scoring=names,
+        error_score=ErrorPolicy(True, 0.0),
+    )
+    assert_equal(result.scores.metric_names, names)
+    for metric in range(len(names)):
+        var scores = cross_val_score[Adapter](
+            estimator, X, y, adapter, scoring=names[metric], cv=KFold(3),
+            error_score=ErrorPolicy(True, 0.0),
+        )
+        for fold in range(3):
+            assert_equal(scores[Item(fold)], result.scores.test_scores[Item(0, fold, metric)])
+        print("cv_partition_" + names[metric], scores[Item(0)], scores[Item(1)], scores[Item(2)])
+    assert_false(estimator.__sklearn_is_fitted__())
+
+
 def check_average_precision_fitted_classes() raises:
     var X = array[DType.float64]([0, 1, 7, 8], [4, 1])
     var y = array[DType.int64]([1, 1, 2, 2], [4])
@@ -445,10 +504,12 @@ def check_average_precision_fitted_classes() raises:
 
 def main() raises:
     check_predictions()
+    check_partition_scores()
     check_probabilities()
     check_roc_auc()
     check_decision_ranking()
     check_cv()
     check_likelihood_cv()
     check_multiclass_cv()
+    check_partition_cv()
     check_average_precision_fitted_classes()

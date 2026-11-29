@@ -441,6 +441,10 @@ order and missing positives, and top-k tie behavior. It checks the existing
 type aliases across nine target representations with strided Float32 score
 weights.
 
+The same registry checks all nine [named partition scorers](clustering.md#named-partition-scorers)
+with numeric and string labels, invalid inputs, and unweighted held-out scores
+through both single-name and list-of-names cross-validation.
+
 The scorer factory contract covers custom label metrics, explicit probability
 responses, weighted cross-validation, loss signs, and default, named, and
 custom scoring checks. Label-based scores use an absolute tolerance of

@@ -60,6 +60,7 @@ struct ClassifierAdapter[
     ),
     probability_dtype: DType = DType.float64,
     tagged_targets: Bool = False,
+    array_label_dtype: DType = DType.bool,
 ](
     ProbabilisticEstimatorAdapter,
     PredictingEstimatorAdapter where conforms_to(E, Predictor),
@@ -77,8 +78,10 @@ struct ClassifierAdapter[
     comptime Input = Self.E.Input
     comptime Label = Self.L
     comptime _declared_label_dtype = (
-        downcast[Self.E, NumericClassifierClasses].ClassLabelDType
-        if conforms_to(Self.E, NumericClassifierClasses) else DType.bool
+        Self.array_label_dtype if Self.array_label_dtype != DType.bool else (
+            downcast[Self.E, NumericClassifierClasses].ClassLabelDType
+            if conforms_to(Self.E, NumericClassifierClasses) else DType.bool
+        )
     )
     comptime _typed_integral_labels = (
         Self._declared_label_dtype.is_integral()
@@ -189,7 +192,7 @@ struct ClassifierAdapter[
             for label in y:
                 labels.append(Optional(label.copy()))
             return rebind_var[Self._ConvertedTarget](labels^)
-        elif Self.Label == Int:
+        elif Self.Label == Int and not Self._typed_integral_labels:
             return rebind_var[Self._ConvertedTarget](_label_array(rebind[List[Int]](y)))
         else:
             var values = Self._ArrayTarget(Shape(len(y)))
@@ -229,7 +232,7 @@ struct ClassifierAdapter[
             if labels.rank() != 1:
                 raise Error("ValueError: classifier labels must be a vector")
             return rebind_var[List[Self.Label]](labels.values())
-        elif Self.Label == Int:
+        elif Self.Label == Int and not Self._typed_integral_labels:
             var labels = rebind_var[NDArray[DType.int64]](values^)
             return rebind_var[List[Self.Label]](_label_list(labels))
         else:
@@ -390,3 +393,24 @@ def adapt_integral_classifier[
         "expected a classifier with a declared integral class label dtype"
     )
     return ClassifierAdapter[E, Scalar[E.ClassLabelDType]](estimator^)
+
+
+def adapt_integral_classifier[
+    E: SupervisedEstimator & ProbabilityPredictor & Copyable & Deinitable,
+    label_dtype: DType,
+    //,
+](
+    var estimator: E, read_classes: def(E) thin raises -> NDArray[label_dtype],
+) -> ClassifierAdapter[
+    E, Scalar[label_dtype], tagged_targets=True, array_label_dtype=label_dtype,
+]:
+    """Infer the tagged integral label type from the fitted class vector reader."""
+    comptime assert label_dtype.is_integral(), (
+        "expected a classifier with integral class labels"
+    )
+    comptime assert E.Target == NDArray[label_dtype], (
+        "the fitted class reader must return the base classifier's target type"
+    )
+    return ClassifierAdapter[
+        E, Scalar[label_dtype], tagged_targets=True, array_label_dtype=label_dtype,
+    ](estimator^, rebind[_ClassReader[E]](read_classes))

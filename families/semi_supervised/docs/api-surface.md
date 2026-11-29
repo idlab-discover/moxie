@@ -386,6 +386,11 @@ self-training pipeline with `List[Optional[UInt64]]` for that base.
 available as a class label. Predictions and `classes_` use the base's scalar
 type. The base controls which label values it accepts.
 
+If the base exposes classes through a reader returning a rank-one integral
+array, use `adapt_integral_classifier(base^, read_classes)`. The reader's
+result must match the base's target type and determines the scalar type of
+the tagged targets.
+
 ```mojo
 from moxie.linear_model import LogisticRegression
 from moxie.pipeline import make_pipeline
@@ -507,6 +512,9 @@ pattern with the tree's target type. For its default Float64 labels or for
 `adapt_floating_classifier(tree^, read_tree_classes)`. This gives the wrapper
 `List[Optional[Float64]]` or `List[Optional[Float32]]` fit targets respectively.
 Use `NumericClassifierAdapter` for an Int64 tree with the integer sentinel.
+Use `adapt_integral_classifier(tree^, read_tree_classes)` for an Int64 tree
+with `List[Optional[Int64]]` targets. `None` marks unlabeled rows and `-1`
+is a valid class.
 The tree's default feature dtype is Float32, so a preceding scaler should be
 `StandardScaler[DType.float32]()`. The adapter preserves the tree's Float64
 probability and log-probability matrices. Pass `sample_weight=weights` directly
@@ -606,10 +614,11 @@ malformed probability lists, and rejection of precomputed distances.
 
 `python families/semi_supervised/tools/parity.py --tree-classifier` checks
 Float32 feature pipelines ending in self-training with multiclass decision
-trees against pinned sklearn. It covers Int64, Float32, and Float64 tree
-labels. The floating-point cases decode the oracle's smallest class as
-`-1` to verify that tagged targets preserve it as a class. The fixtures check
-exact classes, probabilities from leaf counts, predictions, scores and
+trees against pinned sklearn. It covers sentinel Int64 targets and tagged
+Int64, Float32, and Float64 targets. The tagged cases decode the oracle's
+smallest class as `-1`. The tagged Int64 fixture also uses adjacent classes
+at and above `2**53` to check that class identities survive the adapter.
+The fixtures check exact classes, probabilities from leaf counts, predictions, scores and
 self-training state, including cloning and refitting with different classes.
 The pipelines accept explicit Float32 `sample_weight` arrays. The generic
 adapter widens them to the tree scorer's Float64 type and preserves the logical
@@ -638,7 +647,9 @@ weights in row order through both direct scoring and a metadata alias.
 multiclass logistic self-training pipelines with Int, Int32, Int64, and UInt64
 labels against pinned sklearn. It checks signed `-1` as a class and
 adjacent UInt64 classes above the range where Float64 represents every
-integer. The oracle uses order-preserving integer codes with its reserved
+integer. An explicit UInt64 class reader also exercises labels near
+Int64's maximum, the upper bound accepted by logistic regression.
+The oracle uses order-preserving integer codes with its reserved
 `-1` sentinel. Predictions, class order, scores, and fitted self-training
 state match exactly after decoding. Probabilities use the existing Float64
 logistic tolerance of 2e-5 absolute for solver rounding and stopping.

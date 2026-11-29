@@ -1597,11 +1597,12 @@ def integral_label_pipeline_cases(training, logistic):
     codes = np.repeat(np.arange(3), 7)
     labeled = np.tile([True, True, True, False, False, False, False], 3)
     scoring_codes = np.roll(codes, 1)
-    for dtype, scalar, vocabulary in (
-        ('int', 'Int', [-8, -1, 5]),
-        ('int32', 'Int32', [-8, -1, 5]),
-        ('int64', 'Int64', [-8, -1, 5]),
-        ('uint64', 'UInt64', [2**53, 2**53 + 1, 2**53 + 2]),
+    for dtype, scalar, vocabulary, read_classes in (
+        ('int', 'Int', [-8, -1, 5], False),
+        ('int32', 'Int32', [-8, -1, 5], False),
+        ('int64', 'Int64', [-8, -1, 5], False),
+        ('uint64', 'UInt64', [2**53, 2**53 + 1, 2**53 + 2], False),
+        ('uint64', 'UInt64', [2**63 - 3, 2**63 - 2, 2**63 - 1], True),
     ):
         def labels(values, *, tagged=False):
             entries = []
@@ -1619,6 +1620,8 @@ def integral_label_pipeline_cases(training, logistic):
         model = training.SelfTrainingClassifier(logistic(C=10, tol=1e-9))
         pipeline = make_pipeline(StandardScaler(), model)
         name = f'integral_label_pipeline_{dtype}'
+        if read_classes:
+            name += '_reader'
         lines = [f'@no_inline\ndef {name}() raises:'] + array('X', X)
         if scalar == 'Int':
             lines += [
@@ -1629,8 +1632,9 @@ def integral_label_pipeline_cases(training, logistic):
                 '    comptime assert type_of(model).Target == List[Optional[Int]]',
             ]
         else:
+            reader = ', read_uint64_classes' if read_classes else ''
             lines += [
-                f'    var base = adapt_integral_classifier(LogisticRegression[label_dtype=DType.{dtype}](C=10, tol=1e-9))',
+                f'    var base = adapt_integral_classifier(LogisticRegression[label_dtype=DType.{dtype}](C=10, tol=1e-9){reader})',
                 '    var model = SelfTrainingClassifier(base^)',
             ]
         lines += [
@@ -1685,6 +1689,11 @@ INTEGRAL_LABEL_IMPORTS = '''
 from moxie.pipeline import make_pipeline
 from moxie.preprocessing import StandardScaler
 from moxie.semi_supervised import adapt_integral_classifier
+
+def read_uint64_classes(
+    estimator: LogisticRegression[label_dtype=DType.uint64],
+) raises -> NDArray[DType.uint64]:
+    return estimator.get_classes()
 '''
 
 
@@ -1778,6 +1787,7 @@ TREE_IMPORTS = '''
 from moxie.metadata_routing import FitScoreMetadataRequestProvider
 from moxie.pipeline import make_pipeline
 from moxie.preprocessing import StandardScaler
+from moxie.semi_supervised import adapt_integral_classifier
 from moxie.tree import DecisionTreeClassifier
 from numojo import NDArrayStrides
 
@@ -1794,9 +1804,10 @@ def tree_classifier_cases(training):
     tree = reference('sklearn.tree._moxie_reference_classes', 'sklearn/tree/_classes.py')
     for label_dtype in ('int64', 'float32', 'float64'):
         yield tree_classifier_case(training, tree, label_dtype)
+    yield tree_classifier_case(training, tree, 'int64', tagged_int=True)
 
 
-def tree_classifier_case(training, tree, label_dtype):
+def tree_classifier_case(training, tree, label_dtype, *, tagged_int=False):
     X = np.array([[-3], [-2], [-2], [-2], [-2], [-1], [0], [1], [2], [3]], dtype=np.float32)
     query = np.array([[-3], [-2], [0], [1], [3]], dtype=np.float32)
     y = [7, 7, 3, 7, 7, -1, 3, -1, 11, 11]
@@ -1818,16 +1829,23 @@ def tree_classifier_case(training, tree, label_dtype):
     assert np.any((probabilities > 0) & (probabilities < 1))
     refit = sklearn.base.clone(model).fit(X, refit_y)
     name = f'tree_self_training_pipeline_{label_dtype}_labels'
-    if label_dtype == 'int64':
+    if tagged_int:
+        name += '_tagged'
+    uses_sentinel = label_dtype == 'int64' and not tagged_int
+    if uses_sentinel:
         base = 'NumericClassifierAdapter[Tree]'
         labels = targets = classes = ints
     else:
-        base = 'adapt_floating_classifier'
-        label_type = 'Float32' if label_dtype == 'float32' else 'Float64'
+        base = 'adapt_integral_classifier' if tagged_int else 'adapt_floating_classifier'
+        label_type = {'int64': 'Int64', 'float32': 'Float32', 'float64': 'Float64'}[label_dtype]
         # sklearn treats -1 as missing. Decode its smallest real class to -1
-        # to check that the inferred native tagged target preserves that class.
+        # and keep adjacent Int64 classes that would collapse through Float64.
+        decoded = {3: -1}
+        if tagged_int:
+            decoded.update({7: 2**53, 11: 2**53 + 1, 23: 2**53 + 2})
+
         def label(code):
-            return f'{label_type}({-1 if code == 3 else code})'
+            return f'{label_type}({decoded.get(code, code)})'
 
         def labels(codes):
             return f'List[{label_type}]([' + ', '.join(map(label, codes)) + '])'
@@ -1866,7 +1884,7 @@ def tree_classifier_case(training, tree, label_dtype):
         '    with assert_raises(contains="ValueError"):',
         '        _ = pipe.score(query, truth, sample_weight=weight_buffer.view())',
     ]
-    if label_dtype != 'int64':
+    if not uses_sentinel:
         lines += [
             '    var transformed = pipe.transformer.transform(query)',
             f'    var raw_truth = {labels(truth)}',
@@ -2352,7 +2370,7 @@ if __name__ == '__main__':
     scope.add_argument('--neighbors-classifier', action='store_true',
                        help='compare the single-output KNN self-training pipeline')
     scope.add_argument('--tree-classifier', action='store_true',
-                       help='compare decision tree self-training with Int64, Float32, and Float64 labels')
+                       help='compare decision tree self-training with sentinel and tagged labels')
     args = parser.parse_args()
     with warnings.catch_warnings():
         warnings.simplefilter('ignore')

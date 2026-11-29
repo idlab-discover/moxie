@@ -22,10 +22,13 @@ def mixed_target[dtype: DType](y: NDArray[dtype]) raises -> ColumnTable[dtype]:
     return table^
 
 
-def emit(name: String, operation: String, scores: PairedScores, x_rows: Int, y_rows: Int) raises:
-    assert_equal(scores.x_scores.shape, Shape(x_rows, 2))
-    assert_equal(scores.y_scores.shape, Shape(y_rows, 2))
-    print(name + "|" + operation + "|" + encode_values(scores.x_scores) + "|" + encode_values(scores.y_scores))
+def emit(
+    name: String, operation: String, x_scores: Matrix, y_scores: Matrix,
+    x_rows: Int, y_rows: Int,
+) raises:
+    assert_equal(x_scores.shape, Shape(x_rows, 2))
+    assert_equal(y_scores.shape, Shape(y_rows, 2))
+    print(name + "|" + operation + "|" + encode_values(x_scores) + "|" + encode_values(y_scores))
 
 
 def check_paired_table(
@@ -55,6 +58,29 @@ def check_pls[flavor: Int](var model: _PLS[flavor, F64]) raises:
     assert_equal(model.feature_names_in_.value(), ["x0", "x1", "x2"])
     var projection = model.transform(x_table, query)
     var components = model.get_feature_names_out()
+    var mixed = mixed_target(y)
+    var dtype_schema = mixed.schema().dtypes.copy()
+    check_paired_table(model.fit_transform_table(x, mixed), training, components)
+    assert_true(not model.feature_names_in_)
+    check_paired_table(model.fit_transform_table(x_table, mixed), training, components)
+    assert_equal(model.feature_names_in_.value(), ["x0", "x1", "x2"])
+    same_scores(model.fit_transform_output(x, mixed)[PairedScores], training)
+    same_scores(model.fit_transform_output(x_table, mixed)[PairedScores], training)
+    _ = model.set_output(transform="table")
+    check_paired_table(model.fit_transform_output(x, mixed)[PairedTableScores], training, components)
+    var selected = model.fit_transform_output(x_table, mixed)
+    ref selected_training = selected[PairedTableScores]
+    check_paired_table(selected_training, training, components)
+    assert_equal(model.feature_names_in_.value(), ["x0", "x1", "x2"])
+    same_array(x, inputs[F64]())
+    same_array(x_table.values(), x)
+    same_array(mixed._numeric_input(), y)
+    assert_equal(mixed.schema().dtypes, dtype_schema)
+    emit(
+        model.name(), "fit_transform_output",
+        selected_training.x_scores.values(), selected_training.y_scores, 6, 6,
+    )
+    _ = model.set_output(transform="default")
     check_paired_table(model.transform_table(x, query), projection, components)
     check_paired_table(model.transform_table(x_table, query), projection, components)
     same_scores(model.transform_output(x, query)[PairedScores], projection)
@@ -70,8 +96,8 @@ def check_pls[flavor: Int](var model: _PLS[flavor, F64]) raises:
     same_array(x_table.values(), x)
     same_array(y_table.values(), y)
     same_array(query._numeric_input(), original_query)
-    emit(model.name(), "fit_transform", training, 6, 6)
-    emit(model.name(), "transform", projection, 6, 4)
+    emit(model.name(), "fit_transform", training.x_scores, training.y_scores, 6, 6)
+    emit(model.name(), "transform", projection.x_scores, projection.y_scores, 6, 4)
     print(model.name() + "|score|" + String(score))
     var bad = ColumnTable(zeros[F64](Shape(6, 0)), List[String]())
     bad.add_strings("label", ["a", "b", "c", "d", "e", "f"])
@@ -99,9 +125,32 @@ def check_plssvd() raises:
     assert_equal(model.feature_names_in_.value(), ["x0", "x1", "x2"])
     same_array(x_table.values(), x)
     same_array(y_table.values(), y)
-    emit(model.name(), "fit_transform", training, 6, 6)
+    emit(model.name(), "fit_transform", training.x_scores, training.y_scores, 6, 6)
     var projection = model.transform(x_table, query)
     var components = model.get_feature_names_out()
+    var mixed = mixed_target(y)
+    var dtype_schema = mixed.schema().dtypes.copy()
+    check_paired_table(model.fit_transform_table(x, mixed), training, components)
+    assert_true(not model.feature_names_in_)
+    check_paired_table(model.fit_transform_table(x_table, mixed), training, components)
+    assert_equal(model.feature_names_in_.value(), ["x0", "x1", "x2"])
+    same_scores(model.fit_transform_output(x, mixed)[PairedScores], training)
+    same_scores(model.fit_transform_output(x_table, mixed)[PairedScores], training)
+    _ = model.set_output(transform="table")
+    check_paired_table(model.fit_transform_output(x, mixed)[PairedTableScores], training, components)
+    var selected = model.fit_transform_output(x_table, mixed)
+    ref selected_training = selected[PairedTableScores]
+    check_paired_table(selected_training, training, components)
+    assert_equal(model.feature_names_in_.value(), ["x0", "x1", "x2"])
+    same_array(x, inputs[F64]())
+    same_array(x_table.values(), x)
+    same_array(mixed._numeric_input(), y)
+    assert_equal(mixed.schema().dtypes, dtype_schema)
+    emit(
+        model.name(), "fit_transform_output",
+        selected_training.x_scores.values(), selected_training.y_scores, 6, 6,
+    )
+    _ = model.set_output(transform="default")
     check_paired_table(model.transform_table(x, query), projection, components)
     check_paired_table(model.transform_table(x_table, query), projection, components)
     same_scores(model.transform_output(x, query)[PairedScores], projection)
@@ -111,7 +160,7 @@ def check_plssvd() raises:
     check_paired_table(model.transform_output(x_table, query)[PairedTableScores], projection, components)
     same_array(x_table.values(), x)
     same_array(query._numeric_input(), targets[F64](False, rows=4))
-    emit(model.name(), "transform", projection, 6, 4)
+    emit(model.name(), "transform", projection.x_scores, projection.y_scores, 6, 4)
 
 
 @no_inline
@@ -221,6 +270,44 @@ def check_pls_inplace[flavor: Int, dtype: DType]() raises:
             var y_table = mixed_target(original_y) if mixed else ColumnTable(original_y, target_names)
             same_scores(model.fit_transform_inplace(x_table, y_table), paired)
             assert_equal(model.feature_names_in_.value(), feature_names)
+            var components = model.get_feature_names_out()
+            var fresh_x = original_x.copy()
+            var fresh_y = mixed_target(original_y) if mixed else ColumnTable(original_y, target_names)
+            var original_target = fresh_y.copy()
+            var fresh_features = ColumnTable(original_x, feature_names)
+            check_paired_table(model.fit_transform_table_inplace(fresh_x, fresh_y), paired, components)
+            same_array(fresh_x, x)
+            same_array(fresh_y._numeric_input(), y._numeric_input())
+            fresh_y = original_target.copy()
+            check_paired_table(model.fit_transform_table_inplace(fresh_features, fresh_y), paired, components)
+            same_array(fresh_features.values(), x)
+            same_array(fresh_y._numeric_input(), y._numeric_input())
+            assert_equal(model.feature_names_in_.value(), feature_names)
+
+            for table_output in [False, True]:
+                _ = model.set_output(transform="table" if table_output else "default")
+                fresh_x = original_x.copy()
+                fresh_y = original_target.copy()
+                var dense_result = model.fit_transform_output_inplace(fresh_x, fresh_y)
+                if table_output:
+                    check_paired_table(dense_result[PairedTableScores], paired, components)
+                else:
+                    same_scores(dense_result[PairedScores], paired)
+                assert_true(not model.feature_names_in_)
+                same_array(fresh_x, x)
+                same_array(fresh_y._numeric_input(), y._numeric_input())
+
+                fresh_features = ColumnTable(original_x, feature_names)
+                fresh_y = original_target.copy()
+                var named_result = model.fit_transform_output_inplace(fresh_features, fresh_y)
+                if table_output:
+                    check_paired_table(named_result[PairedTableScores], paired, components)
+                else:
+                    same_scores(named_result[PairedScores], paired)
+                assert_equal(model.feature_names_in_.value(), feature_names)
+                same_array(fresh_features.values(), x)
+                same_array(fresh_y._numeric_input(), y._numeric_input())
+                assert_equal(fresh_y.schema().dtypes, original_target.schema().dtypes)
             same_array(x_table.values(), x)
             same_array(y_table._numeric_input(), y._numeric_input())
 
@@ -259,6 +346,44 @@ def check_plssvd_inplace[dtype: DType]() raises:
             var y_table = mixed_target(original_y) if mixed else ColumnTable(original_y, ["zeta", "alpha"])
             same_scores(model.fit_transform_inplace(x_table, y_table), paired)
             assert_equal(model.feature_names_in_.value(), names)
+            var components = model.get_feature_names_out()
+            var fresh_x = original_x.copy()
+            var fresh_y = mixed_target(original_y) if mixed else ColumnTable(original_y, ["zeta", "alpha"])
+            var original_target = fresh_y.copy()
+            var fresh_features = ColumnTable(original_x, names)
+            check_paired_table(model.fit_transform_table_inplace(fresh_x, fresh_y), paired, components)
+            same_array(fresh_x, x)
+            same_array(fresh_y._numeric_input(), y._numeric_input())
+            fresh_y = original_target.copy()
+            check_paired_table(model.fit_transform_table_inplace(fresh_features, fresh_y), paired, components)
+            same_array(fresh_features.values(), x)
+            same_array(fresh_y._numeric_input(), y._numeric_input())
+            assert_equal(model.feature_names_in_.value(), names)
+
+            for table_output in [False, True]:
+                _ = model.set_output(transform="table" if table_output else "default")
+                fresh_x = original_x.copy()
+                fresh_y = original_target.copy()
+                var dense_result = model.fit_transform_output_inplace(fresh_x, fresh_y)
+                if table_output:
+                    check_paired_table(dense_result[PairedTableScores], paired, components)
+                else:
+                    same_scores(dense_result[PairedScores], paired)
+                assert_true(not model.feature_names_in_)
+                same_array(fresh_x, x)
+                same_array(fresh_y._numeric_input(), y._numeric_input())
+
+                fresh_features = ColumnTable(original_x, names)
+                fresh_y = original_target.copy()
+                var named_result = model.fit_transform_output_inplace(fresh_features, fresh_y)
+                if table_output:
+                    check_paired_table(named_result[PairedTableScores], paired, components)
+                else:
+                    same_scores(named_result[PairedScores], paired)
+                assert_equal(model.feature_names_in_.value(), names)
+                same_array(fresh_features.values(), x)
+                same_array(fresh_y._numeric_input(), y._numeric_input())
+                assert_equal(fresh_y.schema().dtypes, original_target.schema().dtypes)
             same_array(x_table.values(), x)
             same_array(y_table._numeric_input(), y._numeric_input())
             emit_inplace(model.name(), configured_copy, mixed, paired, x, y)

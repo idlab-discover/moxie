@@ -1613,6 +1613,30 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
     ) raises -> Self.PairedTransformOutput:
         return _selected_output(self, self._table_output, self.transform(X, y, copy=copy))
 
+    def fit_transform_output(
+        mut self, X: Self.Input, y: ColumnTable[Self.dtype],
+    ) raises -> Self.PairedTransformOutput:
+        var scores = self.fit_transform(X, y)
+        return _selected_output(self, self._table_output, scores^)
+
+    def fit_transform_output(
+        mut self, X: ColumnTable[Self.dtype], y: ColumnTable[Self.dtype],
+    ) raises -> Self.PairedTransformOutput:
+        var scores = self.fit_transform(X, y)
+        return _selected_output(self, self._table_output, scores^)
+
+    def fit_transform_output_inplace(
+        mut self, mut X: Self.Input, mut y: ColumnTable[Self.dtype],
+    ) raises -> Self.PairedTransformOutput:
+        var scores = self.fit_transform_inplace(X, y)
+        return _selected_output(self, self._table_output, scores^)
+
+    def fit_transform_output_inplace(
+        mut self, mut X: ColumnTable[Self.dtype], mut y: ColumnTable[Self.dtype],
+    ) raises -> Self.PairedTransformOutput:
+        var scores = self.fit_transform_inplace(X, y)
+        return _selected_output(self, self._table_output, scores^)
+
     def transform_output(
         self, X: Self.Input,
         y: ColumnTable[Self.dtype],
@@ -1729,6 +1753,34 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
         mut self, X: ColumnTable[Self.dtype], y: Self.Target
     ) raises -> PairedTableScores:
         return _as_table_scores(self.fit_transform(X, y), self.get_feature_names_out())
+
+    def fit_transform_table(
+        mut self, X: Self.Input, y: ColumnTable[Self.dtype],
+    ) raises -> PairedTableScores:
+        return _as_table_scores(
+            self.fit_transform(X, y), self.get_feature_names_out()
+        )
+
+    def fit_transform_table(
+        mut self, X: ColumnTable[Self.dtype], y: ColumnTable[Self.dtype],
+    ) raises -> PairedTableScores:
+        return _as_table_scores(
+            self.fit_transform(X, y), self.get_feature_names_out()
+        )
+
+    def fit_transform_table_inplace(
+        mut self, mut X: Self.Input, mut y: ColumnTable[Self.dtype],
+    ) raises -> PairedTableScores:
+        return _as_table_scores(
+            self.fit_transform_inplace(X, y), self.get_feature_names_out()
+        )
+
+    def fit_transform_table_inplace(
+        mut self, mut X: ColumnTable[Self.dtype], mut y: ColumnTable[Self.dtype],
+    ) raises -> PairedTableScores:
+        return _as_table_scores(
+            self.fit_transform_inplace(X, y), self.get_feature_names_out()
+        )
 
     def fit_transform_table(
         mut self, X: ColumnTable[Self.dtype], y: Optional[Self.Target] = None,

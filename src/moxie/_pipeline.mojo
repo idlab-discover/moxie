@@ -3,7 +3,8 @@
 # Copyright the scikit-learn developers; BSD-3-Clause, see LICENSES/scikit-learn.txt.
 from numojo import NDArray
 from std.collections import Set
-from moxie.base import BaseEstimator, TransformerMixin, clone
+from std.iter import downcast
+from moxie.base import BaseEstimator, FitTransformer, TransformerMixin, clone
 from moxie.metadata_routing import (
     MetadataRequest, MutableTransformCopyRequestProvider, TransformCopyRequestProvider,
 )
@@ -156,6 +157,36 @@ trait _ProjectionCopyRoutingPipeline(TransformerMixin):
         self, mut X: Self.Input, requests: List[Optional[Bool]], mut index: Int,
     ) raises -> Self.Transformed:
         ...
+
+
+trait _TrainingCopyRouter(FitTransformer):
+    # Resolve and consume requests in the same execution order.
+    def _resolve_training_copy(
+        self, metadata: Dict[String, Bool], mut accepted: Set[String],
+        mut requests: List[Optional[Bool]],
+    ) raises -> Bool: ...
+
+    def _fit_transform_with_copy(
+        mut self, X: Self.Input, y: Optional[Self.Target],
+        requests: List[Optional[Bool]], mut index: Int,
+    ) raises -> Self.Transformed: ...
+
+
+def _fit_transform_with_training_copy[
+    E: _TrainingCopyRouter, T: Copyable & Deinitable,
+](
+    mut estimator: E, X: E.Input, y: Optional[T],
+    requests: List[Optional[Bool]], mut index: Int,
+) raises -> E.Transformed:
+    comptime if E.Target == T:
+        return estimator._fit_transform_with_copy(
+            X, rebind[Optional[E.Target]](y), requests, index,
+        )
+    else:
+        var none = Optional[downcast[E.Target, Movable & Deinitable]](None)
+        return estimator._fit_transform_with_copy(
+            X, rebind[Optional[E.Target]](none), requests, index,
+        )
 
 
 def _validate_copy_metadata(

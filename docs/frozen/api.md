@@ -213,9 +213,12 @@ For a frozen `StandardScaler` prefix, configure
 `scaler.set_transform_request(copy="scaler_copy")` before wrapping it.
 A supervised pipeline can then route the Boolean alias through
 `pipe.predict(X, metadata={"scaler_copy": False})` and its other
-[supported inference methods](../pipeline/sequential.md). The request
-is also available through clones and nested frozen wrappers. The scaler
-retains its borrowed-input contract and leaves the input unchanged.
+[supported inference methods](../pipeline/sequential.md). The same alias
+works in `pipe.fit(X, y, metadata=...)` for a frozen prefix and in
+`pipe.fit_transform(X, y, metadata=...)` for a frozen prefix or a compatible
+frozen final step. The request is also available through clones and nested
+frozen wrappers. The scaler retains its borrowed-input contract and leaves
+the input unchanged.
 
 For `PLSRegression`, `PLSCanonical` and `CCA`, set the child's transform
 request before freezing. Resolve the request with

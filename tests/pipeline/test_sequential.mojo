@@ -339,6 +339,38 @@ def check_nested_training_copy() raises:
     assert_equal(pipe.estimator.estimator.seen, 212)
 
 
+def check_nested_fit_transform_copy() raises:
+    var first = Unsupervised()
+    first.copy_request.set("first_copy")
+    var second = Unsupervised()
+    second.copy_request.set("second_copy")
+    var pipe = Pipeline(first^, Pipeline(second^, Fused[False]()))
+    with assert_raises(contains="supervised pipeline fit_transform requires y"):
+        _ = pipe.fit_transform(3, metadata={"first_copy": True})
+    with assert_raises(contains="Pipeline.fit_transform got unexpected metadata keys"):
+        _ = pipe.fit_transform(3, 9, metadata={"first_copy": True, "unknown": False})
+    pipe.estimator.transformer.copy_request = MetadataRequest["copy"]()
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = pipe.fit_transform(3, 9, metadata={"first_copy": True, "copy": False})
+    assert_equal(pipe.transformer.seen_y, 0)
+    assert_equal(pipe.estimator.estimator.calls, 0)
+
+    pipe.estimator.transformer.copy_request.set("second_copy")
+    assert_equal(pipe.fit_transform(3, 9, metadata={"first_copy": False, "second_copy": True}), 621)
+    assert_equal(pipe.fit_transform(3, 9, metadata={"first_copy": True, "second_copy": False}), 521)
+    assert_equal(pipe.fit_transform(3, 9, metadata=Dict[String, Bool]()), 121)
+    assert_equal(pipe.transformer.seen_y, 9)
+    assert_equal(pipe.estimator.transformer.seen_y, 9)
+    assert_equal(pipe.estimator.estimator.calls, 3)
+
+    var prefix = Unsupervised()
+    prefix.copy_request.set("inner_copy")
+    var nested_prefix = Pipeline(Pipeline(prefix^, Shift()), Shift())
+    assert_equal(nested_prefix.fit_transform(3, 9, metadata={"inner_copy": False}), 210)
+    _ = nested_prefix.fit(3, 9, metadata={"inner_copy": True})
+    assert_equal(nested_prefix.estimator.seen, 108)
+
+
 def check_nested_score_copy() raises:
     var pipe = Pipeline(Unsupervised(), Pipeline(Unsupervised(), Shift()))
     _ = pipe.fit(5, 7)
@@ -551,6 +583,7 @@ def check_mutable_output_projection() raises:
 
 def main() raises:
     check_nested_training_copy()
+    check_nested_fit_transform_copy()
     check_final_transformers()
     check_training_only_final()
     check_nested_score_copy()

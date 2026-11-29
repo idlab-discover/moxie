@@ -288,6 +288,48 @@ def main():
         # The native first step works on an independent workspace.
         projection_copy_observations["first_pipeline_training_copy_input"] = fit_input[[0, -1], 0]
 
+        final_projection = Frozen(
+            PLSRegression(n_components=1, scale=False)
+            .set_transform_request(copy="final_copy")
+            .fit(features, targets)
+        )
+        training_projection = reference_pipeline.make_pipeline(
+            FitOnlyScaler(with_mean=False, with_std=False),
+            reference_pipeline.make_pipeline(clone(nested_projection), final_projection),
+        )
+        nested_routing = process_routing(
+            training_projection, "fit_transform", projection_copy=False, final_copy=True,
+        )
+        assert nested_routing.pipeline.fit_transform == {"projection_copy": False, "final_copy": True}
+        try:
+            training_projection.fit_transform(
+                fit_input, targets, projection_copy=False, final_copy=True,
+            )
+        except KeyError as error:
+            # The pinned final fallback indexes an absent "fit" routing entry.
+            assert error.args == ("fit",)
+        else:
+            raise AssertionError("Expected the pinned final-step routing error")
+
+        inner = training_projection[-1]
+        nested_params = nested_routing.pipeline.fit_transform
+        routed = process_routing(inner, "fit_transform", **nested_params)
+        first, final = inner.steps
+        assert routed[final[0]] == {}
+        # Resolve the terminal transform's alias through the inference mapping.
+        final_params = process_routing(inner, "transform", final_copy=nested_params["final_copy"])
+        incoming = fit_input.copy()
+        scaled = training_projection[0].fit_transform(incoming, targets)
+        projected = first[1].fit(scaled, targets).transform(scaled, **routed[first[0]].transform)
+        expected_projection = final[1].fit(projected, targets).transform(
+            projected, **final_params[final[0]].transform,
+        )
+        np.testing.assert_array_equal(scaled.ravel(), [-3, -1, 1, 3])
+        np.testing.assert_array_equal(incoming, fit_input)
+        projection_copy_observations["nested_pipeline_fit_transform_copy_scores"] = (
+            expected_projection.ravel()
+        )
+
         classifier = reference_pipeline.make_pipeline(
             FitOnlyScaler(with_std=False),
             reference_pipeline.make_pipeline(clone(nested_projection), LDA()),

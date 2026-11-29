@@ -13,6 +13,10 @@ Tolerances (see docs/api/polynomial.md):
 import math
 
 import numpy as np
+try:
+    import pandas as pd
+except ModuleNotFoundError:
+    pd = None  # The standalone preprocessing environment has no pandas dependency.
 
 from harness import Driver, oracle
 
@@ -366,7 +370,78 @@ record('bspline_eval', 'fmod', np.fmod(a, b))
 record('bspline_eval', 'remainder', np.remainder(a, b))
 d.case('bspline_eval', '\n'.join(lines))
 
+# Labeled results against pandas output, including array input and weighted spline fits.
+
+for dt in (np.float32, np.float64):
+    X = np.array([[0, 10], [2, 7], [5, 1], [9, -3]], dtype=dt)
+    test = np.array([[7, 0], [3, 8]], dtype=dt)
+    weights = np.array([1, 2, 1, 0], dtype=dt)
+    names = ['mass', 'height']
+    for ref, constructor, weighted in (
+        (PolynomialFeatures(order="F"), f'PolynomialFeatures[{MOJO[dt]}](order="F")', False),
+        (SplineTransformer(n_knots=3, degree=2, include_bias=False),
+         f'SplineTransformer[{MOJO[dt]}](n_knots=3, degree=2, include_bias=False)', True),
+    ):
+        tag = f'{type(ref).__name__}_labeled_{dt.__name__}'
+        kwargs = {'sample_weight': weights} if weighted else {}
+        mojo_weight = ', sample_weight=weights' if weighted else ''
+        weight_input = f'var weights = {d.input(weights)}' if weighted else ''
+        if pd is not None:
+            ref.set_output(transform='pandas')
+            dense_fit = ref.fit_transform(X, **kwargs)
+            dense_test = ref.transform(test)
+            named_fit = ref.fit_transform(pd.DataFrame(X, columns=names), **kwargs)
+            named_out = ref.transform(pd.DataFrame(test, columns=names))
+            assert "same order" in str(sk_error(
+                lambda: ref.transform(pd.DataFrame(test, columns=names[::-1]))
+            ))
+            dense_names, named_names = list(dense_test.columns), list(named_out.columns)
+        else:
+            dense_fit = named_fit = ref.fit_transform(X, **kwargs)
+            dense_test = named_out = ref.transform(test)
+            dense_names = list(ref.get_feature_names_out())
+            named_names = list(ref.get_feature_names_out(names))
+        for key, output, output_names in (
+            ('dense_fit', dense_fit, dense_names), ('dense_test', dense_test, dense_names),
+            ('named_fit', named_fit, named_names), ('named_test', named_out, named_names),
+        ):
+            record(tag, key, np.asarray(output))
+            record(tag, key + '_names', output_names)
+        record(tag, 'reordered', ('raises', 'feature names must match'))
+        record(tag, 'mixed', ('raises', 'mixed ColumnTable'))
+        record(tag, 'after_failed_fit_names', named_names)
+        d.case(tag, f"""
+var X = {d.input(X)}
+var test = {d.input(test)}
+{weight_input}
+var model = {constructor}
+var dense_fit = model.fit_transform_table(X{mojo_weight})
+var dense_test = model.transform_table(test)
+var named = ColumnTable(X, ["mass", "height"])
+var named_fit = model.fit_transform_table(named{mojo_weight})
+var named_test = model.transform_table(ColumnTable(test, ["mass", "height"]))
+emit("dense_fit", dense_fit.values())
+emit("dense_test", dense_test.values())
+emit("named_fit", named_fit.values())
+emit("named_test", named_test.values())
+emit_names("dense_fit_names", dense_fit.schema().names)
+emit_names("dense_test_names", dense_test.schema().names)
+emit_names("named_fit_names", named_fit.schema().names)
+emit_names("named_test_names", named_test.schema().names)
+try:
+    _ = model.transform_table(ColumnTable(test, ["height", "mass"]))
+except error:
+    emit_error("reordered", error)
+named.add_strings("label", ["a", "b", "c", "d"])
+try:
+    _ = model.fit_transform_table(named{mojo_weight})
+except error:
+    emit_error("mixed", error)
+emit_names("after_failed_fit_names", model.get_feature_names_out())
+""")
+
 out = d.run(imports='from numojo import NDArrayStrides\n'
+                    'from moxie.compose import ColumnTable\n'
                     'from moxie.preprocessing import PolynomialFeatures, SplineTransformer\n'
                     'from moxie.preprocessing._polynomial import _fmod, _remainder')
 

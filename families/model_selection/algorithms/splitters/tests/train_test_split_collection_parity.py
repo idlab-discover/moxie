@@ -1,4 +1,4 @@
-"""Compare the collection overload to the pinned sklearn train_test_split."""
+"""Compare collection and mixed-dtype overloads to pinned sklearn."""
 import subprocess
 import sys
 
@@ -21,23 +21,31 @@ def main():
     assert split.__code__.co_filename == str(source)
     stream = np.random.RandomState(13)
     groups = ["z", "h", "z", "q", "h", "q", "h", "z", "q", "h", "q", "z"]
+    mixed = (dataset(np.float32)[0], dataset(np.int64)[1], dataset(np.float64)[2])
+    mixed_stream = np.random.RandomState(13)
     cases = (
-        ("ordered", np.float32, dict(shuffle=False, train_size=7, test_size=3)),
-        ("seeded", np.float64, dict(random_state=42)),
-        ("stratified", np.float64, dict(random_state=42, test_size=0.4, stratify=groups)),
-        ("stream_first", np.int64, dict(random_state=stream)),
-        ("stream_second", np.int64, dict(random_state=stream)),
+        ("ordered", dataset(np.float32), dict(shuffle=False, train_size=7, test_size=3)),
+        ("seeded", dataset(np.float64), dict(random_state=42)),
+        ("stratified", dataset(np.float64), dict(random_state=42, test_size=0.4, stratify=groups)),
+        ("stream_first", dataset(np.int64), dict(random_state=stream)),
+        ("stream_second", dataset(np.int64), dict(random_state=stream)),
+        ("mixed_ordered", mixed, dict(shuffle=False, train_size=7, test_size=3)),
+        ("mixed_stratified", mixed, dict(random_state=42, test_size=0.4, stratify=groups)),
+        ("mixed_stream_first", mixed, dict(random_state=mixed_stream)),
+        ("mixed_stream_second", mixed, dict(random_state=mixed_stream)),
     )
     lines = iter(subprocess.check_output([sys.argv[1]], text=True).splitlines())
-    for name, dtype, options in cases:
-        for index, part in enumerate(split(*dataset(dtype), **options)):
+    for name, arrays, options in cases:
+        for index, part in enumerate(split(*arrays, **options)):
             columns = 1 if part.ndim == 1 else part.shape[1]
             header = next(lines).split()
-            assert header == [name, str(index), str(part.ndim), str(len(part)), str(columns)], header
-            data = [int(next(lines)) for _ in range(part.size)]
+            assert header == [
+                name, str(index), str(part.ndim), str(len(part)), str(columns), part.dtype.name,
+            ], header
+            data = [part.dtype.type(next(lines)) for _ in range(part.size)]
             np.testing.assert_array_equal(data, part.reshape(-1), err_msg=f"{name}, output {index}")
     assert next(lines, None) is None
-    print("PASS pinned sklearn train_test_split: 5 cases, 40 exact arrays")
+    print("PASS pinned sklearn train_test_split: 9 cases, 64 exact arrays")
 
 
 if __name__ == "__main__":

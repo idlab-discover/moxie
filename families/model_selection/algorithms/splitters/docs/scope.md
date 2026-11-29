@@ -91,6 +91,14 @@ Float32/Float64 features and numeric targets retain dtype and rank (one or two),
 including strided inputs. Outputs own contiguous row copies. An overload taking
 `rng` after the input arrays advances an explicit stream.
 
+`train_test_split(X, y, weights, random_state=42)` accepts three rank-one or
+rank-two dense arrays with matching sample counts. It returns six arrays in a
+statically typed tuple `(X_train, X_test, y_train, y_test, weights_train,
+weights_test)`. Each pair keeps its input dtype, rank, and column count. The
+three arrays share one split. Pass `stratify=SplitLabels(labels)` to stratify
+the split, or pass a mutable `RandomState` as the fourth positional argument
+to advance an explicit stream.
+
 For a collection of any size with a common dtype, call
 `train_test_split(arrays, random_state=42)` with a `List[NDArray[dtype]]`.
 This overload returns a list in sklearn's interleaved train/test order. Every
@@ -114,8 +122,9 @@ counterpart. The validation child's generic cross-validation still passes Int64
 `IndexArray` targets to splitters. Full sklearn compatibility is not claimed.
 
 Sparse matrices and sparse row slicing remain deferred. No implicit densification
-is performed. Python dynamic containers, arbitrary `*arrays`, metadata routing
-and warning delivery are unsupported. Reference: sklearn `_split.py` at
+is performed. Mixed-dtype collections of more than three arrays, Python
+dynamic containers, metadata routing and warning delivery are unsupported.
+Reference: sklearn `_split.py` at
 `4358542a1bd39af2e7e1cbace8b9fed067473c5b` (BSD-3-Clause).
 
 ## Reproduce
@@ -142,5 +151,6 @@ The required-export acceptance gate remains enabled. No performance claim is mad
 
 After building the splitter tests, run the focused collection comparison with
 `pixi run python tests/train_test_split_collection_parity.py builds/train_test_split_collection`.
-It checks exact values and shapes for ordered, shuffled and stratified splits,
-including consecutive splits from one random stream.
+It checks exact values, dtypes and shapes for ordered, shuffled and stratified
+splits of both same-dtype collections and mixed-dtype triples, including
+consecutive splits from one random stream.

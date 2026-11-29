@@ -1,7 +1,8 @@
-"""Driver: f32|f64 X.txt W0.txt held_out.txt k(-1=None) algorithm whiten fun alpha max_iter tol solver seed use_w_init mode(fit|fit_transform|function)."""
+"""Driver: f32|f64 X.txt W0.txt held_out.txt k(-1=None) algorithm whiten fun alpha max_iter tol solver seed use_w_init mode(fit|fit_transform|function) [named]."""
 from std.sys import argv
 from std.testing import assert_equal
 from numojo import NDArray, Shape
+from moxie.compose import ColumnTable
 from moxie.decomposition import FastICA, fastica
 from moxie.decomposition._fastica import WhitenOption
 from moxie.decomposition_serialization import FastICASchema
@@ -65,7 +66,17 @@ def evaluate[dtype: DType]() raises:
         rank = min(samples, features)
         if k:
             rank = min(rank, k.value())
-    if mode == "fit_transform":
+    var named = len(args) == 17 and args[16] == "named"
+    var names = List[String](capacity=features)
+    if named:
+        for i in range(features):
+            names.append("feature" + String(i))
+        var table = ColumnTable(x, names)
+        if mode == "fit_transform":
+            emit_matrix("sources", model.fit_transform(table), samples, rank)
+        else:
+            _ = model.fit(table)
+    elif mode == "fit_transform":
         emit_matrix("sources", model.fit_transform(x), samples, rank)
     else:
         _ = model.fit(x)
@@ -78,11 +89,21 @@ def evaluate[dtype: DType]() raises:
         emit_matrix("whitening", model.whitening_.value(), rank, features)
     emit_scalar("n_iter", Float64(model.n_iter_))
     emit_warnings(model.fit_warnings)
-    var projected = model.transform(x)
+    var projected = model.transform(ColumnTable(x, names)) if named else model.transform(x)
     emit_matrix("transform", projected, samples, rank)
     emit_matrix("inverse", model.inverse_transform(projected), samples, features)
     var held_out = read_matrix[dtype](String(args[4]))
-    var held_projection = model.transform(held_out, copy=False)
+    var held_projection: NDArray[dtype]
+    if named:
+        ref fitted_names = model.feature_names_in_.value()
+        var output_names = model.get_feature_names_out(names.copy())
+        for i in range(len(fitted_names)):
+            print("input_name_" + String(i), fitted_names[i])
+        for i in range(len(output_names)):
+            print("output_name_" + String(i), output_names[i])
+        held_projection = model.transform(ColumnTable(held_out, names), copy=False)
+    else:
+        held_projection = model.transform(held_out, copy=False)
     emit_matrix("held_out", held_projection, held_out.shape[0], rank)
     emit_matrix(
         "held_inverse", model.inverse_transform(held_projection, copy=False),

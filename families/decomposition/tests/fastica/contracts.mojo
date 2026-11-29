@@ -3,6 +3,7 @@ from std.testing import assert_equal, assert_true, assert_false, assert_raises
 from std.math import abs, sin
 from numojo import NDArray, Shape, zeros, NDArrayStrides
 from moxie.base import clone
+from moxie.compose import ColumnTable
 from moxie.decomposition import FastICA, fastica
 from moxie.decomposition._fastica import WhitenOption
 
@@ -180,9 +181,62 @@ def check[dtype: DType]() raises:
     _ = ignored.fit(x)
 
 
+def check_named[dtype: DType]() raises:
+    var x = mixed[dtype](60)
+    var names: List[String] = ["first", "second", "third"]
+    var other_names: List[String] = ["second", "first", "third"]
+    var table = ColumnTable(x, names)
+    var reordered = ColumnTable(x, other_names)
+    var model = FastICA[dtype](2, random_state=0)
+    with assert_raises(contains="NotFittedError"):
+        _ = model.transform(table)
+
+    var projected: NDArray[dtype] = model.fit_transform(table)
+    assert_equal(projected.shape, Shape(60, 2))
+    assert_equal(model.feature_names_in_.value(), names)
+    assert_equal(model.get_feature_names_out(names.copy()), ["fastica0", "fastica1"])
+    with assert_raises(contains="input_features is not equal to feature_names_in_"):
+        _ = model.get_feature_names_out(other_names.copy())
+    assert_false(Bool(clone(model).feature_names_in_))
+    var snapshot = model.copy()
+    snapshot.feature_names_in_.value()[0] = "changed"
+    assert_equal(model.feature_names_in_.value(), names)
+    var named = model.transform(table, copy=False)
+    var positional = model.transform(x)
+    for i in range(x.size):
+        assert_equal(table.values().unsafe_get(i), x.unsafe_get(i))
+    for i in range(named.size):
+        assert_equal(named.unsafe_get(i), positional.unsafe_get(i))
+
+    with assert_raises(contains="feature names should match"):
+        _ = model.transform(reordered)
+    with assert_raises(contains="feature names should match"):
+        _ = model.transform(ColumnTable(x, ["first", "second", "different"]))
+    var invalid = table.copy()
+    invalid.add_strings("text", List[String](length=60, fill="a"))
+    with assert_raises(contains="numeric"):
+        _ = model.fit(invalid)
+    with assert_raises(contains="insufficient samples"):
+        _ = model.fit(ColumnTable(zeros[dtype](Shape(1, 3)), other_names))
+    assert_equal(model.feature_names_in_.value(), names)
+    var after_failure = model.transform(table)
+    for i in range(named.size):
+        assert_equal(after_failure.unsafe_get(i), named.unsafe_get(i))
+
+    _ = model.fit(reordered)
+    assert_equal(model.feature_names_in_.value(), other_names)
+    _ = model.fit(x)
+    assert_false(Bool(model.feature_names_in_))
+    var after_array_fit = model.transform(reordered)
+    for i in range(named.size):
+        assert_equal(after_array_fit.unsafe_get(i), named.unsafe_get(i))
+
+
 def main() raises:
     check[DType.float32]()
     check[DType.float64]()
     check_warnings[DType.float32]()
     check_warnings[DType.float64]()
+    check_named[DType.float32]()
+    check_named[DType.float64]()
     print("PASS: FastICA contracts in Float32 and Float64")

@@ -12,6 +12,7 @@ from .decomposition._fastica import (
 )
 from .decomposition._kernel_pca import KernelPCA, KernelPower
 from .decomposition._lda import LatentDirichletAllocation, LatentDirichletAllocationParams
+from .decomposition._dictionary import DictionaryLearning
 from .decomposition._sparse_coding import SparseCoder
 from .decomposition._sparse_pca import SparsePCA, MiniBatchSparsePCA
 from .decomposition._nmf import (
@@ -555,7 +556,7 @@ def _sparse_pca_history(state: _SparsePCAState, history: List[Float64]) raises:
         _check_value("error_", value, False, False, True, False)
 
 
-def _write_sparse_pca_init[dtype: DType](
+def _write_matrix_init[dtype: DType](
     mut archive: ModelArchive, name: String, initial: NDArray[dtype],
 ) raises:
     if initial.ndim != 2 or initial.shape[0] < 1 or initial.shape[1] < 1:
@@ -563,7 +564,7 @@ def _write_sparse_pca_init[dtype: DType](
     _write_dense_array(archive, name, initial, [initial.shape[0], initial.shape[1]])
 
 
-def _read_sparse_pca_init[dtype: DType](archive: ModelArchive, name: String) raises -> NDArray[dtype]:
+def _read_matrix_init[dtype: DType](archive: ModelArchive, name: String) raises -> NDArray[dtype]:
     var payload = archive.array(name)
     if len(payload.shape) != 2 or payload.shape[0] < 1 or payload.shape[1] < 1:
         raise Error("ModelSchemaError: invalid shape for " + name)
@@ -593,9 +594,9 @@ struct SparsePCASchema[dtype: DType = DType.float64](ModelSchema):
         writer.boolean(Bool(model.U_init))
         writer.boolean(Bool(model.V_init))
         if model.U_init:
-            _write_sparse_pca_init(archive, "U_init", model.U_init.value())
+            _write_matrix_init(archive, "U_init", model.U_init.value())
         if model.V_init:
-            _write_sparse_pca_init(archive, "V_init", model.V_init.value())
+            _write_matrix_init(archive, "V_init", model.V_init.value())
         var state = _SparsePCAState(model.n_features_in_, model.n_components_, model.n_iter_)
         state.write(writer)
         _sparse_pca_history(state, model.error_)
@@ -629,9 +630,9 @@ struct SparsePCASchema[dtype: DType = DType.float64](ModelSchema):
         var model = Self.Model(count, alpha=alpha, ridge_alpha=ridge, max_iter=max_iter,
             tol=tol, method=method, n_jobs=jobs, verbose=verbose, random_state=seed)
         if has_u:
-            model.U_init = _read_sparse_pca_init[Self.dtype](archive, "U_init")
+            model.U_init = _read_matrix_init[Self.dtype](archive, "U_init")
         if has_v:
-            model.V_init = _read_sparse_pca_init[Self.dtype](archive, "V_init")
+            model.V_init = _read_matrix_init[Self.dtype](archive, "V_init")
         state.read_arrays(archive, model.components_, model.mean_)
         model.n_features_in_ = state.features
         model.n_components_ = state.rank
@@ -1433,6 +1434,115 @@ struct SparseCoderSchema[dtype: DType = DType.float64](ModelSchema):
             split_sign=split, n_jobs=jobs, positive_code=positive, transform_max_iter=max_iter)
         model.n_features_in_ = features
         model.n_components_ = atoms
+        return model^
+
+
+def _check_dictionary_state(features: Int, atoms: Int, iterations: Int, history: List[Float64]) raises:
+    if features < 0 or atoms < 0 or (features == 0) != (atoms == 0):
+        raise Error("ModelSchemaError: invalid DictionaryLearning fitted dimensions")
+    if iterations != len(history) or (features == 0 and iterations != 0):
+        raise Error("ModelSchemaError: invalid DictionaryLearning objective history length")
+    for value in history:
+        _check_value("error_", value, False, False, True, False)
+
+
+struct DictionaryLearningSchema[dtype: DType = DType.float64](ModelSchema):
+    """Version 1 of the dense batch dictionary settings, atoms and objectives."""
+
+    comptime Model = DictionaryLearning[Self.dtype]
+    comptime _type_id = "moxie.decomposition.DictionaryLearning"
+
+    @staticmethod
+    def encode(model: Self.Model) raises -> ModelArchive:
+        if model.callback:
+            raise Error("ModelSchemaError: DictionaryLearning callback must be cleared before saving")
+        if model.components_.ndim != 2:
+            raise Error("ModelSchemaError: invalid shape for components_")
+        var features = model.n_features_in_
+        var atoms = model.components_.shape[0]
+        _check_dictionary_state(features, atoms, model.n_iter_, model.error_)
+        if model.components_.shape[1] != features:
+            raise Error("ModelSchemaError: invalid shape for components_")
+
+        var archive = ModelArchive(Self._type_id, 1)
+        var writer = BinaryWriter()
+        writer.uint(UInt64(dtype_code[Self.dtype]()))
+        _write_optional_int(writer, model.n_components)
+        writer.scalar(model.alpha)
+        writer.integer(model.max_iter)
+        writer.scalar(model.tol)
+        writer.string(model.fit_algorithm)
+        writer.string(model.transform_algorithm)
+        _write_optional_int(writer, model.transform_n_nonzero_coefs)
+        _write_optional_float(writer, model.transform_alpha)
+        _write_optional_int(writer, model.n_jobs)
+        writer.boolean(Bool(model.code_init))
+        writer.boolean(Bool(model.dict_init))
+        writer.integer(model.verbose)
+        writer.boolean(model.split_sign)
+        _write_optional_int(writer, model.random_state)
+        writer.boolean(model.positive_code)
+        writer.boolean(model.positive_dict)
+        writer.integer(model.transform_max_iter)
+        writer.integer(features)
+        writer.integer(atoms)
+        writer.integer(model.n_iter_)
+        _write_float64_list(writer, model.error_)
+        archive.manifest = writer^.finish()
+        if model.code_init:
+            _write_matrix_init(archive, "code_init", model.code_init.value())
+        if model.dict_init:
+            _write_matrix_init(archive, "dict_init", model.dict_init.value())
+        if features > 0:
+            _write_dense_array(archive, "components_", model.components_, [atoms, features])
+        return archive^
+
+    @staticmethod
+    def decode(archive: ModelArchive) raises -> Self.Model:
+        archive.expect(Self._type_id, 1)
+        archive.validate()
+        var reader = BinaryReader(archive.manifest)
+        _check_dtype[Self.dtype](reader)
+        var count = _read_optional_int(reader)
+        var alpha = reader.scalar[DType.float64]()
+        var max_iter = reader.integer()
+        var tol = reader.scalar[DType.float64]()
+        var fit_algorithm = reader.string()
+        var transform_algorithm = reader.string()
+        var nonzero = _read_optional_int(reader)
+        var transform_alpha = _read_optional_float(reader)
+        var jobs = _read_optional_int(reader)
+        var has_code_init = reader.boolean()
+        var has_dict_init = reader.boolean()
+        var verbose = reader.integer()
+        var split_sign = reader.boolean()
+        var seed = _read_optional_int(reader)
+        var positive_code = reader.boolean()
+        var positive_dict = reader.boolean()
+        var transform_max_iter = reader.integer()
+        var features = reader.integer()
+        var atoms = reader.integer()
+        var iterations = reader.integer()
+        var history = _read_float64_list(reader)
+        reader.finish()
+
+        _check_dictionary_state(features, atoms, iterations, history)
+        _check_arrays(archive, True, Int(features > 0) + Int(has_code_init) + Int(has_dict_init))
+        var model = Self.Model(count, alpha=alpha, max_iter=max_iter, tol=tol,
+            fit_algorithm=fit_algorithm, transform_algorithm=transform_algorithm,
+            transform_n_nonzero_coefs=nonzero, transform_alpha=transform_alpha,
+            n_jobs=jobs, verbose=verbose, split_sign=split_sign, random_state=seed,
+            positive_code=positive_code, positive_dict=positive_dict,
+            transform_max_iter=transform_max_iter)
+        if has_code_init:
+            model.code_init = _read_matrix_init[Self.dtype](archive, "code_init")
+        if has_dict_init:
+            model.dict_init = _read_matrix_init[Self.dtype](archive, "dict_init")
+        if features > 0:
+            model.components_ = _read_dense_array[Self.dtype](archive, "components_", [atoms, features])
+        model.n_features_in_ = features
+        model.n_iter_ = iterations
+        model.error_ = history^
         return model^
 
 

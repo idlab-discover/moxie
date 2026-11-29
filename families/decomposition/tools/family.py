@@ -203,6 +203,7 @@ def serialization_check():
         "lda": "driver",
         "sparse_coding": "driver",
         "sparse_pca": "driver",
+        "dictionary": "driver",
     }
     names = selected() if os.environ.get("MOXIE_ESTIMATORS") else drivers
     unsupported = set(names) - drivers.keys()
@@ -211,7 +212,7 @@ def serialization_check():
     assemble()
     ownership()
     work = ROOT / "builds"
-    if set(names) - {"sparse_pca"}:
+    if set(names) - {"sparse_pca", "dictionary"}:
         run("mojo", "build", *FLAGS, ROOT / "tests/test_serialization.mojo",
             "-o", work / "serialization")
         run(work / "serialization", work / "decomposition-round-trip.moxie")
@@ -219,6 +220,12 @@ def serialization_check():
         run("mojo", "build", *FLAGS, ROOT / "tests/sparse_pca/serialization.mojo",
             "-o", work / "sparse_pca_serialization")
         run(work / "sparse_pca_serialization", work / "sparse-pca-round-trip.moxie")
+    if "dictionary" in names:
+        run("mojo", "build", *FLAGS, ROOT / "tests/dictionary/serialization.mojo",
+            "-o", work / "dictionary_serialization")
+        run(work / "dictionary_serialization", work / "dictionary-round-trip.moxie")
+        run("mojo", "build", *FLAGS, ROOT / "tests/dictionary/estimator.mojo",
+            "-o", work / "dictionary_estimator")
     for estimator in names:
         source = drivers[estimator]
         run("mojo", "build", *FLAGS, f"tests/{estimator}/{source}.mojo",

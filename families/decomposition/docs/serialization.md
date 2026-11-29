@@ -17,6 +17,7 @@ compile time. The schema dtype defaults to Float64.
 | MiniBatchNMF | `MiniBatchNMFSchema` |
 | LatentDirichletAllocation | `LatentDirichletAllocationSchema` |
 | SparseCoder | `SparseCoderSchema` |
+| DictionaryLearning | `DictionaryLearningSchema` |
 | SparsePCA | `SparsePCASchema` |
 | MiniBatchSparsePCA | `MiniBatchSparsePCASchema` |
 
@@ -62,6 +63,12 @@ SparseCoder stores its finite, nonempty dictionary even before fitting because
 it can transform without fitting. The fitted feature and component counts are
 stored independently of the current dictionary. Coding algorithm support and
 the Float64 requirement for `split_sign` follow the estimator contract.
+DictionaryLearning stores the fitted dictionary, Float64 objective history,
+iteration count and input width, including overcomplete dictionaries and
+zero-iteration fits. Optional `code_init` and `dict_init` arrays must be finite,
+nonempty matrices and are stored in logical row order as configuration. Clear
+`callback` before saving and assign a Mojo function to the restored model to use
+it on a future fit.
 SparsePCA and MiniBatchSparsePCA preserve the fitted mean, loadings,
 component count, feature count and iteration count, including fits with zero
 iterations. SparsePCA also stores its Float64 objective history and optional
@@ -88,6 +95,8 @@ scikit-learn comparisons. The IncrementalPCA, MiniBatchNMF and
 LatentDirichletAllocation drivers also restore state between partial-fit
 batches. Use `MOXIE_ESTIMATORS=sparse_pca` for the two SparsePCA schemas'
 file contracts and pinned differential checks of restored models.
+Use `MOXIE_ESTIMATORS=dictionary` for the DictionaryLearning file contracts and
+the pinned comparison of restored estimators.
 Set `MOXIE_ESTIMATORS` to a
 comma-separated list of supported estimator names to select the differential
 runs.

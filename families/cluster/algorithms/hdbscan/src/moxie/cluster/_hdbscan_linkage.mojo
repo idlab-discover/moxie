@@ -8,7 +8,7 @@ from moxie._linalg import covariance_inverse
 from moxie.cluster._agglomerative import _root
 from moxie.cluster._centroid_selection import count_order
 from moxie.cluster._contracts import MergeTree, validate_matrix
-from moxie.neighbors._distance import Metric
+from moxie.neighbors._distance import Metric, NormalizedCosine
 from moxie.neighbors._metrics import ball_eligible, kd_eligible
 from moxie.neighbors._unsupervised import NearestNeighbors
 
@@ -206,10 +206,14 @@ def _brute_braycurtis(X: nm.NDArray[DType.float64], i: Int, j: Int) raises -> Fl
 
 
 def brute_feature_distance(
-    X: nm.NDArray[DType.float64], metric: Metric[DType.float64], i: Int, j: Int
+    X: nm.NDArray[DType.float64], metric: Metric[DType.float64], i: Int, j: Int,
+    *, zero_diagonal: Bool = True,
 ) raises -> Float64:
-    if i == j:
+    """Evaluate a pair from data already normalized for the cosine metric."""
+    if zero_diagonal and i == j:
         return 0
+    if metric.name == "cosine":
+        return NormalizedCosine().distance(X, i, X, j)
     if metric.name == "braycurtis":
         return _brute_braycurtis(X, i, j)
     return metric.distance(X, i, X, j)
@@ -243,6 +247,7 @@ def _feature_hierarchy(
     metric: Metric[DType.float64],
     algorithm: String,
     leaf_size: Int,
+    n_jobs: Int,
 ) raises -> MergeTree:
     if metric.name == "precomputed":
         raise Error("ValueError: feature linkage requires a feature metric")
@@ -263,8 +268,14 @@ def _feature_hierarchy(
             raise Error("ValueError: brute Mahalanobis accepts VI, not covariance V")
         metric.validate_features(X.shape[1])
         var prepared = metric.self_query_metric(X)
-        def brute_distance(i: Int, j: Int) raises {imm X, imm prepared, imm alpha} -> Float64:
-            var value = brute_feature_distance(X, prepared, i, j)
+        # Explicit multiworker cosine compares against column slices, so
+        # sklearn does not force the diagonal to zero.
+        var zero_diagonal = metric.name != "cosine" or n_jobs <= 1
+
+        def brute_distance(
+            i: Int, j: Int,
+        ) raises {imm X, imm prepared, imm alpha, imm zero_diagonal} -> Float64:
+            var value = brute_feature_distance(X, prepared, i, j, zero_diagonal=zero_diagonal)
             if isnan(value) or value < 0:
                 raise Error("ValueError: HDBSCAN metric produced an undefined or negative distance")
             return value / alpha
@@ -289,6 +300,7 @@ def dense_feature_hierarchy[dtype: DType](
     alpha: Float64 = 1,
     algorithm: String = "auto",
     leaf_size: Int = 40,
+    n_jobs: Int = 1,
 ) raises -> MergeTree:
     """Build a dense hierarchy from finite, borrowed Float32 or Float64 features."""
     validate_matrix(X)
@@ -296,15 +308,20 @@ def dense_feature_hierarchy[dtype: DType](
     if leaf_size < 1:
         raise Error("ValueError: leaf_size must be positive")
 
-    # Materialize and widen in one pass when the original layout cannot be
-    # borrowed as contiguous Float64. astype alone uses linear loads.
+    # Brute cosine normalizes an owned buffer. Other metrics can borrow
+    # contiguous Float64 input directly.
+    var normalize_cosine = metric.name == "cosine" and (
+        algorithm == "auto" or algorithm == "brute"
+    )
     comptime if dtype == DType.float64:
-        if X.is_c_contiguous():
+        if X.is_c_contiguous() and not normalize_cosine:
             for i in range(X.size):
                 if not isfinite(X.unsafe_get(i)):
                     raise Error("ValueError: HDBSCAN linkage requires finite features")
             ref features = rebind[nm.NDArray[DType.float64]](X)
-            return _feature_hierarchy(features, min_samples, alpha, metric, algorithm, leaf_size)
+            return _feature_hierarchy(
+                features, min_samples, alpha, metric, algorithm, leaf_size, n_jobs,
+            )
     var features = nm.empty[DType.float64](X.shape)
     for i in range(X.shape[0]):
         for j in range(X.shape[1]):
@@ -312,4 +329,6 @@ def dense_feature_hierarchy[dtype: DType](
             if not isfinite(value):
                 raise Error("ValueError: HDBSCAN linkage requires finite features")
             features.unsafe_set(i * X.shape[1] + j, value)
-    return _feature_hierarchy(features, min_samples, alpha, metric, algorithm, leaf_size)
+    if normalize_cosine:
+        NormalizedCosine.normalize_rows(features)
+    return _feature_hierarchy(features, min_samples, alpha, metric, algorithm, leaf_size, n_jobs)

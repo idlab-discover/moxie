@@ -23,22 +23,31 @@ from moxie._calibration_algorithms import (
 )
 from moxie.calibration_serialization import (
     CalibratedBernoulliNBClassifierCVSchema,
+    CalibratedBernoulliNBFloat32ClassifierCVSchema,
     CalibratedCategoricalNBClassifierCVSchema,
+    CalibratedCategoricalNBFloat32ClassifierCVSchema,
     CalibratedClassifierCVSchema,
     CalibratedComplementNBClassifierCVSchema,
+    CalibratedComplementNBFloat32ClassifierCVSchema,
     CalibratedFrozenBernoulliNBClassifierCVSchema,
+    CalibratedFrozenBernoulliNBFloat32ClassifierCVSchema,
     CalibratedFrozenCategoricalNBClassifierCVSchema,
+    CalibratedFrozenCategoricalNBFloat32ClassifierCVSchema,
     CalibratedFrozenComplementNBClassifierCVSchema,
+    CalibratedFrozenComplementNBFloat32ClassifierCVSchema,
     CalibratedFrozenGaussianNBClassifierCVSchema,
     CalibratedFrozenGaussianNBFloat32ClassifierCVSchema,
     CalibratedFrozenLDAClassifierCVSchema,
     CalibratedFrozenLinearSVCClassifierCVSchema,
     CalibratedFrozenMultinomialNBClassifierCVSchema,
+    CalibratedFrozenMultinomialNBFloat32ClassifierCVSchema,
     CalibratedFrozenQDAClassifierCVSchema,
     CalibratedFrozenSVCClassifierCVSchema,
     CalibratedGaussianNBClassifierCVSchema,
+    CalibratedGaussianNBFloat32ClassifierCVSchema,
     CalibratedLDAClassifierCVSchema,
     CalibratedMultinomialNBClassifierCVSchema,
+    CalibratedMultinomialNBFloat32ClassifierCVSchema,
     CalibratedQDAClassifierCVSchema,
     CalibratedSVCClassifierCVSchema,
 )
@@ -405,6 +414,11 @@ def main() raises:
                 cv=3, method=String(fields[6]), ensemble=fields[7] == "true",
             )
             compare_float32(model, x, y, w, q, expected, fields, context)
+        elif kind == "serialized_gaussian32":
+            compare_serialized[CalibratedGaussianNBFloat32ClassifierCVSchema](
+                adapt_classifier(GaussianNB[dtype=DType.float32]()),
+                x, y, w, q, expected, fields, context,
+            )
         elif kind == "production_gaussian":
             compare_serialized[CalibratedGaussianNBClassifierCVSchema](
                 adapt_classifier(GaussianNB()),
@@ -439,9 +453,19 @@ def main() raises:
                 metadata[request] = array(String(fields[11]))
             _ = model.fit(x, y, metadata=metadata)
             compare_estimator_result(model, q, expected, fields, context)
+        elif kind == "serialized_multinomial32":
+            compare_serialized[CalibratedMultinomialNBFloat32ClassifierCVSchema](
+                adapt_classifier(MultinomialNB[dtype=DType.float32](alpha=0.25)),
+                x, y, w, q, expected, fields, context,
+            )
         elif kind == "serialized_multinomial":
             compare_serialized[CalibratedMultinomialNBClassifierCVSchema](
                 adapt_classifier(MultinomialNB(alpha=0.25)),
+                x, y, w, q, expected, fields, context,
+            )
+        elif kind == "serialized_complement32":
+            compare_serialized[CalibratedComplementNBFloat32ClassifierCVSchema](
+                adapt_classifier(ComplementNB[dtype=DType.float32](alpha=0.25, norm=True)),
                 x, y, w, q, expected, fields, context,
             )
         elif kind == "serialized_complement":
@@ -449,9 +473,21 @@ def main() raises:
                 adapt_classifier(ComplementNB(alpha=0.25, norm=True)),
                 x, y, w, q, expected, fields, context,
             )
+        elif kind == "serialized_bernoulli32":
+            compare_serialized[CalibratedBernoulliNBFloat32ClassifierCVSchema](
+                adapt_classifier(BernoulliNB[dtype=DType.float32](alpha=0.25, binarize=1.5)),
+                x, y, w, q, expected, fields, context,
+            )
         elif kind == "serialized_bernoulli":
             compare_serialized[CalibratedBernoulliNBClassifierCVSchema](
                 adapt_classifier(BernoulliNB(alpha=0.25, binarize=1.5)),
+                x, y, w, q, expected, fields, context,
+            )
+        elif kind == "serialized_categorical32":
+            compare_serialized[CalibratedCategoricalNBFloat32ClassifierCVSchema](
+                adapt_classifier(CategoricalNB[dtype=DType.float32](
+                    alpha=0.25, min_categories_values=List[Int]([4, 3, 5]),
+                )),
                 x, y, w, q, expected, fields, context,
             )
         elif kind == "serialized_categorical":
@@ -532,10 +568,24 @@ def main() raises:
                     adapt_classifier(FrozenEstimator(estimator^)),
                     x, y, w, q, expected, fields, context,
                 )
+            elif kind == "production_frozen_multinomial32":
+                var estimator = MultinomialNB[dtype=DType.float32](alpha=0.25)
+                _ = estimator.fit(train_x.astype[DType.float32](), labels)
+                compare_serialized[CalibratedFrozenMultinomialNBFloat32ClassifierCVSchema](
+                    adapt_classifier(FrozenEstimator(estimator^)),
+                    x, y, w, q, expected, fields, context,
+                )
             elif kind == "production_frozen_multinomial":
                 var estimator = MultinomialNB(alpha=0.25)
                 _ = estimator.fit(train_x, labels)
                 compare_serialized[CalibratedFrozenMultinomialNBClassifierCVSchema](
+                    adapt_classifier(FrozenEstimator(estimator^)),
+                    x, y, w, q, expected, fields, context,
+                )
+            elif kind == "production_frozen_complement32":
+                var estimator = ComplementNB[dtype=DType.float32](alpha=0.25, norm=True)
+                _ = estimator.fit(train_x.astype[DType.float32](), labels)
+                compare_serialized[CalibratedFrozenComplementNBFloat32ClassifierCVSchema](
                     adapt_classifier(FrozenEstimator(estimator^)),
                     x, y, w, q, expected, fields, context,
                 )
@@ -546,10 +596,26 @@ def main() raises:
                     adapt_classifier(FrozenEstimator(estimator^)),
                     x, y, w, q, expected, fields, context,
                 )
+            elif kind == "production_frozen_bernoulli32":
+                var estimator = BernoulliNB[dtype=DType.float32](alpha=0.25, binarize=1.5)
+                _ = estimator.fit(train_x.astype[DType.float32](), labels)
+                compare_serialized[CalibratedFrozenBernoulliNBFloat32ClassifierCVSchema](
+                    adapt_classifier(FrozenEstimator(estimator^)),
+                    x, y, w, q, expected, fields, context,
+                )
             elif kind == "production_frozen_bernoulli":
                 var estimator = BernoulliNB(alpha=0.25, binarize=1.5)
                 _ = estimator.fit(train_x, labels)
                 compare_serialized[CalibratedFrozenBernoulliNBClassifierCVSchema](
+                    adapt_classifier(FrozenEstimator(estimator^)),
+                    x, y, w, q, expected, fields, context,
+                )
+            elif kind == "production_frozen_categorical32":
+                var estimator = CategoricalNB[dtype=DType.float32](
+                    alpha=0.25, min_categories_values=List[Int]([4, 3, 5]),
+                )
+                _ = estimator.fit(train_x.astype[DType.float32](), labels)
+                compare_serialized[CalibratedFrozenCategoricalNBFloat32ClassifierCVSchema](
                     adapt_classifier(FrozenEstimator(estimator^)),
                     x, y, w, q, expected, fields, context,
                 )

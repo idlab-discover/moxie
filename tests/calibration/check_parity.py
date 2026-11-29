@@ -624,6 +624,41 @@ def main():
             'sigmoid', ensemble, model.predict(table), model.classes_,
             [model.score(table, y, sample_weight=w)], ','.join(model.feature_names_in_))
 
+    class WidenedGaussianNB(gaussian):
+        def predict_proba(self, X):
+            return np.asarray(super().predict_proba(X), dtype=np.float64)
+
+    # The count classifiers accumulate in Float64 after converting features to
+    # the input dtype. Mirror that boundary before computing the oracle results.
+    nb32_rng = np.random.default_rng(SEED)
+    for n_classes in (2, 3):
+        codes = np.arange(90) % n_classes
+        continuous = nb32_rng.gamma(2 + codes[:, None] * np.array([0.5, 0.2, 0.3]))
+        query = nb32_rng.gamma(2, size=(17, 3))
+        counts = nb32_rng.integers(0, [4, 3, 5], size=(len(codes), 3))
+        count_query = nb32_rng.integers(0, [4, 3, 5], size=(len(query), 3))
+        w = nb32_rng.uniform(0.25, 2, size=len(codes))
+        for name, dtype, estimator, X, q in (
+            ('gaussian32', np.float32, WidenedGaussianNB, continuous, query),
+            ('multinomial32', np.float64, lambda: multinomial(alpha=0.25), continuous, query),
+            ('complement32', np.float64, lambda: complement(alpha=0.25, norm=True), continuous, query),
+            ('bernoulli32', np.float64, lambda: bernoulli(alpha=0.25, binarize=1.5), continuous, query),
+            ('categorical32', np.float64, lambda: categorical(alpha=0.25, min_categories=[4, 3, 5]),
+             counts, count_query),
+        ):
+            X = X.astype(np.float32).astype(dtype, copy=False)
+            q = q.astype(np.float32).astype(dtype, copy=False)
+            for method in ('sigmoid', 'isotonic', 'temperature'):
+                y = codes if method == 'temperature' else 5 * codes - 7
+                for ensemble in (False, True):
+                    model = ref.CalibratedClassifierCV(
+                        estimator(), method=method, cv=3, ensemble=ensemble,
+                    ).fit(X, y, sample_weight=w)
+                    add(f'serialized_{name}', X, y, w, q, model.predict_proba(q),
+                        method, ensemble, model.predict(q), model.classes_)
+                if name != 'gaussian32':
+                    add_frozen_count_cases(name, estimator(), X, y, w, q, method)
+
     fixtures = out / 'cases.txt'
     fixtures.write_text('\n'.join(records) + '\n')
     command = ['mojo', 'build', '-O3', '--fp-mode=contract=off', '-I', 'builds/deps', '-I', 'examples/calibration_support', 'tests/calibration/parity_runner.mojo', '-o', str(out / 'runner')]

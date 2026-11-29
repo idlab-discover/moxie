@@ -493,10 +493,14 @@ probabilities. SVC, GaussianNB, MultinomialNB, ComplementNB, BernoulliNB,
 CategoricalNB, LDA and QDA cases exercise native round trips for all three
 calibration methods in ensemble and pooled modes. The weighted ComplementNB
 cases use `norm=True`.
-Frozen SVC, Naive Bayes (including Float32 GaussianNB), LDA and QDA round trips
+All five Naive Bayes classifiers have Float32 and Float64 round-trip cases
+for ordinary and frozen adapters. Frozen SVC, Naive Bayes, LDA and QDA cases
 cover binary and multiclass classification, all three methods, automatic pooled
-calibration and explicit ensembles with sample weights. The weighted
-BernoulliNB cases use a nondefault binarization threshold.
+calibration and explicit ensembles with sample weights. The Float32 Naive
+Bayes oracle rounds inputs to Float32 and accumulates discrete counts in
+Float64. For GaussianNB it fits with Float32 features and widens the responses
+for calibration.
+The weighted BernoulliNB cases use a nondefault binarization threshold.
 The weighted CategoricalNB cases use per-feature category minima and query
 categories reserved by those minima that were absent during training.
 Restored probabilities match the original Mojo outputs exactly. Against

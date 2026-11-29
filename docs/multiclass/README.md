@@ -107,6 +107,17 @@ Int32 and string component labels using the same sklearn fixtures.
 `--group linear-svc-zero-one-labels` compares OvR and OvO with Bool and
 UInt8, UInt16, UInt32 and UInt64 component labels against the Float64
 component label baseline and pinned sklearn.
+The [precision–recall comparison](../../tests/multiclass/precision_recall_parity.py)
+covers the noisy Iris multilabel section of sklearn's `plot_precision_recall`
+example with an independent split and a fixed integer solver seed. With the
+locked toolchain and current dependencies assembled, run
+`builds/reference-env/bin/python tests/multiclass/precision_recall_parity.py`.
+The native composition wraps `make_pipeline(StandardScaler(), LinearSVC(random_state=0))`
+in `BinaryAdapter` before passing it to `OneVsRestClassifier`. Each fitted
+pipeline receives its column as native `List[Float64]` codes while the outer
+targets and predictions remain Int64 indicator matrices. The comparison
+checks decisions, predictions, subset accuracy, and per-label and micro
+precision–recall curves and average precision.
 The KernelRidge group covers linear and precomputed kernels in OvR and OvO,
 including OvO's retained pairwise training indices.
 The QDA group checks the default SVD solver and the eigen solver with fixed

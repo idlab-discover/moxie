@@ -4,6 +4,7 @@ from pathlib import Path
 import sys
 
 import numpy as np
+from sklearn import config_context
 
 ROOT = Path(__file__).resolve().parents[2]
 BUILD = ROOT / "builds/tests/pipeline"
@@ -40,6 +41,13 @@ for dtype, tolerance in [(np.float32, 2e-6), (np.float64, 2e-11)]:
         "refit": refit,
         "nested": nested.fit_transform(X),
     }
+    with config_context(enable_metadata_routing=True):
+        nested[0].set_fit_request(sample_weight="outer_weight")
+        nested[1][0].set_fit_request(sample_weight="inner_weight")
+        weights = np.arange(1, 6, dtype=dtype)
+        expected["weighted_nested"] = nested.fit_transform(
+            X, np.zeros(len(X), dtype=dtype), outer_weight=weights, inner_weight=weights,
+        )
     case = str(X.dtype)
     assert set(actual[case]) == set(expected)
     # Float32 scaling and pairwise-distance rounding can differ before the
@@ -54,4 +62,4 @@ for dtype, tolerance in [(np.float32, 2e-6), (np.float64, 2e-11)]:
     "source_sha256": hashes,
     "max_abs_errors": errors,
 }, indent=2) + "\n")
-print("PASS: pinned sklearn StandardScaler → ClassicalMDS fit, fit_transform, refit and nesting, Float32 and Float64")
+print("PASS: pinned sklearn StandardScaler → ClassicalMDS fit, refit and nested weighted fit_transform, Float32 and Float64")

@@ -78,6 +78,9 @@ def weighted_projection_cases(X):
         prefix_only = features.fit_transform(X, sample_weight=first_weights)
     assert training.dtype == selected.dtype == refitted.dtype == unweighted.dtype == X.dtype
     return {
+        "weighted_fit_transform": training,
+        "weighted_fit_transform_refit": refitted,
+        "weighted_fit_transform_empty": unweighted,
         "weighted_training_table": training,
         "weighted_training_dense": training,
         "weighted_training_selected": selected,

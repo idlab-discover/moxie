@@ -47,8 +47,11 @@ vectorized CPU path. Numax's runtime-shape `numax.linalg.matmul` consumes
 to avoid converting these borrowed arrays to a second storage type at each layer.
 NuMojo can materialize transposes and strided operands. Single-output Float64
 bias gradients use the same contiguous reduction as the binary loss. Other
-bias reductions use `moxie._dense.sum_axis2d`. The sample-weight sum
-accumulates in Float64. Float32 regularization accumulates squared
+bias reductions use `moxie._dense.sum_axis2d`. Training reduces sample weights
+in the weight dtype with NumPy's contiguous pairwise order. It compacts
+non-unit-stride weight views for this reduction. A zero or nonfinite total
+in the weight dtype raises a Mojo `Error` with a `ValueError` prefix.
+Float32 regularization accumulates squared
 coefficients by layer, sums the layer totals in forward order, and adds
 the scaled penalty to the data loss in Float32. The per-layer scalar
 accumulation can round differently from the reference BLAS dot product.

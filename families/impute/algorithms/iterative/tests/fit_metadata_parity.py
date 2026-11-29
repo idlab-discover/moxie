@@ -6,6 +6,7 @@ import warnings
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 from sklearn import config_context
 from sklearn.base import BaseEstimator
 from sklearn.exceptions import ConvergenceWarning, UnsetMetadataPassedError
@@ -65,6 +66,12 @@ def main(binary):
             for expected in zip(fitted.flat, replay.flat, strict=True):
                 assert tuple(map(float, next(lines).split())) == expected
             assert fitted.dtype == replay.dtype == X.dtype
+            table = pd.DataFrame(X, columns=["age", "size"])
+            named_fit = model.fit_transform(table, training_weights=weights)
+            named_replay = model.fit(table, training_weights=weights).transform(table)
+            assert named_fit.dtype == named_replay.dtype == X.dtype
+            for expected in zip(named_fit.flat, named_replay.flat, strict=True):
+                assert tuple(map(float, next(lines).split())) == expected
             expect_error(TypeError, model.fit, X, sample_weight=weights)
             expect_error(TypeError, model.fit, X, training_weights=weights, extra=weights)
             expect_error(ValueError, model.fit, X, training_weights=weights[:3])
@@ -88,7 +95,7 @@ def main(binary):
                 values = [float(next(lines)) for _ in labeled.to_numpy().flat]
                 np.testing.assert_array_equal(values, labeled.to_numpy().ravel())
     assert next(lines, None) is None
-    print("PASS: exact routed fit and replay parity for Float32 and Float64, plus labeled integer fit")
+    print("PASS: exact routed fit and replay for Float32/Float64 arrays and tables, plus labeled integer fit")
 
 
 if __name__ == "__main__":

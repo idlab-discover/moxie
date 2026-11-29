@@ -12,13 +12,16 @@ def fit_table[E: LabeledTransformer](
     return model.fit_transform_table(X)
 
 
-def emit[dtype: DType](table: ColumnTable[dtype]) raises:
-    ref values = table.values()
+def emit_values[dtype: DType](values: nm.NDArray[dtype], names: List[String]) raises:
     print(values.shape[0], values.shape[1], String(dtype))
-    for name in table.schema().names:
+    for name in names:
         print(name)
     for i in range(values.size):
         print(Float64(values.unsafe_get(i)))
+
+
+def emit[dtype: DType](table: ColumnTable[dtype]) raises:
+    emit_values(table.values(), table.schema().names)
 
 
 def check[dtype: DType]() raises:
@@ -66,11 +69,34 @@ def check[dtype: DType]() raises:
     emit(empty.fit_transform_table(nm.full[dtype](nm.Shape(2, 1), nan)))
 
     var collision = IterativeImputer[dtype](max_iter=0, add_indicator=True)
-    collision.fit_named(
+    var collision_input = ColumnTable(
         X, [String("missingindicator_count"), String("empty"), String("count")],
     )
+    assert_equal(collision.fit_transform(collision_input).shape[1], 4)
+    assert_equal(collision.transform(collision_input).shape[1], 4)
     with assert_raises(contains="native column names must be unique"):
         _ = collision.transform_table(X)
+
+    var named = clone(model)
+    with assert_raises(contains="NotFittedError"):
+        _ = named.transform(named_query)
+    emit_values(named.fit_transform(training), named.get_feature_names_out())
+    assert_equal(named.feature_names_in_.value(), names)
+    with assert_raises(contains="input_features differ from fitted names"):
+        _ = named.transform(reordered)
+    with assert_raises(contains="mixed ColumnTable"):
+        _ = named.transform(mixed)
+    with assert_raises(contains="mixed ColumnTable"):
+        _ = named.fit(mixed)
+    assert_equal(named.feature_names_in_.value(), names)
+    emit_values(named.transform(named_query), named.get_feature_names_out())
+
+    var fitted_only = clone(model)
+    var replay = fitted_only.fit(training).transform(named_query)
+    emit_values(replay, fitted_only.get_feature_names_out())
+    _ = fitted_only.fit(X)
+    assert_false(Bool(fitted_only.feature_names_in_))
+    assert_equal(fitted_only.transform(reordered).shape[1], 4)
 
 
 def check_integer() raises:

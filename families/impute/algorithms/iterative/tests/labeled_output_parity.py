@@ -10,18 +10,21 @@ import pandas as pd
 from parity import oracle
 
 
-def compare(records, expected, dtype):
+def compare(records, expected, dtype, names=None):
     rows, columns, storage = next(records).split()
     shape = (int(rows), int(columns))
     assert shape == expected.shape
     assert storage == dtype.__name__
-    names = [next(records) for _ in range(shape[1])]
-    assert names == expected.columns.tolist()
-    assert all(kind == dtype for kind in expected.dtypes)
+    if names is None:
+        names = expected.columns.tolist()
+        assert all(kind == dtype for kind in expected.dtypes)
+    else:
+        assert expected.dtype == dtype
+    assert [next(records) for _ in range(shape[1])] == names
     values = [float(next(records)) for _ in range(shape[0] * shape[1])]
     native = np.asarray(values, dtype=dtype).reshape(shape)
     indicators = [i for i, name in enumerate(names) if name.startswith("missingindicator_")]
-    np.testing.assert_array_equal(native[:, indicators], expected.iloc[:, indicators])
+    np.testing.assert_array_equal(native[:, indicators], np.asarray(expected)[:, indicators])
     tolerance = 3e-4 if dtype == np.float32 else 5e-8
     np.testing.assert_allclose(native, expected, rtol=tolerance, atol=tolerance)
 
@@ -52,6 +55,15 @@ def main(binary):
             empty = iterative(max_iter=0).set_output(transform="pandas")
             compare(records, empty.fit_transform(np.full((2, 1), np.nan, dtype=dtype)), dtype)
 
+            named = iterative(estimator=bayesian(), **settings).set_output(transform="default")
+            fitted = named.fit_transform(training)
+            output_names = named.get_feature_names_out().tolist()
+            compare(records, fitted, dtype, output_names)
+            compare(records, named.transform(named_query), dtype, output_names)
+            fitted_only = iterative(estimator=bayesian(), **settings).set_output(transform="default")
+            replay = fitted_only.fit(training).transform(named_query)
+            compare(records, replay, dtype, fitted_only.get_feature_names_out().tolist())
+
     X = np.array([[1, 2], [2, 0], [3, 6], [4, 7], [5, 11]], dtype=np.int32)
     query = np.array([[4, 0], [2, 0]], dtype=np.uint16)[::-1]
     model = iterative(
@@ -64,7 +76,7 @@ def main(binary):
     model.fit(pd.DataFrame(X, columns=names))
     compare(records, model.transform(pd.DataFrame(query, columns=names)), np.float64)
     assert next(records, None) is None
-    print("PASS: 15 labeled training and replay comparisons for floating and integer inputs")
+    print("PASS: 21 labeled and dense training and replay comparisons for arrays and tables")
 
 
 if __name__ == "__main__":

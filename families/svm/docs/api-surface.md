@@ -176,6 +176,24 @@ LinearSVC composition test, then run
 scikit-learn build on the Python import path. It compares predictions and R²
 with `rtol=2e-7` and `atol=2e-8` for solver stopping and reduction order.
 
+## Fitted kernel regressor copies
+
+`SVR.copy()` and `NuSVR.copy()` preserve configuration, metadata requests,
+learned attributes and prediction state in independent storage. This includes
+the training snapshot used by native callable kernels. Continue to supply the
+kernel provider when predicting with a callable fit. Use `clone(model)` to
+copy configuration and metadata requests into an unfitted estimator.
+
+Build `test_kernel_regressor_copy.mojo` using the same commands as the
+LinearSVC composition test, then run
+`python families/svm/tests/kernel_regressor_copy_parity.py` with pinned
+scikit-learn on the Python import path. The comparison uses Python's
+`deepcopy` and checks predictions and linear coefficients after refitting
+the source model. It allows `rtol=2e-7` and `atol=2e-8` for solver arithmetic
+and stopping differences. The prefit SVR test wraps the model in
+`DenseFeatureImportance` with a typed `coef_()` accessor and matches
+`SelectFromModel`'s transformed columns exactly.
+
 ## Fitted input width
 
 All seven estimators implement the shared `InputFeatureCount` trait.

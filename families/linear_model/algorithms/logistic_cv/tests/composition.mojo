@@ -25,10 +25,14 @@ def check[dtype: DType](solver: String, var scoring: Optional[String] = None) ra
     var probabilities = pipeline.fit(X, y).predict_proba(X)
     assert_equal(probabilities.shape, Shape(18, 2))
     assert_equal(pipeline.decision_function(X).shape, Shape(18))
-    if pipeline.estimator.get_params().scoring:
+    var scoring_name = pipeline.estimator.get_params().scoring
+    if scoring_name:
         var score = pipeline.score(X, y)
         assert_equal(score, pipeline.estimator.score(pipeline.transformer.transform(X), y))
-        assert_false(score >= 0)
+        if scoring_name.value() == "neg_log_loss":
+            assert_false(score >= 0)
+        else:
+            assert_false(score <= 0 or score >= 1)
         return
     var liblinear = solver == "liblinear"
     assert_almost_equal(pipeline.score(X, y), (13.0 if liblinear else 12.0) / 18, atol=1e-12)
@@ -52,4 +56,6 @@ def main() raises:
         check[DType.float64](solver)
     check[DType.float32]("lbfgs", scoring="neg_log_loss")
     check[DType.float64]("lbfgs", scoring="neg_log_loss")
+    check[DType.float32]("lbfgs", scoring="roc_auc")
+    check[DType.float64]("lbfgs", scoring="roc_auc_ovr")
     print("PASS: StandardScaler and LogisticRegressionCV pipelines in both dtypes")

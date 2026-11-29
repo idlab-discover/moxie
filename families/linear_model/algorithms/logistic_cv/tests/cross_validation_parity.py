@@ -9,7 +9,7 @@ import numpy as np
 from sklearn import __version__ as support_version
 from sklearn.linear_model import _cd_fast
 from sklearn.svm import _liblinear
-from sklearn.utils import _array_api, fixes
+from sklearn.utils import _array_api, _encode, fixes
 
 FAMILY = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(FAMILY / "tools"))
@@ -25,13 +25,19 @@ OPTIMIZE = "sklearn/utils/optimize.py"
 EXTMATH = "sklearn/utils/extmath.py"
 SPLIT = "sklearn/model_selection/_split.py"
 CLASSIFICATION = "sklearn/metrics/_classification.py"
+RANKING = "sklearn/metrics/_ranking.py"
+METRICS_BASE = "sklearn/metrics/_base.py"
+ENCODE = "sklearn/utils/_encode.py"
 SCORER = "sklearn/metrics/_scorer.py"
 RESPONSE = "sklearn/utils/_response.py"
+ROC_SCORERS = ("roc_auc", "roc_auc_ovr", "roc_auc_ovr_weighted",
+               "roc_auc_ovo", "roc_auc_ovo_weighted")
 
 
 def oracle(sag_folder):
     hashes = verify_reference([
         LOGISTIC, LOSS, NEWTON, OPTIMIZE, EXTMATH, SPLIT, CLASSIFICATION, SCORER, RESPONSE,
+        RANKING, METRICS_BASE, ENCODE,
         *LIBLINEAR_SOURCES, *SAG_SOURCES,
         "sklearn/linear_model/_base.py", "sklearn/utils/_random.pxd",
         "sklearn/utils/_typedefs.pxd", "sklearn/_loss/_loss.pxd",
@@ -58,6 +64,12 @@ def oracle(sag_folder):
     split = load_pinned(SPLIT)
     logistic = load_pinned(LOGISTIC)
     metrics = load_pinned(CLASSIFICATION)
+    encode = load_pinned(ENCODE)
+    with patch.multiple(_encode, _encode_labels=encode._encode_labels, _unique=encode._unique, create=True):
+        ranking = load_pinned(RANKING)
+    base = load_pinned(METRICS_BASE)
+    ranking._average_binary_score = base._average_binary_score
+    ranking._average_multiclass_ovo_score = base._average_multiclass_ovo_score
     scorer = load_pinned(SCORER)
     scorer._get_response_values = load_pinned(RESPONSE)._get_response_values
     for name, metric in (
@@ -68,6 +80,11 @@ def oracle(sag_folder):
     ):
         scorer._SCORERS[name]._score_func = metric
         pinned_code(metric, CLASSIFICATION)
+    for name in ROC_SCORERS:
+        scorer._SCORERS[name]._score_func = ranking.roc_auc_score
+    pinned_code(ranking.roc_auc_score, RANKING)
+    pinned_code(ranking._binary_roc_auc_score, RANKING)
+    pinned_code(ranking._average_multiclass_ovo_score, METRICS_BASE)
     logistic.get_scorer = scorer.get_scorer
     logistic.make_scorer = scorer.make_scorer
     pinned_code(logistic.get_scorer, SCORER)
@@ -128,6 +145,20 @@ def fixtures():
                 yield (f"{bits}-{classes}-scoring-weighted-{scoring}", bits,
                        scoring_grid | {"scoring": scoring, "refit": False, "cv": splits},
                        X, y[:, None], Z, sw)
+            for scoring in ROC_SCORERS if classes == 2 else ROC_SCORERS[1:]:
+                yield (f"{bits}-{classes}-scoring-{scoring}", bits,
+                       scoring_grid | {"scoring": scoring}, X, y, Z, None)
+                if classes == 2 or scoring.startswith("roc_auc_ovr"):
+                    yield (f"{bits}-{classes}-scoring-weighted-{scoring}", bits,
+                           scoring_grid | {"scoring": scoring, "refit": False}, X, y, Z, sw)
+                if classes > 2 and scoring in ("roc_auc_ovr_weighted", "roc_auc_ovo", "roc_auc_ovo_weighted"):
+                    partial_test = np.flatnonzero(indices < classes - 1)[::2]
+                    partial_splits = [
+                        (np.setdiff1d(np.arange(y.size), partial_test), partial_test), splits[1],
+                    ]
+                    yield (f"{bits}-{classes}-scoring-missing-class-{scoring}", bits,
+                           scoring_grid | {"scoring": scoring, "cv": partial_splits, "refit": False},
+                           X, y, Z, None)
             for scenario in (
                 "defaults", "ordered", "nonrefit", "weighted", "balanced", "explicit",
                 "unpenalized", "no-intercept", "short-budget", "tie", "explicit-splits",
@@ -304,6 +335,11 @@ def rejections(estimator, lines):
         ("saga-dual", {"solver": "saga", "dual": True}, {}),
         ("unknown-penalty", {"penalty": "none"}, {}),
         ("unknown-scorer", {"scoring": "not_a_scorer"}, {}),
+        ("multiclass-roc-auc", {"scoring": "roc_auc"}, {"y": np.arange(12) % 3}),
+        ("weighted-multiclass-ovo", {"scoring": "roc_auc_ovo"},
+         {"y": np.arange(12) % 3, "sw": np.ones(12)}),
+        ("class-weighted-multiclass-ovo", {"scoring": "roc_auc_ovo_weighted", "class_weight": "balanced"},
+         {"y": np.arange(12) % 3}),
         ("explicit-lbfgs-l1", {"penalty": "l1"}, {}),
         ("explicit-lbfgs-elasticnet", {"penalty": "elasticnet", "l1_ratios": [0.]}, {}),
         ("elasticnet-missing-ratios", {"solver": "newton-cd", "penalty": "elasticnet"}, {}),
@@ -323,7 +359,7 @@ def rejections(estimator, lines):
         if "l1_ratios" in params:
             data["l1_ratios"] = params["l1_ratios"]
         native = dict(count=params["Cs"], tol=params["tol"], max_iter=params["max_iter"],
-                      class_weight="none", refit=1, intercept=1)
+                      class_weight=params.get("class_weight", "none"), refit=1, intercept=1)
         add_solver_options(params, native)
         if isinstance(params["cv"], int):
             native["folds"] = params["cv"]

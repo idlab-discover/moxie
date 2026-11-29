@@ -237,6 +237,16 @@ Pipeline. The outermost call validates the supplied keys across those
 consumers before fitting. Nested calls borrow the validated dictionary and
 each provider resolves its own request from it.
 
+`FitGroupsRequestProvider` exposes the corresponding capability for a terminal
+supervised fit. Its `get_fit_groups_request()` returns one owned
+`GroupsRequest`. A parent that resolves a value calls `fit_with_groups` with
+the keyword-only `groups` argument. Without a resolved value it calls ordinary
+`fit`. Supervised Pipeline includes terminal requests in the same
+`groups_metadata` validation as prefix requests, including inside nested final
+pipelines. The parent and its group consumers agree on a single metadata value
+type. Calibration uses `SplitLabels` and derives its request from its current
+CV splitter.
+
 ## Transform copy requests
 
 `TransformCopyRequestProvider` extends `TransformerMixin` with an owned

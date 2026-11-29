@@ -1,8 +1,9 @@
 """Int64 features in a mixed numeric pipeline with a categorical branch."""
 from moxie._categorical import categorical_column
+from moxie._feature_metadata import FeatureNamesOut
 from moxie.base import ConfigurableTransformOutput, UnsupervisedEstimator, clone
 from moxie.compose import (
-    ColumnEntry, ColumnTable, ColumnTransformer, EndColumns, FeatureNamesOut,
+    ColumnEntry, ColumnTable, ColumnTransformer, EndColumns,
     make_column_selector,
 )
 from moxie.impute import SimpleImputer
@@ -22,9 +23,11 @@ def selected_output[T: ConfigurableTransformOutput](
 
 
 @fieldwise_init
-struct CopyProbe(Copyable, FeatureNamesOut, TransformCopyRequestProvider, UnsupervisedEstimator):
+struct CopyProbe[dtype: DType = DType.float32](
+    Copyable, FeatureNamesOut, TransformCopyRequestProvider, UnsupervisedEstimator,
+):
     """Make forwarded Boolean values observable in the positional remainder."""
-    comptime Input = NDArray[DType.float32]
+    comptime Input = NDArray[Self.dtype]
     comptime Target = Self.Input
     comptime Transformed = Self.Input
     comptime Params = MetadataRequest["copy"]
@@ -50,9 +53,9 @@ struct CopyProbe(Copyable, FeatureNamesOut, TransformCopyRequestProvider, Unsupe
         return self.request.copy()
 
     def get_feature_names_out(
-        self, input_features: List[String] = List[String](),
+        self, input_features: Optional[List[String]] = None,
     ) raises -> List[String]:
-        return input_features.copy()
+        return input_features.copy().or_else(List[String]())
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin](
         ref[origin] self, ref[x_origin] X: Self.Input, y: Optional[Self.Target] = None,
@@ -64,7 +67,7 @@ struct CopyProbe(Copyable, FeatureNamesOut, TransformCopyRequestProvider, Unsupe
 
     def transform(self, X: Self.Input, copy: Optional[Bool]) raises -> Self.Transformed:
         var output = X.copy()
-        output.unsafe_set(1, Float32(10.0) if copy.value() else Float32(-10.0))
+        output.unsafe_set(1, Scalar[Self.dtype](10.0) if copy.value() else Scalar[Self.dtype](-10.0))
         return output^
 
 
@@ -155,7 +158,7 @@ def check_pipeline_branch_copy() raises:
     var right_request = MetadataRequest["copy"]()
     right_request.set("right_copy")
     var columns = ColumnTransformer(
-        ColumnEntry[CopyProbe, DType.float32]("left", CopyProbe(left_request^), [0]),
+        ColumnEntry[CopyProbe[], DType.float32]("left", CopyProbe(left_request^), [0]),
         remainder=CopyProbe(right_request^),
         n_jobs=2,
     )
@@ -191,6 +194,65 @@ def check_pipeline_branch_copy() raises:
     assert_equal(named_output.item(1, 0), Float32(10.0))
 
 
+def check_training_copy[dtype: DType]() raises:
+    comptime Dense = NDArray[dtype]
+    comptime Table = ColumnTable[dtype]
+    var backing = zeros[dtype](Shape(2, 4))
+    var X = backing.view_with_layout(Shape(2, 2), NDArrayStrides(4, 2), 0)
+    var named = Table(X.copy(), ["left", "right"])
+    var left_request = MetadataRequest["copy"]()
+    left_request.set("left_copy")
+    var right_request = MetadataRequest["copy"]()
+    right_request.set("right_copy")
+    var scale = StandardScaler[dtype](with_mean=False, with_std=False)
+    _ = scale.set_transform_request(copy="unused_copy")
+    var branch = make_pipeline(CopyProbe[dtype](left_request^), scale.copy())
+    var model = ColumnTransformer(
+        ColumnEntry[type_of(branch), dtype]("left", branch^, [0]), remainder=CopyProbe[dtype](right_request^),
+    )
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = model.fit(X, copy_metadata={"extra": True})
+    assert_false(model.__sklearn_is_fitted__())
+    var result = ResultLine("column_training_copy_32" if dtype == DType.float32 else "column_training_copy_64")
+    var input_before = backing.copy()
+    for left in [True, False]:
+        var flags = {"left_copy": left, "right_copy": not left}
+        var suffix = "_true" if left else "_false"
+        _ = model.set_params(n_jobs=1)
+        result.add("serial" + suffix, model.fit_transform(X, copy_metadata=flags))
+        _ = model.set_params(n_jobs=2)
+        result.add("parallel" + suffix, model.fit_transform(X, copy_metadata=flags))
+        var labeled = model.fit_transform_table(X, copy_metadata=flags)
+        assert_equal(labeled.schema().names, ["left__x0", "remainder__x1"])
+        result.add("labeled" + suffix, labeled.values())
+        var adapter = model.copy().as_table_transformer()
+        _ = adapter.fit(named, copy_metadata=flags)
+        result.add("adapter_after_fit" + suffix, adapter.transform(named))
+        result.add("adapter_dense" + suffix, adapter.fit_transform(named, copy_metadata=flags))
+        result.add("adapter_labeled" + suffix, adapter.fit_transform_table(named, copy_metadata=flags).values())
+        var selected = adapter.fit_transform_output(named, copy_metadata=flags)
+        result.add("adapter_default" + suffix, selected[Dense])
+        selected = adapter.set_output(transform="table").fit_transform_output(named, copy_metadata=flags)
+        assert_equal(selected[Table].schema().names, ["left__left", "remainder__right"])
+        result.add("adapter_selected" + suffix, selected[Table].values())
+    assert_equal(backing.unsafe_get(4), input_before.unsafe_get(4))
+    assert_equal(backing.unsafe_get(6), input_before.unsafe_get(6))
+    var too_narrow = zeros[dtype](Shape(2, 1))
+    result.add("empty_remainder", model.fit_transform(too_narrow, copy_metadata={"right_copy": False}))
+    with assert_raises(contains="TypeError"):
+        _ = model.fit(X, copy_metadata={"extra": False})
+    assert_equal(model.get_n_features_in(), 1)
+    _ = model.set_params(remainder_params=MetadataRequest["copy"]())
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = model.fit_transform(too_narrow, copy_metadata={"copy": False})
+    assert_equal(model.get_n_features_in(), 1)
+    var direct = ColumnTransformer(EndColumns[dtype](), remainder=scale^)
+    with assert_raises(contains="TypeError"):
+        _ = direct.fit_transform(X, copy_metadata={"unused_copy": False})
+    assert_false(direct.__sklearn_is_fitted__())
+    result.emit()
+
+
 def table(
     counts: List[Int64], ages: List[Float64], colors: List[Optional[String]],
     count_first: Bool,
@@ -214,6 +276,8 @@ def main() raises:
     check_positional_output()
     check_positional_fit_weights()
     check_pipeline_branch_copy()
+    check_training_copy[DType.float32]()
+    check_training_copy[DType.float64]()
     var train = table(
         [-4, 0, 7, 0, 13], [10.0, nan[DType.float64](), 30.0, 40.0, 20.0],
         ["red", "blue", "red", "amber", "blue"], True,

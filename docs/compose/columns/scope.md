@@ -14,7 +14,8 @@ categorical columns that share one domain, or scalar raw text columns as
 `transform`, `transform_table`, and `transform_output` route typed copy
 metadata to components and nested transformer pipelines. `fit`,
 `fit_transform`, `fit_transform_table` and `fit_transform_output` route typed
-sample weights to compatible components and nested transformer pipelines.
+sample weights or typed copy requests to compatible components and nested
+transformer pipelines.
 
 Not provided: sparse inputs, sparse component outputs and `sparse_threshold`
 density decisions (`_hstack` sparse branch), regex patterns and HTML display. Pandas/polars

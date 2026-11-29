@@ -18,6 +18,7 @@ from max.algorithm import parallelize
 from moxie._feature_metadata import EstimatorClassName, FeatureNamesOut as NativeFeatureNamesOut, InputFeatureCount
 from moxie._pipeline import (
     _ProjectionCopyRoutingPipeline,
+    _TrainingCopyRouter,
     _project_step_with_copy,
     _resolve_projection_step,
     _validate_copy_metadata,
@@ -27,6 +28,7 @@ from moxie._pipeline_sequential import (
     _append_optional_step_weight_requests,
     _RoutesOptionalFitWeight,
     _fit_optional_routed_step,
+    _resolve_training_step_copy,
     _resolve_optional_step_weights,
 )
 from moxie.base import (
@@ -623,6 +625,12 @@ def _fit_transform_one[dtype: DType, E: ColumnComponent, A: Deinitable](
                     rebind[E.Input](X),
                     sample_weight=rebind[E.FitTransformWeight](context.metadata[][keys[0].value()]),
                 ))
+    comptime if conforms_to(E, _TrainingCopyRouter):
+        if name in context.copy_requests:
+            var index = 0
+            return rebind_var[NDArray[dtype]](estimator._fit_transform_with_copy(
+                rebind[E.Input](X), rebind[Optional[E.Target]](y), context.copy_requests[name], index,
+            ))
     comptime if conforms_to(E, FitTransformer):
         comptime assert E.Target == NDArray[dtype], "column components take NDArray[dtype] targets"
         return rebind_var[NDArray[dtype]](
@@ -631,6 +639,8 @@ def _fit_transform_one[dtype: DType, E: ColumnComponent, A: Deinitable](
     elif conforms_to(E, UnsupervisedEstimator):
         comptime assert E.Target == NDArray[dtype], "column components take NDArray[dtype] targets"
         _ = estimator.fit(rebind[E.Input](X), rebind[Optional[E.Target]](y))
+        if name in context.copy_requests:
+            return _transform_one[dtype](estimator, X, context.copy_requests[name])
         return _transform_one[dtype](estimator, X)
     else:
         comptime assert False, "column components need FitTransformer or UnsupervisedEstimator"
@@ -666,6 +676,7 @@ struct FitContext[dtype: DType, metadata_origin: ImmOrigin](Copyable, Movable):
     var total: Int
     var metadata: Pointer[Dict[String, NDArray[Self.dtype]], Self.metadata_origin]
     var fit_weight_keys: _FitWeightKeys
+    var copy_requests: _CopyRequests
 
     def weight(self, name: String) raises -> Optional[Float64]:
         if self.weights and name in self.weights.value():
@@ -818,6 +829,18 @@ struct ColumnEntry[E: ColumnComponent = NoTransformer[DType.float64], dtype: DTy
                         return unset
                 return unset
         return False
+
+    def resolve_training_copy(
+        self, metadata: Dict[String, Bool], mut accepted: Set[String],
+        mut requests: _CopyRequests,
+    ) raises -> Bool:
+        if not self.transformer.estimator:
+            return False
+        var branch = List[Optional[Bool]]()
+        var unset = _resolve_training_step_copy(self.transformer.estimator.value(), metadata, accepted, branch)
+        if len(branch) > 0:
+            requests[self.name] = branch^
+        return unset
 
     # -- fitted use ---------------------------------------------------------
 
@@ -978,6 +1001,12 @@ trait ColumnList(Copyable, Movable, Deinitable):
     ) raises -> Bool:
         ...
 
+    def resolve_training_copy(
+        self, metadata: Dict[String, Bool], mut accepted: Set[String],
+        mut requests: _CopyRequests,
+    ) raises -> Bool:
+        ...
+
     def resolve_transform_copy(
         self, metadata: Dict[String, Bool], mut accepted: Set[String],
         mut requests: _CopyRequests,
@@ -1064,6 +1093,12 @@ struct EndColumns[d: DType = DType.float64](ColumnList):
     def resolve_fit_weights(
         self, metadata: Dict[String, NDArray[Self.dtype]], mut accepted: Set[String],
         mut routes: _FitWeightKeys,
+    ) raises -> Bool:
+        return False
+
+    def resolve_training_copy(
+        self, metadata: Dict[String, Bool], mut accepted: Set[String],
+        mut requests: _CopyRequests,
     ) raises -> Bool:
         return False
 
@@ -1164,6 +1199,14 @@ struct ColumnCons[E: ColumnComponent, Rest: ColumnList](ColumnList):
     ) raises -> Bool:
         var head_unset = self.head.resolve_fit_weights(metadata, accepted, routes)
         var tail_unset = self.tail.resolve_fit_weights(metadata, accepted, routes)
+        return head_unset or tail_unset
+
+    def resolve_training_copy(
+        self, metadata: Dict[String, Bool], mut accepted: Set[String],
+        mut requests: _CopyRequests,
+    ) raises -> Bool:
+        var head_unset = self.head.resolve_training_copy(metadata, accepted, requests)
+        var tail_unset = self.tail.resolve_training_copy(metadata, accepted, requests)
         return head_unset or tail_unset
 
     def resolve_transform_copy(
@@ -1686,6 +1729,26 @@ struct ColumnTransformer[L: ColumnList, R: ColumnComponent = NoTransformer[L.dty
 
     # -- fitting --------------------------------------------------------------
 
+    def fit_transform(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+        *, copy_metadata: Dict[String, Bool],
+    ) raises -> Self.Transformed:
+        self._validate_params()
+        self._check_input(X)
+        return self._fit_transform(
+            _ColumnSource(Pointer(to=X)), X.shape[1], y, copy_metadata=copy_metadata,
+        )
+
+    def fit_transform(
+        mut self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+        *, copy_metadata: Dict[String, Bool],
+    ) raises -> Self.Transformed:
+        var schema = X.schema()
+        self._validate_params()
+        return self._fit_transform(
+            _ColumnSource(Pointer(to=X)), len(schema.names), y, schema^, copy_metadata=copy_metadata,
+        )
+
     def fit_transform(mut self, X: Self.Input, y: Optional[Self.Target] = None) raises -> Self.Transformed:
         self._validate_params()
         self._check_input(X)
@@ -1713,6 +1776,26 @@ struct ColumnTransformer[L: ColumnList, R: ColumnComponent = NoTransformer[L.dty
         var schema = X.schema()
         self._validate_params()
         return self._fit_transform(_ColumnSource(Pointer(to=X)), len(schema.names), y, schema^, metadata=metadata)
+
+    def fit_transform_table(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+        *, copy_metadata: Dict[String, Bool],
+    ) raises -> Self.LabeledOutput:
+        self._validate_params()
+        self._check_input(X)
+        return self._fit_transform[labeled=True](
+            _ColumnSource(Pointer(to=X)), X.shape[1], y, copy_metadata=copy_metadata,
+        )
+
+    def fit_transform_table(
+        mut self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+        *, copy_metadata: Dict[String, Bool],
+    ) raises -> Self.LabeledOutput:
+        var schema = X.schema()
+        self._validate_params()
+        return self._fit_transform[labeled=True](
+            _ColumnSource(Pointer(to=X)), len(schema.names), y, schema^, copy_metadata=copy_metadata,
+        )
 
     def fit_transform_table(
         mut self, X: Self.Input, y: Optional[Self.Target] = None,
@@ -1777,6 +1860,28 @@ struct ColumnTransformer[L: ColumnList, R: ColumnComponent = NoTransformer[L.dty
         _ = self.fit_transform(X, y, metadata=metadata)
         return self
 
+    def fit[origin: MutOrigin, x_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input,
+        y: Optional[Self.Target] = None, *, copy_metadata: Dict[String, Bool],
+    ) raises -> ref[self] Self:
+        self._validate_params()
+        self._check_input(X)
+        _ = self._fit_transform(
+            _ColumnSource(Pointer(to=X)), X.shape[1], y, copy_metadata=copy_metadata, copy_method="fit",
+        )
+        return self
+
+    def fit[origin: MutOrigin, x_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.LabeledOutput,
+        y: Optional[Self.Target] = None, *, copy_metadata: Dict[String, Bool],
+    ) raises -> ref[self] Self:
+        var schema = X.schema()
+        self._validate_params()
+        _ = self._fit_transform(
+            _ColumnSource(Pointer(to=X)), len(schema.names), y, schema^, copy_metadata=copy_metadata, copy_method="fit",
+        )
+        return self
+
     def get_fit_weight_requests(self) -> List[SampleWeightRequest]:
         var requests = List[SampleWeightRequest]()
         self.transformers._append_fit_weight_requests(requests)
@@ -1801,6 +1906,8 @@ struct ColumnTransformer[L: ColumnList, R: ColumnComponent = NoTransformer[L.dty
         y: Optional[Self.Target], schema: Optional[ColumnSchema] = None,
         *, metadata: Dict[String, NDArray[Self.dtype]] = Dict[String, NDArray[Self.dtype]](),
         parent_validated: Bool = False,
+        copy_metadata: Dict[String, Bool] = Dict[String, Bool](),
+        copy_method: String = "fit_transform",
     ) raises -> (Self.LabeledOutput if labeled else Self.Transformed):
         """Fit all transformers and return the horizontally stacked outputs.
 
@@ -1845,8 +1952,17 @@ struct ColumnTransformer[L: ColumnList, R: ColumnComponent = NoTransformer[L.dty
                 raise Error("TypeError: ColumnTransformer.fit_transform got unexpected metadata keys")
             if entries_unset or remainder_unset:
                 raise Error("UnsetMetadataPassedError: sample_weight was not requested")
+        var copy_requests = _CopyRequests()
+        if len(copy_metadata) > 0:
+            var accepted = Set[String]()
+            var entries_unset = self.transformers.resolve_training_copy(copy_metadata, accepted, copy_requests)
+            var remainder_unset = remainder.resolve_training_copy(copy_metadata, accepted, copy_requests)
+            _validate_copy_metadata(
+                copy_method, len(copy_metadata), len(accepted), entries_unset or remainder_unset,
+                owner="ColumnTransformer",
+            )
         var context = FitContext[Self.dtype, origin_of(metadata)](
-            self.transformer_weights.copy(), self.verbose, total, Pointer(to=metadata), fit_weight_keys^,
+            self.transformer_weights.copy(), self.verbose, total, Pointer(to=metadata), fit_weight_keys^, copy_requests^,
         )
         var counter = 0
         var tasks = Self.L.size + Int(included)
@@ -2027,6 +2143,22 @@ struct ColumnTransformer[L: ColumnList, R: ColumnComponent = NoTransformer[L.dty
         if self._table_output:
             return Self.TransformOutput(self.transform_table(X, metadata=metadata))
         return Self.TransformOutput(self.transform(X, metadata=metadata))
+
+    def fit_transform_output(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+        *, copy_metadata: Dict[String, Bool],
+    ) raises -> Self.TransformOutput:
+        if self._table_output:
+            return Self.TransformOutput(self.fit_transform_table(X, y, copy_metadata=copy_metadata))
+        return Self.TransformOutput(self.fit_transform(X, y, copy_metadata=copy_metadata))
+
+    def fit_transform_output(
+        mut self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+        *, copy_metadata: Dict[String, Bool],
+    ) raises -> Self.TransformOutput:
+        if self._table_output:
+            return Self.TransformOutput(self.fit_transform_table(X, y, copy_metadata=copy_metadata))
+        return Self.TransformOutput(self.fit_transform(X, y, copy_metadata=copy_metadata))
 
     def fit_transform_output(
         mut self, X: Self.Input, y: Optional[Self.Target] = None,
@@ -2353,6 +2485,12 @@ struct TableColumnTransformer[L: ColumnList, R: ColumnComponent](
 
     def fit_transform(
         mut self, X: Self.Input, y: Optional[Self.Target] = None,
+        *, copy_metadata: Dict[String, Bool],
+    ) raises -> Self.Transformed:
+        return self.columns.fit_transform(X, y, copy_metadata=copy_metadata)
+
+    def fit_transform(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
     ) raises -> Self.Transformed:
         return self.columns.fit_transform(X, y)
 
@@ -2368,6 +2506,13 @@ struct TableColumnTransformer[L: ColumnList, R: ColumnComponent](
         *, metadata: Dict[String, Self.Target],
     ) raises -> Self.Transformed:
         return self.columns.fit_transform(X, y, metadata=metadata)
+
+    def fit[origin: MutOrigin, x_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input,
+        y: Optional[Self.Target] = None, *, copy_metadata: Dict[String, Bool],
+    ) raises -> ref[self] Self:
+        _ = self.columns.fit(X, y, copy_metadata=copy_metadata)
+        return self
 
     def get_fit_weight_requests(self) -> List[SampleWeightRequest]:
         return self.columns.get_fit_weight_requests()
@@ -2419,6 +2564,12 @@ struct TableColumnTransformer[L: ColumnList, R: ColumnComponent](
 
     def fit_transform_table(
         mut self, X: Self.Input, y: Optional[Self.Target] = None,
+        *, copy_metadata: Dict[String, Bool],
+    ) raises -> Self.LabeledOutput:
+        return self.columns.fit_transform_table(X, y, copy_metadata=copy_metadata)
+
+    def fit_transform_table(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
     ) raises -> Self.LabeledOutput:
         return self.columns.fit_transform_table(X, y)
 
@@ -2441,6 +2592,12 @@ struct TableColumnTransformer[L: ColumnList, R: ColumnComponent](
         self, X: Self.Input, *, metadata: Dict[String, Bool],
     ) raises -> Self.TransformOutput:
         return self.columns.transform_output(X, metadata=metadata)
+
+    def fit_transform_output(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+        *, copy_metadata: Dict[String, Bool],
+    ) raises -> Self.TransformOutput:
+        return self.columns.fit_transform_output(X, y, copy_metadata=copy_metadata)
 
     def fit_transform_output(
         mut self, X: Self.Input, y: Optional[Self.Target] = None,

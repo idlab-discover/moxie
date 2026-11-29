@@ -135,6 +135,12 @@ TypeError), `get_feature_names_out(input_features)`, `fit`, `fit_transform`,
   `pipe.fit(X, metadata={"branch_copy": False})` routes the request to the
   branch that produces training features. The parent can also route aliases
   to other steps in the same call.
+- For a direct training call, supply both typed dictionaries to route copy
+  flags and sample weights together. For example,
+  `ct.fit_transform(X, copy_metadata={"branch_copy": False}, metadata={"branch_weight": weights})`.
+  Both requests may reach the same branch, including different steps of a
+  nested transformer pipeline. The column transformer validates both
+  dictionaries before fitting and replaces its fitted state only on success.
 - Pass `metadata=Dict[String, Bool]` to `transform`, `transform_table`, or
   `transform_output` to route copy requests to component estimators and
   nested transformer pipelines. For example,

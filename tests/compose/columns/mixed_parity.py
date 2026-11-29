@@ -279,6 +279,17 @@ def check_mixed_integer_columns():
         with np.testing.assert_raises(ValueError):
             wrapped.fit_transform(train, terminal_weight=weights[:2])
         reference_outputs["terminal_only_pipeline_fit"] = wrapped.fit_transform(train, terminal_weight=weights)
+        joint = model.fit_transform(train, scale_weight=weights, train_copy=False)
+        assert not np.allclose(joint[:, :2], model.fit_transform(train, train_copy=False)[:, :2])
+        assert not np.allclose(joint[:, :2], model.fit_transform(train, scale_weight=weights)[:, :2])
+        model.fit(train, scale_weight=weights, train_copy=False)
+        joint_inference = model.transform(test)
+        reference_outputs.update({
+            "joint_columns_dense": joint,
+            "joint_columns_table": joint,
+            "joint_columns_after_fit": joint_inference,
+            "joint_columns_after_invalid_refit": joint_inference,
+        })
         copy_true = wrapped.fit_transform(train, train_copy=True)
         copy_false = wrapped.fit_transform(train, train_copy=False)
         assert not np.allclose(copy_true[:, :2], copy_false[:, :2])
@@ -325,6 +336,15 @@ def check_column_training_copy():
             model = compose.ColumnTransformer(
                 [("left", pipeline.make_pipeline(left, scale), [0])], remainder=right,
             )
+            scale.set_fit_request(sample_weight="train_weight")
+            joint_flags = {"left_copy": True, "right_copy": False}
+            weights = np.array([1, 3], dtype=dtype)
+            expected_joint = model.fit_transform(X, **joint_flags, train_weight=weights)
+            nested = compose.ColumnTransformer([], remainder=model)
+            np.testing.assert_array_equal(actual["joint_positional"], expected_joint)
+            np.testing.assert_array_equal(
+                actual["joint_nested"], nested.fit_transform(X, **joint_flags, train_weight=weights),
+            )
             terminal = CopyProbe().set_transform_request(copy="final_copy")
             # The pinned Pipeline omits the final fit/transform pair from its
             # fit_transform routing map. Compose supplies that pair.
@@ -366,7 +386,7 @@ def check_column_training_copy():
             with np.testing.assert_raises(TypeError):
                 direct.fit_transform(X, unused_copy=False)
         np.testing.assert_array_equal(X, np.zeros_like(X))
-        print(f"column_training_copy Float{bits}: 23 outputs match exactly")
+        print(f"column_training_copy Float{bits}: 25 outputs match exactly")
 
 
 def check_mixed_boolean_columns():

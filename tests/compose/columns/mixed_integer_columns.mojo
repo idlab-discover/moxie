@@ -206,6 +206,7 @@ def check_training_copy[dtype: DType]() raises:
     right_request.set("right_copy")
     var scale = StandardScaler[dtype](with_mean=False, with_std=False)
     _ = scale.set_transform_request(copy="unused_copy")
+    _ = scale.set_fit_request(sample_weight="train_weight")
     var branch = make_pipeline(CopyProbe[dtype](left_request^), scale.copy())
     var model = ColumnTransformer(
         ColumnEntry[type_of(branch), dtype]("left", branch^, [0]), remainder=CopyProbe[dtype](right_request^),
@@ -219,6 +220,18 @@ def check_training_copy[dtype: DType]() raises:
     var positional_pipeline = make_pipeline(clone(model), final.copy())
     var table_pipeline = make_pipeline(clone(model).as_table_transformer(), final^)
     var result = ResultLine("column_training_copy_32" if dtype == DType.float32 else "column_training_copy_64")
+    var weights = zeros[dtype](Shape(2))
+    weights.unsafe_set(0, Scalar[dtype](1.0))
+    weights.unsafe_set(1, Scalar[dtype](3.0))
+    var weight_metadata = {"train_weight": weights^}
+    var joint_flags = {"left_copy": True, "right_copy": False}
+    result.add("joint_positional", model.fit_transform_table(
+        X, copy_metadata=joint_flags, metadata=weight_metadata,
+    ).values())
+    var nested = ColumnTransformer(EndColumns[dtype](), remainder=clone(model))
+    result.add("joint_nested", nested.fit_transform(
+        X, copy_metadata=joint_flags, metadata=weight_metadata,
+    ))
     var input_before = backing.copy()
     for left in [True, False]:
         var flags = {"left_copy": left, "right_copy": not left}
@@ -482,6 +495,24 @@ def main() raises:
     result.add("weighted_adapter_output_table", adapter_output[Table].values())
     _ = weighted_adapter.fit(train, metadata=training_metadata)
     result.add("weighted_adapter_after_fit", weighted_adapter.transform(test))
+
+    var joint_copy = {"train_copy": False}
+    result.add("joint_columns_dense", weighted.fit_transform(
+        train, metadata=training_metadata, copy_metadata=joint_copy,
+    ))
+    var joint_output = weighted_adapter.fit_transform_output(
+        train, metadata=training_metadata, copy_metadata=joint_copy,
+    )
+    assert_equal(joint_output[Table].schema().names, weighted_table.schema().names)
+    assert_equal(joint_output[Table].schema().dtypes, weighted_table.schema().dtypes)
+    result.add("joint_columns_table", joint_output[Table].values())
+    _ = weighted_adapter.fit(train, metadata=training_metadata, copy_metadata=joint_copy)
+    result.add("joint_columns_after_fit", weighted_adapter.transform(test))
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = weighted_adapter.fit(train, metadata=training_metadata, copy_metadata={"extra": False})
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = weighted_adapter.fit(train, metadata={"extra": sample_weight.copy()}, copy_metadata=joint_copy)
+    result.add("joint_columns_after_invalid_refit", weighted_adapter.transform(test))
 
     var terminal = StandardScaler(with_mean=False, with_std=False)
     _ = terminal.set_fit_request(sample_weight="terminal_weight")

@@ -219,11 +219,11 @@ struct SelectFromModel[E: SelectionEstimator, L: FeatureLimitPolicy = MaxFeature
         if not self._estimator and not self.prefit:
             raise Error("NotFittedError: SelectFromModel requires fit")
 
-    def _scores(self) raises -> nm.NDArray[Self.E.dtype]:
+    def _scores(self) raises -> nm.NDArray[Self.E.selection_importance_dtype]:
         self._check()
         if self._estimator:
-            return aggregate_importances(self._estimator.value().importances(self.importance_getter), self.norm_order)
-        return aggregate_importances(self.estimator.importances(self.importance_getter), self.norm_order)
+            return aggregate_importances(self._estimator.value().selection_importances(self.importance_getter), self.norm_order)
+        return aggregate_importances(self.estimator.selection_importances(self.importance_getter), self.norm_order)
 
     def _selected(self) raises -> SelectionState:
         self._validate_params()
@@ -296,7 +296,7 @@ struct SelectFromModel[E: SelectionEstimator, L: FeatureLimitPolicy = MaxFeature
     def threshold_(self) raises -> Float64:
         if not self._estimator:
             raise Error("NotFittedError: threshold_ requires fit")
-        var scores = aggregate_importances(self._estimator.value().importances(self.importance_getter), self.norm_order)
+        var scores = aggregate_importances(self._estimator.value().selection_importances(self.importance_getter), self.norm_order)
         return importance_threshold(scores, self.threshold, self.estimator.uses_l1_threshold())
 
     def get_params(self, deep: Bool = True) -> Self.Params:

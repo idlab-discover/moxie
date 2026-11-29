@@ -6,7 +6,8 @@ All expected values are small integers or exact halves, so equality is exact.
 """
 import numojo as nm
 from std.testing import assert_equal, assert_raises, assert_true
-from moxie.impute import SimpleImputer, MissingIndicator
+from moxie import clone
+from moxie.impute import IntegerSimpleImputer, SimpleImputer, MissingIndicator
 from moxie.impute._plumbing import MissingValue
 
 
@@ -90,7 +91,36 @@ def check[dtype: DType]() raises:
     assert_equal(mean.get_feature_names_out(), [String("x0"), String("x1"), String("missingindicator_x1")])
 
 
+def check_warning_lifecycle() raises:
+    var X = matrix[DType.int32]([-1, 3, -1, -1, 5, -1], 2, 3)
+    var model = IntegerSimpleImputer[DType.int32](missing_values=MissingValue[DType.int32](-1))
+    assert_equal(len(model.fit_warnings), 0)
+    var names: List[String] = ["age", "height", "weight"]
+    model.fit_named(X, names)
+    assert_equal(len(model.fit_warnings), 1)
+    assert_equal(model.fit_warnings[0].category, "UserWarning")
+    assert_equal(
+        model.fit_warnings[0].message,
+        "Skipping features without any observed values: [age, weight]. "
+        "At least one non-missing value is needed for imputation with strategy='mean'.",
+    )
+    var fitted = model.copy()
+    var fresh = clone(model)
+    assert_equal(len(fresh.fit_warnings), 0)
+    with assert_raises():
+        _ = model.fit(nm.zeros[DType.int32](nm.Shape(0, 3)))
+    assert_equal(model.fit_warnings[0].message, fitted.fit_warnings[0].message)
+    _ = model.fit(X)
+    assert_true("[0, 2]" in model.fit_warnings[0].message)
+    _ = model.fit(nm.ones[DType.int32](nm.Shape(2, 3)))
+    assert_equal(len(model.fit_warnings), 0)
+    assert_equal(len(fitted.fit_warnings), 1)
+    _ = fresh.set_params(keep_empty_features=True).fit(X)
+    assert_equal(len(fresh.fit_warnings), 0)
+
+
 def main() raises:
     check[DType.float32]()
     check[DType.float64]()
+    check_warning_lifecycle()
     print("PASS: reference edges for indicators, markers, constant and empty features")

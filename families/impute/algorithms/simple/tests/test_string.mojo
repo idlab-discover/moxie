@@ -137,8 +137,43 @@ def sentinels_and_empty() raises:
             _ = invalid.fit(X)
 
 
+def dropped_feature_warnings() raises:
+    var X = StringMatrix([String("NA"), String("red"), String("NA")], 1, 3)
+    var model = StringSimpleImputer(strategy="most_frequent", missing_values=String("NA"))
+    assert_equal(len(model.fit_warnings), 0)
+    _ = model.fit_transform(X)
+    assert_equal(len(model.fit_warnings), 1)
+    assert_equal(model.fit_warnings[0].category, "UserWarning")
+    assert_true("values: [0, 2]." in model.fit_warnings[0].message)
+
+    model.fit_named(X, ["left", "color", "right"])
+    var message = model.fit_warnings[0].message.copy()
+    assert_true("values: [left, right]." in message)
+    _ = model.transform(X)
+    _ = model.transform(X)
+    assert_equal(len(model.fit_warnings), 1)
+    with assert_raises(contains="missing tag is invalid"):
+        _ = model.fit(data())
+    assert_equal(model.fit_warnings[0].message, message)
+    var fitted_copy = model.copy()
+    fitted_copy.fit_warnings.clear()
+    assert_equal(len(model.fit_warnings), 1)
+    assert_equal(len(clone(model).fit_warnings), 0)
+
+    var complete = StringMatrix.from_strings(["blue", "red", "green"], 1, 3)
+    _ = model.fit(complete)
+    assert_equal(len(model.fit_warnings), 0)
+    _ = model.fit(X)
+    assert_equal(len(model.fit_warnings), 1)
+    _ = model.set_params(strategy="constant", keep_empty_features=True)
+    assert_equal(len(model.fit_warnings), 0)
+    _ = model.fit(X)
+    assert_equal(len(model.fit_warnings), 0)
+
+
 def main() raises:
     storage()
     strategies()
     sentinels_and_empty()
+    dropped_feature_warnings()
     print("PASS: StringSimpleImputer storage, strategies, missingness, lifecycle and limits")

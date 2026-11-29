@@ -22,8 +22,6 @@ EXISTING_IMPORTS = {
     "families/svm/algorithms/one_class/src/moxie/svm/_one_class.mojo": {"log"},
     "families/svm/shared/liblinear/src/moxie/svm/_liblinear.mojo": {"exp", "log"},
     "families/svm/shared/libsvm/src/moxie/svm/_libsvm.mojo": {"exp", "log"},
-    "src/moxie/linear_model/_bayes.mojo": {"log"},
-    "src/moxie/multioutput.mojo": {"log"},
     "src/moxie/preprocessing/_scalers.mojo": {"log"},
 }
 

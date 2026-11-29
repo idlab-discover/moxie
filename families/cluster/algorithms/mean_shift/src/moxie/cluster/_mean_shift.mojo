@@ -46,16 +46,23 @@ def estimate_bandwidth[dtype: DType](X: nm.NDArray[dtype], *, quantile: Float64 
 
 def get_bin_seeds[dtype: DType](X: nm.NDArray[dtype], bin_size: Float64,
         min_bin_freq: Int = 1) raises -> nm.NDArray[dtype]:
+    return _get_bin_seeds[estimated_bandwidth=False](X, bin_size, min_bin_freq)
+
+
+def _get_bin_seeds[dtype: DType, //, estimated_bandwidth: Bool](
+    X: nm.NDArray[dtype], bin_size: Float64, min_bin_freq: Int,
+) raises -> nm.NDArray[dtype]:
     validate_matrix(X)
     if not isfinite(bin_size) or bin_size < 0 or min_bin_freq < 1:
         raise Error("ValueError: bin_size must be finite and nonnegative; min_bin_freq must be positive")
     if bin_size == 0: return X.copy()
-    var bins = List[nm.NDArray[dtype]]()
+    comptime grid_dtype = DType.float64 if estimated_bandwidth else dtype
+    var bins = List[nm.NDArray[grid_dtype]]()
     var counts = List[Int]()
     for i in range(X.shape[0]):
-        var point = nm.zeros[dtype](nm.Shape(X.shape[1]))
+        var point = nm.zeros[grid_dtype](nm.Shape(X.shape[1]))
         for j in range(X.shape[1]):
-            var scaled = X.item(i, j) / SIMD[dtype, 1](bin_size)
+            var scaled = X.item(i, j).cast[grid_dtype]() / bin_size.cast[grid_dtype]()
             if not isfinite(scaled): raise Error("ValueError: bin coordinates overflow")
             point.unsafe_set(j, round(scaled))
         var found = -1
@@ -78,9 +85,15 @@ def get_bin_seeds[dtype: DType](X: nm.NDArray[dtype], bin_size: Float64,
     for b in range(len(bins)):
         if counts[b] < min_bin_freq: continue
         for j in range(X.shape[1]):
-            var value = Float32(bins[b].item(j)) * Float32(bin_size)
-            if not isfinite(value): raise Error("ValueError: bin seeds overflow Float32")
-            seeds[nm.Item(row, j)] = value.cast[dtype]()
+            var grid_coordinate = Float32(bins[b].item(j))
+            # sklearn builds a Float32 grid, then multiplies by the estimated NumPy scalar.
+            var value: SIMD[dtype, 1]
+            comptime if estimated_bandwidth:
+                value = (Float64(grid_coordinate) * bin_size).cast[dtype]()
+            else:
+                value = (grid_coordinate * Float32(bin_size)).cast[dtype]()
+            if not isfinite(value): raise Error("ValueError: bin seeds overflow")
+            seeds[nm.Item(row, j)] = value
         row += 1
     return seeds^
 
@@ -179,7 +192,13 @@ struct MeanShift[dtype: DType = DType.float64](PredictiveClusterer, Copyable, Mo
         else: bandwidth = estimate_bandwidth(X, n_jobs=config.n_jobs)
         var seeds = X.copy()
         if config.seeds: seeds = config.seeds.value().copy()
-        elif config.bin_seeding: seeds = get_bin_seeds(X, bandwidth, config.min_bin_freq)
+        elif config.bin_seeding:
+            if config.bandwidth:
+                seeds = get_bin_seeds(X, bandwidth, config.min_bin_freq)
+            else:
+                seeds = _get_bin_seeds[estimated_bandwidth=True](
+                    X, bandwidth, config.min_bin_freq,
+                )
         validate_matrix(seeds)
         if seeds.shape[1] != X.shape[1]: raise Error("ValueError: seeds must match X features")
         var query = NearestNeighbors[Self.dtype](radius=bandwidth, n_jobs=1)

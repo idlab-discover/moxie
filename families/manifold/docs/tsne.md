@@ -109,6 +109,26 @@ The neighbors metric accepts weights only for Minkowski.
 Numax's `stats.correlation.cov` uses statically sized unweighted inputs, and
 its `linalg.blas.dot` requires static vector lengths.
 
+Both methods accept feature weights for `jaccard`, `dice`, `rogerstanimoto`,
+`russellrao`, `sokalsneath`, and `yule` through
+`TSNEMetricParams[dtype](w=weights)`. Pass one finite, nonnegative weight per
+feature. These metrics treat every nonzero value as true, including negative
+values. Weight zero excludes a feature. Jaccard gives distance zero for a
+pair with no positively weighted true feature. Yule gives distance zero
+when either direction of disagreement has zero weight. Undefined distances
+between distinct rows raise `ValueError`. All-zero weights therefore give
+zero distances for Jaccard and Yule and raise for the other four.
+
+The native kernel accumulates weighted boolean counts in Float64 in one pass
+with constant scratch space per pair. Numax's `stats.histograms.histogram2d`
+requires statically sized inputs and supplies unweighted bins.
+Barnes–Hut uses the same weighted formulas as exact t-SNE, then stores the
+selected neighbor distances in the input dtype before squaring. This matches
+sklearn's brute-force metric formulas across input widths. Sklearn always
+uses brute force for Yule and can select BallTree for the other five metrics
+on narrow inputs. BallTree rejects their weights. Native Barnes–Hut uses
+the dense brute-force query at every input width.
+
 Both methods accept a native metric through
 `metric="callable", metric_params=TSNEMetricParams[dtype](distance=my_distance)`.
 The callback type is
@@ -197,6 +217,14 @@ Weighted Chebyshev and squared Euclidean use the same distance and fit
 checks and verify the reference's Barnes–Hut handling.
 Weighted correlation checks the squared distance matrices exactly and compares
 both methods' fitted coordinates and KL divergence at the same tolerances.
+Weighted boolean metrics compare squared distance matrices exactly on signed,
+nonbinary inputs with zero and fractional feature weights. The Barnes–Hut
+probability check rounds sklearn's selected distances to the input dtype
+before squaring. Weighted Barnes–Hut fits use angle zero to remove tree
+opening decisions from the metric comparison. All weighted boolean fits allow
+`1e-6` absolute KL error and `2e-5` absolute coordinate error, with `5e-5`
+for Float32 Barnes–Hut to account for neighbor distance and optimizer rounding.
+The tests also exercise sklearn's BallTree rejection on narrow inputs.
 SciPy, NumPy and scikit-learn are used in validation only.
 The estimator and perplexity oracle sources come from sklearn revision
 `4358542a1bd39af2e7e1cbace8b9fed067473c5b`.

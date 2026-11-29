@@ -1,12 +1,24 @@
 """Compare dense TF-IDF vectorization to the pinned sklearn text.py bodies."""
 
+from contextlib import ExitStack
+from codecs import BOM_UTF8, BOM_UTF32_BE, BOM_UTF32_LE
 from itertools import product
 import subprocess
 import warnings
 
 import numpy as np
 
-from count_parity import literal, reference_text
+from count_parity import (
+    ACCENT_CALLBACK,
+    FILE_HELPER,
+    document_expression,
+    document_type,
+    file_fixtures,
+    literal,
+    prefix_marker,
+    reference_documents,
+    reference_text,
+)
 from parity import (
     BUILD,
     MOJO,
@@ -20,13 +32,15 @@ from parity import (
 
 
 def mojo_case(index, reference, train, query, **options):
-    with warnings.catch_warnings():
+    file_input = options.get("input") == "file"
+    with warnings.catch_warnings(), ExitStack() as stack:
         warnings.simplefilter("ignore", RuntimeWarning)  # Unseen fixed terms without smoothing.
         warnings.simplefilter("ignore", UserWarning)  # Integer count dtype in sklearn.
         fitted = reference(**options)
-        X = fitted.fit_transform(train)
-        Y = fitted.transform(query)
-        fit_only = reference(**options).fit(train)
+        X = fitted.fit_transform(reference_documents(stack, train, file_input))
+        Y = fitted.transform(reference_documents(stack, query, file_input))
+        fit_only = reference(**options).fit(reference_documents(stack, train, file_input))
+        fit_only_query = fit_only.transform(reference_documents(stack, query, file_input))
     count_dtype = np.dtype(options.get("dtype", np.float64)).name
     result_dtype = X.dtype.name
     params = []
@@ -41,12 +55,13 @@ def mojo_case(index, reference, train, query, **options):
         if name in ("min_df", "max_df") and isinstance(value, float):
             argument = f"Float64({argument})"
         params.append(f"{name}={argument}")
+    element = document_type(train, file_input)
     lines = [
         "@no_inline",
         f"def case_{index}() raises:",
         f"    var model = TfidfVectorizer[DType.{count_dtype}]({', '.join(params)})",
-        f"    var train: List[String] = {literal(train)}",
-        f"    var query: List[String] = {literal(query)}",
+        f"    var train: List[{element}] = {document_expression(train, file_input)}",
+        f"    var query: List[{element}] = {document_expression(query, file_input)}",
         f"    var X: NDArray[DType.{result_dtype}] = model.fit_transform(train)",
         f"    compare(X, {mojo_values(X.toarray())})",
         f"    compare(model.transform(query), {mojo_values(Y.toarray())})",
@@ -60,8 +75,12 @@ def mojo_case(index, reference, train, query, **options):
         lines.append(f"    compare(model.idf_(), {mojo_values(fitted.idf_)})")
     lines.extend([
         "    var cloned = clone(model)",
+        *([
+            f"    train = {document_expression(train, file_input)}",
+            f"    query = {document_expression(query, file_input)}",
+        ] if file_input else []),
         "    _ = cloned.fit(train)",
-        f"    compare(cloned.transform(query), {mojo_values(fit_only.transform(query).toarray())})",
+        f"    compare(cloned.transform(query), {mojo_values(fit_only_query.toarray())})",
     ])
     return "\n".join(lines)
 
@@ -87,8 +106,69 @@ def main():
         {"analyzer": "char", "ngram_range": (2, 3), "lowercase": False},
         {"analyzer": "char_wb", "ngram_range": (2, 3), "min_df": 2},
         {"vocabulary": ["tea", "café", "absent"], "smooth_idf": False},
+        {"strip_accents": "ascii", "lowercase": False},
+        {"strip_accents": "unicode", "analyzer": "char_wb", "ngram_range": (1, 2)},
+        {"strip_accents": prefix_marker, "lowercase": True},
+        {"token_pattern": r"(?u)\b\w{2,3}\b", "stop_words": "english", "ngram_range": (1, 2)},
+        {"token_pattern": r"(?a)\b\w{2,4}\b", "dtype": np.float32},
+        {"token_pattern": r"\b(\w{2,3})", "ngram_range": (1, 2)},
+        {"token_pattern": r"(?u)(\w{2,3})\b", "dtype": np.float32},
+        {"token_pattern": r"(?a)\w{2,3}", "sublinear_tf": True},
+        {"token_pattern": r"(?u)\b(\w{0,2})\b", "dtype": np.float32},
+        {"token_pattern": r"(?a)\w*", "ngram_range": (1, 2), "sublinear_tf": True},
+        {"token_pattern": r"(?u)\w*?", "ngram_range": (1, 2), "sublinear_tf": True},
+        {"token_pattern": r"(?a)(\w{,2}?)\b", "dtype": np.float32},
+        {"token_pattern": r"\b\w{2,3}?", "binary": True},
     ])
     cases = [mojo_case(i, reference, train, query, **params) for i, params in enumerate(settings)]
+    train_files, query_files = file_fixtures("utf-8")
+    cases.append(mojo_case(
+        len(cases), reference, train_files, query_files,
+        input="file", decode_error="replace", dtype=np.float32,
+    ))
+    cases.append(mojo_case(
+        len(cases), reference, [b"CAF\xc3\x89 tea tea", b"coffee \xe2\x82", b""],
+        [b"caf\xc3\xa9 \xffcoffee", b""],
+        decode_error="replace", strip_accents="unicode", dtype=np.float32,
+    ))
+    train_files, query_files = file_fixtures("iso8859-1")
+    cases.append(mojo_case(
+        len(cases), reference, train_files, query_files, input="file", encoding="iso8859-1",
+    ))
+    cases.append(mojo_case(
+        len(cases), reference, [BOM_UTF8 + b"Tea tea", b"Coffee tea"],
+        [BOM_UTF8 + b"Coffee", BOM_UTF8], encoding="utf-8-sig", analyzer="char",
+    ))
+    train_files, query_files = file_fixtures("utf-16-be", [
+        (" " * 32767 + "😀 Tea tea").encode("utf-16-be"),
+        "Coffee café".encode("utf-16-be"),
+        "😀 café".encode("utf-16-be"),
+    ])
+    cases.append(mojo_case(
+        len(cases), reference, train_files, query_files,
+        input="file", encoding="utf-16-be", analyzer="char_wb", dtype=np.float32,
+    ))
+    train_files, query_files = file_fixtures("utf-32", [
+        BOM_UTF32_BE + (" " * 16383 + "😀 Tea tea").encode("utf-32-be"),
+        BOM_UTF32_LE + "Coffee café".encode("utf-32-le"),
+        BOM_UTF32_BE + "😀 café".encode("utf-32-be") + b"\x00\x00\xfe",
+    ])
+    cases.append(mojo_case(
+        len(cases), reference, train_files, query_files,
+        input="file", encoding="utf-32", decode_error="replace",
+        analyzer="char_wb", dtype=np.float32,
+    ))
+    cp1252_docs = [b"CAF\xc9 \x8cuf \x80", b"Caf\xe9 co\x81coa", b"\x9cuf cocoa \x97"]
+    cases.append(mojo_case(
+        len(cases), reference, cp1252_docs[:2], cp1252_docs[2:],
+        encoding="cp1252", decode_error="ignore",
+    ))
+    train_files, query_files = file_fixtures("windows-1252", cp1252_docs)
+    cases.append(mojo_case(
+        len(cases), reference, train_files, query_files,
+        input="file", encoding="windows-1252", decode_error="replace",
+        analyzer="char_wb", dtype=np.float32,
+    ))
     calls = "\n".join(f"    case_{i}()" for i in range(len(cases)))
     source = BUILD / "tfidf_vectorizer_parity.mojo"
     output = BUILD / "tfidf_vectorizer_parity"
@@ -96,7 +176,9 @@ def main():
         "from moxie.feature_extraction.text import TfidfTransformer",
         "from moxie.base import clone\nfrom moxie.feature_extraction.text import TfidfVectorizer",
     )
-    source.write_text("\n\n".join([header, *cases, f"def main() raises:\n{calls}\n"]), encoding="utf-8")
+    source.write_text("\n\n".join(
+        [FILE_HELPER, header, ACCENT_CALLBACK, *cases, f"def main() raises:\n{calls}\n"]
+    ), encoding="utf-8")
     subprocess.run(compiler_command([
         "mojo", "build", "-O3", "--fp-mode=contract=off", "-I", BUILD / "deps",
         source, "-o", output,

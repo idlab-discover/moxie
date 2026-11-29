@@ -147,15 +147,22 @@ def test_parameter_validation_matches_reference() raises:
         _ = categorical.predict(unseen)
 
 
-def test_documented_deviations() raises:
-    # family.md: unknown incremental labels raise (sklearn's label_binarize
-    # silently drops the row from the counts).
+def test_unseen_incremental_labels() raises:
     var row: List[List[Float64]] = [[1.0, 0, 2]]
     var model = MultinomialNB()
-    _ = model.partial_fit(data(), labels(), classes=List[Int]([0, 1]))
+    with assert_raises(contains="classes must not be empty"):
+        _ = model.partial_fit(row, List[Int]([5]), classes=List[Int]())
+    _ = model.fit(data(), labels())
+    _ = model.partial_fit(row, List[Int]([5]))
+    assert_equal(model.class_count_.item(0), 3.0)
+    assert_equal(model.class_count_.item(1), 2.0)
+
+    var gaussian = GaussianNB()
+    _ = gaussian.fit(data(), labels())
     with assert_raises(contains="unseen label"):
-        _ = model.partial_fit(row, List[Int]([5]))
-    assert_equal(model.class_count_.item(0), 2.0)
+        _ = gaussian.partial_fit(row, List[Int]([5]))
+    assert_equal(gaussian.class_count_.item(0), 2.0)
+    assert_equal(gaussian.class_count_.item(1), 2.0)
 
 
 def main() raises:
@@ -166,5 +173,5 @@ def main() raises:
     test_gaussian_zero_variance_propagates_nan()
     test_gaussian_priors_with_absent_class()
     test_parameter_validation_matches_reference()
-    test_documented_deviations()
-    print("PASS: Naive Bayes reference edge values and documented deviations")
+    test_unseen_incremental_labels()
+    print("PASS: Naive Bayes reference edge values")

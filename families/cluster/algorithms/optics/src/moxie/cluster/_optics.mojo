@@ -3,8 +3,8 @@ import numojo as nm
 from std.math import isfinite, isnan, max, round, inf
 from moxie.cluster._base import Clusterer
 from moxie.cluster._contracts import Labels
-from moxie.neighbors._contracts import validate_matrix
-from moxie.neighbors._distance import Metric
+from moxie.neighbors._contracts import DenseMetric, validate_matrix
+from moxie.neighbors._distance import Metric, NormalizedCosine
 from moxie.neighbors._unsupervised import NearestNeighbors
 
 comptime Distances = nm.NDArray[DType.float64]
@@ -79,23 +79,42 @@ def compute_optics_graph[dtype: DType](X: nm.NDArray[dtype], *,
         var declared = Metric[DType.float64](metric, effective.p, w=effective.w.copy(), V=effective.V.copy(), VI=effective.VI.copy())
         if declared.name != effective.name:
             raise Error("ValueError: metric_params name must agree with metric")
-    if effective.name != "euclidean" and effective.name != "manhattan" and effective.name != "chebyshev" and effective.name != "minkowski" and effective.name != "precomputed":
-        raise Error("NotImplementedError: OPTICS supports Euclidean, Manhattan, Chebyshev, Minkowski and dense precomputed metrics")
+    if effective.name != "euclidean" and effective.name != "manhattan" and effective.name != "chebyshev" and effective.name != "minkowski" and effective.name != "precomputed" and effective.name != "cosine":
+        raise Error("NotImplementedError: OPTICS supports Euclidean, Manhattan, Chebyshev, Minkowski, cosine and dense precomputed metrics")
     # sklearn OPTICS.fit explicitly requests float (Float64), even for Float32 X.
     var data = nm.zeros[DType.float64](nm.Shape(n, X.shape[1]))
     for i in range(n):
         for j in range(X.shape[1]): data[nm.Item(i, j)] = Float64(X.item(i, j))
+    if effective.name == "cosine":
+        if algorithm != "auto" and algorithm != "brute":
+            raise Error("ValueError: cosine OPTICS requires algorithm='auto' or 'brute'")
+        if Bool(effective.w) or Bool(effective.V) or Bool(effective.VI):
+            raise Error("ValueError: cosine OPTICS does not accept feature metric parameters")
+        NormalizedCosine.normalize_rows(data)
+        var query = NearestNeighbors[DType.float64, NormalizedCosine](
+            n_neighbors=k, algorithm="brute", leaf_size=leaf_size,
+            metric="cosine", metric_params=NormalizedCosine(), n_jobs=n_jobs)
+        _ = query.fit(data)
+        return _compute_graph(data, query, k, max_eps)
     var query = NearestNeighbors[DType.float64](n_neighbors=k, algorithm=algorithm,
         leaf_size=leaf_size, metric=metric, p=p, metric_params=effective.copy(), n_jobs=n_jobs)
     _ = query.fit(data)
+    return _compute_graph(data, query, k, max_eps)
+
+
+def _compute_graph[M: DenseMetric & Deinitable](
+    data: nm.NDArray[DType.float64], query: NearestNeighbors[DType.float64, M],
+    k: Int, max_eps: Float64,
+) raises -> OPTICSGraph:
+    var n = data.shape[0]
     var core = nm.full[DType.float64](nm.Shape(n), inf[DType.float64]())
     var reach = nm.full[DType.float64](nm.Shape(n), inf[DType.float64]())
     var predecessor = nm.full[DType.int64](nm.Shape(n), -1)
     var ordering = nm.zeros[DType.int64](nm.Shape(n))
     var processed = nm.zeros[DType.bool](nm.Shape(n))
-    var row = nm.zeros[DType.float64](nm.Shape(1, X.shape[1]))
+    var row = nm.zeros[DType.float64](nm.Shape(1, data.shape[1]))
     for i in range(n):
-        for j in range(X.shape[1]): row[nm.Item(0, j)] = data.item(i, j)
+        for j in range(data.shape[1]): row[nm.Item(0, j)] = data.item(i, j)
         var neighbors = query.kneighbors(row.copy())
         var distance = neighbors.distances.value().item(0, k - 1)
         if distance <= max_eps: core.unsafe_set(i, _round_distance(distance))
@@ -107,7 +126,7 @@ def compute_optics_graph[dtype: DType](X: nm.NDArray[dtype], *,
         processed.unsafe_set(point, True)
         ordering.unsafe_set(position, Int64(point))
         if not isfinite(core.item(point)): continue
-        for j in range(X.shape[1]): row[nm.Item(0, j)] = data.item(point, j)
+        for j in range(data.shape[1]): row[nm.Item(0, j)] = data.item(point, j)
         var neighbors = query.radius_neighbors(row.copy(), radius=max_eps)
         for offset in range(len(neighbors.indices)):
             var candidate = neighbors.indices[offset]

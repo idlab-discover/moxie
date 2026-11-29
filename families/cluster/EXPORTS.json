@@ -15,6 +15,7 @@
       "kmeans_plusplus": "moxie.cluster._kmeans",
       "MiniBatchKMeans": "moxie.cluster._mini_batch_kmeans",
       "BisectingKMeans": "moxie.cluster._bisect_k_means",
+      "HDBSCAN": "moxie.cluster._hdbscan",
       "DBSCAN": "moxie.cluster._dbscan",
       "dbscan": "moxie.cluster._dbscan",
       "MeanShift": "moxie.cluster._mean_shift",
@@ -29,7 +30,10 @@
       "FeatureAgglomeration": "moxie.cluster._agglomerative",
       "linkage_tree": "moxie.cluster._agglomerative",
       "ward_tree": "moxie.cluster._agglomerative",
-      "Birch": "moxie.cluster._birch"
+      "Birch": "moxie.cluster._birch",
+      "SpectralClustering": "moxie.cluster._spectral",
+      "SpectralClusteringParams": "moxie.cluster._spectral",
+      "spectral_clustering": "moxie.cluster._spectral"
     }
   }
 }

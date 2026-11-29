@@ -375,7 +375,7 @@ struct CategoricalNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float6
         classes: Optional[Self.Classes], sample_weight: Optional[List[Float64]],
     ) raises:
         _validate_categories(X, self.n_features_in_)
-        var prepared = _prepare[input_dtype, Self.D](
+        var prepared = _prepare[input_dtype, Self.D, discrete=True](
             X, y, self._domain, classes, sample_weight, self.n_features_in_, False
         )
         ref batch = prepared.batch
@@ -414,6 +414,8 @@ struct CategoricalNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float6
                 self.category_count_[f] = grown^
         for i in range(X.shape[0]):
             var c = Int(batch.targets.item(i))
+            if c == -1:
+                continue
             self.class_count_[Item(c)] = self.class_count_.item(c) + batch.weights[i]
             for f in range(batch.n_features):
                 var k = Int(X.item(i, f))

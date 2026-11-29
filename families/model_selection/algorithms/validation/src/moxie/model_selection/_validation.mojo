@@ -520,6 +520,27 @@ def cross_val_predict[A: PredictionAdapter & DefaultCVAdapter](
     )
 
 
+def cross_val_predict[C: CrossValidator, //, A: PredictionAdapter](
+    estimator: A.Scorer.Estimator, X: A.Scorer.Input, y: A.Scorer.Target,
+    adapter: A, *, cv: C, fit_metadata: A.Scorer.Metadata,
+    var split_target: Optional[C.Target] = None, groups: Optional[C.Groups] = None,
+    method: String = "predict",
+) raises -> NDArray[A.PredictionDType] where C.Input == Int and conforms_to(C.Input, Deinitable) and conforms_to(C.Target, Deinitable) and conforms_to(C.Splits, SplitCursor & Deinitable):
+    var folds = _splitter_folds(cv, adapter.n_samples(X, y), y, split_target^, groups)
+    return cross_val_predict[A](estimator, X, y, adapter, folds, fit_metadata, method=method)
+
+
+def cross_val_predict[C: CrossValidator, //, A: PredictionAdapter](
+    estimator: A.Scorer.Estimator, X: A.Scorer.Input, y: A.Scorer.Target,
+    adapter: A, *, cv: C, var split_target: Optional[C.Target] = None,
+    groups: Optional[C.Groups] = None, method: String = "predict",
+) raises -> NDArray[A.PredictionDType] where conforms_to(A.Scorer.Metadata, Defaultable) and C.Input == Int and conforms_to(C.Input, Deinitable) and conforms_to(C.Target, Deinitable) and conforms_to(C.Splits, SplitCursor & Deinitable):
+    return cross_val_predict[A](
+        estimator, X, y, adapter, cv=cv, fit_metadata=A.Scorer.Metadata(),
+        split_target=split_target^, groups=groups, method=method,
+    )
+
+
 def cross_val_predict[A: _NativePredictionAdapter](
     estimator: A.Scorer.Estimator, X: A.Scorer.Input, y: A.Scorer.Target,
     adapter: A, cv: List[IndexSplit], fit_metadata: A.Scorer.Metadata,
@@ -556,6 +577,27 @@ def cross_val_predict[A: _NativePredictionAdapter](
 ) raises -> A.Prediction where conforms_to(A.Prediction, Deinitable) and conforms_to(A.Scorer.Metadata, Defaultable):
     return cross_val_predict[A](
         estimator, X, y, adapter, fit_metadata=A.Scorer.Metadata(), cv=cv, method=method,
+    )
+
+
+def cross_val_predict[C: CrossValidator, //, A: _NativePredictionAdapter](
+    estimator: A.Scorer.Estimator, X: A.Scorer.Input, y: A.Scorer.Target,
+    adapter: A, *, cv: C, fit_metadata: A.Scorer.Metadata,
+    var split_target: Optional[C.Target] = None, groups: Optional[C.Groups] = None,
+    method: String = "predict",
+) raises -> A.Prediction where conforms_to(A.Prediction, Deinitable) and C.Input == Int and conforms_to(C.Input, Deinitable) and conforms_to(C.Target, Deinitable) and conforms_to(C.Splits, SplitCursor & Deinitable):
+    var folds = _splitter_folds(cv, adapter.n_samples(X, y), y, split_target^, groups)
+    return cross_val_predict[A](estimator, X, y, adapter, folds, fit_metadata, method=method)
+
+
+def cross_val_predict[C: CrossValidator, //, A: _NativePredictionAdapter](
+    estimator: A.Scorer.Estimator, X: A.Scorer.Input, y: A.Scorer.Target,
+    adapter: A, *, cv: C, var split_target: Optional[C.Target] = None,
+    groups: Optional[C.Groups] = None, method: String = "predict",
+) raises -> A.Prediction where conforms_to(A.Prediction, Deinitable) and conforms_to(A.Scorer.Metadata, Defaultable) and C.Input == Int and conforms_to(C.Input, Deinitable) and conforms_to(C.Target, Deinitable) and conforms_to(C.Splits, SplitCursor & Deinitable):
+    return cross_val_predict[A](
+        estimator, X, y, adapter, cv=cv, fit_metadata=A.Scorer.Metadata(),
+        split_target=split_target^, groups=groups, method=method,
     )
 
 
@@ -1164,6 +1206,27 @@ def cross_val_predict[A: StringPredictionAdapter & DefaultCVAdapter](
     )
 
 
+def cross_val_predict[C: CrossValidator, //, A: StringPredictionAdapter](
+    estimator: A.Scorer.Estimator, X: A.Scorer.Input, y: A.Scorer.Target,
+    adapter: A, *, cv: C, fit_metadata: A.Scorer.Metadata,
+    var split_target: Optional[C.Target] = None, groups: Optional[C.Groups] = None,
+    method: String = "predict",
+) raises -> StringTarget where C.Input == Int and conforms_to(C.Input, Deinitable) and conforms_to(C.Target, Deinitable) and conforms_to(C.Splits, SplitCursor & Deinitable):
+    var folds = _splitter_folds(cv, adapter.n_samples(X, y), y, split_target^, groups)
+    return cross_val_predict[A](estimator, X, y, adapter, folds, fit_metadata, method=method)
+
+
+def cross_val_predict[C: CrossValidator, //, A: StringPredictionAdapter](
+    estimator: A.Scorer.Estimator, X: A.Scorer.Input, y: A.Scorer.Target,
+    adapter: A, *, cv: C, var split_target: Optional[C.Target] = None,
+    groups: Optional[C.Groups] = None, method: String = "predict",
+) raises -> StringTarget where conforms_to(A.Scorer.Metadata, Defaultable) and C.Input == Int and conforms_to(C.Input, Deinitable) and conforms_to(C.Target, Deinitable) and conforms_to(C.Splits, SplitCursor & Deinitable):
+    return cross_val_predict[A](
+        estimator, X, y, adapter, cv=cv, fit_metadata=A.Scorer.Metadata(),
+        split_target=split_target^, groups=groups, method=method,
+    )
+
+
 def _align_class_response[dtype: DType](classes: IndexArray, values: NDArray[dtype], n_classes: Int, method: String) raises -> NDArray[dtype]:
     comptime assert dtype == DType.float32 or dtype == DType.float64, "class responses require Float32 or Float64"
     if classes.ndim != 1 or (values.ndim != 1 and values.ndim != 2):
@@ -1271,4 +1334,25 @@ def cross_val_predict[A: ClassPredictionAdapter & DefaultCVAdapter](
 ) raises -> CVClassPrediction[A.ResponseDType] where conforms_to(A.Scorer.Metadata, Defaultable):
     return cross_val_predict[A](
         estimator, X, y, adapter, fit_metadata=A.Scorer.Metadata(), cv=cv, method=method,
+    )
+
+
+def cross_val_predict[C: CrossValidator, //, A: ClassPredictionAdapter](
+    estimator: A.Scorer.Estimator, X: A.Scorer.Input, y: A.Scorer.Target,
+    adapter: A, *, cv: C, fit_metadata: A.Scorer.Metadata,
+    var split_target: Optional[C.Target] = None, groups: Optional[C.Groups] = None,
+    method: String,
+) raises -> CVClassPrediction[A.ResponseDType] where C.Input == Int and conforms_to(C.Input, Deinitable) and conforms_to(C.Target, Deinitable) and conforms_to(C.Splits, SplitCursor & Deinitable):
+    var folds = _splitter_folds(cv, adapter.n_samples(X, y), y, split_target^, groups)
+    return cross_val_predict[A](estimator, X, y, adapter, folds, fit_metadata, method=method)
+
+
+def cross_val_predict[C: CrossValidator, //, A: ClassPredictionAdapter](
+    estimator: A.Scorer.Estimator, X: A.Scorer.Input, y: A.Scorer.Target,
+    adapter: A, *, cv: C, var split_target: Optional[C.Target] = None,
+    groups: Optional[C.Groups] = None, method: String,
+) raises -> CVClassPrediction[A.ResponseDType] where conforms_to(A.Scorer.Metadata, Defaultable) and C.Input == Int and conforms_to(C.Input, Deinitable) and conforms_to(C.Target, Deinitable) and conforms_to(C.Splits, SplitCursor & Deinitable):
+    return cross_val_predict[A](
+        estimator, X, y, adapter, cv=cv, fit_metadata=A.Scorer.Metadata(),
+        split_target=split_target^, groups=groups, method=method,
     )

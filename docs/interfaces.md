@@ -28,11 +28,14 @@ recorded revision when adding algorithms; upstream main may have changed.
 | Prediction | `Predictor` | `predict(X)` preserves row order |
 | Pairwise input | `moxie.multiclass.PairwiseInput` | Query the current configuration to determine whether CV must slice both axes |
 | Classification | `ClassifierMixin` | `score(X, y, sample_weight=None)` is accuracy |
-| Ordered numeric classes | `NumericClassifierClasses` | `get_classes()` returns the fitted class order as an owned value in the estimator's target representation. `ClassLabelDType` specifies the scalar type used to select a label. |
+| Ordered classes | `ClassifierClasses` | `get_classes()` returns the fitted class order as an owned value in the estimator's target representation. |
+| Numeric label selection | `NumericClassifierClasses` | Extends `ClassifierClasses` with `ClassLabelDType`, the scalar type used to select a label. |
 | Regression | `RegressorMixin` | Default score semantics are R2 |
 | Probability | `ProbabilityPredictor`, `LogProbabilityPredictor` | Columns follow `classes_`; rows normalize |
 | Decision values | `DecisionFunction` | Shape/sign follow the individual estimator |
+| Feature importances | `FeatureImportancesProvider` | `get_feature_importances()` returns an owned copy of the fitted importances in input feature order and raises before fit. The estimator declares the result type. |
 | Transformation | `TransformerMixin`, `FitTransformer`, `InverseTransformer` | Independently opt into each capability |
+| Labeled transformation | `LabeledTransformer` | Return the estimator's statically typed labeled result from `transform_table` and `fit_transform_table` |
 | Training labels | `FitPredictor` | `fit_predict(X, y=None)` labels the training rows |
 | Clustering | `ClusterMixin` | `fit_predict`; unseen-data prediction is separate |
 | Unsupervised scoring | `UnsupervisedScorer` | `score(X, y=None)` applies the estimator's aggregation |
@@ -126,6 +129,12 @@ An estimator can opt into `FitScoreMetadataRequestProvider` from
 and can be called before fit. Isotonic regression implements this trait for
 both dtypes. A parent also needs the corresponding weighted fit or score
 capability to forward a resolved value.
+
+Estimators with a fit-only request can opt into `FitMetadataRequestProvider`
+from the same module. Its `get_metadata_routing()` returns an independently
+owned `SampleWeightRequest` before or after fit. OneClassSVM implements this
+trait, and a parent can resolve weights with `route(metadata)` for its
+weighted fit overload.
 
 ## Estimator tags
 
@@ -278,7 +287,7 @@ LARS coding remain unfinished. The standalone checkout is not a build dependency
 
 [Clustering](../families/cluster/README.md) is owned by Moxie, including the documented
 dense affinity, centroid, density, linkage and Birch implementations. Spectral
-clustering, biclustering, HDBSCAN and sparse inputs remain deferred.
+clustering, biclustering and sparse inputs remain deferred.
 
 [SVM estimators](../families/svm/README.md) are owned by Moxie, including all seven
 dense estimators, l1_min_c and both native engines. LinearSVC and LinearSVR
@@ -300,7 +309,7 @@ trustworthiness and dense exchange helpers. Other manifold algorithms remain
 explicit unsupported declarations. The standalone checkout is not a build dependency.
 
 [Feature extraction](../families/feature_extraction/README.md) is owned by Moxie,
-including dense dictionary and count vectorization, TF-IDF weighting, image
-patches and dense graphs. TF-IDF vectorization, hashing, accent stripping and
-complex or extended dictionary dtypes remain unfinished. Sparse output is
+including dense dictionary and text vectorization, TF-IDF weighting, Unicode
+accent stripping, image patches and dense graphs. Hashing and complex or
+extended dictionary dtypes remain unfinished. Sparse output is
 deferred. The standalone checkout is not a build dependency.

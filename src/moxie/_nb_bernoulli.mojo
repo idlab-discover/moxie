@@ -74,6 +74,8 @@ struct BernoulliCounts(CountUpdater):
         var values = nm.zeros[DType.float64](Shape(X.shape[0], batch.n_features))
         for i in range(X.shape[0]):
             var c = Int(batch.targets.item(i))
+            if c == -1:
+                continue
             if c < 0 or c >= batch.n_classes:
                 raise Error("ValueError: Bernoulli class code out of range")
             indicators[Item(c, i)] = batch.weights[i]
@@ -416,7 +418,7 @@ struct BernoulliNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float64]
 
     def _update_array[input_dtype: DType](mut self, X: NDArray[input_dtype], y: Self.Target,
             classes: Optional[Self.Classes], sample_weight: Optional[List[Float64]]) raises:
-        var prepared = _prepare[input_dtype, Self.D](X, y, self._domain, classes, sample_weight,
+        var prepared = _prepare[input_dtype, Self.D, discrete=True](X, y, self._domain, classes, sample_weight,
                                      self.n_features_in_, False)
         ref batch = prepared.batch
         var alpha = FeatureAlpha(self.alpha, self.alpha_values.copy())

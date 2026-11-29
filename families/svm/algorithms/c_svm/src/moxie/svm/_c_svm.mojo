@@ -3,7 +3,8 @@
 import numojo as nm
 from moxie.compose._table import ColumnTable
 from std.math import log
-from moxie.base import WeightedSupervisedEstimator
+from moxie.base import ClassifierClasses, WeightedSupervisedEstimator
+from moxie.utils.validation import check_is_fitted
 from moxie.svm._contracts import Dense, Indices, KernelModel, KernelSpec, KernelOptions, KernelProvider, TrainingSnapshot, validate_matrix, validate_vector
 from moxie.svm._contracts import (
     _check_feature_names, _check_feature_names_width, _kernel_float64,
@@ -42,7 +43,7 @@ struct SVCParams[Label: Copyable & Comparable & Deinitable = Float64](Copyable, 
 
 
 struct SVC[Label: Copyable & Comparable & Deinitable = Float64](
-    ProbabilisticSVC, Copyable, PairwiseInput,
+    ProbabilisticSVC, ClassifierClasses, Copyable, PairwiseInput,
     FitScoreMetadataRequestProvider, WeightedSupervisedEstimator,
 ):
     comptime Params = SVCParams[Self.Label]
@@ -131,6 +132,11 @@ struct SVC[Label: Copyable & Comparable & Deinitable = Float64](
         self.class_weight_ = nm.zeros[DType.float64](nm.Shape(0))
         self.probA_ = nm.zeros[DType.float64](nm.Shape(0))
         self.probB_ = nm.zeros[DType.float64](nm.Shape(0))
+
+    def get_classes(self) raises -> Self.Target:
+        """Return a copy of the fitted classes in prediction order."""
+        check_is_fitted(self)
+        return self.classes_.copy()
 
     def get_params(self, deep: Bool = True) raises -> Self.Params:
         return Self.Params(self.C.copy(), self.kernel.copy(), self.degree.copy(), self.gamma.copy(), self.coef0.copy(), self.tol.copy(), self.shrinking.copy(), self.cache_size.copy(), self.verbose.copy(), self.max_iter.copy(), self.probability.copy(), self.class_weight.copy(), self.decision_function_shape.copy(), self.break_ties.copy(), self.random_state.copy())

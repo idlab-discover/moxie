@@ -1,8 +1,5 @@
 from numojo import NDArray, Shape, Item, NDArrayStrides, arange, zeros
-from moxie.decomposition import (
-    MiniBatchDictionaryLearning, SparsePCA, MiniBatchSparsePCA,
-    dict_learning_online,
-)
+from moxie.decomposition import SparsePCA, MiniBatchSparsePCA
 from moxie.decomposition._contracts import (
     validate_matrix, validate_mean, validate_projection, owned_matrix,
     SVDResult, EigenResult, DecompositionEngine,
@@ -82,15 +79,10 @@ def contracts[dtype: DType]() raises:
     assert_equal(eigen.eigenvectors.shape[1], 2)
 
 def unsupported_apis() raises:
-    with assert_raises(contains="NotImplementedError: MiniBatchDictionaryLearning.__init__"):
-        _ = MiniBatchDictionaryLearning()
     with assert_raises(contains="NotImplementedError: SparsePCA.__init__"):
         _ = SparsePCA()
     with assert_raises(contains="NotImplementedError: MiniBatchSparsePCA.__init__"):
         _ = MiniBatchSparsePCA()
-    var x = zeros[DType.float64](Shape(2, 2))
-    with assert_raises(contains="NotImplementedError: dict_learning_online is an API scaffold"):
-        _ = dict_learning_online(x)
 
 
 def main() raises:

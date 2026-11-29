@@ -27,9 +27,11 @@ See [examples/multiclass_one_vs_one.mojo](../../examples/multiclass_one_vs_one.m
 | `dtype` | Feature dtype; `E.Input` must be `NDArray[dtype]` |
 | `label` | Class label dtype: `int64`, `float32` or `float64` |
 
-`E.Target` must be `NDArray[DType.int64]`. Classifier predictions must be
-`NDArray[int64]`; regressor predictions must be `NDArray[float32/float64]`. For classes
-`i < j`, the component is trained only on the samples labelled `classes_[i]`
+Classifiers take and predict `NDArray[DType.int64]`. Regressors may also take
+Float32 or Float64 target arrays. Moxie converts the 0/1 codes exactly to the
+regressor's declared target dtype. Regressors predict a Float32 or Float64
+array, or a `Variant[NDArray[DType.float32], NDArray[DType.float64]]`.
+For classes `i < j`, the component is trained only on the samples labelled `classes_[i]`
 (target 0) or `classes_[j]` (target 1), in their original order. At prediction
 time its `predict` output casts the vote. Classifier confidence comes from
 `decision_function` when available, otherwise `predict_proba(X)[:, 1]`.
@@ -293,5 +295,7 @@ The component target ABI remains `NDArray[int64]` during string `partial_fit`.
 Pinned sklearn's OvO helper uses `zeros_like(y)`, giving components empty-string
 / `"1"` targets when `y` is a string array, while still declaring integer binary
 classes. Moxie passes integer 0/1 consistently. The string incremental oracle
-normalizes those reference component targets explicitly; it tests the wrapper's
-class mapping and updates, not identical component input dtypes.
+uses sorted integer labels for the sklearn comparison and restores the string
+classes for predictions. The oracle also checks the unencoded sklearn path.
+GaussianNB raises on the string codes. Discrete Naive Bayes counts all such
+training rows in the negative class.

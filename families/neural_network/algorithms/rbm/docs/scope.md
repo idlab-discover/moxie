@@ -13,7 +13,10 @@ transform. Kernel differential comparisons cover six workloads and full RNG
 state against pinned scikit-learn source. Lifecycle comparisons cover incremental
 updates after fit in both dtypes, fresh Float32 batches on a Float64 model,
 strided and offset views, exact particles and Gibbs samples, and explicit RNG
-continuation.
+continuation. Native archive tests cover fitted and unfitted models in both
+dtypes, stored configuration updates, strided learned arrays, malformed state,
+and exact continuation of an owned stream. The lifecycle oracle also compares
+incremental updates and Gibbs samples after restoring an archive.
 
 The sigmoid and free-energy softplus use Numax's CPU Float64 exponential.
 The kernel comparison checks both functions on logits from −500 to 500 with
@@ -25,7 +28,7 @@ policy. Reference sklearn/neural_network/_rbm.py accepts CSR in fit, partial_fit
 transform and score_samples. Native methods accept dense NDArray only; no sparse
 conversion or implicit densification is supplied. Shared storage and family
 plumbing likewise provide dense operations only. No constructor default requires
-sparse input. Python reflection, pandas data, metadata routing and serialization
+sparse input. Python reflection, pandas data, and metadata routing
 are separate binding work.
 
 Native random_state=None requires an application-owned context passed explicitly;

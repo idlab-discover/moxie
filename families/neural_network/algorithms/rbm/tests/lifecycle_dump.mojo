@@ -3,11 +3,12 @@
 Covers binary data with more hidden than visible units, partial_fit and Gibbs
 after fit, an explicit shared RNG context (sklearn's RandomState instance),
 verbose training through that context, n_iter=0, set_params then refit and a
-negative-stride input view.
+negative-stride input view and restoration of owned RNG streams.
 """
 from numojo import NDArray, NDArrayStrides, zeros, Shape
 from moxie._random import RandomState
 from moxie.neural_network import BernoulliRBM
+from moxie.neural_network.rbm_serialization import BernoulliRBMSchema
 from kernel_dump import emit
 
 
@@ -35,6 +36,8 @@ def check[dtype: DType]() raises:
     state(model, X)
     emit("scores", model.score_samples(X))
     emit("gibbs", model.gibbs(X))
+    comptime Schema = BernoulliRBMSchema[dtype]
+    model = Schema.decode(Schema.encode(model))
     model.partial_fit(X)
     state(model, X)
     emit("gibbs", model.gibbs(X))
@@ -77,6 +80,8 @@ def check_promoted_input() raises:
     model.partial_fit(reversed)
     var query = X.astype[DType.float64]()
     state(model, query)
+    comptime Schema = BernoulliRBMSchema[DType.float64]
+    model = Schema.decode(Schema.encode(model))
     model.partial_fit(offset)
     state(model, query)
     emit("gibbs", model.gibbs(query))

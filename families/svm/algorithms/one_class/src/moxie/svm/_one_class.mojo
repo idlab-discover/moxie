@@ -15,7 +15,7 @@ from moxie.svm._base import ProbabilisticSVC, SupportVectorRegressor, OneClassSu
 from moxie._random import RandomState, entropy_state
 from moxie.warnings import FitWarning
 from moxie.metadata_routing import (
-    SampleWeightRequest, SampleWeightUpdate,
+    FitMetadataRequestProvider, SampleWeightRequest, SampleWeightUpdate,
 )
 
 @fieldwise_init
@@ -32,7 +32,7 @@ struct OneClassSVMParams(Copyable, Movable):
     var max_iter: Int
 
 
-struct OneClassSVM(OneClassSupportVector, FitPredictor):
+struct OneClassSVM(OneClassSupportVector, FitPredictor, FitMetadataRequestProvider):
     comptime Params = OneClassSVMParams
     comptime Input = Dense
     comptime SampleWeight = Dense

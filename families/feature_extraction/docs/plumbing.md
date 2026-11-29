@@ -159,7 +159,7 @@ sparse conversion is available.
 
 `_text_contracts.TextAnalyzer.analyze(self, document: String) raises ->
 List[String]` consumes one decoded document and returns owned ordered tokens.
-Future adapters handle decoding/file streams before this boundary. Callable
+Dense text vectorizers read and decode file input before analysis. Callable
 analyzers bypass built-in preprocessing/tokenization; word analyzers preprocess,
 tokenize, filter stop words then construct ngrams. Character/char_wb analyzers
 need separate Unicode/whitespace rules. `check_ngram_range(min_n, max_n)` checks

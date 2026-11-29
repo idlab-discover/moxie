@@ -3,6 +3,8 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """Dense TF-IDF vectorization of text documents."""
 
+from std.io import FileHandle
+
 from numojo import NDArray
 from moxie._feature_metadata import FeatureNamesOut
 from moxie.feature_extraction._base import FeatureExtractor
@@ -10,6 +12,7 @@ from moxie.feature_extraction._count_vectorizer import (
     CountVectorizer,
     CountVectorizerParams,
     DocumentFrequency,
+    TextAccentHandling,
     TextAnalysis,
     TextStopWords,
     TextVocabulary,
@@ -61,7 +64,7 @@ struct TfidfVectorizer[
         input: String = "content",
         encoding: String = "utf-8",
         decode_error: String = "strict",
-        strip_accents: Optional[String] = None,
+        strip_accents: TextAccentHandling = None,
         lowercase: Bool = True,
         preprocessor: Optional[TextPreprocessor] = None,
         tokenizer: Optional[TextTokenizer] = None,
@@ -110,6 +113,9 @@ struct TfidfVectorizer[
         return self._counter.decode(doc)
 
     def decode(self, doc: Span[UInt8, _]) raises -> String:
+        return self._counter.decode(doc)
+
+    def decode(self, doc: FileHandle) raises -> String:
         return self._counter.decode(doc)
 
     def build_preprocessor(self) raises -> DocumentPreprocessor:
@@ -161,15 +167,19 @@ struct TfidfVectorizer[
         if not self.__sklearn_is_fitted__():
             raise Error("NotFittedError: the TF-IDF vectorizer is not fitted")
 
-    def _fit[return_weights: Bool](
-        mut self, X: Self.Input
+    def _fit[
+        Document: Movable, //,
+        return_weights: Bool,
+        analyze: def(DocumentAnalyzer, Document) thin raises -> List[String],
+    ](
+        mut self, X: Span[Document, _],
     ) raises -> Optional[Self.Transformed]:
         # Publish the vocabulary and weights together, after both stages succeed.
         var counter = self._counter.__sklearn_clone__()
         var weighting = Self.Weighting()
         _ = weighting.set_params(self._weighting_params)
         weighting._check_norm()
-        var counts = counter.fit_transform(X)
+        var counts = counter._fit_transform[analyze](X)
         _ = weighting.fit(counts)
         var result: Optional[Self.Transformed] = None
         comptime if return_weights:
@@ -181,16 +191,48 @@ struct TfidfVectorizer[
     def fit[origin: MutOrigin, x_origin: ImmOrigin](
         ref[origin] self, ref[x_origin] X: Self.Input, y: Optional[Self.Target] = None,
     ) raises -> ref[self] Self:
-        _ = self._fit[False](X)
+        _ = self._fit[False, DocumentAnalyzer._analyze_string](Span(X))
+        return self
+
+    def fit[origin: MutOrigin](
+        ref[origin] self, X: Span[FileHandle, _], y: Optional[Self.Target] = None,
+    ) raises -> ref[self] Self:
+        _ = self._fit[False, DocumentAnalyzer._analyze_file](X)
+        return self
+
+    def fit[origin: MutOrigin](
+        ref[origin] self, X: Span[List[UInt8], _], y: Optional[Self.Target] = None,
+    ) raises -> ref[self] Self:
+        _ = self._fit[False, DocumentAnalyzer._analyze_bytes](X)
         return self
 
     def fit_transform(
         mut self, X: Self.Input, y: Optional[Self.Target] = None,
     ) raises -> Self.Transformed:
-        var result = self._fit[True](X)
+        var result = self._fit[True, DocumentAnalyzer._analyze_string](Span(X))
+        return result.take()
+
+    def fit_transform(
+        mut self, X: Span[FileHandle, _], y: Optional[Self.Target] = None,
+    ) raises -> Self.Transformed:
+        var result = self._fit[True, DocumentAnalyzer._analyze_file](X)
+        return result.take()
+
+    def fit_transform(
+        mut self, X: Span[List[UInt8], _], y: Optional[Self.Target] = None,
+    ) raises -> Self.Transformed:
+        var result = self._fit[True, DocumentAnalyzer._analyze_bytes](X)
         return result.take()
 
     def transform(self, X: Self.Input) raises -> Self.Transformed:
+        self._check_fitted()
+        return self._weighting.transform(self._counter.transform(X))
+
+    def transform(self, X: Span[FileHandle, _]) raises -> Self.Transformed:
+        self._check_fitted()
+        return self._weighting.transform(self._counter.transform(X))
+
+    def transform(self, X: Span[List[UInt8], _]) raises -> Self.Transformed:
         self._check_fitted()
         return self._weighting.transform(self._counter.transform(X))
 

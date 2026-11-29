@@ -4,14 +4,13 @@ import warnings
 
 import numpy as np
 from sklearn.base import BaseEstimator, ClassifierMixin
-from sklearn.model_selection import KFold
 
 
-def check_predictions(ns, dummy, root):
+def check_predictions(ns, dummy, split, root):
     X = np.zeros((8, 2))
     y = np.array(['é', 'z', 'a', 'a', 'z', 'z', 'z', 'z'])
     multi_y = np.column_stack([y, ['yes'] * 2 + ['no'] * 6])
-    folds = [(train, test[::-1]) for train, test in KFold(4).split(X)]
+    folds = [(train, test[::-1]) for train, test in split.KFold(4).split(X)]
     weights = np.arange(1., 9.)
     arrays, strings, containers = {}, {}, {}
     for line in subprocess.check_output([str(root / 'builds/prediction')], text=True).splitlines():
@@ -29,6 +28,19 @@ def check_predictions(ns, dummy, root):
             name: ns['cross_val_predict'](dummy.DummyClassifier(), X, target, cv=folds)
             for name, target in [('single', y), ('multi', multi_y)]
         }
+        stratified = split.StratifiedKFold(4, shuffle=True, random_state=42)
+        split_target = np.arange(8) % 2
+        expected_strings['split_target'] = ns['cross_val_predict'](
+            dummy.DummyClassifier(), X, y, cv=list(stratified.split(X, split_target)),
+        )
+        for name, method, params in (
+            ('grouped', 'predict_log_proba', None),
+            ('grouped_weighted', 'predict_proba', {'sample_weight': weights}),
+        ):
+            expected[name] = ns['cross_val_predict'](
+                dummy.DummyClassifier(), X, y, cv=split.GroupKFold(4),
+                groups=np.arange(8) % 4, method=method, params=params,
+            )
         default_X = np.zeros((12, 2))
         default_y = np.array(['z', 'z', 'é', 'é', 'z', 'z', 'z', 'é', 'é', 'é', 'z', 'é'])
         expected_strings['default'] = ns['cross_val_predict'](dummy.DummyClassifier(), default_X, default_y)
@@ -51,7 +63,7 @@ def check_predictions(ns, dummy, root):
         binary_y = np.array(['z'] * 4 + ['a'] * 4)
         for name, method in [('binary_missing', 'predict_proba'), ('binary_missing_log', 'predict_log_proba')]:
             expected[name] = ns['cross_val_predict'](dummy.DummyClassifier(), X, binary_y,
-                cv=list(KFold(2).split(X)), method=method)
+                cv=list(split.KFold(2).split(X)), method=method)
     assert set(arrays) == set(expected) and set(strings) == set(expected_strings)
     cells = 0
     for name, prediction in expected_strings.items():
@@ -73,7 +85,7 @@ def check_predictions(ns, dummy, root):
             np.testing.assert_array_equal(actual[missing], value[missing])
             cells += value.size
 
-    regression = {'prediction_default': [], 'prediction_weighted_default': []}
+    regression = {'prediction_default': [], 'prediction_weighted_default': [], 'prediction_grouped': []}
     for line in subprocess.check_output([str(root / 'builds/evaluation')], text=True).splitlines():
         key, *fields = line.split()
         if key in regression:
@@ -81,11 +93,14 @@ def check_predictions(ns, dummy, root):
             assert int(row) == len(regression[key])
             regression[key].append(float(value))
     numeric_y = np.arange(8, dtype=float)
-    for key, params in (
-        ('prediction_default', None),
-        ('prediction_weighted_default', {'sample_weight': weights}),
+    for key, params, cv, groups in (
+        ('prediction_default', None, None, None),
+        ('prediction_weighted_default', {'sample_weight': weights}, None, None),
+        ('prediction_grouped', {'sample_weight': weights}, split.GroupKFold(3), np.arange(8) % 3),
     ):
-        reference = ns['cross_val_predict'](dummy.DummyRegressor(), X, numeric_y, params=params)
+        reference = ns['cross_val_predict'](
+            dummy.DummyRegressor(), X, numeric_y, params=params, cv=cv, groups=groups,
+        )
         np.testing.assert_allclose(regression[key], reference, rtol=0, atol=1e-13)
         cells += reference.size
 
@@ -122,7 +137,7 @@ def check_predictions(ns, dummy, root):
     missing_y = (np.arange(12) // 2 + 1) * 10
     full_y = np.arange(12) % 4 + 10
     binary_y = np.arange(12) % 2 + 10
-    folds = list(KFold(3).split(X))
+    folds = list(split.KFold(3).split(X))
     expected_decisions = {}
     with warnings.catch_warnings():
         warnings.simplefilter('ignore')
@@ -138,7 +153,7 @@ def check_predictions(ns, dummy, root):
         for model, target, cv in (
             (DecisionProbe(mode=1), missing_y, folds),
             (DecisionProbe(mode=2), missing_y, folds),
-            (DecisionProbe(), np.arange(12) // 6, list(KFold(2).split(X))),
+            (DecisionProbe(), np.arange(12) // 6, list(split.KFold(2).split(X))),
         ):
             try:
                 ns['cross_val_predict'](model, X, target, cv=cv, method='decision_function')

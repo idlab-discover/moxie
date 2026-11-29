@@ -63,5 +63,7 @@ KMeans initialization is a local translation of sklearn's k-means++ + Lloyd
 (`_kmeans_init.mojo`); with several simultaneously empty clusters the
 relocation order may differ from NumPy's `argpartition`. Full/tied `sample`
 draws from the symmetric part of the covariance through
-`RandomState.multivariate_normal` (Jacobi SVD): draw consumption, labels and
-Mahalanobis norms match NumPy, exact coordinates may differ by factor orientation.
+`RandomState.multivariate_normal` (Jacobi SVD). Draw consumption, labels and
+Mahalanobis norms match NumPy for positive-definite covariances. Exact coordinates
+may differ by factor orientation. If the positive-semidefinite check fails,
+sampling prints a `RuntimeWarning` to stderr and returns draws from the SVD factor.

@@ -71,6 +71,16 @@ trait InputEstimator(BaseEstimator):
     comptime Input: Movable
 
 
+trait FeatureImportancesProvider(BaseEstimator):
+    """Expose an independent copy of the fitted per-feature importances."""
+
+    comptime FeatureImportances: Movable
+
+    def get_feature_importances(self) raises -> Self.FeatureImportances:
+        """Return importances in input feature order, or raise before fit."""
+        ...
+
+
 trait SupervisedEstimator(InputEstimator):
     comptime Target: Movable
 
@@ -128,13 +138,17 @@ trait ClassifierMixin(Predictor, SupervisedScorer):
     pass
 
 
-trait NumericClassifierClasses(ClassifierMixin):
-    """Read ordered numeric classes using the same storage as the target."""
-
-    comptime ClassLabelDType: DType
+trait ClassifierClasses(ClassifierMixin):
+    """Read ordered fitted classes as an owned value in the target representation."""
 
     def get_classes(self) raises -> Self.Target:
         ...
+
+
+trait NumericClassifierClasses(ClassifierClasses):
+    """Ordered classes with a scalar dtype for numeric label selection."""
+
+    comptime ClassLabelDType: DType
 
 
 trait RegressorMixin(Predictor, SupervisedScorer):
@@ -159,6 +173,21 @@ trait FitTransformer(InputEstimator):
     def fit_transform(
         mut self, X: Self.Input, y: Optional[Self.Target] = None
     ) raises -> Self.Transformed:
+        ...
+
+
+trait LabeledTransformer(InputEstimator):
+    """Optional statically typed labeled output for training and inference."""
+
+    comptime Target: Movable
+    comptime LabeledOutput: Movable
+
+    def transform_table(self, X: Self.Input) raises -> Self.LabeledOutput:
+        ...
+
+    def fit_transform_table(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None
+    ) raises -> Self.LabeledOutput:
         ...
 
 

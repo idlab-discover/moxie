@@ -12,6 +12,7 @@ from numojo import NDArray, Shape, arange
 from moxie._labels import LabelIndex, StringTarget, encode_column
 from moxie._random import RandomState
 from moxie.base import NumericClassifierClasses, WeightedSupervisedEstimator
+from moxie.compose._table import ColumnTable
 from moxie.metrics import accuracy_score, balanced_accuracy_score
 from moxie.model_selection import SplitSize, StratifiedShuffleSplit
 from moxie.model_selection._split import _allocate_classes
@@ -32,6 +33,7 @@ from .common import (
     _check_warm_start,
     _history,
     _interaction_groups,
+    _named_values,
     _resume_history,
     _should_stop,
     _take_rows,
@@ -226,6 +228,7 @@ struct HistGradientBoostingClassifier[
     var _model: Optional[_FittedClassifier]
     var classes_: Self.Classes
     var n_features_in_: Int
+    var feature_names_in_: Optional[List[String]]
     var n_iter_: Int
     var n_trees_per_iteration_: Int
     var do_early_stopping_: Bool
@@ -302,6 +305,7 @@ struct HistGradientBoostingClassifier[
             )
         self._model = None
         self.n_features_in_ = 0
+        self.feature_names_in_ = None
         self.n_iter_ = 0
         self.n_trees_per_iteration_ = 0
         self.do_early_stopping_ = False
@@ -445,6 +449,43 @@ struct HistGradientBoostingClassifier[
         var sample_weight_val: Optional[Self.SampleWeight] = None,
     ) raises -> ref[self] Self:
         _BinMapper._check_matrix(X)
+        var categorical = _categorical_mask(self._params.categorical_features, X.shape[1])
+        self._fit_input(X, y, sample_weight, X_val^, y_val, sample_weight_val^, categorical, None)
+        return self
+
+    def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
+        ref[origin] self,
+        ref[x_origin] X: ColumnTable[Self.feature_dtype],
+        ref[y_origin] y: Self.Target,
+        sample_weight: Optional[Self.SampleWeight] = None,
+        *,
+        X_val: Optional[ColumnTable[Self.feature_dtype]] = None,
+        y_val: Optional[Self.Target] = None,
+        var sample_weight_val: Optional[Self.SampleWeight] = None,
+    ) raises -> ref[self] Self:
+        var schema = X.schema()
+        var width = len(schema.names)
+        var names = Optional[List[String]](schema.names.copy())
+        var categorical = _categorical_mask(
+            self._params.categorical_features, width, schema^,
+        )
+        var values = X._numeric_input()
+        _BinMapper._check_matrix(values)
+        var validation: Optional[Self.Input] = None
+        if X_val:
+            validation = _named_values(X_val.value(), names, True in categorical)
+        self._fit_input(
+            values, y, sample_weight, validation^, y_val, sample_weight_val^, categorical, names^,
+        )
+        return self
+
+    def _fit_input(
+        mut self, X: Self.Input, y: Self.Target, sample_weight: Optional[Self.SampleWeight],
+        var X_val: Optional[Self.Input], y_val: Optional[Self.Target],
+        var sample_weight_val: Optional[Self.SampleWeight],
+        categorical: List[Bool],
+        var names: Optional[List[String]],
+    ) raises:
         ref params = self._params
         _check_settings(
             params.max_iter,
@@ -504,6 +545,7 @@ struct HistGradientBoostingClassifier[
                 validation_targets^,
                 sample_weight_val^,
                 early,
+                categorical,
             )
         else:
             var encoding = encode_column(rebind[NDArray[Self.label_dtype]](y))
@@ -521,8 +563,9 @@ struct HistGradientBoostingClassifier[
                 validation_targets^,
                 sample_weight_val^,
                 early,
+                categorical,
             )
-        return self
+        self.feature_names_in_ = names^
 
     def _fit_encoded(
         mut self,
@@ -534,6 +577,7 @@ struct HistGradientBoostingClassifier[
         var validation_targets: Optional[_Values],
         var sample_weight_val: Optional[_Values],
         early: Bool,
+        categorical: List[Bool],
     ) raises:
         ref params = self._params
         var validation: Optional[_Validation[Self.feature_dtype]] = None
@@ -553,9 +597,6 @@ struct HistGradientBoostingClassifier[
         var adjusted_weights = self._training_weights(index, sample_weight)
         ref weights = adjusted_weights if adjusted_weights else sample_weight
         var targets = index.inverse.astype[DType.float64]()
-        var categorical = _categorical_mask(
-            params.categorical_features, X.shape[1]
-        )
         var encoder = _CategoryEncoder(X, categorical, params.max_bins)
         var resume = params.warm_start and Bool(self._model)
         var random: _FitRandomState
@@ -1015,3 +1056,32 @@ struct HistGradientBoostingClassifier[
                 rebind[NDArray[Self.label_dtype]](prediction),
                 sample_weight=sample_weight,
             )
+
+    def _named_input(self, X: ColumnTable[Self.feature_dtype]) raises -> Self.Input:
+        if not self._model:
+            raise Error("NotFittedError: HistGradientBoostingClassifier must be fitted")
+        return _named_values(X, self.feature_names_in_, Bool(self.is_categorical_))
+
+    def predict(self, X: ColumnTable[Self.feature_dtype]) raises -> Self.Prediction:
+        return self.predict(self._named_input(X))
+
+    def staged_predict(self, X: ColumnTable[Self.feature_dtype]) raises -> Self.Stages:
+        return self.staged_predict(self._named_input(X))
+
+    def predict_proba(self, X: ColumnTable[Self.feature_dtype]) raises -> Self.Probabilities:
+        return self.predict_proba(self._named_input(X))
+
+    def decision_function(self, X: ColumnTable[Self.feature_dtype]) raises -> Self.Decision:
+        return self.decision_function(self._named_input(X))
+
+    def staged_predict_proba(self, X: ColumnTable[Self.feature_dtype]) raises -> List[Self.Probabilities]:
+        return self.staged_predict_proba(self._named_input(X))
+
+    def staged_decision_function(self, X: ColumnTable[Self.feature_dtype]) raises -> List[Self.Decision]:
+        return self.staged_decision_function(self._named_input(X))
+
+    def score(
+        self, X: ColumnTable[Self.feature_dtype], y: Self.Target,
+        sample_weight: Optional[Self.SampleWeight] = None,
+    ) raises -> Float64:
+        return self.score(self._named_input(X), y, sample_weight)

@@ -478,6 +478,64 @@ def weighted_correlation_contract[dtype: DType]() raises:
         assert_equal(model.kl_divergence_, fitted_kl)
 
 
+def weighted_boolean_contract[dtype: DType]() raises:
+    var X = zeros[dtype](Shape(6, 5))
+    for row in range(6):
+        X.unsafe_set(row * 5, SIMD[dtype, 1](-2 if row % 2 == 0 else 3))
+        X.unsafe_set(row * 5 + 1 + row % 2, -7)
+        X.unsafe_set(row * 5 + 4, SIMD[dtype, 1](row % 2))
+    var backing = zeros[dtype](Shape(9))
+    for feature in range(4):
+        backing.unsafe_set(8 - 2 * feature, SIMD[dtype, 1](feature + 1))
+    var weights = backing.view_with_layout(Shape(5), NDArrayStrides(-2), 8)
+    var options = TSNEMetricParams[dtype](w=weights.copy())
+    backing.unsafe_set(8, 0)
+    var names = ["jaccard", "dice", "rogerstanimoto", "russellrao", "sokalsneath", "yule"]
+    var expected: List[Float64] = [5.0 / 6, 5.0 / 7, 10.0 / 15, 9.0 / 10, 10.0 / 11, 12.0 / 10]
+    var zero_weights = Optional(TSNEMetricParams[dtype](w=zeros[dtype](Shape(5))))
+    for index in range(len(names)):
+        var name = names[index]
+        var distances = _squared_distances(X, name, Optional(options.copy()))
+        var squared = Float32(expected[index] * expected[index])
+        assert_equal(distances.unsafe_get(1), squared)
+        assert_equal(distances.unsafe_get(6), squared)
+        assert_equal(distances.unsafe_get(0), Float32(0))
+        if name == "jaccard" or name == "yule":
+            var zero_distances = _squared_distances(X, name, zero_weights)
+            assert_equal(zero_distances.unsafe_get(1), Float32(0))
+        else:
+            with assert_raises(contains="finite nonnegative squared distances"):
+                _ = _squared_distances(X, name, zero_weights)
+        for method in ["exact", "barnes_hut"]:
+            var model = TSNE[dtype](
+                method=method, metric=name, metric_params=options.copy(),
+                init="random", perplexity=1.25, random_state=17, max_iter=260,
+            )
+            assert_equal(model.fit_transform(X).shape[0], 6)
+            var fitted_kl = model.kl_divergence_
+            var fresh = clone(model)
+            assert_false(fresh.__sklearn_is_fitted__())
+            _ = fresh.fit(X)
+            assert_equal(fresh.kl_divergence_, fitted_kl)
+            var params = model.get_params()
+            params.metric_params = TSNEMetricParams[dtype](w=zeros[dtype](Shape(4)))
+            with assert_raises(contains="must match features"):
+                _ = model.set_params(params).fit(X)
+            params.metric_params = TSNEMetricParams[dtype](w=zeros[dtype](Shape(1, 5)))
+            with assert_raises(contains="weights must be a vector"):
+                _ = model.set_params(params).fit(X)
+            var invalid = weights.copy()
+            for value in [SIMD[dtype, 1](-1), nan[dtype]()]:
+                invalid.unsafe_set(0, value)
+                params.metric_params = TSNEMetricParams[dtype](w=invalid.copy())
+                with assert_raises(contains="weights must be finite and nonnegative"):
+                    _ = model.set_params(params).fit(X)
+            params.metric_params = TSNEMetricParams[dtype](w=weights.copy(), p=2.0)
+            with assert_raises(contains="metric_params do not match"):
+                _ = model.set_params(params).fit(X)
+            assert_equal(model.kl_divergence_, fitted_kl)
+
+
 def main() raises:
     for method in ["exact", "barnes_hut"]:
         repeat_and_clone[DType.float64](method)
@@ -495,6 +553,8 @@ def main() raises:
     weighted_feature_contract[DType.float64]()
     weighted_correlation_contract[DType.float32]()
     weighted_correlation_contract[DType.float64]()
+    weighted_boolean_contract[DType.float32]()
+    weighted_boolean_contract[DType.float64]()
     explicit_configuration()
     fit_validation()
     barnes_hut_bounds()

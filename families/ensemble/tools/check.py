@@ -161,6 +161,15 @@ def hgb_component(component):
     execute(pinned_oracle(), ROOT/'tests'/f'hgb_{component}_parity.py')
 
 
+def hgb_named():
+    assemble(ROOT)
+    ownership(ROOT)
+    binary = ROOT/'builds/test_hgb_named'
+    compile_file(ROOT/'tests/test_hgb_named.mojo', binary)
+    execute(binary)
+    execute(pinned_oracle(), ROOT/'tests/hgb_named_parity.py')
+
+
 def public_forests():
     assemble(ROOT)
     ownership(ROOT)
@@ -172,6 +181,9 @@ def public_forests():
 
 def main():
     try:
+        if sys.argv[1] == 'hgb-named':
+            hgb_named()
+            return
         if sys.argv[1] == 'public-forests':
             public_forests()
             return

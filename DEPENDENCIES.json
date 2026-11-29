@@ -922,6 +922,7 @@
             "SVCImportance": "moxie.feature_selection._svc_importance",
             "RidgeClassifierImportance": "moxie.feature_selection._ridge_classifier_importance",
             "LogisticRegressionImportance": "moxie.feature_selection._logistic_importance",
+            "DenseFeatureImportance": "moxie.feature_selection._model_importance",
             "DenseSupervisedCV": "moxie.feature_selection._sequential_adapter",
             "DiscreteFeatures": "moxie.feature_selection._mutual_info",
             "BayesianRidgeImportance": "moxie.feature_selection._linear_model_importance",
@@ -1023,6 +1024,8 @@
             "RidgeParams": "moxie.linear_model._ridge",
             "RidgeRegressionResult": "moxie.linear_model._ridge",
             "ridge_regression": "moxie.linear_model._ridge",
+            "OMPGramResult": "moxie.linear_model._omp",
+            "orthogonal_mp_gram": "moxie.linear_model._omp",
             "CoordinatePathResult": "moxie.linear_model._coordinate_descent",
             "enet_path": "moxie.linear_model._coordinate_descent",
             "lasso_path": "moxie.linear_model._coordinate_descent",
@@ -2365,7 +2368,9 @@
             "KernelPCAParams": "moxie.decomposition._kernel_pca",
             "LatentDirichletAllocation": "moxie.decomposition._lda",
             "LatentDirichletAllocationParams": "moxie.decomposition._lda",
-            "MiniBatchDictionaryLearning": "moxie.decomposition._api",
+            "MiniBatchDictionaryLearning": "moxie.decomposition._online_dictionary",
+            "MiniBatchDictionaryLearningParams": "moxie.decomposition._online_dictionary",
+            "OnlineDictionaryLearningResult": "moxie.decomposition._online_dictionary",
             "MiniBatchNMF": "moxie.decomposition._nmf",
             "MiniBatchNMFParams": "moxie.decomposition._nmf",
             "MiniBatchSparsePCA": "moxie.decomposition._api",
@@ -2378,7 +2383,7 @@
             "TruncatedSVD": "moxie.decomposition._truncated_svd",
             "TruncatedSVDParams": "moxie.decomposition._truncated_svd",
             "dict_learning": "moxie.decomposition._dictionary",
-            "dict_learning_online": "moxie.decomposition._api",
+            "dict_learning_online": "moxie.decomposition._online_dictionary",
             "fastica": "moxie.decomposition._fastica",
             "non_negative_factorization": "moxie.decomposition._nmf"
           }
@@ -2398,6 +2403,9 @@
         },
         "moxie.decomposition._contracts": {
           "file": "src/moxie/decomposition/_contracts.mojo"
+        },
+        "moxie.decomposition._online_dictionary": {
+          "file": "src/moxie/decomposition/_online_dictionary.mojo"
         },
         "moxie.decomposition._dictionary": {
           "file": "src/moxie/decomposition/_dictionary.mojo"
@@ -2690,6 +2698,9 @@
       "id": "hdbscan",
       "path": "families/cluster/algorithms/hdbscan",
       "modules": {
+        "moxie.cluster._hdbscan": {
+          "file": "src/moxie/cluster/_hdbscan.mojo"
+        },
         "moxie.cluster._hdbscan_linkage": {
           "file": "src/moxie/cluster/_hdbscan_linkage.mojo"
         },
@@ -2702,7 +2713,11 @@
       },
       "exports": {
         "schema": 1,
-        "packages": {}
+        "packages": {
+          "moxie.cluster": {
+            "HDBSCAN": "moxie.cluster._hdbscan"
+          }
+        }
       }
     },
     {
@@ -2745,6 +2760,31 @@
         "packages": {
           "moxie.cluster": {
             "Birch": "moxie.cluster._birch"
+          }
+        }
+      }
+    },
+    {
+      "id": "spectral",
+      "path": "families/cluster/algorithms/spectral",
+      "modules": {
+        "moxie.cluster._spectral": {
+          "file": "src/moxie/cluster/_spectral.mojo"
+        },
+        "moxie.cluster._spectral_labels": {
+          "file": "src/moxie/cluster/_spectral_labels.mojo"
+        }
+      },
+      "assets": {
+        "licenses/spectral-scikit-learn.txt": "LICENSES/scikit-learn.txt"
+      },
+      "exports": {
+        "schema": 1,
+        "packages": {
+          "moxie.cluster": {
+            "SpectralClustering": "moxie.cluster._spectral",
+            "SpectralClusteringParams": "moxie.cluster._spectral",
+            "spectral_clustering": "moxie.cluster._spectral"
           }
         }
       }
@@ -2978,6 +3018,9 @@
       "modules": {
         "moxie.neural_network._rbm": {
           "file": "src/moxie/neural_network/_rbm.mojo"
+        },
+        "moxie.neural_network.rbm_serialization": {
+          "file": "src/moxie/neural_network/rbm_serialization.mojo"
         }
       },
       "assets": {

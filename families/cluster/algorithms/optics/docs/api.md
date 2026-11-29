@@ -25,14 +25,22 @@ Constructor defaults match sklearn: `min_samples=5`, `max_eps=inf`,
 `algorithm="auto"`, `leaf_size=30`, `memory=None`, `n_jobs=None`.
 
 Supported metrics are Euclidean (`euclidean`, `l2`), Manhattan (`manhattan`,
-`cityblock`, `l1`), Chebyshev, Minkowski (including feature weights), and
-`precomputed`. `metric_params` is an optional neighbor-owned
+`cityblock`, `l1`), Chebyshev, Minkowski (including feature weights), cosine,
+and `precomputed`. `metric_params` is an optional neighbor-owned
 `Metric[DType.float64]`; its metric must agree with `metric` and its `p` overrides
 the constructor's `p`. `auto`, `brute`, `kd_tree`, and `ball_tree` use the live
 neighbor implementation and its compatibility checks. `n_jobs` is a scheduling
-hint; the neighbor owner currently executes serially. Other metrics and
-non-None `memory` raise clear errors. Sparse input, Python callbacks, metadata routing and feature-name
-containers are unavailable. There is no predict, transform, score,
+hint; the neighbor owner currently executes serially. Cosine uses streaming
+brute-force queries with either `algorithm="auto"` or `"brute"`. It normalizes
+an owned Float64 copy once, preserving near-zero rows whose norm is below ten
+Float64 epsilons, as in sklearn. An explicit zero-row query has distance one
+even to an identical row. Cosine accepts no feature metric parameters.
+Dot-product rounding can change the order of points with nearly equal
+reachability. The [OPTICS gallery](../../../../../notebooks/cluster/plot_optics.ipynb)
+checks cosine ordering up to those numerical ties.
+Other metrics and non-None `memory` raise clear errors. Sparse input, Python
+callbacks, metadata routing and feature-name containers are unavailable.
+There is no predict, transform, score,
 sample-weight or incremental-fit capability.
 
 Use `OPTICSSize` from `moxie.cluster._optics` to represent counts and fractions:
@@ -86,3 +94,10 @@ for Float64 arithmetic and decimal-rounding differences. Both input dtypes,
 duplicates, ties, nested densities, zero/finite/infinite radii, extraction modes,
 fractional sizes, metrics and query backends are exercised. Raw evidence is
 written to ignored `builds/optics-parity.json`.
+
+With a compiled sklearn checkout at the pinned revision on `PYTHONPATH`, run
+`python algorithms/optics/tests/cosine_parity.py` after building the same
+driver. The test verifies the installed oracle sources against the pinned
+checkout. It checks the same distance tolerances and exact discrete outputs
+for both dtypes, both cosine query settings, both extraction modes, and
+zero, near-zero, parallel and opposite rows at finite and infinite radii.

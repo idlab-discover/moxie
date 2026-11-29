@@ -30,9 +30,12 @@ def _compare[dtype: DType]() raises:
     var operation = String(args[1])
     var x = read_matrix[dtype](String(args[3]))
     var n_components = Int(String(args[4]))
+    var solver: Optional[String] = None
+    if args[7] != "None":
+        solver = String(args[7])
     if operation == "function":
         _write_matrix(spectral_embedding(
-            x, n_components=n_components, eigen_solver="dense", random_state=17,
+            x, n_components=n_components, eigen_solver=solver, random_state=17,
             eigen_tol=1e-7, norm_laplacian=args[5] == "True", drop_first=args[6] == "True",
         ))
         return
@@ -42,7 +45,7 @@ def _compare[dtype: DType]() raises:
         gamma = Float64(String(args[6]))
     var model = SpectralEmbedding[dtype](
         n_components, affinity=String(args[5]), gamma=gamma,
-        random_state=17, eigen_solver="dense",
+        random_state=17, eigen_solver=solver,
     )
     if args[5] == "callable":
         _ = model.set_params(affinity_function=_custom_affinity[dtype])

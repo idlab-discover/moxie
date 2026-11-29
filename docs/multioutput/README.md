@@ -23,6 +23,10 @@ probabilities match exactly. The SVC chain uses the SVM family's decision
 tolerances of `rtol=3e-5` and `atol=3e-6`.
 Float64 scores and Ridge outputs use 1e-12 and Float32 Ridge outputs 2e-5. Logistic
 probabilities use a 2e-6 absolute tolerance for differences in L-BFGS iterates.
+`ClassifierChain.predict_log_proba` uses Numax Float64 `log`. Parity checks
+fractional probabilities from Float32-input tree and Float64-input dummy
+chains with an absolute tolerance of 2e-15 for rounding and serialization.
+Probabilities of zero and one map exactly to negative infinity and zero.
 Weighted GaussianNB uses 1e-12 for differences in accumulation order and
 log-probability normalization. The same bound covers incremental GaussianNB
 and GaussianNB chain CV with native List labels. Parallel parity covers weighted

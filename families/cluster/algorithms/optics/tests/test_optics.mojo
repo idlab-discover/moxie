@@ -46,7 +46,7 @@ def check[dtype: DType]() raises:
     with assert_raises():
         _ = model.set_params(min_samples=OPTICSSize(3), max_eps=Float64(1), eps=Optional[Float64](2)).fit(x)
     with assert_raises():
-        var bad = OPTICS[dtype](metric="cosine")
+        var bad = OPTICS[dtype](metric="correlation")
         _ = bad.fit(x)
     with assert_raises():
         var bad = OPTICS[dtype](memory=String("cache"))
@@ -69,6 +69,8 @@ def main() raises:
     test_layout_and_metric()
     check[DType.float32]()
     check[DType.float64]()
+    test_cosine[DType.float32]()
+    test_cosine[DType.float64]()
     print("PASS: OPTICS lifecycle, extraction and validation")
 
 
@@ -151,6 +153,38 @@ def test_layout_and_metric() raises:
     with assert_raises(): _ = comparison.set_params(n_jobs=Optional[Int](1), leaf_size=0).fit(dense)
     with assert_raises(): _ = comparison.set_params(leaf_size=30, metric=String("precomputed")).fit(dense)
     with assert_raises(): _ = comparison.set_params(metric=String("euclidean"), min_cluster_size=Optional[OPTICSSize](OPTICSSize(Float64(0)))).fit(dense)
+
+
+def test_cosine[dtype: DType]() raises:
+    # Include a zero row, a near-zero row, same-direction rows, and an opposite row.
+    var x = nm.zeros[dtype](nm.Shape(5, 2))
+    x[nm.Item(1, 0)] = SIMD[dtype, 1](1e-30)
+    x[nm.Item(2, 0)] = 2
+    x[nm.Item(3, 0)] = 3
+    x[nm.Item(4, 0)] = -4
+    var model = OPTICS[dtype](min_samples=2, max_eps=0.5, metric="cosine")
+    var labels = model.fit_predict(x)
+    var expected = [-1, -1, 0, 0, -1]
+    for i in range(5):
+        assert_equal(labels.item(i), Int64(expected[i]))
+        assert_equal(model.ordering_.item(i), Int64(i))
+    assert_equal(model.core_distances_.item(0), inf[DType.float64]())
+    assert_equal(model.core_distances_.item(1), inf[DType.float64]())
+    assert_equal(model.core_distances_.item(2), Float64(0))
+    assert_equal(model.reachability_.item(3), Float64(0))
+    assert_equal(model.predecessor_.item(3), Int64(2))
+    assert_equal(x.item(2, 0), SIMD[dtype, 1](2))
+
+    var copied = clone(model)
+    assert_false(copied.__sklearn_is_fitted__())
+    assert_equal(copied.get_params().metric, String("cosine"))
+    for algorithm in [String("kd_tree"), "ball_tree"]:
+        with assert_raises():
+            _ = model.set_params(algorithm=algorithm).fit(x)
+        assert_equal(model.labels_.item(3), Int64(0))
+    _ = model.set_params(algorithm=String("brute"), max_eps=Float64(1)).fit(x)
+    assert_equal(model.core_distances_.item(0), Float64(1))
+    assert_equal(model.reachability_.item(4), Float64(1))
 
 
 def generic_fit[E: Clusterer & Deinitable](mut model: E, x: E.Input, y: Optional[E.Target]) raises -> Bool:

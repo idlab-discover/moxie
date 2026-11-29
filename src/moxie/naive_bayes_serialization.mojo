@@ -315,7 +315,6 @@ struct GaussianNBSchema[
 def _check_count_priors[estimator: String](
     class_counts: DenseMatrix, log_priors: DenseMatrix,
 ) raises:
-    var has_positive_count = False
     for c in range(class_counts.size):
         var count = class_counts.item(c)
         var prior = log_priors.item(c)
@@ -325,9 +324,18 @@ def _check_count_priors[estimator: String](
         # The current configuration can differ from the one used at fit time.
         if prior == Float64("inf"):
             raise Error("ModelSchemaError: invalid " + estimator + " log prior")
-        has_positive_count = has_positive_count or count > 0
-    if not has_positive_count:
-        raise Error("ModelSchemaError: fitted " + estimator + " has no positive class count")
+
+
+def _check_uncounted_features[estimator: String](
+    class_counts: DenseMatrix, feature_counts: DenseMatrix,
+) raises:
+    # A first incremental batch can drop every row. A class with zero
+    # accumulated sample weight must still have zero feature counts.
+    for c in range(class_counts.size):
+        if class_counts.item(c) == 0:
+            for f in range(feature_counts.shape[1]):
+                if feature_counts.item(c, f) != 0:
+                    raise Error("ModelSchemaError: invalid " + estimator + " feature statistics")
 
 
 def _check_count_statistics[complement: Bool, estimator: String](
@@ -335,6 +343,7 @@ def _check_count_statistics[complement: Bool, estimator: String](
     log_priors: DenseMatrix, log_probs: DenseMatrix,
 ) raises:
     _check_count_priors[estimator](class_counts, log_priors)
+    _check_uncounted_features[estimator](class_counts, feature_counts)
     for c in range(class_counts.size):
         for f in range(feature_counts.shape[1]):
             var feature_count = feature_counts.item(c, f)
@@ -691,6 +700,7 @@ struct BernoulliNBSchema[
             _write_array(archive, "feature_count_", model.feature_count_, [count, features])
             _write_array(archive, "feature_log_prob_", model.feature_log_prob_, [count, features])
             _check_count_priors[Self.Estimator](model.class_count_, model.class_log_prior_)
+            _check_uncounted_features[Self.Estimator](model.class_count_, model.feature_count_)
         elif (
             features != 0 or count != 0 or model._domain or len(model.fit_warnings) != 0
             or model.class_count_.shape.tolist() != [0] or model.class_log_prior_.shape.tolist() != [0]
@@ -742,6 +752,7 @@ struct BernoulliNBSchema[
             model.feature_count_ = _read_array[DType.float64](archive, "feature_count_", [count, features])
             model.feature_log_prob_ = _read_array[DType.float64](archive, "feature_log_prob_", [count, features])
             _check_count_priors[Self.Estimator](model.class_count_, model.class_log_prior_)
+            _check_uncounted_features[Self.Estimator](model.class_count_, model.feature_count_)
             model.n_features_in_ = features
             model.classes_ = classes^
             model._domain = domain^
@@ -824,6 +835,7 @@ struct CategoricalNBSchema[
                 var width = counts.shape[1]
                 writer.integer(width)
                 _check_categorical_statistics(counts, log_probs, model.n_categories_.item(f))
+                _check_uncounted_features[Self.Estimator](model.class_count_, counts)
                 for c in range(count):
                     for k in range(width):
                         counts_writer.scalar(counts.item(c, k))
@@ -908,6 +920,7 @@ struct CategoricalNBSchema[
                         counts[Item(c, k)] = counts_reader.scalar[DType.float64]()
                         log_probs[Item(c, k)] = probabilities_reader.scalar[DType.float64]()
                 _check_categorical_statistics(counts, log_probs, model.n_categories_.item(f))
+                _check_uncounted_features[Self.Estimator](model.class_count_, counts)
                 model.category_count_.append(counts^)
                 model.feature_log_prob_.append(log_probs^)
             counts_reader.finish()

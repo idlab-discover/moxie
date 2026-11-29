@@ -47,6 +47,11 @@ def exercise(name: String, X: StringMatrix, T: StringMatrix, strategy: String, m
         for value in output_names:
             cells.append(Optional[String](value.copy()))
         emit(name + "n", cells, 1, len(cells))
+        var diagnostic = List[Optional[String]]()
+        for warning in model.fit_warnings:
+            diagnostic.append(warning.category.copy())
+            diagnostic.append(warning.message.copy())
+        emit(name + "w", diagnostic, 1, len(diagnostic))
     except:
         print("E", name)
 ''']
@@ -97,11 +102,12 @@ def normalized(data):
 def case(X, T, strategy, marker, fill, keep, indicator):
     global cases
     name = f'c{cases}'
-    with warnings.catch_warnings():
-        warnings.simplefilter('ignore')
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter('always')
         model = oracle.SimpleImputer(strategy=strategy, missing_values=np.nan if marker is None else marker, fill_value=fill, keep_empty_features=keep, add_indicator=indicator)
         try:
             model.fit(oracle_input(X))
+            assert not caught
             result = model.transform(oracle_input(T))
         except ValueError:
             expected[name] = None
@@ -117,6 +123,13 @@ def case(X, T, strategy, marker, fill, keep, indicator):
                 expected[name + 'v'] = normalized(result[:, :width])
                 expected[name + 'b'] = np.asarray(result[:, width:], dtype=bool)
                 expected[name + 'n'] = model.get_feature_names_out([f'field{j}' for j in range(X.shape[1])]).reshape(1, -1)
+                diagnostic = []
+                for warning in caught:
+                    prefix, indices = str(warning.message).split('[', 1)
+                    indices, suffix = indices.split(']', 1)
+                    names = ', '.join(f'field{int(index)}' for index in indices.split())
+                    diagnostic.extend([warning.category.__name__, f'{prefix}[{names}]{suffix}'])
+                expected[name + 'w'] = np.array(diagnostic, dtype=object).reshape(1, -1)
     lines.extend(['@no_inline', f'def case{cases}() raises:'])
     matrix('X', X)
     matrix('T', T)

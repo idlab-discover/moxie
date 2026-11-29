@@ -31,7 +31,11 @@ def unfitted_configuration() raises:
     var reversed = backing.view_with_layout(Shape(2), NDArrayStrides(-2), 3)
     var one = full[DType.float64](Shape(1), nan[DType.float64]())
     var scalar = one[0]
-    var empty = zeros[DType.float64](Shape(1, 0, 2))
+    # Each side of the zero fits in Int even though the product of all four
+    # nonzero dimensions does not.
+    comptime large = 2147483647
+    var empty_shape = Shape(large, large, 0, large, large)
+    var empty = zeros[DType.float64](empty_shape)
     var model = GaussianMixture(
         -5, covariance_type="pending", tol=-0.5, reg_covar=0.25, max_iter=3,
         n_init=2, init_params="random", weights_init=reversed^, means_init=scalar^,
@@ -48,7 +52,7 @@ def unfitted_configuration() raises:
     assert_equal(restored.weights_init.value().unsafe_get(1), 0.75)
     assert_equal(restored.means_init.value().ndim, 0)
     assert_true(isnan(restored.means_init.value().unsafe_get(0)))
-    assert_equal(restored.precisions_init.value().shape, Shape(1, 0, 2))
+    assert_equal(restored.precisions_init.value().shape, empty_shape)
     assert_equal(dumps(Schema.encode(restored)), dumps(Schema.encode(model)))
     backing.unsafe_set(3, 99)
     assert_equal(restored.weights_init.value().unsafe_get(0), 0.25)

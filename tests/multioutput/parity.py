@@ -78,6 +78,16 @@ def oracle(named=False, persistence=False):
                 *(label for classes in model.classes_ for label in classes.tolist()),
                 *(value for proba in model.predict_proba(features) for value in proba[0].tolist()),
             ]
+        features = X.astype(np.float32)
+        chain = module.RegressorChain(
+            DummyRegressor(), order=[1, 0], random_state=17,
+            cv=KFold(2, shuffle=True, random_state=4),
+        ).fit(features, y)
+        chain.set_params(estimator__strategy='median', order='random', cv=2, verbose=True)
+        expected['regressor-chain'] = [
+            *np.asarray(chain.order_).tolist(), *chain.predict(features)[0].tolist(),
+            chain.score(features, y),
+        ]
         print(json.dumps(expected))
         return
     expected = {}
@@ -555,8 +565,8 @@ if __name__ == '__main__':
                     _, dtype, *values = line.split()
                     actual[dtype] = [float(value) for value in values]
             assert actual == reference, (actual, reference)
-            print('PASS: persisted regressor predictions and classifier predictions, classes, scores, '
-                  'and probabilities match sklearn exactly')
+            print('PASS: persisted multioutput predictions, classifier classes and probabilities, '
+                  'chain order, and scores match sklearn exactly')
             sys.exit(0)
         if '--named' in sys.argv:
             command.append('--named')

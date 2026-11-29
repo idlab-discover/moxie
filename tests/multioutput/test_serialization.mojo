@@ -1,4 +1,4 @@
-"""Native files for independent wrappers, with real component schemas."""
+"""Native multioutput files with real component schemas."""
 
 import numojo as nm
 from numojo import Item, Shape
@@ -7,9 +7,10 @@ from moxie.base import clone
 from moxie.compose import ColumnTable
 from moxie.dummy import DummyClassifier, DummyRegressor, Label
 from moxie.dummy_serialization import DummyClassifierSchema, DummyRegressorSchema
-from moxie.multioutput import MultiOutputClassifier, MultiOutputRegressor
+from moxie.model_selection import KFold, StratifiedKFold
+from moxie.multioutput import ChainCV, ChainFolds, MultiOutputClassifier, MultiOutputRegressor, RegressorChain
 from moxie.multioutput_serialization import (
-    MultiOutputClassifierSchema, MultiOutputRegressorSchema,
+    MultiOutputClassifierSchema, MultiOutputRegressorSchema, RegressorChainSchema,
 )
 from moxie.serialization import BinaryReader, load_model, save_model
 
@@ -261,6 +262,139 @@ def wide_classifier_labels() raises:
     assert_equal(restored.predict(x).item(0, 0), 9007199254740993)
 
 
+def regressor_chain_round_trip() raises:
+    comptime Component = DummyRegressor[]
+    comptime Model = RegressorChain[Component, DType.float32, DType.float64, feature_dtype=DType.float64]
+    comptime Schema = RegressorChainSchema[
+        Component, DummyRegressorSchema[], DType.float32, DType.float64, DType.float64,
+    ]
+    var path = "builds/tests/multioutput/regressor-chain.moxie"
+    var x = nm.zeros[DType.float32](Shape(4, 1))
+    var y = nm.zeros[DType.float64](Shape(4, 2))
+    for row in range(4):
+        x[Item(row, 0)] = Float32(row)
+        y[Item(row, 0)] = Float64(row * 10)
+        y[Item(row, 1)] = Float64(3 - row)
+
+    var order: List[Int] = [1, 0]
+    var model = Model(
+        Component(), order=Optional(order^), random_state=17,
+        cv=KFold(2, shuffle=True, random_state=4),
+    )
+    save_model[Schema](model, path)
+    var fresh = load_model[Schema](path)
+    assert_false(fresh.__sklearn_is_fitted__())
+    assert_equal(len(fresh.order_), 0)
+    assert_equal(fresh.random_state.or_else(-1), 17)
+    assert_true(fresh.cv.isa[KFold]())
+    assert_equal(fresh.cv[KFold].n_splits, 2)
+    assert_true(fresh.cv[KFold].shuffle)
+    assert_equal(fresh.cv[KFold].random_state.or_else(-1), 4)
+    with assert_raises(contains="NotFittedError"):
+        _ = fresh.predict(x)
+
+    var table = ColumnTable(x, ["time"])
+    _ = fresh.fit(table, y)
+    _ = fresh.estimator.set_params(strategy="median")
+    fresh.order = None
+    fresh.random_order = True
+    fresh.verbose = True
+    fresh.cv = ChainCV(2)
+    fresh.n_jobs = -1
+    save_model[Schema](fresh, path)
+    var restored = load_model[Schema](path)
+    assert_true(restored.__sklearn_is_fitted__())
+    assert_false(Bool(restored.order))
+    assert_true(restored.random_order)
+    assert_true(restored.verbose)
+    assert_equal(restored.n_jobs.or_else(0), -1)
+    assert_equal(restored.cv[Int], 2)
+    assert_equal(restored.feature_names_in_.value()[0], "time")
+    assert_equal(restored.order_[0], 1)
+    assert_equal(restored.order_[1], 0)
+    assert_equal(restored.estimators_[0].strategy, "mean")
+    assert_equal(restored.estimators_[1].n_features_in_.or_else(0), 2)
+
+    var actual = restored.predict(table)
+    var expected = fresh.predict(table)
+    assert_equal(actual.ndim, 2)
+    assert_equal(actual.shape[0], 4)
+    assert_equal(actual.shape[1], 2)
+    for row in range(4):
+        for col in range(2):
+            assert_equal(actual.item(row, col), expected.item(row, col))
+    assert_equal(restored.score(table, y), fresh.score(table, y))
+    with assert_raises():
+        _ = restored.predict(ColumnTable(x, ["other"]))
+    var cloned = clone(restored)
+    assert_false(cloned.__sklearn_is_fitted__())
+    assert_equal(cloned.estimator.strategy, "median")
+    assert_equal(cloned.cv[Int], 2)
+    assert_true(cloned.random_order)
+
+    print(
+        "PARITY regressor-chain", restored.order_[0], restored.order_[1],
+        actual.item(0, 0), actual.item(0, 1), restored.score(table, y),
+    )
+
+    var archive = Schema.encode(restored)
+    var bad_array = archive.copy()
+    bad_array.payloads[0].name = "9/constant_"
+    with assert_raises(contains="unexpected multioutput component array"):
+        _ = Schema.decode(bad_array)
+    var bad_order = archive.copy()
+    var reader = BinaryReader(Span(archive.manifest))
+    _ = reader.string()  # input dtype
+    _ = reader.string()  # target dtype
+    assert_true(reader.boolean())
+    _ = reader.integer()  # jobs
+    assert_equal(reader.integer(), 1)
+    assert_true(reader.boolean())
+    _ = reader.string()  # feature name
+    assert_equal(reader.uint(), 2)
+    _ = reader.string()  # augmentation dtype
+    assert_false(reader.boolean())  # configured order is absent
+    assert_true(reader.boolean())
+    _ = reader.integer()  # random seed
+    assert_true(reader.boolean())  # random order
+    assert_true(reader.boolean())  # verbose
+    _ = reader.string()  # configured method
+    var bad_cv = archive.copy()
+    bad_cv.manifest[reader.position] = UInt8(99)
+    with assert_raises(contains="unknown chain CV kind"):
+        _ = Schema.decode(bad_cv)
+    assert_equal(reader.uint(), 1)  # integer CV tag
+    _ = reader.integer()
+    assert_equal(reader.uint(), 2)  # learned order length
+    bad_order.manifest[reader.position] = UInt8(0)
+    with assert_raises(contains="duplicate order index"):
+        _ = Schema.decode(bad_order)
+    restored.estimators_[0] = Component()
+    with assert_raises(contains="unfitted regressor chain link"):
+        _ = Schema.encode(restored)
+
+    var fixed = ChainFolds(KFold(2).split(4))
+    cloned.cv = ChainCV(fixed^)
+    var fixed_model = Schema.decode(Schema.encode(cloned))
+    assert_true(fixed_model.cv.isa[ChainFolds]())
+    ref splits = fixed_model.cv[ChainFolds]._splits
+    assert_equal(len(splits), 2)
+    assert_equal(splits[0].train.item(0), 2)
+    assert_equal(splits[0].test.item(1), 1)
+    fixed_model.verbose = False
+    _ = fixed_model.fit(x, y)
+    assert_equal(fixed_model.estimators_[0].strategy, "median")
+    assert_false(Bool(fixed_model.feature_names_in_))
+
+    cloned.cv = ChainCV(StratifiedKFold(2, shuffle=True, random_state=8))
+    var stratified = Schema.decode(Schema.encode(cloned))
+    assert_equal(stratified.cv[StratifiedKFold].n_splits, 2)
+    assert_true(stratified.cv[StratifiedKFold].shuffle)
+    assert_equal(stratified.cv[StratifiedKFold].random_state.or_else(-1), 8)
+    var default_model = Schema.decode(Schema.encode(Model(Component())))
+    assert_true(default_model.cv.isa[type_of(None)]())
+
+
 def main() raises:
     round_trip[DType.float64]()
     round_trip[DType.float32]()
@@ -269,3 +403,5 @@ def main() raises:
     classifier_round_trip[DType.float32, DType.float32]()
     wide_classifier_labels()
     print("PASS: multioutput classifier fitted and unfitted model files")
+    regressor_chain_round_trip()
+    print("PASS: regressor chain fitted and unfitted model files")

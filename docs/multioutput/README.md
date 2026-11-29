@@ -78,7 +78,8 @@ and the multioutput fit methods require a target matrix.
 ## Model files
 
 Use the experimental [native model file API](../serialization.md) with a
-`MultiOutputRegressorSchema` or `MultiOutputClassifierSchema` from
+`MultiOutputRegressorSchema`, `MultiOutputClassifierSchema` or
+`RegressorChainSchema` from
 `moxie.multioutput_serialization`. Supply the component type and its schema at
 compile time. Specify the wrapper's feature and target dtypes when they differ
 from the defaults. For example, use
@@ -105,11 +106,25 @@ feature names, component order and fitted status, and the classifier's class
 vector count, shape, and labels. All component arrays count toward the shared
 archive limits.
 
+`RegressorChainSchema[E, Component, dtype, label, feature_dtype]` also saves
+the configured order, random seed, verbosity, chain method and built-in CV
+configuration (`None`, integer fold count, `KFold`, `StratifiedKFold` or
+`ChainFolds`). It verifies that the learned order is a permutation with one
+fitted link per output and restores those links in chain order. Use the
+chain's input, target and augmentation dtypes when selecting the schema.
+Fixed fold indices are stored in the manifest and count toward its size limit.
+The schema supports the built-in `ChainCV` type. A custom `ChainSplitter`
+stored on the chain requires a separate schema. A per-fit provider or borrowed
+random stream is fit input, and its learned effects are saved in the links
+and order.
+
 After building `tests/multioutput/test_serialization.mojo`, run
 `python tests/multioutput/parity.py --persistence` to compare the restored
 weighted DummyRegressor predictions and weighted DummyClassifier predictions,
 classes, scores, and probabilities with the pinned scikit-learn fixture.
-Both fixtures exercise Float32 and Float64 features.
+The independent estimators exercise Float32 and Float64 features. The
+regressor-chain fixture checks exact predictions, score and learned order
+with Float32 input, Float64 augmentation and seeded KFold.
 
 ## Capability contracts
 

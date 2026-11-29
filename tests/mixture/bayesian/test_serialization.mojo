@@ -654,6 +654,47 @@ def zero_iteration_stick_breaking_gaussian_floors[dtype: DType]() raises:
             _ = Schema.decode(loads(dumps(archive)))
 
 
+def zero_iteration_dirichlet_tied_dof_floor[dtype: DType]() raises:
+    comptime Schema = BayesianGaussianMixtureSchema[dtype]
+    var x = data[dtype]()
+    for row in range(2, x.shape[0]):
+        x.unsafe_set(2 * row, x.unsafe_get(2 * row) + 20)
+    var path = "builds/mixture-bayesian-rejected-save.moxie"
+    var model = BayesianGaussianMixture[dtype](
+        n_components=2, covariance_type="tied",
+        weight_concentration_prior_type="dirichlet_distribution",
+        weight_concentration_prior=0.5, degrees_of_freedom_prior=1.00000001,
+        max_iter=1, random_state=7, warm_start=True,
+    )
+    _ = model.fit(x)
+    assert_equal(model.n_iter_, 1)
+    var previous_dof = model.degrees_of_freedom_.copy()
+    var previous_concentrations = model.weight_concentration_[0].copy()
+    _ = model.set_params(weight_concentration_prior=2e8, degrees_of_freedom_prior=32.0, max_iter=0)
+    _ = model.fit(x)
+    assert_equal(model.n_iter_, 0)
+    save_model[Schema](model, path)
+    var original = dumps(Schema.encode(model))
+    var restored = load_model[Schema](path)
+    same_array(restored.degrees_of_freedom_, previous_dof)
+    same_array(restored.weight_concentration_[0], previous_concentrations)
+
+    # At least one component has an effective count at least as large as the
+    # concentration spread. Two components with a spread above three require
+    # an average count above 1.5, so a tied posterior of 2 is impossible.
+    var spread = previous_concentrations.unsafe_get(0) - previous_concentrations.unsafe_get(1)
+    assert_true(spread > 3 or spread < -3)
+    var invalid = Scalar[dtype](2)
+    model.degrees_of_freedom_.unsafe_set(0, invalid)
+    with assert_raises(contains="tied degrees of freedom are below the Dirichlet count bound"):
+        save_model[Schema](model, path)
+    assert_equal(dumps(Schema.encode(load_model[Schema](path))), original)
+    var archive = loads(original)
+    replace_array[dtype](archive, "degrees_of_freedom_", [1], [invalid])
+    with assert_raises(contains="tied degrees of freedom are below the Dirichlet count bound"):
+        _ = Schema.decode(loads(dumps(archive)))
+
+
 def zero_iteration_warm_start_concentrations[dtype: DType]() raises:
     comptime Schema = BayesianGaussianMixtureSchema[dtype]
     var x = data[dtype]()
@@ -707,6 +748,8 @@ def main() raises:
     posterior_weight_counts[DType.float64]()
     zero_iteration_stick_breaking_gaussian_floors[DType.float32]()
     zero_iteration_stick_breaking_gaussian_floors[DType.float64]()
+    zero_iteration_dirichlet_tied_dof_floor[DType.float32]()
+    zero_iteration_dirichlet_tied_dof_floor[DType.float64]()
     zero_iteration_warm_start_concentrations[DType.float32]()
     zero_iteration_warm_start_concentrations[DType.float64]()
     print("PASS: BayesianGaussianMixture archive round trips and invalid state")

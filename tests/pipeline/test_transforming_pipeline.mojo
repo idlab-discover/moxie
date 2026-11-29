@@ -542,6 +542,58 @@ def add_weighted_projection_cases[dtype: DType](
     line.add("weighted_prefix_only", selected_polynomial[Table].values())
 
 
+def add_joint_projection_cases[dtype: DType](
+    X: NDArray[dtype], mut line: ResultLine,
+) raises:
+    comptime Dense = NDArray[dtype]
+    comptime Table = ColumnTable[dtype]
+    var scale = StandardScaler[dtype]()
+    _ = scale.set_fit_request(sample_weight="scale_weight")
+    var fixed = StandardScaler[dtype](with_mean=False)
+    _ = fixed.fit(X).set_transform_request(copy="inner_copy")
+    var frozen = FrozenEstimator(fixed^)
+    var pipe = make_pipeline(
+        clone(scale), make_pipeline(clone(frozen), PolynomialFeatures[dtype]()),
+    )
+    var weights = zeros[dtype](Shape(3))
+    var last_weights = zeros[dtype](Shape(3))
+    for i in range(3):
+        weights.unsafe_set(i, Scalar[dtype](i + 1))
+        last_weights.unsafe_set(i, Scalar[dtype](3 - i))
+    var metadata = {"scale_weight": weights.copy()}
+    var invalid = {"extra": weights.copy()}
+    var flags = {"inner_copy": False}
+    with assert_raises(contains="Pipeline.fit_transform_table got unexpected metadata keys"):
+        _ = pipe.fit_transform_table(X, metadata=metadata, copy_metadata={"extra": False})
+    with assert_raises(contains="Pipeline.fit_transform_output got unexpected metadata keys"):
+        _ = pipe.fit_transform_output(X, metadata=invalid, copy_metadata=flags)
+    assert_false(pipe.transformer.__sklearn_is_fitted__())
+    var table = pipe.fit_transform_table(X, metadata=metadata, copy_metadata=flags)
+    assert_equal(table.schema().names, ["1", "x0", "x1", "x0^2", "x0 x1", "x1^2"])
+    line.add("joint_training_table", table.values())
+    var dense = pipe.fit_transform_output(X, metadata=metadata, copy_metadata=flags)
+    assert_true(dense.isa[Dense]())
+    line.add("joint_training_dense", dense[Dense])
+    _ = pipe.set_output(transform="table")
+    var selected = pipe.fit_transform_output(X, Optional(X.copy()), metadata=metadata, copy_metadata=flags)
+    assert_true(selected.isa[Table]())
+    assert_equal(selected[Table].schema().names, table.schema().names)
+    line.add("joint_training_selected", selected[Table].values())
+    var weights_only = pipe.fit_transform_table(X, metadata=metadata, copy_metadata=Dict[String, Bool]())
+    line.add("joint_training_weights_only", weights_only.values())
+    var copy_only = pipe.fit_transform_output(X, metadata=Dict[String, Dense](), copy_metadata=flags)
+    line.add("joint_training_copy_only", copy_only[Table].values())
+
+    var last = StandardScaler[dtype]()
+    _ = last.set_fit_request(sample_weight="last_weight")
+    var nested = make_pipeline(scale^, make_pipeline(frozen^, last^))
+    var terminal_weights = {"scale_weight": weights^, "last_weight": last_weights^}
+    line.add("joint_training_weighted_terminal", nested.fit_transform_table(
+        X, metadata=terminal_weights, copy_metadata=flags,
+    ).values())
+    line.add("joint_training_input_after", X)
+
+
 def add_spline_weight_cases[dtype: DType](
     X: NDArray[dtype], mut line: ResultLine,
 ) raises:
@@ -695,6 +747,7 @@ def check_scalers[dtype: DType]() raises:
     add_simple_copy_cases[dtype](line)
     add_training_projection_copy_cases(X, line)
     add_weighted_projection_cases(X, line)
+    add_joint_projection_cases(X, line)
     add_spline_weight_cases(X, line)
     add_discretizer_weight_cases(X, line)
     line.emit()

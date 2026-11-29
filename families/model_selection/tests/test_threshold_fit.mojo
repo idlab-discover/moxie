@@ -96,6 +96,27 @@ def probability_cases(folds: List[IndexSplit]) raises:
         print("automatic_refit", full_response[Item(row, 1)])
         print("automatic_predict", Int(predicted.get(row) == "zebra"))
 
+    var requested = GaussianNB[StringDomain]()
+    var routed = TunedThresholdClassifierCV(
+        requested.copy(), cv=folds, thresholds=13,
+        scoring=string_accuracy, store_cv_results=True,
+    )
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = routed.fit(X, y, metadata={"sample_weight": fit_weights.copy()})
+    assert_false(routed.__sklearn_is_fitted__())
+    _ = requested.set_fit_request(sample_weight="train_weights")
+    routed = TunedThresholdClassifierCV(
+        requested^, cv=folds, thresholds=13,
+        scoring=string_accuracy, store_cv_results=True,
+    )
+    _ = routed.fit(
+        X, y, metadata={"train_weights": fit_weights.copy()},
+        score_weights=score_weights.view(),
+    )
+    assert_equal(routed.best_threshold_(), automatic.best_threshold_())
+    assert_equal(routed.best_score_(), automatic.best_score_())
+    assert_equal(routed.cv_results_().scores.tolist(), automatic.cv_results_().scores.tolist())
+
     var column = StringTarget(y.values(), X.shape[0], 1)
     _ = automatic.fit(
         X, column, fit_weights=fit_weights.copy(), score_weights=score_weights.copy(),

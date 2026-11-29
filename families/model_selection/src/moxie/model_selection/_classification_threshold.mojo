@@ -449,6 +449,13 @@ struct FixedThresholdClassifier[E: ClassifierClasses & Deinitable](
         *, metadata: Dict[String, Self.FitMetadataWeight],
     ) raises -> ref[self] Self where conforms_to(Self, FitWeightRouter):
         """Validate named fit weights and route them to the classifier."""
+        self._validate_fit_metadata(metadata, "FixedThresholdClassifier")
+        self.fit_with_routed_weights(X, y, metadata)
+        return self
+
+    def _validate_fit_metadata(
+        self, metadata: Dict[String, Self.FitMetadataWeight], owner: String,
+    ) raises where conforms_to(Self, FitWeightRouter):
         var used = Set[String]()
         var unset = False
         for request in self.get_fit_weight_requests():
@@ -459,11 +466,9 @@ struct FixedThresholdClassifier[E: ClassifierClasses & Deinitable](
                 used.add("sample_weight")
                 unset = True
         if len(used) != len(metadata):
-            raise Error("TypeError: FixedThresholdClassifier.fit got unexpected metadata keys")
+            raise Error("TypeError: " + owner + ".fit got unexpected metadata keys")
         if unset:
             raise Error("UnsetMetadataPassedError: sample_weight was not requested")
-        self.fit_with_routed_weights(X, y, metadata)
-        return self
 
     def get_fit_weight_requests(self) -> List[SampleWeightRequest] where conforms_to(Self, FitWeightRouter):
         comptime if conforms_to(Self.E, FitWeightRouter):
@@ -484,19 +489,24 @@ struct FixedThresholdClassifier[E: ClassifierClasses & Deinitable](
         metadata: Dict[String, Self.FitMetadataWeight],
     ) raises where conforms_to(Self, FitWeightRouter):
         """Fit from parent-validated metadata, leaving sibling keys to their consumers."""
+        self._validate_fit(X, y)
+        var estimator = clone(self.estimator)
+        self._apply_routed_fit(estimator, X, y, metadata)
+        self.estimator_ = estimator^
+
+    def _apply_routed_fit(
+        self, mut estimator: Self.E, X: Self.Input, y: Self.Target,
+        metadata: Dict[String, Self.FitMetadataWeight],
+    ) raises where conforms_to(Self, FitWeightRouter):
         comptime if conforms_to(Self.E, FitWeightRouter):
-            self._validate_fit(X, y)
-            var estimator = clone(self.estimator)
             estimator.fit_with_routed_weights(
                 X, y, rebind[Dict[String, Self.E.FitMetadataWeight]](metadata),
             )
-            self.estimator_ = estimator^
         elif _RequestsFitWeight[Self.E]:
             var weight = self._fit_weight_request().route(metadata)
-            if weight:
-                _ = self.fit(X, y, sample_weight=rebind[Self.SampleWeight](weight.value()))
-            else:
-                _ = self.fit(X, y)
+            self._fit_with_weights(
+                estimator, X, y, rebind[Optional[Self.SampleWeight]](weight),
+            )
 
     def _uses_probability(self, estimator: Self.E) raises -> Bool:
         if self.response_method == "auto":
@@ -747,8 +757,20 @@ struct FixedThresholdClassifier[E: ClassifierClasses & Deinitable](
     def _fit_threshold_estimator(
         self, X: Self.Input, y: Self.Target,
         weights: Optional[Self.SampleWeight],
+        metadata: Dict[String, Self.FitMetadataWeight],
     ) raises -> Self.E:
         var estimator = clone(self.estimator)
+        comptime if conforms_to(Self, FitWeightRouter):
+            if len(metadata) != 0:
+                self._apply_routed_fit(estimator, X, y, metadata)
+                return estimator^
+        self._fit_with_weights(estimator, X, y, weights)
+        return estimator^
+
+    def _fit_with_weights(
+        self, mut estimator: Self.E, X: Self.Input, y: Self.Target,
+        weights: Optional[Self.SampleWeight],
+    ) raises:
         if weights:
             ref weight = weights.value()
             comptime if conforms_to(Self.E, WeightedSupervisedEstimator):
@@ -757,26 +779,29 @@ struct FixedThresholdClassifier[E: ClassifierClasses & Deinitable](
                 raise Error("ValueError: estimator does not support weighted fit")
         else:
             _ = estimator.fit(X, y)
-        return estimator^
 
-    def _fit_weight_rows(
-        self, weight: Self.SampleWeight, rows: IndexArray, samples: Int,
-    ) raises -> Self.SampleWeight:
-        comptime if Self.SampleWeight == List[Float64]:
+    @staticmethod
+    def _fit_weight_rows[W: Movable & Deinitable](
+        weight: W, rows: IndexArray, samples: Int,
+    ) raises -> W:
+        comptime if W == List[Float64]:
             ref values = rebind[List[Float64]](weight)
             if len(values) != samples:
                 raise Error("ValueError: expected one fit weight per sample")
-            return rebind_var[Self.SampleWeight](select_rows(values, rows))
-        else:
-            comptime dtype = DType.float32 if Self.SampleWeight == NDArray[DType.float32] else DType.float64
+            return rebind_var[W](select_rows(values, rows))
+        elif W == NDArray[DType.float32] or W == NDArray[DType.float64]:
+            comptime dtype = DType.float32 if W == NDArray[DType.float32] else DType.float64
             ref values = rebind[NDArray[dtype]](weight)
             if values.ndim != 1 or values.size != samples:
                 raise Error("ValueError: expected one fit weight per sample")
-            return rebind_var[Self.SampleWeight](select_rows(values, rows))
+            return rebind_var[W](select_rows(values, rows))
+        else:
+            raise Error("TypeError: expected a dense array or List[Float64] for fit weights")
 
     def _fit_threshold_fold(
         self, X: NDArray[Self._InputDType], y: Self.Target, train: IndexArray,
         fit_weights: Optional[Self.SampleWeight],
+        metadata: Dict[String, Self.FitMetadataWeight],
     ) raises -> Self.E where conforms_to(Self.Target, Deinitable) and conforms_to(Self.SampleWeight, Deinitable):
         var features = select_rows(X, train, columns=train) if pairwise_input(
             self.estimator
@@ -784,9 +809,18 @@ struct FixedThresholdClassifier[E: ClassifierClasses & Deinitable](
         var weights: Optional[Self.SampleWeight] = None
         if fit_weights:
             ref weight = fit_weights.value()
-            weights = self._fit_weight_rows(weight, train, X.shape[0])
+            weights = Self._fit_weight_rows(weight, train, X.shape[0])
+        var routed = Dict[String, Self.FitMetadataWeight]()
+        comptime if conforms_to(Self, FitWeightRouter):
+            if len(metadata) != 0:
+                for request in self.get_fit_weight_requests():
+                    var name = request.requested_name()
+                    if name and name.value() in metadata and name.value() not in routed:
+                        routed[name.value()] = Self._fit_weight_rows(
+                            metadata[name.value()], train, X.shape[0],
+                        )
         return self._fit_threshold_estimator(
-            rebind[Self.Input](features), self._target_rows(y, train), weights,
+            rebind[Self.Input](features), self._target_rows(y, train), weights, routed,
         )
 
     def _score_held_out[grid_dtype: DType](
@@ -860,6 +894,7 @@ struct FixedThresholdClassifier[E: ClassifierClasses & Deinitable](
         score_weights: Optional[NDArray[DType.float64]] = None,
         prefit: Bool = False,
         pos_label: Optional[Self._Label] = None,
+        metadata: Dict[String, Self.FitMetadataWeight] = {},
     ) raises -> _ThresholdFit[Self.E, grid_dtype] where grid_dtype.is_floating_point() and conforms_to(Self.Target, Deinitable) and conforms_to(Self.SampleWeight, Deinitable):
         """Select a cutoff from validation responses and retain the classifier."""
         self._validate_fit(X, y)
@@ -898,13 +933,13 @@ struct FixedThresholdClassifier[E: ClassifierClasses & Deinitable](
             if folds[index].train.size == 0 or folds[index].test.size == 0:
                 raise Error("ValueError: threshold folds require nonempty train and test indices")
 
-        var final_estimator = self._fit_threshold_estimator(X, y, fit_weights) if refit else (
-            self._fit_threshold_fold(features, y, folds[0].train, fit_weights)
+        var final_estimator = self._fit_threshold_estimator(X, y, fit_weights, metadata) if refit else (
+            self._fit_threshold_fold(features, y, folds[0].train, fit_weights, metadata)
         )
         var curves = List[_ThresholdCurve[grid_dtype]](capacity=len(folds))
         for index in range(len(folds)):
             ref fold = folds[index]
-            var estimator = self._fit_threshold_fold(features, y, fold.train, fit_weights)
+            var estimator = self._fit_threshold_fold(features, y, fold.train, fit_weights, metadata)
             var model = Self(
                 estimator^, pos_label=pos_label.copy(), response_method=self.response_method.copy(),
             )
@@ -1290,6 +1325,9 @@ struct TunedThresholdClassifierCV[
     DecisionFunction where conforms_to(E, DecisionFunction),
     InputFeatureCount where conforms_to(E, InputFeatureCount),
     WeightedSupervisedEstimator where conforms_to(E, WeightedSupervisedEstimator),
+    FitWeightRouter where (conforms_to(E, FitWeightRouter) or _RequestsFitWeight[E])
+    and conforms_to(_FixedFitMetadataWeight[E], Copyable & Deinitable)
+    and conforms_to(E.Target, Deinitable) and conforms_to(E.SampleWeight, Deinitable),
 ):
     """Tune a cutoff on held-out responses from a binary classifier."""
 
@@ -1302,6 +1340,8 @@ struct TunedThresholdClassifierCV[
     comptime Probabilities where conforms_to(Self.E, ProbabilityPredictor) = Self.E.Probabilities
     comptime Decision where conforms_to(Self.E, DecisionFunction) = Self.E.Decision
     comptime _Fixed = FixedThresholdClassifier[Self.E]
+    comptime FitMetadataWeight = Self._Fixed.FitMetadataWeight
+    comptime _FitMetadata = Dict[String, Self.FitMetadataWeight]
     comptime _Label = _ThresholdLabel[Self.E]
     comptime _Weights = Optional[NDArray[DType.float64]]
     comptime SplitTarget = Self.CV.Target if conforms_to(Self.CV, CrossValidator) else NoneType
@@ -1574,6 +1614,7 @@ struct TunedThresholdClassifierCV[
     def _fit_folds(
         mut self, X: Self.Input, y: Self.Target, folds: List[IndexSplit],
         fit_weights: Optional[Self.SampleWeight], score_weights: Self._Weights,
+        metadata: Self._FitMetadata = {},
     ) raises where conforms_to(Self.Target, Deinitable) and conforms_to(Self.SampleWeight, Deinitable):
         var scoring, pos_label = self._resolve_scoring()
         var prefit = False
@@ -1582,19 +1623,20 @@ struct TunedThresholdClassifierCV[
         if self.thresholds.isa[Int]():
             self._store(self._model._fit_tuned_threshold[DType.float64](
                 X, y, folds, scoring, count=self.thresholds[Int], refit=self.refit,
-                fit_weights=fit_weights, score_weights=score_weights, prefit=prefit, pos_label=pos_label,
+                fit_weights=fit_weights, score_weights=score_weights, prefit=prefit,
+                pos_label=pos_label, metadata=metadata,
             ), pos_label)
         elif self.thresholds.isa[NDArray[DType.float32]]():
             self._store(self._model._fit_tuned_threshold[DType.float32](
                 X, y, folds, scoring, grid=self.thresholds[NDArray[DType.float32]].view(),
                 refit=self.refit, fit_weights=fit_weights, score_weights=score_weights, prefit=prefit,
-                pos_label=pos_label,
+                pos_label=pos_label, metadata=metadata,
             ), pos_label)
         else:
             self._store(self._model._fit_tuned_threshold[DType.float64](
                 X, y, folds, scoring, grid=self.thresholds[NDArray[DType.float64]].view(),
                 refit=self.refit, fit_weights=fit_weights, score_weights=score_weights, prefit=prefit,
-                pos_label=pos_label,
+                pos_label=pos_label, metadata=metadata,
             ), pos_label)
 
     def _store[dtype: DType](
@@ -1619,9 +1661,10 @@ struct TunedThresholdClassifierCV[
     def _fit(
         mut self, X: Self.Input, y: Self.Target,
         fit_weights: Optional[Self.SampleWeight], score_weights: Self._Weights,
+        metadata: Self._FitMetadata = {},
     ) raises where conforms_to(Self.Target, Deinitable) and conforms_to(Self.SampleWeight, Deinitable):
         comptime if Self.CV == _ThresholdCV:
-            self._fit_builtin_cv(X, y, fit_weights, score_weights)
+            self._fit_builtin_cv(X, y, fit_weights, score_weights, metadata)
         elif conforms_to(Self.CV, CrossValidator):
             comptime if (
                 Self.CV.Input == Int and conforms_to(Self.CV.Input, Deinitable)
@@ -1631,7 +1674,7 @@ struct TunedThresholdClassifierCV[
                 var target: Optional[Self.CV.Target] = None
                 var groups: Optional[Self.CV.Groups] = None
                 var folds = self._splitter_folds(X, y, self.cv, target^, groups^)
-                self._fit_folds(X, y, folds, fit_weights, score_weights)
+                self._fit_folds(X, y, folds, fit_weights, score_weights, metadata)
             else:
                 comptime assert False, "cv must split an Int sample count into a SplitCursor"
         else:
@@ -1640,6 +1683,7 @@ struct TunedThresholdClassifierCV[
     def _fit_builtin_cv(
         mut self, X: Self.Input, y: Self.Target,
         fit_weights: Optional[Self.SampleWeight], score_weights: Self._Weights,
+        metadata: Self._FitMetadata = {},
     ) raises where Self.CV == _ThresholdCV and conforms_to(Self.Target, Deinitable) and conforms_to(Self.SampleWeight, Deinitable):
         ref cv = rebind[_ThresholdCV](self.cv)
         if cv.mode:
@@ -1659,21 +1703,22 @@ struct TunedThresholdClassifierCV[
             if not self.random_state:
                 raise Error("ValueError: fractional CV requires a seed or an application-owned mutable RandomState")
             var rng = RandomState(self.random_state.value())
-            self._fit_fractional(X, y, cv.fraction.value(), rng, fit_weights, score_weights)
+            self._fit_fractional(X, y, cv.fraction.value(), rng, fit_weights, score_weights, metadata)
         elif cv.folds:
             var folds = _ThresholdCV._copy_folds(cv.folds.value())
-            self._fit_folds(X, y, folds, fit_weights, score_weights)
+            self._fit_folds(X, y, folds, fit_weights, score_weights, metadata)
         else:
-            self._fit_folds(X, y, self._folds(X, y, cv.count), fit_weights, score_weights)
+            self._fit_folds(X, y, self._folds(X, y, cv.count), fit_weights, score_weights, metadata)
 
     def _fit_fractional(
         mut self, X: Self.Input, y: Self.Target, fraction: Float64, mut rng: RandomState,
         fit_weights: Optional[Self.SampleWeight], score_weights: Self._Weights,
+        metadata: Self._FitMetadata = {},
     ) raises where conforms_to(Self.Target, Deinitable) and conforms_to(Self.SampleWeight, Deinitable):
         var samples = rebind[NDArray[Self._Fixed._InputDType]](X).shape[0]
         var splitter = StratifiedShuffleSplit(1, test_size=SplitSize(fraction))
         var folds = Self._collect_folds(splitter.split(samples, rng, Self._split_labels(y)), 1)
-        self._fit_folds(X, y, folds, fit_weights, score_weights)
+        self._fit_folds(X, y, folds, fit_weights, score_weights, metadata)
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
         ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target, *,
@@ -1747,6 +1792,24 @@ struct TunedThresholdClassifierCV[
             return self
         else:
             raise Error("TypeError: expected destructible dense targets and weights")
+
+    def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
+        *, metadata: Dict[String, Self.FitMetadataWeight], score_weights: Self._Weights = None,
+    ) raises -> ref[self] Self where conforms_to(Self, FitWeightRouter):
+        """Route classifier fit weights and accept independent held-out score weights."""
+        self._model._validate_fit_metadata(metadata, "TunedThresholdClassifierCV")
+        self._fit(X, y, None, score_weights, metadata)
+        return self
+
+    def get_fit_weight_requests(self) -> List[SampleWeightRequest] where conforms_to(Self, FitWeightRouter):
+        return self._model.get_fit_weight_requests()
+
+    def fit_with_routed_weights(
+        mut self, X: Self.Input, y: Self.Target,
+        metadata: Dict[String, Self.FitMetadataWeight],
+    ) raises where conforms_to(Self, FitWeightRouter):
+        self._fit(X, y, None, None, metadata)
 
     def get_classes(self) raises -> Self.Target:
         return self.estimator_().get_classes()

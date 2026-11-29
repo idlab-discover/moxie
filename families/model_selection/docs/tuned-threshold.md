@@ -120,6 +120,20 @@ retains the orientation used during tuning. Use
 `fit(X, y, fit_weights=..., score_weights=...)` to supply weights independently.
 `score(X, y)` returns accuracy on the thresholded predictions.
 
+Use `fit(X, y, metadata={"train_weights": weights}, score_weights=...)` when
+the classifier requests its fit weights under an alias. A routing-capable
+classifier pipeline can request separate weights for its scaler and classifier.
+The dictionary uses the wrapped estimator's native weight type, a Float32
+or Float64 vector or a `List[Float64]`. Each fit weight must have one value
+per input row and is selected in training-fold
+order. The full-data refit receives the full fit weights, and a retained
+training-fold estimator uses that fold's weights. The separate Float64
+`score_weights` vector follows held-out rows. Keys with no consumer and
+unset `sample_weight` requests raise before fitting. In prefit mode any
+recognized classifier fit keys have no effect because the classifier is
+already fitted. A parent Pipeline can also forward classifier fit requests
+to the tuner through `FitWeightRouter`.
+
 `thresholds=100` is the default. Pass a positive count or a finite,
 nondecreasing Float32 or Float64 vector. Automatic grids use the selected
 response dtype of each fold. When response dtypes differ, the shared grid uses
@@ -147,7 +161,8 @@ callback. Assign a name directly, as in `params.scoring = "accuracy"`.
 Clone copies configuration into an unfitted tuner. A successful fit replaces
 the learned cutoff, classifier and stored curve. A failed fit preserves them.
 
-The implementation runs serially. General metadata routing remains open.
+The implementation runs serially. Score weights and splitter groups use
+dedicated typed arguments. Routing aliases for those arguments remain open.
 
 From the repository root, after dependency assembly, compile and run the
 focused parity fixture with the locked Mojo toolchain and the pinned sklearn

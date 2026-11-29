@@ -100,9 +100,16 @@ representation beyond Float64 precision. Array targets must be rank one,
 so reshape single-column target matrices before calling these overloads.
 Predictions and the composition target type are typed Lists.
 
+The same array target works with `feature_names=` on a dense matrix or
+with a numeric `ColumnTable`. Table calls learn and check names in schema
+order. For example, `LinearSVC().fit(table, y).score(table, y)` accepts a
+rank-one numeric array `y`. Both forms accept optional Float64 sample weights
+for fit and score.
+
 `tests/test_classifier_array_targets.mojo` checks the native contract.
 `tests/classifier_array_targets_parity.py` compares its plain and weighted
-scores with the pinned scikit-learn build.
+scores with the pinned scikit-learn build, including DataFrame equivalents
+of the explicitly named arrays and numeric tables.
 
 ```mojo
 from moxie.model_selection import FixedThresholdClassifier

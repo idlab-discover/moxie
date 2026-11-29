@@ -443,10 +443,11 @@ struct LinearSVC[Label: Copyable & Comparable & Deinitable = Float64](
         return self
 
     def fit[
-        dtype: DType, origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin,
+        feature_dtype: DType, //, dtype: DType,
+        origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin,
     ](
         ref[origin] self,
-        ref[x_origin] X: Dense,
+        ref[x_origin] X: nm.NDArray[feature_dtype],
         ref[y_origin] y: nm.NDArray[dtype],
         *,
         feature_names: List[String],
@@ -454,7 +455,11 @@ struct LinearSVC[Label: Copyable & Comparable & Deinitable = Float64](
     ) raises -> ref[self] Self:
         _check_feature_names_width(X, feature_names)
         var names = feature_names.copy()
-        _ = self.fit(X, y, sample_weight)
+        comptime if feature_dtype == DType.float64:
+            _ = self.fit(rebind[Dense](X), y, sample_weight)
+        else:
+            comptime assert feature_dtype == DType.float32, "LinearSVC requires Float32 or Float64 features"
+            _ = self.fit(_feature_float64(X), y, sample_weight)
         self.feature_names_in_ = names^
         return self
 
@@ -471,6 +476,20 @@ struct LinearSVC[Label: Copyable & Comparable & Deinitable = Float64](
             X._numeric_input(), y, feature_names=X.schema().names, sample_weight=sample_weight
         )
 
+    def fit[
+        dtype: DType, target_dtype: DType,
+        origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin,
+    ](
+        ref[origin] self,
+        ref[x_origin] X: ColumnTable[dtype],
+        ref[y_origin] y: nm.NDArray[target_dtype],
+        *,
+        sample_weight: Optional[Dense] = None,
+    ) raises -> ref[self] Self:
+        return self.fit(
+            X._numeric_input(), y, feature_names=X.schema().names, sample_weight=sample_weight
+        )
+
     def decision_function[dtype: DType](self, X: ColumnTable[dtype]) raises -> Dense:
         return self.decision_function(X._numeric_input(), feature_names=X.schema().names)
 
@@ -479,6 +498,14 @@ struct LinearSVC[Label: Copyable & Comparable & Deinitable = Float64](
 
     def score[dtype: DType](
         self, X: ColumnTable[dtype], y: Self.Target, sample_weight: Optional[Dense] = None,
+    ) raises -> Float64:
+        return self.score(
+            X._numeric_input(), y, feature_names=X.schema().names, sample_weight=sample_weight
+        )
+
+    def score[dtype: DType, target_dtype: DType](
+        self, X: ColumnTable[dtype], y: nm.NDArray[target_dtype],
+        sample_weight: Optional[Dense] = None,
     ) raises -> Float64:
         return self.score(
             X._numeric_input(), y, feature_names=X.schema().names, sample_weight=sample_weight
@@ -524,6 +551,15 @@ struct LinearSVC[Label: Copyable & Comparable & Deinitable = Float64](
         else:
             comptime assert dtype == DType.float32, "linear SVM requires Float32 or Float64 features"
             return self.score(_feature_float64(X), y, sample_weight)
+
+    def score[dtype: DType, target_dtype: DType](
+        self, X: nm.NDArray[dtype], y: nm.NDArray[target_dtype],
+        *, feature_names: List[String], sample_weight: Optional[Dense] = None,
+    ) raises -> Float64:
+        _check_feature_names(
+            X, feature_names, self.feature_names_in_, self.__sklearn_is_fitted__()
+        )
+        return self.score(X, y, sample_weight)
 
     def decision_function(self, X: Dense) raises -> Dense:
         return _decision(X, self.coef_, self.intercept_, self.n_features_in_)

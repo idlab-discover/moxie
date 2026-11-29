@@ -2,7 +2,8 @@
 from numojo import NDArray, Shape, Item, zeros
 from std.math import isnan
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
-from moxie.base import clone
+from moxie.base import LabeledTransformer, clone
+from moxie.compose._table import ColumnTable
 from moxie._categorical import categorical_column, CategoricalColumn, StringCategories, NumericCategories
 from moxie.preprocessing import InvertiblePreprocessor, OneHotEncoder, OrdinalEncoder
 from moxie.preprocessing._vocabulary import StringKind, StringNaNKind, NumericKind
@@ -149,9 +150,66 @@ def test_numeric() raises:
     assert_equal(ordinal.inverse_transform(codes)[0].get(2).value(), 7)
 
 
+def fit_labeled[E: LabeledTransformer](
+    mut encoder: E, X: E.Input,
+) raises -> E.LabeledOutput where conforms_to(E.Target, Deinitable):
+    return encoder.fit_transform_table(X)
+
+
+def test_labeled_output() raises:
+    var X = table()
+    var named = ColumnTable(zeros[DType.float32](Shape(4, 0)), [])
+    named.add_categorical("color", X[0])
+    named.add_categorical("size", X[1])
+    var swapped = ColumnTable(zeros[DType.float32](Shape(4, 0)), [])
+    swapped.add_categorical("size", X[1])
+    swapped.add_categorical("color", X[0])
+
+    var onehot = OneHotEncoder[StringKind, DType.float32](sparse_output=False)
+    with assert_raises(contains="NotFittedError"):
+        _ = onehot.transform_table(named)
+    var positional = fit_labeled(onehot, X)
+    assert_equal(positional.schema().names[0], "x0_blue")
+    var training = onehot.fit_transform_table(named)
+    assert_equal(training.schema().names[0], "color_blue")
+    assert_equal(training.schema().names[5], "size_s")
+    assert_equal(training.schema().dtypes[0], "float32")
+    assert_equal(training.values().item(0, 5), 1)
+    _ = onehot.fit(named)
+    assert_equal(onehot.transform_table(named).values().item(0, 5), 1)
+    with assert_raises(contains="feature_names_in_"):
+        _ = onehot.transform_table(swapped)
+    with assert_raises(contains="NotFittedError"):
+        _ = clone(onehot).transform_table(X)
+    assert_equal(fit_labeled(onehot, X).schema().names[0], "x0_blue")
+    var sparse = OneHotEncoder()
+    with assert_raises(contains="sparse output"):
+        _ = sparse.fit_transform_table(named)
+
+    var ordinal = OrdinalEncoder[StringKind, DType.int64]()
+    var codes = ordinal.fit_transform_table(named)
+    assert_equal(codes.schema().names[1], "size")
+    assert_equal(codes.schema().dtypes[0], "int64")
+    assert_equal(codes._numeric_categories[DType.int64]([0])[0].get(0).value(), 1)
+    _ = ordinal.fit(named)
+    assert_equal(ordinal.transform_table(named).schema().names[0], "color")
+    with assert_raises(contains="feature_names_in_"):
+        _ = ordinal.transform_table(swapped)
+    with assert_raises(contains="NotFittedError"):
+        _ = clone(ordinal).transform_table(X)
+    assert_equal(fit_labeled(ordinal, X).schema().names[1], "x1")
+
+    var single: List[CategoricalColumn[StringCategories]] = [strings(["a", "a"])]
+    var drop = OneHotEncoder(sparse_output=False, drop="first")
+    var empty = drop.fit_transform_table(single)
+    assert_equal(empty.rows(), 2)
+    assert_equal(len(empty.schema().names), 0)
+
+
 def main() raises:
     test_one_hot()
     test_infrequent_and_explicit()
     test_ordinal_missing()
     test_numeric()
+    test_labeled_output()
     print("PASS encoder lifecycle contracts")

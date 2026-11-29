@@ -12,6 +12,41 @@ def close(a: Dense, b: Dense) raises:
     for i in range(a.size):
         assert_true(abs(a.unsafe_get(i)-b.unsafe_get(i)) < 1e-9)
 
+def check_regression_copy(X: Dense, y: Dense) raises:
+    var original = LinearSVR(C=0.7, max_iter=1, random_state=42)
+    _ = original.set_fit_request(sample_weight="training_weight")
+    _ = original.set_score_request(sample_weight="scoring_weight")
+    var unfitted_copy = original.copy()
+    with assert_raises(contains="NotFittedError"):
+        _ = unfitted_copy.predict(X)
+
+    var names: List[String] = ["height", "width"]
+    _ = original.fit(X, y, feature_names=names)
+    var snapshot = original.copy()
+    assert_true(snapshot.__sklearn_is_fitted__())
+    assert_equal(snapshot.C, original.C)
+    assert_equal(snapshot.n_features_in_, original.n_features_in_)
+    assert_equal(snapshot.n_iter_, original.n_iter_)
+    assert_equal(snapshot.fit_status_, original.fit_status_)
+    assert_equal(snapshot.feature_names_in_.value(), names)
+    assert_equal(snapshot.get_metadata_routing().fit.requested_name().value(), "training_weight")
+    assert_equal(snapshot.get_metadata_routing().score.requested_name().value(), "scoring_weight")
+    assert_equal(len(snapshot.fit_warnings), 1)
+    assert_equal(snapshot.fit_warnings[0].category, "ConvergenceWarning")
+    var prediction = original.predict(X, feature_names=names)
+    close(snapshot.predict(X, feature_names=names), prediction)
+
+    snapshot.coef_.unsafe_set(0, 777.0)
+    snapshot.intercept_.unsafe_set(0, 777.0)
+    snapshot.fit_warnings[0].message = "changed"
+    _ = snapshot.set_fit_request(sample_weight=False)
+    assert_true(original.fit_warnings[0].message != "changed")
+    assert_equal(original.get_metadata_routing().fit.requested_name().value(), "training_weight")
+    close(original.predict(X, feature_names=names), prediction)
+    _ = snapshot.fit(X, y)
+    assert_true(not snapshot.feature_names_in_)
+    assert_equal(original.feature_names_in_.value(), names)
+
 def main() raises:
     var x = nm.zeros[DType.float64](nm.Shape(6, 2))
     var y: List[Float64] = [-7,-7,-7,4,4,4]
@@ -20,6 +55,7 @@ def main() raises:
         x.unsafe_set(i*2, Float64(i)-2.5)
         x.unsafe_set(i*2+1, Float64(i % 2))
         target.unsafe_set(i, Float64(i)*0.5-1.0)
+    check_regression_copy(x, target)
     var svc = LinearSVC(random_state=42, tol=1e-8, max_iter=5000)
     var svr = LinearSVR(random_state=42, tol=1e-8, max_iter=5000)
     with assert_raises():

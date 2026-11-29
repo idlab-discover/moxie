@@ -41,6 +41,9 @@ CALIBRATED_NUMERIC_TOLERANCE = 3e-5
 DIRECT_SVC_SEED = 2803
 DIRECT_SVC_TOLERANCE = 3e-5
 BERNOULLI_PROBABILITY_TOLERANCE = 2e-9
+NEIGHBORS_PROBABILITY_TOLERANCE = 1e-12
+NEIGHBORS_CLASSIFICATION = 'sklearn/neighbors/_classification.py'
+NEIGHBORS_BASE = 'sklearn/neighbors/_base.py'
 GRAPH_ROUTING_SOURCES = (
     'sklearn/base.py', 'sklearn/pipeline.py', 'sklearn/preprocessing/_data.py',
     'sklearn/utils/_metadata_requests.py', 'sklearn/utils/metadata_routing.py',
@@ -1633,6 +1636,92 @@ from moxie.semi_supervised import adapt_integral_classifier
 '''
 
 
+NEIGHBORS_IMPORTS = '''
+from moxie.neighbors import KNeighborsClassifier
+from moxie.pipeline import make_pipeline
+from moxie.preprocessing import StandardScaler
+
+comptime Neighbor = KNeighborsClassifier[Y=NDArray[DType.int64]]
+comptime NeighborAdapter = NumericClassifierAdapter[Neighbor]
+
+def neighbor_classes(estimator: Neighbor) raises -> Neighbor.Target:
+    if len(estimator.classes_) != 1:
+        raise Error("ValueError: expected one fitted class vector")
+    return estimator.classes_[0].copy()
+'''
+
+
+def neighbors_classifier_case(training):
+    from sklearn.neighbors import _base
+
+    if Path(_base.__file__).read_bytes() != pinned_source(NEIGHBORS_BASE).read_bytes():
+        raise RuntimeError(f'support wheel source drift: {NEIGHBORS_BASE}')
+    neighbors = reference('reference_neighbors', NEIGHBORS_CLASSIFICATION)
+    X = np.array([[-3.1], [-2.8], [-3.0], [-0.1], [0.2], [0.0], [3.8], [4.2], [4.0]])
+    query = np.array([[-3.2], [-1.47], [2.03], [4.1]])
+    y = [7, 7, -1, 3, 3, -1, 11, 11, -1]
+    refit_y = [23 if label == 11 else label for label in y]
+    truth = [7, 7, 11, 11]
+    model = make_pipeline(
+        StandardScaler(),
+        training.SelfTrainingClassifier(
+            neighbors.KNeighborsClassifier(n_neighbors=3, weights='distance', algorithm='brute'),
+        ),
+    ).fit(X, y)
+    fitted = model[-1]
+    assert fitted.termination_condition_ == 'all_labeled'
+    probabilities = model.predict_proba(query)
+    assert np.any((probabilities > 0) & (probabilities < 1))
+    refit = sklearn.base.clone(model).fit(X, refit_y)
+    name = 'knn_self_training_pipeline'
+    lines = [f'@no_inline\ndef {name}() raises:'] + array('X', X) + array('query', query)
+    lines += [
+        '    var native = Neighbor(n_neighbors=3, weights="distance", algorithm="brute")',
+        '    var base = NeighborAdapter(native^, neighbor_classes)',
+        '    var model = SelfTrainingClassifier(base^)',
+        '    var pipe = make_pipeline(StandardScaler(), model^)',
+        '    with assert_raises(contains="NotFittedError"):',
+        '        _ = pipe.predict_proba(query)',
+        f'    _ = pipe.fit(X, {ints(y)})',
+        f'    assert_equal(pipe.get_classes(), {ints(model.classes_)})',
+        f'    assert_equal(pipe.estimator.labeled_iter_, {ints(fitted.labeled_iter_)})',
+        f'    assert_equal(pipe.estimator.n_iter_, {fitted.n_iter_})',
+        f'    assert_equal(pipe.estimator.termination_condition_, "{fitted.termination_condition_}")',
+        f'    var expected_labels = {ints(fitted.transduction_)}',
+        '    for i in range(len(expected_labels)):',
+        '        assert_equal(pipe.estimator.transduction_[i].value(), expected_labels[i])',
+        f'    assert_equal(pipe.predict(query), {ints(model.predict(query))})',
+        f'    assert_equal(pipe.score(query, {ints(truth)}), {literal(model.score(query, truth))})',
+    ]
+    lines += check_array('pipe.predict_proba(query)', probabilities, NEIGHBORS_PROBABILITY_TOLERANCE)
+    lines += [
+        '    var cloned = pipe.__sklearn_clone__()',
+        '    with assert_raises(contains="NotFittedError"):',
+        '        _ = cloned.get_classes()',
+        f'    _ = cloned.fit(X, {ints(refit_y)})',
+        f'    assert_equal(cloned.get_classes(), {ints(refit.classes_)})',
+        f'    assert_equal(cloned.predict(query), {ints(refit.predict(query))})',
+        f'    assert_equal(pipe.get_classes(), {ints(model.classes_)})',
+    ]
+    lines += check_array('cloned.predict_proba(query)', refit.predict_proba(query), NEIGHBORS_PROBABILITY_TOLERANCE)
+    lines += [
+        f'    _ = cloned.fit(X, {ints(y)})',
+        f'    assert_equal(cloned.get_classes(), {ints(model.classes_)})',
+        '    var pairwise = Neighbor(metric="precomputed")',
+        '    var pairwise_base = NeighborAdapter(pairwise^, neighbor_classes)',
+        '    var pairwise_model = SelfTrainingClassifier(pairwise_base^)',
+        '    with assert_raises(contains="precomputed pairwise input"):',
+        f'        _ = pairwise_model.fit(zeros[DType.float64](Shape({len(X)}, {len(X)})), {ints(y)})',
+        '    for count in List[Int]([0, 2]):',
+        '        var outputs = List[NDArray[DType.float64]]()',
+        '        for _ in range(count):',
+        '            outputs.append(zeros[DType.float64](Shape(1, 2)))',
+        '        with assert_raises(contains="one probability matrix"):',
+        '            _ = NeighborAdapter._probability_response(outputs^)',
+    ]
+    return name, '\n'.join(lines)
+
+
 def run_batch(name, preamble, cases, fixtures):
     entry = 'def main() raises:\n' + '\n'.join(f'    {case}()\n    print("PASS {case}")' for case in cases)
     path = OUT / f'oracle_cases_{name}.mojo'
@@ -1642,7 +1731,7 @@ def run_batch(name, preamble, cases, fixtures):
     return run(ROOT / 'builds' / binary, check=False)
 
 
-def main(named_inputs=False, integral_labels=False, unscored_classifier=False):
+def main(named_inputs=False, integral_labels=False, unscored_classifier=False, neighbors_classifier=False):
     assert subprocess.check_output(['git', '-C', str(REFERENCE), 'rev-parse', 'HEAD'], text=True).strip() == REVISION
     OUT.mkdir(parents=True, exist_ok=True)
     routing_hashes = {}
@@ -1714,6 +1803,14 @@ struct CallableRBF[dtype: DType](DenseAffinity, Copyable, Movable):
         assemble(ROOT)
         result = run_batch('unscored_classifier', preamble, names, [UNSCORED_CLASSIFIER_FIXTURE, *fixtures])
         (OUT / 'unscored_classifier.log').write_text(result.stdout + result.stderr)
+        print(result.stdout + result.stderr, end='')
+        result.check_returncode()
+        return
+    if neighbors_classifier:
+        name, fixture = neighbors_classifier_case(training)
+        assemble(ROOT)
+        result = run_batch('neighbors_classifier', preamble + NEIGHBORS_IMPORTS, [name], [fixture])
+        (OUT / 'neighbors_classifier.log').write_text(result.stdout + result.stderr)
         print(result.stdout + result.stderr, end='')
         result.check_returncode()
         return
@@ -1942,7 +2039,6 @@ struct CallableRBF[dtype: DType](DenseAffinity, Copyable, Movable):
     source.append(code)
     cases.append(name)
     batches['text_pipeline'] = len(cases)
-    source.append(UNSCORED_CLASSIFIER_FIXTURE)
     for name, code in unscored_classifier_cases(training, graph):
         source.append(code)
         cases.append(name)
@@ -1951,6 +2047,10 @@ struct CallableRBF[dtype: DType](DenseAffinity, Copyable, Movable):
         source.append(code)
         cases.append(name)
     batches['integral_labels'] = len(cases)
+    name, code = neighbors_classifier_case(training)
+    source.append(code)
+    cases.append(name)
+    batches['neighbors_classifier'] = len(cases)
     if named_inputs:
         import pandas
         validation_path = 'sklearn/utils/validation.py'
@@ -2003,6 +2103,10 @@ struct CallableRBF[dtype: DType](DenseAffinity, Copyable, Movable):
                 )
             if name == 'integral_labels':
                 imports += INTEGRAL_LABEL_IMPORTS
+            if name == 'unscored_classifier':
+                imports += UNSCORED_CLASSIFIER_FIXTURE
+            if name == 'neighbors_classifier':
+                imports += NEIGHBORS_IMPORTS
             result = run_batch(name, preamble + imports, cases[start:stop], source[start:stop])
             log.write(result.stdout + result.stderr)
             if result.returncode:
@@ -2030,13 +2134,14 @@ struct CallableRBF[dtype: DType](DenseAffinity, Copyable, Movable):
     manifest['logistic_seed'] = LOGISTIC_SEED
     manifest['tolerances']['logistic'] = LOGISTIC_TOLERANCES
     manifest['tolerances']['text_pipeline_tfidf'] = TEXT_WEIGHT_TOLERANCE
+    manifest['tolerances']['neighbors_probability'] = NEIGHBORS_PROBABILITY_TOLERANCE
     manifest['release_highlight_seed'] = RELEASE_HIGHLIGHT_SEED
     manifest['batches'] = batch_counts
     if named_inputs:
         manifest['pandas'] = pandas.__version__
         manifest['source_hashes'][validation_path] = hashlib.sha256(
             pinned_source(validation_path).read_bytes()).hexdigest()
-    for path in (IRIS_DATA, RELEASE_HIGHLIGHT, NEWSGROUPS_GALLERY, TEXT_SOURCE):
+    for path in (IRIS_DATA, RELEASE_HIGHLIGHT, NEWSGROUPS_GALLERY, TEXT_SOURCE, NEIGHBORS_CLASSIFICATION, NEIGHBORS_BASE):
         manifest['source_hashes'][path] = hashlib.sha256((REFERENCE / path).read_bytes()).hexdigest()
     (OUT/'manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
     print(f'PASS {len(cases)} sklearn oracle cases; evidence in builds/parity')
@@ -2050,12 +2155,15 @@ if __name__ == '__main__':
                        help='compare only typed integral-label self-training pipelines')
     scope.add_argument('--unscored-classifier', action='store_true',
                        help='compare self-training models with unscored and probability-only bases')
+    scope.add_argument('--neighbors-classifier', action='store_true',
+                       help='compare the single-output KNN self-training pipeline')
     args = parser.parse_args()
     with warnings.catch_warnings():
         warnings.simplefilter('ignore')
         try:
             main(named_inputs=args.named_inputs, integral_labels=args.integral_labels,
-                 unscored_classifier=args.unscored_classifier)
+                 unscored_classifier=args.unscored_classifier,
+                 neighbors_classifier=args.neighbors_classifier)
         except subprocess.CalledProcessError as error:
             (OUT / "compiler.log").write_text((error.stdout or "") + (error.stderr or ""))
             print((error.stderr or "")[:5000])

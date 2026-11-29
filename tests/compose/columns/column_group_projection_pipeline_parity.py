@@ -30,6 +30,7 @@ def main():
         ("target", TargetEncoder(target_type="continuous", cv=GroupKFold(3), smooth=1.0), ["color"]),
     ])
     pipe = make_pipeline("passthrough", "passthrough", columns)
+    io.pinned_code(pipe.fit, PIPELINE)
     io.pinned_code(pipe.fit_transform, PIPELINE)
     with sklearn.config_context(enable_metadata_routing=True):
         dense = pipe.fit_transform(train, y, groups=groups)
@@ -42,11 +43,13 @@ def main():
             pipe.fit_transform(train, y, groups=groups[:2])
         labeled = pipe.set_output(transform="pandas").fit_transform(train, y, groups=groups)
         cloned = sklearn.base.clone(pipe).fit_transform(train, y, groups=groups)
+        terminal_fit = sklearn.base.clone(pipe).fit(train, y, groups=groups).transform(test)
 
         # Keep the intermediate positional, as in the native pipeline. Cloning
         # retains set_output, so explicitly restore the default before nesting.
         prefix = sklearn.base.clone(pipe).set_output(transform="default")
         prefix_pipe = make_pipeline(prefix, StandardScaler())
+        prefix_fit = sklearn.base.clone(prefix_pipe).fit(train, y, groups=groups).transform(test)
         prefix_dense = prefix_pipe.fit_transform(train, y, groups=groups)
         prefix_inference = prefix_pipe.transform(test)
         fitted_on_full_data = StandardScaler().fit_transform(prefix.transform(train))
@@ -68,16 +71,20 @@ def main():
         "configured": labeled.to_numpy(),
         "dense": dense,
         "clone": cloned.to_numpy(),
+        "terminal_fit": terminal_fit.to_numpy(),
         "prefix_dense": prefix_dense,
         "prefix_inference": prefix_inference,
         "prefix_labeled": prefix_labeled.to_numpy(),
         "prefix_default": prefix_dense,
         "prefix_configured": prefix_labeled.to_numpy(),
         "prefix_after_invalid": prefix_inference,
+        "prefix_fit": prefix_fit,
+        "prefix_fit_after_invalid": prefix_fit,
     }
     assert actual.keys() == expected.keys()
     np.testing.assert_array_equal(actual["after_invalid"], actual["inference"])
     np.testing.assert_array_equal(actual["prefix_after_invalid"], actual["prefix_inference"])
+    np.testing.assert_array_equal(actual["prefix_fit_after_invalid"], actual["prefix_fit"])
     names = [line.removeprefix("name|") for line in output.splitlines() if line.startswith("name|")]
     spans = {
         name: slice(int(start), int(stop))

@@ -29,9 +29,16 @@ arrays come out Float64; Moxie keeps the input dtype.
 Learned: `components_ (k, p)`, `mixing_ (p, k)`, `mean_`, `whitening_ (k, p)`
 (absent when `whiten=False`), `n_iter_`, `n_features_in_`.
 Methods: `fit`, `fit_transform` (sources), `transform`, `inverse_transform`
-(each also with sklearn's `copy` keyword, which is a no-op because native
-inputs are never mutated), `get_feature_names_out` (`fastica0`, ...), typed
-`get_params`/`set_params` (`FastICAParams`), `__sklearn_clone__`.
+(the last two accept a `copy` keyword and borrow their input),
+`get_feature_names_out` (`fastica0`, ...), typed `get_params`/`set_params`
+(`FastICAParams`), `__sklearn_clone__`.
+
+Use `transform_inplace(X)` for scikit-learn's mutable `transform(X, copy=False)`
+behavior. It returns owned sources and, after successful projection, subtracts
+the fitted mean from mutable `X` when the fit used whitening. Both float dtypes
+and strided views with non-overlapping elements are supported. With
+`whiten=False`, it preserves `X`. Projection uses a contiguous work matrix,
+with centering fused into the copy when a fitted mean is present.
 
 `FastICA.copy()` owns independent copies of the configuration and learned
 arrays. `clone(model)` copies configuration and starts unfitted. The fitted
@@ -78,8 +85,12 @@ directly (same RNG draws and sign conventions, no permutation matching).
 The native driver checks exact matrix shapes for estimator factors, training
 sources, projections, and reconstructions. Single-row held-out cases exercise
 all three whitening settings, including a one-component projection. The
-native contract also checks that `copy=False` preserves a borrowed strided row
-and its projected sources. Tolerances: Float64 1e-6, Float32 2e-2 relative and
+native contract checks that borrowed inference preserves a strided row and its
+projected sources, and that mutable inference centers only the selected view.
+The parity driver compares the mutable projection and caller buffer against
+scikit-learn's `copy=False`, with an absolute buffer tolerance of eight
+input-dtype epsilons scaled by the training data magnitude when whitening is
+enabled and exact agreement otherwise. Tolerances: Float64 1e-6, Float32 2e-2 relative and
 absolute (scaled by the data magnitude); Float64 iteration counts must match,
 Float32 may differ by two sweeps because its stopping test compares a
 rounding-level change with `tol`. Data use four non-Gaussian sources so the

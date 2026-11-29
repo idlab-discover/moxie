@@ -53,6 +53,8 @@ def check[dtype: DType]() raises:
     var x = mixed[dtype](60)
     var model = FastICA[dtype](2, random_state=0)
     with assert_raises(): _ = model.transform(x)
+    with assert_raises(contains="NotFittedError"):
+        _ = model.transform_inplace(x)
     var s = model.fit_transform(x)
     assert_equal(s.shape[0], 60)
     assert_equal(s.shape[1], 2)
@@ -109,6 +111,20 @@ def check[dtype: DType]() raises:
     var expected_sources = model.transform(held_out)
     for i in range(held_sources.size):
         assert_equal(held_sources.unsafe_get(i), expected_sources.unsafe_get(i))
+    var original = x.copy()
+    var inplace_sources = model.transform_inplace(held_out)
+    assert_equal(inplace_sources.shape, Shape(1, 2))
+    for i in range(inplace_sources.size):
+        assert_equal(inplace_sources.unsafe_get(i), expected_sources.unsafe_get(i))
+    var centered = held_out.flatten()
+    var mean = model.mean_.value().copy()
+    for j in range(before.size):
+        assert_equal(centered.unsafe_get(j), before.unsafe_get(j) - mean.unsafe_get(j))
+        assert_equal(x.unsafe_get(5 - j), centered.unsafe_get(j))
+    for i in range(x.size):
+        if i < 3 or i > 5:
+            assert_equal(x.unsafe_get(i), original.unsafe_get(i))
+    x = original^
     var copy = clone(model)
     assert_false(copy.__sklearn_is_fitted__())
     copy.set_params(algorithm="deflation", fun="cube", whiten_solver="eigh")
@@ -118,6 +134,13 @@ def check[dtype: DType]() raises:
     raw.fit(x)
     assert_false(Bool(raw.mean_))
     assert_equal(raw.components_.value().shape[0], 3)
+    var raw_input = x.copy()
+    var raw_sources = raw.transform_inplace(raw_input)
+    var raw_expected = raw.transform(x)
+    assert_equal(raw_sources.shape, raw_expected.shape)
+    for i in range(x.size):
+        assert_equal(raw_input.unsafe_get(i), x.unsafe_get(i))
+        assert_equal(raw_sources.unsafe_get(i), raw_expected.unsafe_get(i))
     rejects(FastICA[dtype](0), x)
     rejects(FastICA[dtype](2, algorithm="symmetric"), x)
     rejects(FastICA[dtype](2, whiten=WhitenOption(True)), x)
@@ -133,6 +156,13 @@ def check[dtype: DType]() raises:
     rejects(FastICA[dtype](2, w_init=bad_w^), x)
     rejects(FastICA[dtype](2), zeros[dtype](Shape(1, 3)))
     with assert_raises(): _ = model.transform(zeros[dtype](Shape(2, 4)))
+    var wrong_width = x.view_with_layout(Shape(1, 2), NDArrayStrides(3, 1), 0)
+    var wrong_before = wrong_width.flatten()
+    with assert_raises(contains="FastICA is expecting 3 features"):
+        _ = model.transform_inplace(wrong_width)
+    var wrong_after = wrong_width.flatten()
+    for i in range(wrong_before.size):
+        assert_equal(wrong_after.unsafe_get(i), wrong_before.unsafe_get(i))
     with assert_raises(): _ = model.inverse_transform(zeros[dtype](Shape(2, 3)))
     var result = fastica(x, 2, random_state=0)
     assert_equal(result.W.shape[0], 2)

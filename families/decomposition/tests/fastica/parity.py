@@ -53,6 +53,8 @@ def compare(x, k=None, algorithm="parallel", whiten="unit-variance", fun="logcos
             transform = reference.transform(x)
             inverse = reference.inverse_transform(transform)
             held_projection = reference.transform(held_out)
+            held_after = held_out.copy()
+            held_inplace = reference.transform(held_after, copy=False)
     w0 = np.eye(1) if w_init is None else w_init
     got = run_native(DRIVER, x.dtype, [x, w0, held_out], -1 if k is None else k, algorithm,
                      "false" if whiten is False else whiten, fun, alpha, max_iter, tol, solver, seed,
@@ -78,13 +80,21 @@ def compare(x, k=None, algorithm="parallel", whiten="unit-variance", fun="logcos
         same_iterations(got["n_iter"][0], reference.n_iter_, x.dtype, label)
         pairs = [("components", reference.components_), ("mixing", reference.mixing_),
                  ("transform", transform), ("inverse", inverse),
-                 ("held_out", held_projection), ("held_inverse", reference.inverse_transform(held_projection))]
+                 ("held_out", held_projection), ("held_inverse", reference.inverse_transform(held_projection)),
+                 ("held_inplace", held_inplace)]
         if sources is not None: pairs.append(("sources", sources))
         if whiten is not False:
             pairs += [("mean", reference.mean_), ("whitening", reference.whitening_)]
         scale = max(1.0, float(np.abs(x).max()))
         for key, value in pairs:
             assert_close(got[key], value, t, f"{label}: {key}", atol=t * scale)
+        # The caller buffer is affected only by the learned mean, independently
+        # of the iterative unmixing tolerances.
+        mean_tol = 8 * np.finfo(x.dtype).eps * scale if whiten is not False else 0
+        np.testing.assert_allclose(
+            got["held_after"].reshape(held_after.shape), held_after,
+            rtol=0, atol=mean_tol, err_msg=f"{label}: held_after",
+        )
     count += 1
 
 

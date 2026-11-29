@@ -198,6 +198,9 @@ def probability_only_classes(base: ProbabilityOnlyClassifier) raises -> Probabil
 def probability_only_proba(base: ProbabilityOnlyClassifier, X: ProbabilityOnlyClassifier.Input) raises -> ProbabilityOnlyClassifier.Probabilities:
     return base.predict_proba(X)
 
+def probability_only_available(base: ProbabilityOnlyClassifier) -> Bool:
+    return base.expose_probabilities and base.__sklearn_is_fitted__()
+
 comptime Float32ProbabilityBase = UnscoredClassifier[False, DType.float32]
 comptime Float32ProbabilityAdapter = NumericClassifierAdapter[Float32ProbabilityBase, DType.float32]
 comptime Float32ProbabilityTraining = SelfTrainingClassifier[Float32ProbabilityAdapter]
@@ -242,7 +245,7 @@ def unscored_classifier_cases(training, graph):
         def predict_proba(self, X):
             return self.model_.predict_proba(X)
 
-    class UnscoredClassifier(ProbabilityOnlyClassifier):
+    class ConditionalProbabilityOnlyClassifier(ProbabilityOnlyClassifier):
         def __init__(self, gamma=2.0, expose_probabilities=True):
             super().__init__(gamma)
             self.expose_probabilities = expose_probabilities
@@ -251,6 +254,7 @@ def unscored_classifier_cases(training, graph):
         def predict_proba(self, X):
             return super().predict_proba(X)
 
+    class UnscoredClassifier(ConditionalProbabilityOnlyClassifier):
         @available_if(lambda self: self.expose_probabilities and hasattr(self, 'model_'))
         def predict_log_proba(self, X):
             return np.log(super().predict_proba(X))
@@ -339,7 +343,7 @@ def unscored_classifier_cases(training, graph):
     ]
     yield name, '\n'.join(lines)
     yield nested_unscored_classifier_case(training, UnscoredClassifier, X, query, targets)
-    yield probability_only_classifier_case(training, ProbabilityOnlyClassifier, X, query, targets)
+    yield probability_only_classifier_case(training, ConditionalProbabilityOnlyClassifier, X, query, targets)
     yield nested_float32_probability_case(training, ProbabilityOnlyClassifier, X, query, targets, refit_targets)
     yield float64_score_weight_case(training, graph, X, query, targets)
 
@@ -418,22 +422,34 @@ def nested_float32_probability_case(training, base, X, query, targets, refit_tar
 
 
 def probability_only_classifier_case(training, base, X, query, targets):
-    fitted = training.SelfTrainingClassifier(base()).fit(X, targets)
+    fitted = training.SelfTrainingClassifier(base())
+    assert not hasattr(fitted, 'predict_proba')
+    fitted.fit(X, targets)
+    assert hasattr(fitted, 'predict_proba')
     assert not hasattr(fitted, 'predict')
     assert not hasattr(fitted, 'score')
     assert fitted.termination_condition_ == 'all_labeled'
+    disabled = training.SelfTrainingClassifier(base(expose_probabilities=False))
+    with np.testing.assert_raises(AttributeError):
+        disabled.fit(X, targets)
+    disabled.set_params(max_iter=0).fit(X, targets)
+    assert not hasattr(disabled, 'predict_proba')
     name = 'self_training_with_probability_only_classifier'
     lines = [f'@no_inline\ndef {name}() raises:'] + array('X', X) + array('query', query)
     lines += [
         '    var estimator = ProbabilityOnlyClassifier(LabelPropagation(gamma=2.0), True)',
-        '    var base = NumericClassifierAdapter(estimator^, probability_only_classes, probability_only_proba)',
+        '    var base = NumericClassifierAdapter(',
+        '        estimator^, probability_only_classes, probability_only_proba,',
+        '        has_predict_proba=probability_only_available,',
+        '    )',
         '    var model = SelfTrainingClassifier[type_of(base)](base^)',
         '    comptime assert not conforms_to(type_of(model), Predictor)',
         '    comptime assert not conforms_to(type_of(model), SupervisedScorer)',
-        '    assert_true(model.has_predict_proba())',
+        '    assert_equal(model.has_predict_proba(), False)',
         '    with assert_raises(contains="NotFittedError"):',
         '        _ = model.predict_proba(query)',
         f'    _ = model.fit(X, {ints(targets)})',
+        '    assert_true(model.has_predict_proba())',
         f'    assert_equal(model.get_classes(), {ints(fitted.classes_)})',
         f'    assert_equal(model.n_iter_, {fitted.n_iter_})',
         f'    assert_equal(model.labeled_iter_, {ints(fitted.labeled_iter_)})',
@@ -445,11 +461,31 @@ def probability_only_classifier_case(training, base, X, query, targets):
     lines += check_array('model.predict_proba(query)', fitted.predict_proba(query), 2e-9)
     lines += [
         '    var cloned = model.__sklearn_clone__()',
+        '    assert_equal(cloned.has_predict_proba(), False)',
         '    with assert_raises(contains="NotFittedError"):',
         '        _ = cloned.predict_proba(query)',
         f'    _ = cloned.fit(X, {ints(targets)})',
+        '    assert_true(cloned.has_predict_proba())',
     ]
     lines += check_array('cloned.predict_proba(query)', fitted.predict_proba(query), 2e-9)
+    lines += [
+        '    var params = cloned.get_params()',
+        '    params.estimator.value().estimator.expose_probabilities = False',
+        '    _ = cloned.set_params(params)',
+        '    assert_true(cloned.has_predict_proba())',
+        '    with assert_raises(contains="fitted estimator does not expose predict_proba"):',
+        f'        _ = cloned.fit(X, {ints(targets)})',
+        '    assert_equal(cloned.__sklearn_is_fitted__(), False)',
+        '    _ = cloned.set_params(max_iter=Optional(Optional(0)))',
+        f'    _ = cloned.fit(X, {ints(targets)})',
+        f'    assert_equal(cloned.get_classes(), {ints(disabled.classes_)})',
+        f'    assert_equal(cloned.labeled_iter_, {ints(disabled.labeled_iter_)})',
+        f'    assert_equal(cloned.termination_condition_, "{disabled.termination_condition_}")',
+        '    assert_equal(cloned.has_predict_proba(), False)',
+        '    with assert_raises(contains="fitted estimator does not expose predict_proba"):',
+        '        _ = cloned.predict_proba(query)',
+        '    assert_true(model.has_predict_proba())',
+    ]
     return name, '\n'.join(lines)
 
 

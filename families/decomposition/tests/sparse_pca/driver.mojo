@@ -54,9 +54,11 @@ def evaluate[dtype: DType]() raises:
         if args[16] == "1":
             warm_u = read_matrix[dtype](String(args[4]))
             warm_v = read_matrix[dtype](String(args[5]))
-        var model = SparsePCA[dtype](
-            count, alpha=alpha, ridge_alpha=ridge, max_iter=max_iter, method=method,
-            tol=tol, random_state=12, U_init=warm_u, V_init=warm_v,
+        var model = SparsePCA[dtype](1)
+        _ = model.set_params(
+            n_components=Optional(count), alpha=alpha, ridge_alpha=ridge,
+            max_iter=max_iter, method=method, tol=tol, random_state=Optional(12),
+            U_init=Optional(warm_u^), V_init=Optional(warm_v^),
         )
         emit("fit_transform", model.fit_transform(x))
         model = Schema.decode(loads(dumps(Schema.encode(model))))
@@ -73,14 +75,18 @@ def evaluate[dtype: DType]() raises:
     var patience: Optional[Int] = None
     if args[15] != "none":
         patience = Int(args[15])
-    var model = MiniBatchSparsePCA[dtype](
-        count, alpha=alpha, ridge_alpha=ridge, max_iter=max_iter, method=method,
-        tol=tol, random_state=12, batch_size=Int(args[13]), shuffle=args[14] == "1",
-        max_no_improvement=patience, callback=callback[dtype],
+    var model = MiniBatchSparsePCA[dtype](1)
+    var fit_callback: type_of(model.callback) = callback[dtype]
+    _ = model.set_params(
+        n_components=Optional(count), alpha=alpha, ridge_alpha=ridge,
+        max_iter=max_iter, method=method, tol=tol, random_state=Optional(12),
+        batch_size=Int(args[13]), shuffle=args[14] == "1",
+        max_no_improvement=Optional(patience), callback=Optional(fit_callback),
     )
     comptime Schema = MiniBatchSparsePCASchema[dtype]
     emit("fit_transform", model.fit_transform(x))
-    model.callback = None
+    fit_callback = None
+    _ = model.set_params(callback=Optional(fit_callback))
     model = Schema.decode(loads(dumps(Schema.encode(model))))
     var code = model.transform(x)
     assert_equal(code.shape[0], x.shape[0])

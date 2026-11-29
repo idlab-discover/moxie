@@ -9,8 +9,9 @@ def check_batch[dtype: DType](X: NDArray[dtype]) raises:
     var V = zeros[dtype](Shape(2, 3))
     V[Item(0, 0)] = -2
     V[Item(1, 0)] = 5
-    var model = SparsePCA[dtype](
-        2, U_init=U^, V_init=V.view(), max_iter=0, ridge_alpha=0, random_state=7,
+    var model = SparsePCA[dtype](2, random_state=7)
+    _ = model.set_params(
+        U_init=Optional(U.view()), V_init=Optional(V.view()), max_iter=0, ridge_alpha=0.0,
     )
     with assert_raises(contains="NotFittedError"):
         _ = model.transform(X)
@@ -35,8 +36,9 @@ def check_batch[dtype: DType](X: NDArray[dtype]) raises:
     # the two identical loadings. Tiny positive ridge must stay well defined.
     assert_almost_equal(Float64(code.item(0, 0)), -0.5, atol=2e-6)
     assert_almost_equal(Float64(code.item(0, 1)), -0.5, atol=2e-6)
-    model.ridge_alpha = 1e-20
-    var tiny: NDArray[dtype] = model.transform(X)
+    var tiny: NDArray[dtype] = model.set_params(ridge_alpha=1e-20).transform(X)
+    assert_equal(model.random_state.value(), 7)
+    assert_equal(model.n_iter_, 0)
     assert_almost_equal(Float64(tiny.item(0, 0)), -0.5, atol=2e-6)
     assert_almost_equal(Float64(tiny.item(0, 1)), -0.5, atol=2e-6)
     var restored: NDArray[dtype] = model.inverse_transform(code)
@@ -57,15 +59,20 @@ def check_batch[dtype: DType](X: NDArray[dtype]) raises:
     assert_false(fresh.__sklearn_is_fitted__())
     _ = fresh.fit(X)
     assert_equal(fresh.components_.item(0, 0), 1)
-    params.U_init = None
-    params.V_init = None
-    params.n_components = 1
-    params.ridge_alpha = 0.1
     var new_input = zeros[dtype](Shape(3, 2))
-    _ = model.set_params(params).fit(new_input)
+    var no_initializer: Optional[NDArray[dtype]] = None
+    _ = model.set_params(
+        U_init=Optional(no_initializer.copy()), V_init=Optional(no_initializer^),
+        n_components=Optional(1), ridge_alpha=0.1,
+    ).fit(new_input)
+    assert_false(Bool(model.U_init))
+    assert_false(Bool(model.V_init))
     assert_equal(model.n_components_, 1)
     assert_equal(model.n_features_in_, 2)
     assert_equal(model.mean_.item(0), 0)
+    _ = model.set_params(n_jobs=Optional(1), verbose=1)
+    assert_equal(model.get_params().n_jobs.value(), 1)
+    assert_equal(model.get_params().verbose, 1)
     var bad = new_input.copy()
     var zero = Scalar[dtype](0)
     bad[Item(0, 0)] = zero / zero
@@ -95,15 +102,20 @@ def check_online[dtype: DType](X: NDArray[dtype]) raises:
     var second: NDArray[dtype] = fresh.fit(view).transform(view)
     for i in range(code.size):
         assert_equal(code.unsafe_get(i), second.unsafe_get(i))
-    var params = model.get_params()
-    params.batch_size = 0
     with assert_raises(contains="batch_size"):
-        _ = model.set_params(params).fit(X)
+        _ = model.set_params(batch_size=0).fit(X)
     assert_equal(model.n_components_, 2)
-    params.batch_size = 3
-    params.ridge_alpha = -1
     with assert_raises(contains="ridge_alpha"):
-        _ = model.set_params(params).fit(X)
+        _ = model.set_params(batch_size=3, ridge_alpha=-1.0).fit(X)
+    var params = model.get_params()
+    params.ridge_alpha = 0.01
+    _ = model.set_params(params)
+    _ = model.set_params(shuffle=False, n_jobs=Optional(1), verbose=1)
+    assert_false(model.shuffle)
+    assert_equal(model.get_params().n_jobs.value(), 1)
+    assert_equal(model.get_params().verbose, 1)
+    assert_equal(model.random_state.value(), 7)
+    assert_equal(model.n_components_, 2)
 
 
 def contracts[dtype: DType]() raises:

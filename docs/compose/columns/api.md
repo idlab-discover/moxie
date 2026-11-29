@@ -160,6 +160,13 @@ TypeError), `get_feature_names_out(input_features)`, `fit`, `fit_transform`,
   and rejects unset or unexpected keys before training. A grouped encoder's
   training output is cross-fitted. Its later inference uses the encodings
   learned from the full training data.
+  Supply `metadata` and `copy_metadata` alongside `groups_metadata` to route
+  all three types in one call. For example, the numeric branch can receive
+  `metadata={"scale_weight": weights}` and `copy_metadata={"branch_copy": False}`
+  while a categorical branch receives `groups_metadata={"groups": SplitLabels(groups)}`.
+  Each dictionary is validated before fitting. The groups training capability
+  only accepts groups, so a branch receiving groups and another training
+  metadata value raises before fitting.
 - Pass `metadata=Dict[String, Bool]` to `transform`, `transform_table`, or
   `transform_output` to route copy requests to component estimators and
   nested transformer pipelines. For example,

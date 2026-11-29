@@ -1970,6 +1970,12 @@ trait _OptionalFitWeightRoutingPipeline(UnsupervisedEstimator):
     ) raises -> Bool:
         ...
 
+    def _fit_optional_routed[W: Copyable & Deinitable](
+        mut self, X: Self.Input, y: Optional[Self.Target], metadata: Dict[String, W],
+        keys: List[Optional[String]], mut index: Int,
+    ) raises:
+        ...
+
 
 trait _OptionalRoutedFitTransformer(FitTransformer):
     def _fit_transform_optional_routed[W: Copyable & Deinitable](
@@ -2086,7 +2092,7 @@ def _fit_optional_routed_step[
             comptime assert False, "pipeline step must support training transformation"
 
 
-def _fit_optional_weighted_projection[E: UnsupervisedEstimator, W: Copyable & Deinitable](
+def _fit_optional_weighted_step[E: UnsupervisedEstimator, W: Copyable & Deinitable](
     mut step: E, X: E.Input, metadata: Dict[String, W], key: Optional[String],
 ) raises -> Bool:
     comptime if conforms_to(E, WeightedUnsupervisedEstimator & FitMetadataRequestProvider):
@@ -2344,6 +2350,42 @@ struct TransformerPipeline[
             comptime assert False, "pipeline needs copyable targets and destructible intermediate values"
         return self
 
+    def fit[origin: MutOrigin, x_origin: ImmOrigin](
+        ref[origin] self,
+        ref[x_origin] X: Self.Input,
+        y: Optional[Self.Target] = None,
+        *,
+        metadata: Dict[String, Self.ProjectionFitMetadataWeight],
+    ) raises -> ref[self] Self where conforms_to(
+        Self, _OptionalFitWeightRoutingPipeline
+    ) and Self.RoutesProjectionFitWeight and conforms_to(
+        Self.ProjectionFitMetadataWeight, Copyable & Deinitable
+    ):
+        """Fit with sample weights requested by the prefixes and terminal fit."""
+        if len(metadata) == 0:
+            return self.fit(X, y)
+        var keys = self._training_weight_keys[True, Self.ProjectionFitMetadataWeight](metadata, "fit")
+        var index = 0
+        self._fit_optional_routed(X, y, metadata, keys, index)
+        return self
+
+    def _fit_optional_routed[W: Copyable & Deinitable](
+        mut self, X: Self.Input, y: Optional[Self.Target], metadata: Dict[String, W],
+        keys: List[Optional[String]], mut index: Int,
+    ) raises where conforms_to(Self, _OptionalFitWeightRoutingPipeline):
+        comptime if conforms_to(Self.Target, Copyable & Deinitable) and conforms_to(
+            Self.P.Transformed, Deinitable
+        ):
+            var transformed = _fit_optional_routed_step(self.transformer, X, y, metadata, keys, index)
+            ref final_input = rebind[Self.E.Input](transformed)
+            comptime if conforms_to(Self.E, _OptionalFitWeightRoutingPipeline):
+                self.estimator._fit_optional_routed(final_input, y, metadata, keys, index)
+            else:
+                if not _fit_optional_weighted_step(self.estimator, final_input, metadata, keys[index]):
+                    _ = self.estimator.fit(final_input, y)
+        else:
+            comptime assert False, "pipeline needs copyable targets and destructible intermediate values"
+
     def fit_predict(
         mut self, X: Self.Input, y: Optional[Self.Target] = None,
     ) raises -> Self.Labels where conforms_to(Self.E, FitPredictor):
@@ -2558,7 +2600,7 @@ struct TransformerPipeline[
                     final_input, rebind[Optional[Self.E.Target]](y), metadata, keys, index,
                 ))
             else:
-                if _fit_optional_weighted_projection(self.estimator, final_input, metadata, keys[index]):
+                if _fit_optional_weighted_step(self.estimator, final_input, metadata, keys[index]):
                     return self.estimator.transform_output(final_input)
                 return self.estimator.fit_transform_output(final_input, rebind[Optional[Self.E.Target]](y))
         else:
@@ -2679,7 +2721,7 @@ struct TransformerPipeline[
                     final_input, rebind[Optional[Self.E.Target]](y), metadata, keys, index,
                 ))
             else:
-                if _fit_optional_weighted_projection(self.estimator, final_input, metadata, keys[index]):
+                if _fit_optional_weighted_step(self.estimator, final_input, metadata, keys[index]):
                     return self.estimator.transform_table(final_input)
                 return self.estimator.fit_transform_table(final_input, rebind[Optional[Self.E.Target]](y))
         else:

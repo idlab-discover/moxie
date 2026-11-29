@@ -19,6 +19,7 @@ pipeline = io.load_pinned(PIPELINE)
 scalers = io.load_pinned(PREPROCESSING)
 manifold = io.load_pinned(MDS)
 io.pinned_code(pipeline.Pipeline.fit_transform, PIPELINE)
+io.pinned_code(pipeline.Pipeline.fit, PIPELINE)
 io.pinned_code(scalers.StandardScaler.fit, PREPROCESSING)
 io.pinned_code(manifold.ClassicalMDS.fit_transform, MDS)
 
@@ -48,6 +49,10 @@ for dtype, tolerance in [(np.float32, 2e-6), (np.float64, 2e-11)]:
         expected["weighted_nested"] = nested.fit_transform(
             X, np.zeros(len(X), dtype=dtype), outer_weight=weights, inner_weight=weights,
         )
+        fitted_nested = pipeline.clone(nested).fit(
+            X, outer_weight=weights, inner_weight=weights,
+        )
+        expected["weighted_nested_fit"] = fitted_nested[-1][-1].embedding_
     case = str(X.dtype)
     assert set(actual[case]) == set(expected)
     # Float32 scaling and pairwise-distance rounding can differ before the
@@ -62,4 +67,4 @@ for dtype, tolerance in [(np.float32, 2e-6), (np.float64, 2e-11)]:
     "source_sha256": hashes,
     "max_abs_errors": errors,
 }, indent=2) + "\n")
-print("PASS: pinned sklearn StandardScaler → ClassicalMDS fit, refit and nested weighted fit_transform, Float32 and Float64")
+print("PASS: pinned sklearn StandardScaler → ClassicalMDS fit, refit and nested weighted training, Float32 and Float64")

@@ -111,9 +111,30 @@ def main():
             rtol=tolerance, atol=0, err_msg=f"logistic saturation in {dtype}",
         )
         offset = end
+    for dtype in (np.float32, np.float64):
+        activated = np.array([[0.1]], dtype=dtype)
+        delta = np.array([[0.1]], dtype=dtype)
+        reference["inplace_logistic_derivative"](activated, delta)
+        np.testing.assert_equal(actual[offset], float(delta[0, 0]))
+        offset += 1
+
+        activated = np.array([[-1, -0.0, 0, 1, np.nan, np.inf]], dtype=dtype)
+        delta = np.array([[np.inf, np.nan, -1, 2, 3, 4]], dtype=dtype)
+        reference["inplace_relu"](activated)
+        reference["inplace_relu_derivative"](activated, delta)
+        expected = np.concatenate((activated.ravel(), delta.ravel()))
+        end = offset + len(expected)
+        observed = actual[offset:end]
+        np.testing.assert_array_equal(observed, expected)
+        zero_mask = expected == 0
+        np.testing.assert_array_equal(
+            np.signbit(observed[zero_mask]), np.signbit(expected[zero_mask]),
+        )
+        offset = end
     assert offset == len(actual)
     print("PASS 40 dense forward/gradient fixtures, weighted and unweighted, against pinned sklearn")
     print("PASS Float32 and Float64 logistic saturation against pinned sklearn")
+    print("PASS Float32 and Float64 hidden logistic and ReLU edges against pinned sklearn")
 
 
 if __name__ == "__main__":

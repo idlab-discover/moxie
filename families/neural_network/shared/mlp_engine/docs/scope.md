@@ -4,9 +4,9 @@ The [private engine](api.md) implements Float32 and Float64 parameter
 initialization and packing, forward propagation, and batch loss and gradients
 for the four dense output/loss pairs. It also provides full-batch L-BFGS and
 minibatch SGD and Adam. It has no package-level exports. The public estimator
-[wrappers](../../../docs/mlp.md) use these trainers for ordinary fit.
-Validation-set early stopping remains open. Sparse inputs and
-targets follow the family's separate sparsity scope.
+[wrappers](../../../docs/mlp.md) use these trainers for ordinary fit and
+validation-set early stopping with SGD and Adam. Sparse inputs and targets
+follow the family's separate sparsity scope.
 
 From the Moxie root, run the focused check in the locked root environment
 with NumPy and SciPy installed.
@@ -36,6 +36,11 @@ The logistic activation matches the reference's zero probability when
 absolute tolerance to distinguish zero from positive subnormal probabilities.
 It uses relative tolerances of 5e-7 in Float32 and 6e-16 in Float64 for nonzero
 values, allowing rounding in the exponential and division.
+Hidden logistic backpropagation multiplies the incoming gradient by the
+activation and then by its complement, rounding each product in the working
+dtype. ReLU propagates NaN in the forward pass and assigns a positive zero
+gradient at zero activations, even when the incoming gradient is nonfinite.
+Both dtypes are checked exactly against the pinned activation functions.
 
 L-BFGS parity compares 76 fixtures using SciPy 1.18.1 from the root lock.
 Absolute and relative tolerances for loss and predictions are 3e-6 in

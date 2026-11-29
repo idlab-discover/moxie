@@ -166,7 +166,7 @@ def _activate[dtype: DType](
         elif activation == "tanh":
             values.unsafe_set(i, tanh(x))
         elif activation == "relu":
-            values.unsafe_set(i, max(x, 0))
+            values.unsafe_set(i, 0 if x <= 0 else x)
         else:
             values.unsafe_set(i, _exp(x))
 
@@ -278,14 +278,15 @@ def _hidden_derivative[dtype: DType](
         return
     for i in range(delta.size):
         var value = activated.unsafe_get(i)
-        var derivative: SIMD[dtype, 1]
         if activation == "logistic":
-            derivative = value * (1 - value)
+            # sklearn multiplies the backpropagated error before the second factor.
+            var scaled_delta = delta.unsafe_get(i) * value
+            delta.unsafe_set(i, scaled_delta * (1 - value))
         elif activation == "tanh":
-            derivative = 1 - value * value
-        else:
-            derivative = SIMD[dtype, 1](Int(value > 0))
-        delta.unsafe_set(i, delta.unsafe_get(i) * derivative)
+            delta.unsafe_set(i, delta.unsafe_get(i) * (1 - value * value))
+        elif value == 0:
+            # Assign zero even if the incoming error is infinite or NaN.
+            delta.unsafe_set(i, 0)
 
 
 def loss_gradient[dtype: DType, x_origin: ImmOrigin](

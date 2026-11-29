@@ -1,10 +1,10 @@
-from std.math import inf, isfinite
+from std.math import inf, isfinite, nan
 from std.testing import assert_equal, assert_raises, assert_true
 from numojo import NDArray, NDArrayStrides, Shape, zeros
 
 from moxie._random import RandomState
 from moxie.neural_network._mlp_engine import (
-    allocate, forward, initialize, loss_gradient, pack, unpack,
+    _activate, _hidden_derivative, allocate, forward, initialize, loss_gradient, pack, unpack,
 )
 from moxie.neural_network._plumbing import LayerLayout, LayerTensors
 
@@ -165,6 +165,29 @@ def dump_logistic_tails[dtype: DType]() raises:
         print(Float64(probabilities.unsafe_get(i)))
 
 
+def dump_hidden_activation_edges[dtype: DType]() raises:
+    var activated = zeros[dtype](Shape(1, 1))
+    var delta = zeros[dtype](Shape(1, 1))
+    activated.unsafe_set(0, 0.1)
+    delta.unsafe_set(0, 0.1)
+    _hidden_derivative(delta, activated, "logistic")
+    print(Float64(delta.unsafe_get(0)))
+
+    activated = zeros[dtype](Shape(1, 6))
+    delta = zeros[dtype](Shape(1, 6))
+    var logits: List[Scalar[dtype]] = [-1, -0.0, 0, 1, nan[dtype](), inf[dtype]()]
+    var errors: List[Scalar[dtype]] = [inf[dtype](), nan[dtype](), -1, 2, 3, 4]
+    for i in range(len(logits)):
+        activated.unsafe_set(i, logits[i])
+        delta.unsafe_set(i, errors[i])
+    _activate(activated, "relu")
+    _hidden_derivative(delta, activated, "relu")
+    for i in range(len(logits)):
+        print(Float64(activated.unsafe_get(i)))
+    for i in range(len(logits)):
+        print(Float64(delta.unsafe_get(i)))
+
+
 def main() raises:
     check_errors_and_extremes[DType.float32]()
     check_errors_and_extremes[DType.float64]()
@@ -175,3 +198,5 @@ def main() raises:
             check[DType.float64](hidden, kind)
     dump_logistic_tails[DType.float32]()
     dump_logistic_tails[DType.float64]()
+    dump_hidden_activation_edges[DType.float32]()
+    dump_hidden_activation_edges[DType.float64]()

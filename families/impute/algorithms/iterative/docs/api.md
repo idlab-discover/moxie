@@ -128,16 +128,31 @@ Supported orders are `ascending`, `descending`, `roman`, `arabic` and
 complete columns at their initial fill. Optional `n_nearest_features` samples
 predictors without replacement, weighted by their absolute correlations on
 the initially completed training matrix. `random_state` accepts a UInt32-range
-integer seed or `None` for the shared default stream. The fitted
-`random_state_` stores an owned snapshot of the state at the end of fit.
+integer seed or `None` for the shared default stream. To start at a specific
+position in a native generator, pass `random_state_snapshot=rng.copy()` or
+move the generator with `random_state_snapshot=rng^`. The imputer owns the
+starting state, including its cached normal. scikit-learn advances a supplied
+RandomState object directly. With an explicit copy, the Mojo caller and
+imputer advance their streams independently.
+
+Seeded and snapshot-based repeat fits continue the estimator's stream.
+Configuration-only clones start from the configured seed or initial snapshot.
+Update an existing snapshot with
+`set_params(random_state_snapshot=Optional(rng.copy()))`.
+Use `get_params()` and the record overload of `set_params()` to switch
+sources, clearing the old field and setting the new one. Supplying both
+sources raises a `ValueError`.
+
+The fitted `random_state_` stores an owned snapshot of the state at the end of fit.
 Call `get_random_state()` after fit for an owned snapshot of the current
-generator, including any posterior replay draws. When `random_state=None`,
-the snapshot also reflects draws by other users of the shared stream.
+generator, including any posterior replay draws. When using the shared default
+stream, the snapshot also reflects draws by other users of that stream.
 scikit-learn exposes the live generator as `random_state_`. Drawing from the
 Mojo snapshot leaves the imputer's stream untouched. Calling the getter
 before fit raises `NotFittedError`.
-Seeded repeat fits continue the estimator's stream. Configuration-only clones
-restart it.
+The dense parity runner compares starting from an advanced generator in both
+floating dtypes, including repeat fits and posterior replay. Generator
+positions and next MT19937 words are checked exactly.
 
 Deterministic imputation stops once the largest absolute row sum of the change
 falls strictly below `tol * max(abs(observed_training_values))`, or after
@@ -223,9 +238,9 @@ the fitted feature bounds. Each missing row with a positive deviation and a
 mean inside the bounds consumes one uniform draw. A nonpositive deviation
 uses the mean, and a mean outside the bounds uses the nearest bound. Posterior
 fitting runs all `max_iter` rounds when more than one feature remains.
-Repeated transforms continue the stream, even with an explicit seed. Copying
-a fitted seeded imputer captures an independent copy of its current stream.
-With `random_state=None`, fits and transforms draw from the process default
+Repeated transforms continue the stream. Copying a fitted imputer with an
+explicit seed or snapshot captures an independent copy of its current stream.
+With both settings omitted, fits and transforms draw from the process default
 stream.
 
 BayesianRidge supplies uncertainty by default. A custom posterior regressor

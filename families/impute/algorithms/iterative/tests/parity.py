@@ -195,6 +195,11 @@ def cases():
     yield "posterior-repeat-fit", X, Z, posterior | dict(
         imputation_order="random", n_nearest_features=3,
     )
+    for sample in (False, True):
+        yield f"snapshot-{sample}", X, Z, dict(
+            random_state_snapshot=17, sample_posterior=sample,
+            imputation_order="random", n_nearest_features=3,
+        )
     yield "posterior-skip-complete", X, Z, posterior | dict(
         skip_complete=True, max_value=0.0,
     )
@@ -311,15 +316,22 @@ def main():
         for dtype, tag, X, Z, overrides in inputs:
             name = f"{tag}-{dtype}"
             options = dict(random_state=17, max_iter=4, add_indicator=True) | overrides
-            reference = iterative(**(options | {
+            reference_options = options | {
                 "estimator": bayesian(**options.get("estimator", {})),
-            }))
-            if options["random_state"] is None:
+            }
+            snapshot_seed = reference_options.pop("random_state_snapshot", None)
+            if snapshot_seed is not None:
+                snapshot = np.random.RandomState(snapshot_seed)
+                snapshot.random_sample(3)
+                snapshot.standard_normal()
+                reference_options["random_state"] = snapshot
+            reference = iterative(**reference_options)
+            if reference_options["random_state"] is None:
                 np.random.seed(17)
             fitted = reference.fit_transform(X)
-            repeat = tag == "repeat-random"
             posterior = options.get("sample_posterior", False)
-            repeat_posterior = tag == "posterior-repeat-fit"
+            repeat = tag == "repeat-random" or (snapshot_seed is not None and not posterior)
+            repeat_posterior = tag == "posterior-repeat-fit" or (snapshot_seed is not None and posterior)
             if repeat_posterior:
                 reference.transform(Z)
                 fitted = reference.fit_transform(X)
@@ -345,9 +357,20 @@ def main():
                 if isinstance(options.get(key), list):
                     values = ", ".join(map(scalar, options[key]))
                     definitions.append(f"    var {key}: List[Float64] = [{values}]")
-            args = ", ".join(f"{k}={value(k, v, dtype)}" for k, v in options.items())
+            if snapshot_seed is not None:
+                definitions += [
+                    f"    var snapshot = RandomState({snapshot_seed})",
+                    "    for _ in range(3):",
+                    "        _ = snapshot.random_sample()",
+                    "    _ = snapshot.standard_normal()",
+                ]
+                del options["random_state"], options["random_state_snapshot"]
+            arguments = [f"{k}={value(k, v, dtype)}" for k, v in options.items()]
+            if snapshot_seed is not None:
+                arguments.append("random_state_snapshot=snapshot^")
+            args = ", ".join(arguments)
             definitions.append(f"    var model = IterativeImputer[DType.{dtype}]({args})")
-            if options["random_state"] is None:
+            if reference_options["random_state"] is None:
                 definitions.append("    seed_global_random_state(17)")
             definitions.append("    var fitted = model.fit_transform(X)")
             if repeat_posterior:

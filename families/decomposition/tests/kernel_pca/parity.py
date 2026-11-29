@@ -25,6 +25,15 @@ def compare(x, y, k=3, kernel='rbf', solver='dense', inverse=False, remove=False
                      int(inverse), int(remove), 42, gamma if gamma is not None else -1, power, alpha, degree, coef0)
     tol = 2e-7 if x.dtype == np.float64 else 8e-4
     label = f'{x.dtype} {x.shape} {kernel} {solver} {k=} {inverse=} {remove=} {power=} {alpha=} {degree=} {coef0=}'
+    train_projection = m.transform(x)
+
+    def check_projection(key, expected):
+        shape = tuple(got[key + suffix].item() for suffix in ("_rows", "_columns"))
+        assert shape == expected.shape, (label, key, shape, expected.shape)
+        assert expected.dtype == x.dtype, (label, key, expected.dtype)
+
+    for key, expected in (("fit", z), ("transform", train_projection), ("test", test)):
+        check_projection(key, expected)
     assert_close(got.get('values'), m.eigenvalues_, tol, label+' values')
     # Signs are public; compare directly for these nondegenerate fixtures.
     # Zero-eigenvalue vectors have no unique basis, compare the embedding.
@@ -34,19 +43,21 @@ def compare(x, y, k=3, kernel='rbf', solver='dense', inverse=False, remove=False
         train = got['transform'].reshape(z.shape)
         held = got['test'].reshape(test.shape)
         assert_close(fit @ fit.T, z @ z.T, tol, label+' embedding Gram')
-        assert_close(train @ fit.T, m.transform(x) @ z.T, tol, label+' train subspace')
+        assert_close(train @ fit.T, train_projection @ z.T, tol, label+' train subspace')
         assert_close(held @ fit.T, test @ z.T, tol, label+' held-out subspace')
     else:
         assert_close(got.get('fit'), z, tol, label+' fit')
-        assert_close(got.get('transform'), m.transform(x), tol, label+' transform')
+        assert_close(got.get('transform'), train_projection, tol, label+' transform')
         assert_close(got.get('test'), test, tol, label+' held-out')
     positive = m.eigenvalues_ > 1e-6
     if positive.any() and not subspace:
         v = got['vectors'].reshape(m.eigenvectors_.shape)
         assert_close(v[:,positive], m.eigenvectors_[:,positive], tol, label+' vectors')
     if inverse:
-        assert_close(got['inverse'], m.inverse_transform(z), tol*4, label+' inverse')
-        assert_close(got['inverse_test'], m.inverse_transform(test), tol*4, label+' inverse held-out')
+        for key, expected in (("inverse", m.inverse_transform(z)),
+                              ("inverse_test", m.inverse_transform(test))):
+            check_projection(key, expected)
+            assert_close(got[key], expected, tol * 4, f"{label} {key}")
         assert_close(got['dual'], m.dual_coef_, tol*4, label+' dual')
     count += 1
 
@@ -71,6 +82,12 @@ for dtype in (np.float64, np.float32):
     compare(x@x.T,y@x.T,kernel='precomputed')
     compare(np.zeros((4,3),dtype=dtype),np.zeros((2,3),dtype=dtype),k=None,kernel='linear')
     compare(np.zeros((4,3),dtype=dtype),np.zeros((2,3),dtype=dtype),k=3,kernel='linear')
+    # A single training row centers to zero. Retaining one axis permits an
+    # inverse map, while automatic or explicit removal returns empty matrices.
+    compare(x[:1], y[:1], k=1, gamma=None, inverse=True)
+    compare(x[:1], y[:1], k=None, gamma=None)
+    compare(x[:1], y, k=1, remove=True, solver="randomized", power=-1)
+    compare(x, y[:1], k=3, gamma=None, inverse=True)
 compare(rng.normal(size=(201,3)),rng.normal(size=(2,3)),k=2,kernel='linear',solver='auto')
 # The gallery uses a 750-by-750 centered RBF kernel and fits a pre-image.
 # Compare the whole retained subspace so clustered tail eigenvectors can rotate.

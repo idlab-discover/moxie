@@ -60,9 +60,12 @@ no kernel implementation is copied here. The [shared runtime eigensolver](../../
 uses Householder reduction and implicit-shift QL for dense, auto, and arpack.
 The inverse map uses mojo-linalg's Cholesky solver.
 
-The 60 differential cases cover five named kernels including sigmoid,
+The 68 differential cases cover five named kernels including sigmoid,
 precomputed input, all solver choices, default gamma, rank clipping, zero and
-repeated spectra, held-out transforms and inverse maps. A randomized polynomial
+repeated spectra, held-out transforms and inverse maps. The checks compare
+matrix shapes, including empty embeddings and single training or held-out
+rows in both dtypes. The RBF inverse cases cover the default gamma with both
+zero and nonzero training embeddings. A randomized polynomial
 case uses automatic power selection and non-default degree, coef0, and inverse
 regularization. The 750-row RBF gallery case checks the full retained
 embedding subspace and held-out inverse map. Float64 tolerance is 2e-7 and Float32 8e-4 for bounded fixtures. Inverse

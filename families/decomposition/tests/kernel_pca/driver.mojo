@@ -1,10 +1,19 @@
 """KernelPCA differential driver: dtype X Y k kernel solver inverse remove seed gamma power alpha degree coef0."""
 from std.sys import argv
+from std.testing import assert_equal
+from numojo import NDArray
 from moxie.decomposition import KernelPCA
 from moxie.decomposition._kernel_pca import KernelPower
 from moxie.decomposition_serialization import KernelPCASchema
 from moxie.serialization import dumps, loads
 from decomposition_testing import emit, emit_scalar, read_matrix
+
+
+def emit_projection[dtype: DType](name: String, projection: NDArray[dtype]) raises:
+    assert_equal(projection.ndim, 2)
+    emit_scalar(name + "_rows", Float64(projection.shape[0]))
+    emit_scalar(name + "_columns", Float64(projection.shape[1]))
+    emit(name, projection)
 
 
 def evaluate[dtype: DType]() raises:
@@ -25,15 +34,15 @@ def evaluate[dtype: DType]() raises:
     var z = model.fit_transform(x)
     comptime Schema = KernelPCASchema[dtype]
     model = Schema.decode(loads(dumps(Schema.encode(model))))
-    emit("fit", z)
+    emit_projection("fit", z)
     emit("values", model.eigenvalues_.value())
     emit("vectors", model.eigenvectors_.value())
-    emit("transform", model.transform(x))
-    emit("test", model.transform(y))
+    emit_projection("transform", model.transform(x))
+    emit_projection("test", model.transform(y))
     emit_scalar("gamma", model.gamma_)
     if model.fit_inverse_transform:
-        emit("inverse", model.inverse_transform(z))
-        emit("inverse_test", model.inverse_transform(model.transform(y)))
+        emit_projection("inverse", model.inverse_transform(z))
+        emit_projection("inverse_test", model.inverse_transform(model.transform(y)))
         emit("dual", model.dual_coef_.value())
 
 

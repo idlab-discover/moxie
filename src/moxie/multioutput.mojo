@@ -23,9 +23,10 @@ from moxie.metadata_routing import (
     PartialFitMetadataRequestProvider, SampleWeightRequest,
 )
 from moxie._multioutput_contracts import (
-    MultiOutputClassifierAPI, MultiOutputClassifierPartialFitParameters,
+    MultiOutputClassifierAPI, MultiOutputClassifierPartialFitMetadata,
+    MultiOutputClassifierPartialFitParameters,
     MultiOutputFitMetadata, MultiOutputFitParameters, MultiOutputProbability,
-    MultiOutputRegressorAPI,
+    MultiOutputRegressorAPI, MultiOutputRegressorPartialFitMetadata,
     MultiOutputRegressorPartialFitParameters,
 )
 from moxie._multioutput import (
@@ -787,6 +788,9 @@ struct MultiOutputRegressor[E: SupervisedEstimator & Predictor & Deinitable, dty
     comptime PartialFitParams where conforms_to(
         Self.E, MultiOutputRegressorPartialFitParameters,
     ) = Self.E.PartialFitParams
+    comptime PartialFitMetadata where conforms_to(
+        Self.E, MultiOutputRegressorPartialFitMetadata,
+    ) = Self.E.PartialFitMetadata
     comptime Params = IndependentParams[Self.E.Params]
     var estimator: Self.E
     var n_jobs: Optional[Int]
@@ -1071,6 +1075,40 @@ struct MultiOutputRegressor[E: SupervisedEstimator & Predictor & Deinitable, dty
         self._update_columns(X, y, update)
         return self
 
+    def partial_fit[
+        origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin,
+        metadata_origin: ImmOrigin,
+    ](
+        ref[origin] self,
+        ref[x_origin] X: Self.Input,
+        ref[y_origin] y: Self.Target,
+        *,
+        ref[metadata_origin] partial_fit_metadata: Self.PartialFitMetadata[],
+    ) raises -> ref[self] Self where conforms_to(
+        Self.E, MultiOutputRegressorPartialFitMetadata,
+    ):
+        """Resolve component requests before applying an incremental batch."""
+        var params = self.estimator.route_partial_fit_metadata(partial_fit_metadata)
+        _ = self.partial_fit(X, y, partial_fit_params=params)
+        return self
+
+    def partial_fit[
+        origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin,
+        metadata_origin: ImmOrigin,
+    ](
+        ref[origin] self,
+        ref[x_origin] X: ColumnTable[Self.dtype],
+        ref[y_origin] y: Self.Target,
+        *,
+        ref[metadata_origin] partial_fit_metadata: Self.PartialFitMetadata[],
+    ) raises -> ref[self] Self where conforms_to(
+        Self.E, MultiOutputRegressorPartialFitMetadata,
+    ):
+        """Resolve component requests before applying an incremental batch."""
+        var params = self.estimator.route_partial_fit_metadata(partial_fit_metadata)
+        _ = self.partial_fit(X, y, partial_fit_params=params)
+        return self
+
     def _update_columns[F: def(mut Self.E, Self.E.Target) raises -> None](
         mut self, X: Self.Input, y: Self.Target, update: F,
     ) raises:
@@ -1214,6 +1252,9 @@ struct MultiOutputClassifier[
     comptime PartialFitParams where conforms_to(
         Self.E, MultiOutputClassifierPartialFitParameters,
     ) = Self.E.PartialFitParams
+    comptime PartialFitMetadata where conforms_to(
+        Self.E, MultiOutputClassifierPartialFitMetadata,
+    ) = Self.E.PartialFitMetadata
     comptime Params = IndependentParams[Self.E.Params]
     var estimator: Self.E
     var n_jobs: Optional[Int]
@@ -1663,6 +1704,42 @@ struct MultiOutputClassifier[
             )
 
         self._update_columns(X, y, classes, update)
+        return self
+
+    def partial_fit[
+        origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin,
+        metadata_origin: ImmOrigin,
+    ](
+        ref[origin] self,
+        ref[x_origin] X: Self.Input,
+        ref[y_origin] y: Self.Target,
+        classes: Optional[Self.Classes] = None,
+        *,
+        ref[metadata_origin] partial_fit_metadata: Self.PartialFitMetadata[],
+    ) raises -> ref[self] Self where conforms_to(
+        Self.E, MultiOutputClassifierPartialFitMetadata,
+    ):
+        """Resolve component requests before applying an incremental batch."""
+        var params = self.estimator.route_partial_fit_metadata(partial_fit_metadata)
+        _ = self.partial_fit(X, y, classes, partial_fit_params=params)
+        return self
+
+    def partial_fit[
+        origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin,
+        metadata_origin: ImmOrigin,
+    ](
+        ref[origin] self,
+        ref[x_origin] X: ColumnTable[Self.dtype],
+        ref[y_origin] y: Self.Target,
+        classes: Optional[Self.Classes] = None,
+        *,
+        ref[metadata_origin] partial_fit_metadata: Self.PartialFitMetadata[],
+    ) raises -> ref[self] Self where conforms_to(
+        Self.E, MultiOutputClassifierPartialFitMetadata,
+    ):
+        """Resolve component requests before applying an incremental batch."""
+        var params = self.estimator.route_partial_fit_metadata(partial_fit_metadata)
+        _ = self.partial_fit(X, y, classes, partial_fit_params=params)
         return self
 
     def _update_columns[

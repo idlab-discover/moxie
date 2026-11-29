@@ -103,6 +103,30 @@ def check_frozen_score[dtype: DType](
     line.scalar("weighted", pipe.score(
         query, metadata=metadata, copy_metadata={"scale_copy": False},
     ))
+    var frozen_pipeline = FrozenEstimator(FrozenEstimator(pipe^))
+    var copies = {"scale_copy": False}
+    assert_equal(frozen_pipeline.score(query, metadata=metadata), weighted)
+    assert_equal(frozen_pipeline.score(query, copy_metadata=copies), ordinary)
+    assert_equal(frozen_pipeline.score(
+        query, sample_weight=weights.view(), copy_metadata=copies,
+    ), weighted)
+    assert_equal(frozen_pipeline.score(
+        query, sample_weight=weights.view(), copy_metadata={},
+    ), weighted)
+    line.scalar("whole_pipeline", frozen_pipeline.score(
+        query, metadata=metadata, copy_metadata=copies,
+    ))
+    var parent = make_pipeline(
+        Scaler(with_mean=False, with_std=False), clone(frozen_pipeline),
+    )
+    _ = parent.transformer.set_transform_request(copy="outer_copy")
+    _ = parent.fit(X)
+    copies["outer_copy"] = True
+    line.scalar("nested_pipeline", parent.score(
+        query, metadata=metadata, copy_metadata=copies,
+    ))
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = parent.score(query, metadata=metadata, copy_metadata={"unknown": False})
     line.emit()
 
 
@@ -244,11 +268,12 @@ def check_density_copy() raises:
     probe.copy_request.set("probe_copy")
     var observable = make_pipeline(probe^, KernelDensity(bandwidth=0.5))
     _ = observable.fit(X)
+    var frozen = FrozenEstimator(observable^)
     var expected = query.copy()
     expected.itemset(0, 103.0)
     assert_equal(
-        observable.score(query, copy_metadata={"probe_copy": False}),
-        observable.score(expected),
+        frozen.score(query, copy_metadata={"probe_copy": False}),
+        frozen.score(expected),
     )
     assert_equal(query.tolist(), [3.0, 3.0])
 

@@ -526,6 +526,13 @@ def _predict_final_with_copy[E: Predictor](
 
 
 trait _ScoreCopyRoutingPipeline(SupervisedScorer):
+    def score(
+        self, X: Self.Input, y: Self.Target,
+        sample_weight: Optional[Self.SampleWeight] = None,
+        *, copy_metadata: Dict[String, Bool],
+    ) raises -> Float64:
+        ...
+
     def _resolve_score_copy[mutable_input: Bool = False](
         self, metadata: Dict[String, Bool], mut accepted: Set[String],
         mut requests: List[Optional[Bool]],
@@ -547,6 +554,12 @@ trait _ScoreCopyRoutingPipeline(SupervisedScorer):
 
 trait _OptionalScoreCopyRoutingPipeline(UnsupervisedScorer):
     comptime ScoreWeight: Movable
+
+    def _score_with_copy(
+        self, X: Self.Input, y: Optional[Self.Target],
+        sample_weight: Optional[Self.ScoreWeight], copy_metadata: Dict[String, Bool],
+    ) raises -> Float64:
+        ...
 
     def _resolve_score_copy[mutable_input: Bool = False](
         self, metadata: Dict[String, Bool], mut accepted: Set[String],

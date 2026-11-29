@@ -4,6 +4,7 @@ import sys
 
 import numpy as np
 from sklearn import config_context
+from sklearn.utils.metadata_routing import process_routing
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
@@ -12,10 +13,12 @@ import compose_parity_io as io
 PIPELINE = "sklearn/pipeline.py"
 SCALERS = "sklearn/preprocessing/_data.py"
 LDA = "sklearn/discriminant_analysis.py"
-io.verify_reference([PIPELINE, SCALERS, LDA, "sklearn/utils/_metadata_requests.py"])
+FROZEN = "sklearn/frozen/_frozen.py"
+io.verify_reference([PIPELINE, SCALERS, LDA, FROZEN, "sklearn/utils/_metadata_requests.py"])
 pipeline = io.load_pinned(PIPELINE)
 scalers = io.load_pinned(SCALERS)
 discriminant = io.load_pinned(LDA)
+Frozen = io.load_pinned(FROZEN).FrozenEstimator
 methods = ("predict", "predict_proba", "predict_log_proba", "decision_function", "score", "transform")
 for method in methods:
     io.pinned_code(getattr(pipeline.Pipeline, method), PIPELINE)
@@ -48,6 +51,22 @@ with config_context(enable_metadata_routing=True):
         exact = {f"prediction_{i}": label for i, label in enumerate(prediction)}
         exact["score"] = pipe.score(query.copy(), targets, **metadata)
         exact["weighted_score"] = pipe.score(query.copy(), targets, sample_weight=weights, **metadata)
+        frozen = Frozen(Frozen(pipe))
+        exact["frozen_score"] = frozen.score(
+            query.copy(), targets, sample_weight=weights, **metadata
+        )
+        identity = scalers.StandardScaler(with_mean=False, with_std=False).set_transform_request(
+            copy="outer_copy"
+        )
+        parent = pipeline.make_pipeline(identity, frozen).fit(X, y)
+        combined = dict(metadata, outer_copy=False)
+        # The reference parent cannot route aliases inside FrozenEstimator.
+        with np.testing.assert_raises_regex(TypeError, "unexpected argument"):
+            process_routing(parent, "score", **combined)
+        intermediate = identity.transform(query.copy(), copy=False)
+        exact["frozen_nested_score"] = frozen.score(
+            intermediate, targets, sample_weight=weights, **metadata
+        )
         # Mojo's borrowed-input scaler returns owned data for either copy flag.
         exact["query_after"] = query
         name = np.dtype(dtype).name

@@ -1,53 +1,65 @@
 """Typed adapters for classification label metrics."""
-from moxie.base import Predictor
+from std.iter import downcast
+
 from moxie._labels import StringTarget
+from moxie.base import Predictor
 from moxie.metrics._classification import accuracy_score
-from moxie.metrics._precision_recall import precision_score, recall_score, f1_score
+from moxie.metrics._confusion import balanced_accuracy_score
+from moxie.metrics._precision_recall import f1_score, precision_score, recall_score
 from moxie.model_selection._evaluation import TypedScorer
 from numojo import Item, NDArray, Shape, array
 
 
 def _score_labels[dtype: DType, //, metric: StaticString](
-    y: NDArray[dtype], predicted: NDArray[dtype], weights: Optional[NDArray[DType.float64]],
+    y: NDArray[dtype], predicted: NDArray[dtype],
+    weights: Optional[NDArray[DType.float64]], average: String,
 ) raises -> Float64:
     comptime if metric == "accuracy":
         return accuracy_score(y, predicted, sample_weight=weights)
+    elif metric == "balanced_accuracy":
+        return balanced_accuracy_score(y, predicted, sample_weight=weights)
     elif metric == "precision":
-        return precision_score(y, predicted, average="macro", sample_weight=weights)
+        return precision_score(y, predicted, average=average, sample_weight=weights)
     elif metric == "recall":
-        return recall_score(y, predicted, average="macro", sample_weight=weights)
+        return recall_score(y, predicted, average=average, sample_weight=weights)
     else:
-        return f1_score(y, predicted, average="macro", sample_weight=weights)
+        return f1_score(y, predicted, average=average, sample_weight=weights)
 
 
 def _score_labels[Label: Hashable & Comparable & Copyable & Deinitable, //, metric: StaticString](
-    y: List[Label], predicted: List[Label], weights: Optional[NDArray[DType.float64]],
+    y: List[Label], predicted: List[Label],
+    weights: Optional[NDArray[DType.float64]], average: String,
 ) raises -> Float64:
     comptime if metric == "accuracy":
         return accuracy_score(y, predicted, sample_weight=weights)
+    elif metric == "balanced_accuracy":
+        return balanced_accuracy_score(y, predicted, sample_weight=weights)
     elif metric == "precision":
-        return precision_score(y, predicted, average="macro", sample_weight=weights)
+        return precision_score(y, predicted, average=average, sample_weight=weights)
     elif metric == "recall":
-        return recall_score(y, predicted, average="macro", sample_weight=weights)
+        return recall_score(y, predicted, average=average, sample_weight=weights)
     else:
-        return f1_score(y, predicted, average="macro", sample_weight=weights)
+        return f1_score(y, predicted, average=average, sample_weight=weights)
 
 
 def _score_labels[metric: StaticString](
-    y: StringTarget, predicted: StringTarget, weights: Optional[NDArray[DType.float64]],
+    y: StringTarget, predicted: StringTarget,
+    weights: Optional[NDArray[DType.float64]], average: String,
 ) raises -> Float64:
     comptime if metric == "accuracy":
         return accuracy_score(y, predicted, sample_weight=weights)
+    elif metric == "balanced_accuracy":
+        return balanced_accuracy_score(y, predicted, sample_weight=weights)
     elif metric == "precision":
-        return precision_score(y, predicted, average="macro", sample_weight=weights)
+        return precision_score(y, predicted, average=average, sample_weight=weights)
     elif metric == "recall":
-        return recall_score(y, predicted, average="macro", sample_weight=weights)
+        return recall_score(y, predicted, average=average, sample_weight=weights)
     else:
-        return f1_score(y, predicted, average="macro", sample_weight=weights)
+        return f1_score(y, predicted, average=average, sample_weight=weights)
 
 
 struct _ClassificationScorer[
-    metric: StaticString,
+    fixed_metric: StaticString,
     E: Predictor & Deinitable,
     XType: Movable & Deinitable,
     Y: Movable & Deinitable,
@@ -58,7 +70,21 @@ struct _ClassificationScorer[
     comptime Target = Self.Y
     comptime Metadata = Optional[NDArray[Self.weight_dtype]]
 
+    var _metric: String
+    var _average: String
+
     def __init__(out self):
+        Self._validate_types()
+        self._metric = String(Self.fixed_metric) if Self.fixed_metric != "" else "accuracy"
+        self._average = "macro"
+
+    def __init__(out self, name: String) raises:
+        comptime assert Self.fixed_metric == "", "A fixed scorer does not accept a name"
+        Self._validate_types()
+        self._metric, self._average = _lookup(name)
+
+    @staticmethod
+    def _validate_types():
         comptime assert Self.Input == Self.E.Input, "Input must match the estimator"
         comptime assert Self.Target == Self.E.Prediction, "Target must match predict output"
         comptime assert Self.weight_dtype == DType.float32 or Self.weight_dtype == DType.float64, (
@@ -66,7 +92,8 @@ struct _ClassificationScorer[
         )
 
     def __init__(out self, *, copy: Self):
-        pass
+        self._metric = copy._metric.copy()
+        self._average = copy._average.copy()
 
     def score(
         self, estimator: Self.Estimator, X: Self.Input,
@@ -74,7 +101,7 @@ struct _ClassificationScorer[
     ) raises -> Float64:
         var predicted = rebind_var[Self.Target](estimator.predict(rebind[Self.E.Input](X)))
         comptime if Self.weight_dtype == DType.float64:
-            return Self._score(y, predicted, rebind[Optional[NDArray[DType.float64]]](metadata))
+            return self._score(y, predicted, rebind[Optional[NDArray[DType.float64]]](metadata))
         else:
             var weights: Optional[NDArray[DType.float64]] = None
             if metadata:
@@ -85,28 +112,58 @@ struct _ClassificationScorer[
                 for row in range(source.shape[0]):
                     converted[Item(row)] = Float64(source[Item(row)])
                 weights = converted^
-            return Self._score(y, predicted, weights)
+            return self._score(y, predicted, weights)
 
-    @staticmethod
     def _score(
-        y: Self.Target, predicted: Self.Target, weights: Optional[NDArray[DType.float64]],
+        self, y: Self.Target, predicted: Self.Target,
+        weights: Optional[NDArray[DType.float64]],
+    ) raises -> Float64:
+        comptime if Self.fixed_metric != "":
+            return self._score_metric[Self.fixed_metric](y, predicted, weights)
+        else:
+            if self._metric == "accuracy":
+                return self._score_metric["accuracy"](y, predicted, weights)
+            if self._metric == "balanced_accuracy":
+                return self._score_metric["balanced_accuracy"](y, predicted, weights)
+            if self._metric == "f1":
+                return self._score_metric["f1"](y, predicted, weights)
+            if self._metric == "precision":
+                return self._score_metric["precision"](y, predicted, weights)
+            return self._score_metric["recall"](y, predicted, weights)
+
+    def _score_metric[metric: StaticString](
+        self, y: Self.Target, predicted: Self.Target,
+        weights: Optional[NDArray[DType.float64]],
     ) raises -> Float64:
         comptime if Self.Target == List[String]:
-            return _score_labels[Self.metric](rebind[List[String]](y), rebind[List[String]](predicted), weights)
+            return _score_labels[metric](
+                rebind[List[String]](y), rebind[List[String]](predicted),
+                weights, self._average,
+            )
         elif Self.Target == List[Int]:
-            return _score_labels[Self.metric](rebind[List[Int]](y), rebind[List[Int]](predicted), weights)
+            return _score_labels[metric](
+                rebind[List[Int]](y), rebind[List[Int]](predicted),
+                weights, self._average,
+            )
         elif Self.Target == StringTarget:
-            return _score_labels[Self.metric](rebind[StringTarget](y), rebind[StringTarget](predicted), weights)
+            return _score_labels[metric](
+                rebind[StringTarget](y), rebind[StringTarget](predicted),
+                weights, self._average,
+            )
         else:
             comptime for i in range(3):
                 comptime dtype = DType.int64 if i == 0 else DType.float32 if i == 1 else DType.float64
                 comptime if Self.Target == NDArray[dtype]:
-                    return _score_labels[Self.metric](rebind[NDArray[dtype]](y), rebind[NDArray[dtype]](predicted), weights)
+                    return _score_labels[metric](
+                        rebind[NDArray[dtype]](y), rebind[NDArray[dtype]](predicted),
+                        weights, self._average,
+                    )
                 elif Self.Target == List[Scalar[dtype]]:
                     ref actual = rebind[List[Scalar[dtype]]](y)
                     ref estimates = rebind[List[Scalar[dtype]]](predicted)
-                    return _score_labels[Self.metric](
-                        array[dtype](actual, [len(actual)]), array[dtype](estimates, [len(estimates)]), weights,
+                    return _score_labels[metric](
+                        array[dtype](actual, [len(actual)]),
+                        array[dtype](estimates, [len(estimates)]), weights, self._average,
                     )
             raise Error("ValueError: unsupported classification target representation")
 
@@ -133,3 +190,51 @@ comptime F1Macro[
     E: Predictor & Deinitable, X: Movable & Deinitable, Y: Movable & Deinitable,
     weight_dtype: DType = DType.float64,
 ] = _ClassificationScorer["f1", E, X, Y, weight_dtype]
+
+
+def _averaged_metrics() -> List[String]:
+    return ["f1", "precision", "recall"]
+
+
+def _average_suffixes() -> List[String]:
+    return ["macro", "micro", "samples", "weighted"]
+
+
+def _lookup(name: String) raises -> Tuple[String, String]:
+    if name == "accuracy" or name == "balanced_accuracy":
+        return (name.copy(), "")
+    var parts = name.split("_")
+    if len(parts) == 1 and String(parts[0]) in _averaged_metrics():
+        return (String(parts[0]), "binary")
+    if len(parts) == 2:
+        var metric = String(parts[0])
+        var average = String(parts[1])
+        if metric in _averaged_metrics() and average in _average_suffixes():
+            return (metric^, average^)
+    raise Error(t"ValueError: unknown scorer '{name}'. See get_scorer_names().")
+
+
+comptime ClassificationScorer[E: Predictor & Deinitable, weight_dtype: DType = DType.float64] = (
+    _ClassificationScorer[
+        "", E, downcast[E.Input, Movable & Deinitable],
+        downcast[E.Prediction, Movable & Deinitable], weight_dtype,
+    ]
+)
+
+
+def get_scorer[E: Predictor & Deinitable, weight_dtype: DType = DType.float64](
+    name: String,
+) raises -> ClassificationScorer[E, weight_dtype]:
+    """Look up a named scorer for an estimator whose predict returns class labels."""
+    return ClassificationScorer[E, weight_dtype](name)
+
+
+def get_scorer_names() -> List[String]:
+    """Return the supported dense scorer names in alphabetical order."""
+    var names: List[String] = ["accuracy", "balanced_accuracy"]
+    var suffixes = _average_suffixes()
+    for metric in _averaged_metrics():
+        names.append(metric.copy())
+        for suffix in suffixes:
+            names.append(metric + "_" + suffix)
+    return names^

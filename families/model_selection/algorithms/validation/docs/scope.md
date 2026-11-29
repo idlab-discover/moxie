@@ -82,8 +82,11 @@ partition all rows exactly once before fitting, and restores predictions to
 original row order. Numeric, String and class-response adapters are described
 below. Fit/prediction errors always propagate.
 
-Execution is serial. Python parallelism, `pre_dispatch`, routing and scorer-name
-reflection are not exposed. Sparse inputs, slicing and predictions remain deferred.
+Execution is serial. The native adapter explicitly supplies fit and score
+metadata. Python parallelism, `pre_dispatch`, and metadata routing remain unsupported.
+Use [named classification scorers](../../../../../docs/metrics/classification.md#named-classification-scorers)
+with the scorer type selected by the adapter. Sparse inputs, slicing and
+predictions remain deferred.
 Incremental adapters and native SVG displays are implemented as described below.
 Concrete Pipeline and search types can be a scorer's `Estimator`, including
 `cross_val_score(GridSearchCV(...))`. Scorer-associated value requirements are

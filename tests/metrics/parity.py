@@ -31,7 +31,7 @@ ROOT = Path(__file__).resolve().parents[2]
 REVISION = "4358542a1bd39af2e7e1cbace8b9fed067473c5b"
 
 
-def verify_oracle(*, regression=False, log_loss=False, ranking=False, clustering=False):
+def verify_oracle(*, regression=False, log_loss=False, ranking=False, clustering=False, scoring=False):
     checkout = ROOT.parent / "scikit-learn"
     installed = Path(sklearn.__file__).resolve().parent
     paths = [
@@ -79,6 +79,8 @@ def verify_oracle(*, regression=False, log_loss=False, ranking=False, clustering
             "utils/multiclass.py",
             "utils/validation.py",
         ]
+    if scoring:
+        paths += ["metrics/_scorer.py", "utils/_response.py", "linear_model/_logistic.py"]
     for path in paths:
         committed = subprocess.check_output(
             ["git", "-C", checkout, "show", f"{REVISION}:sklearn/{path}"]

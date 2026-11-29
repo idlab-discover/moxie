@@ -2,7 +2,7 @@
 from moxie.base import (
     ConfigurableTransformOutput, InverseTransformer, LabeledTransformer, UnsupervisedEstimator, clone,
 )
-from moxie.compose import ColumnTable
+from moxie.compose import ColumnEntry, ColumnTable, ColumnTransformer
 from moxie.frozen import FrozenEstimator
 from moxie.impute import SimpleImputer
 from moxie.metadata_routing import (
@@ -13,7 +13,8 @@ from moxie.metadata_routing import (
 )
 from moxie.pipeline import Passthrough, TransformerPipeline, make_pipeline
 from moxie.preprocessing import (
-    Binarizer, KernelCenterer, MinMaxScaler, Normalizer, PolynomialFeatures, StandardScaler,
+    Binarizer, KernelCenterer, MinMaxScaler, Normalizer, PolynomialFeatures,
+    SplineTransformer, StandardScaler,
 )
 from numojo import NDArray, Shape, zeros
 from parity_io import ResultLine
@@ -480,6 +481,46 @@ def add_weighted_projection_cases[dtype: DType](
     line.add("weighted_prefix_only", selected_polynomial[Table].values())
 
 
+def add_spline_weight_cases[dtype: DType](
+    X: NDArray[dtype], mut line: ResultLine,
+) raises:
+    comptime Dense = NDArray[dtype]
+    comptime Table = ColumnTable[dtype]
+    var weights = zeros[dtype](Shape(3))
+    weights.unsafe_set(1, 1)
+    weights.unsafe_set(2, 1)
+    var spline = SplineTransformer[dtype](n_knots=3, degree=1)
+    var prefix = make_pipeline(spline.copy(), Passthrough[Dense]())
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = prefix.fit_transform(X, metadata={"sample_weight": weights.copy()})
+    assert_false(prefix.transformer.__sklearn_is_fitted__())
+    _ = prefix.transformer.set_fit_request(sample_weight="knot_weight").set_fit_request()
+    var routed = clone(prefix)
+    _ = prefix.transformer.set_fit_request(sample_weight=False)
+    assert_false(prefix.transformer.get_metadata_routing().requested_name())
+    var metadata = {"knot_weight": weights.copy()}
+    line.add("spline_weighted_prefix", routed.fit_transform(X, metadata=metadata))
+    assert_equal(routed.transformer.bsplines_[0].t.unsafe_get(1), 4)
+    line.add("spline_unweighted_refit", routed.fit_transform(X))
+    assert_equal(routed.transformer.bsplines_[0].t.unsafe_get(1), 2)
+    line.add("spline_weighted_refit", routed.fit(X, metadata=metadata).transform(X))
+
+    _ = spline.set_fit_request(sample_weight=True)
+    var terminal = make_pipeline(Passthrough[Dense](), spline.copy())
+    _ = terminal.set_output(transform="table")
+    var selected = terminal.fit_transform_output(X, metadata={"sample_weight": weights.copy()})
+    assert_true(selected.isa[Table]())
+    assert_equal(selected[Table].schema().names[3], "x1_sp_0")
+    line.add("spline_weighted_terminal", selected[Table].values())
+
+    var columns = ColumnTransformer(
+        ColumnEntry[SplineTransformer[dtype], dtype]("spline", spline^, [0])
+    )
+    var table = columns.fit_transform_table(X, metadata={"sample_weight": weights.copy()})
+    assert_equal(table.schema().names[0], "spline__x0_sp_0")
+    line.add("spline_weighted_columns", table.values())
+
+
 def add_simple_copy_cases[dtype: DType](mut line: ResultLine) raises:
     comptime Table = ColumnTable[dtype]
     var X = zeros[dtype](Shape(2, 2))
@@ -554,6 +595,7 @@ def check_scalers[dtype: DType]() raises:
     add_terminal_projection_copy_cases(X, line)
     add_simple_copy_cases[dtype](line)
     add_weighted_projection_cases(X, line)
+    add_spline_weight_cases(X, line)
     line.emit()
 
 

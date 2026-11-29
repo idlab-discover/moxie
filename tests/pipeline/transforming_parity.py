@@ -12,10 +12,12 @@ sys.path.insert(0, str(ROOT / "tools"))
 import compose_parity_io as io
 
 PIPELINE = "sklearn/pipeline.py"
+COMPOSE = "sklearn/compose/_column_transformer.py"
 PREPROCESSING = "sklearn/preprocessing/_data.py"
 POLYNOMIAL = "sklearn/preprocessing/_polynomial.py"
-hashes = io.verify_reference([PIPELINE, PREPROCESSING, POLYNOMIAL])
+hashes = io.verify_reference([PIPELINE, COMPOSE, PREPROCESSING, POLYNOMIAL])
 pipeline = io.load_pinned(PIPELINE)
+compose = io.load_pinned(COMPOSE)
 scalers = io.load_pinned(PREPROCESSING)
 polynomial = io.load_pinned(POLYNOMIAL)
 io.pinned_code(pipeline.Pipeline.inverse_transform, PIPELINE)
@@ -30,6 +32,9 @@ for estimator in (scalers.Normalizer, scalers.Binarizer, scalers.KernelCenterer)
     io.pinned_code(estimator.transform, PREPROCESSING)
 io.pinned_code(polynomial.PolynomialFeatures.transform, POLYNOMIAL)
 io.pinned_code(polynomial.PolynomialFeatures.get_feature_names_out, POLYNOMIAL)
+io.pinned_code(polynomial.SplineTransformer.fit, POLYNOMIAL)
+io.pinned_code(polynomial.SplineTransformer.transform, POLYNOMIAL)
+io.pinned_code(compose.ColumnTransformer.fit_transform, COMPOSE)
 
 
 def selected_projection_cases(X):
@@ -100,6 +105,32 @@ def weighted_projection_cases(X):
     }
 
 
+def spline_weight_cases(X):
+    weights = np.array([0, 1, 1], dtype=X.dtype)
+    with config_context(enable_metadata_routing=True):
+        spline = polynomial.SplineTransformer(n_knots=3, degree=1)
+        spline.set_fit_request(sample_weight="knot_weight")
+        prefix = pipeline.make_pipeline(spline, "passthrough")
+        weighted = prefix.fit_transform(X, knot_weight=weights)
+        unweighted = prefix.fit_transform(X)
+        refitted = prefix.fit(X, knot_weight=weights).transform(X)
+        spline.set_fit_request(sample_weight=True)
+        terminal = pipeline.make_pipeline("passthrough", spline)
+        selected = terminal.fit_transform(X, sample_weight=weights)
+        columns = compose.ColumnTransformer([("spline", spline, [0])])
+        projected = columns.fit_transform(X, sample_weight=weights)
+    assert weighted.dtype == unweighted.dtype == refitted.dtype == selected.dtype == projected.dtype == X.dtype
+    assert list(columns.get_feature_names_out()) == [f"spline__x0_sp_{i}" for i in range(3)]
+    assert not np.array_equal(weighted, unweighted)
+    return {
+        "spline_weighted_prefix": weighted,
+        "spline_unweighted_refit": unweighted,
+        "spline_weighted_refit": refitted,
+        "spline_weighted_terminal": selected,
+        "spline_weighted_columns": projected,
+    }
+
+
 def terminal_projection_copy_cases(X):
     with config_context(enable_metadata_routing=True):
         prefix = scalers.StandardScaler().set_transform_request(copy="prefix_copy")
@@ -167,6 +198,7 @@ for dtype, tolerance in [(np.float32, 2e-6), (np.float64, 1e-12)]:
     }
     expected.update(selected_projection_cases(X))
     expected.update(weighted_projection_cases(X))
+    expected.update(spline_weight_cases(X))
     expected.update(terminal_projection_copy_cases(X))
     expected.update(simple_copy_cases(dtype))
     with config_context(enable_metadata_routing=True):

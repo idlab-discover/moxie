@@ -17,8 +17,14 @@ from std.math import isnan, isfinite, floor, nan
 from std.memory import bitcast
 from std.utils import Variant
 from numojo import NDArray, Shape, full
-from moxie.base import ConfigurableTransformOutput, LabeledTransformer
+from moxie.base import (
+    ConfigurableTransformOutput, LabeledTransformer, WeightedFitTransformer,
+    WeightedUnsupervisedEstimator,
+)
 from moxie.compose._table import ColumnTable
+from moxie.metadata_routing import (
+    FitMetadataRequestProvider, SampleWeightRequest, SampleWeightUpdate,
+)
 from moxie.preprocessing._base import Preprocessor
 from moxie.preprocessing._common import (
     at, at1, put, matrix, vector, check_fitted, check_n_features,
@@ -975,6 +981,7 @@ struct SplineTransformerParams(Copyable, Movable):
 
 struct SplineTransformer[dtype: DType = DType.float64](
     Preprocessor, Copyable, NativeFeatureNamesOut, LabeledTransformer, ConfigurableTransformOutput,
+    FitMetadataRequestProvider, WeightedFitTransformer, WeightedUnsupervisedEstimator,
 ):
     """Univariate B-spline bases for each feature (dense output only).
 
@@ -989,7 +996,10 @@ struct SplineTransformer[dtype: DType = DType.float64](
     comptime Transformed = NDArray[Self.dtype]
     comptime LabeledOutput = ColumnTable[Self.dtype]
     comptime TransformOutput = Variant[Self.Transformed, Self.LabeledOutput]
+    comptime FitWeight = NDArray[Self.dtype]
+    comptime FitTransformWeight = Self.FitWeight
     var _table_output: Bool
+    var _fit_request: SampleWeightRequest
     var n_knots: Int
     var degree: Int
     var knots: String
@@ -1012,6 +1022,7 @@ struct SplineTransformer[dtype: DType = DType.float64](
     def __init__(out self, n_knots: Int = 5, degree: Int = 3, *, knots: String = "uniform", extrapolation: String = "constant", include_bias: Bool = True, order: String = "C", handle_missing: String = "error", sparse_output: Bool = False):
         comptime assert Self.dtype == DType.float32 or Self.dtype == DType.float64, "Float32/Float64 only"
         self._table_output = False
+        self._fit_request = SampleWeightRequest()
         self.n_knots = n_knots
         self.degree = degree
         self.knots = knots
@@ -1106,6 +1117,7 @@ struct SplineTransformer[dtype: DType = DType.float64](
         var result = Self()
         _ = result.set_params(self.get_params())
         result._table_output = self._table_output
+        result._fit_request = self._fit_request.copy()
         return result^
 
     def __sklearn_is_fitted__(self) -> Bool:
@@ -1116,6 +1128,18 @@ struct SplineTransformer[dtype: DType = DType.float64](
     ) raises -> ref[self] Self:
         self._table_output = _table_output_mode(transform, self._table_output, "SplineTransformer")
         return self
+
+    def set_fit_request[origin: MutOrigin](
+        ref[origin] self,
+        *,
+        sample_weight: SampleWeightUpdate = SampleWeightUpdate(),
+    ) raises -> ref[self] Self:
+        """Configure how a parent supplies weights to fit."""
+        self._fit_request.set(sample_weight)
+        return self
+
+    def get_metadata_routing(self) -> SampleWeightRequest:
+        return self._fit_request.copy()
 
     # -- fitting ------------------------------------------------------------
 

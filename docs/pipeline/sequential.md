@@ -574,9 +574,21 @@ order. `len(steps)` is three, `steps.names()` returns the automatic names, and
 PCA. Indices are compile-time integers and can be negative. Name lookup takes
 the expected estimator type. The pipeline must outlive the view and any
 borrowed step.
+Use `pcr.flat_slice[stop=-1]()` for the scaler and PCA, `pcr.flat_slice[1]()`
+for the PCA and regressor, or `pcr.flat_slice[]()` for all three steps. The
+compile-time bounds are half-open, support negative indexing and are clipped
+to the three-step range. Only stride 1 is supported. The slice borrows the
+original fitted steps and reads through to later fits of the source. Use
+`step[index]()` or `named_step[Estimator](name)` within the selected range.
+Nonempty slices expose `transform`, `predict`, `predict_proba` and
+`get_feature_names_out` when the selected steps support them. For example,
+`pcr.flat_slice[stop=-1]().transform(X)` returns the scaled PCA scores. Fitted
+status follows the last selected step other than passthrough. Empty slices
+and slices containing only passthrough steps report fitted status.
 The [PCR parity test](../../tests/pipeline/three_step_parity.py) compares held-out
-predictions, training scores, a clone refitted with one component, leaf names
-and input feature counts against pinned scikit-learn in Float32 and Float64.
+predictions, training scores, a clone refitted with one component, slice
+outputs, leaf names and input feature counts against pinned scikit-learn in
+Float32 and Float64.
 
 The three-argument factory also accepts two optional-target transformers and
 an unsupervised final estimator. For example,
@@ -585,10 +597,11 @@ returns an `UnsupervisedPipeline[A, UnsupervisedPipeline[B, E]]`. Pass only
 `X` or pass `None` as the target. In this example the scalers are named
 `standardscaler-1` and `standardscaler-2`, and the PCA step is available
 through `pipe.flat_steps().named_step[PCA[]]("pca")`. Update its typed configuration
-through `params.estimator.estimator.n_components`. The pipeline's immediate step
-access, slices and qualified parameter keys follow the typed nesting. The same
-parity test checks training and held-out projections, inverse transforms, scores
-and clone refits.
+through `params.estimator.estimator.n_components`. Both three-step factory
+forms support `flat_slice`. The regular `slice` method, immediate step access
+and qualified parameter keys follow the typed nesting. The same parity test
+checks training and held-out projections, inverse transforms, scores and clone
+refits.
 
 Mojo uses fixed-arity overloads because each step has its own static type.
 Other sequences can nest typed pipelines explicitly. Pipeline does not implement

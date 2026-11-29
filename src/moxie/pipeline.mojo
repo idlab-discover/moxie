@@ -1,7 +1,7 @@
 """Pipeline family contracts and typed sequential execution. See docs/pipeline/sequential.md."""
 from ._pipeline_contracts import (
-    FlatPipelineSteps, NamedPipelineSteps, PipelineEstimator, PipelineSlice, PredictivePipeline,
-    TransformingPipeline,
+    FlatPipelineSlice, FlatPipelineSteps, NamedPipelineSteps, PipelineEstimator,
+    PipelineSlice, PredictivePipeline, TransformingPipeline,
 )
 
 # Public scikit-learn API scaffold.

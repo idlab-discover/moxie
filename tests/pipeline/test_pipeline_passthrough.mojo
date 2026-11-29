@@ -74,6 +74,14 @@ def check[dtype: DType]() raises:
     assert_equal(len(nested), 2)
     assert_equal(nested.get_feature_names_out()[0], "x0")
 
+    var flat = make_pipeline(StandardScaler[dtype](), Identity(), Identity())
+    assert_false(flat.flat_slice[]().__sklearn_is_fitted__())
+    assert_false(flat.flat_slice[stop=-1]().__sklearn_is_fitted__())
+    assert_true(flat.flat_slice[1]().__sklearn_is_fitted__())
+    _ = flat.fit(X)
+    assert_true(flat.flat_slice[]().__sklearn_is_fitted__())
+    assert_true(flat.flat_slice[stop=-1]().__sklearn_is_fitted__())
+
     print(String(dtype), predictions.item(0), predictions.item(1),
           prefix_values.item(0), prefix_values.item(1),
           tail_values.item(0), tail_values.item(1),

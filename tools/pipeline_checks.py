@@ -83,6 +83,8 @@ def test(run, executable):
         ('pipeline_slice_lifetime', "use of uninitialized value 'pipe'"),
         ('pipeline_named_steps_lifetime', "use of uninitialized value 'pipe'"),
         ('pipeline_flat_steps_lifetime', "use of uninitialized value 'pipe'"),
+        ('pipeline_flat_slice_lifetime', "use of uninitialized value 'pipe'"),
+        ('pipeline_flat_slice_stride', 'pipeline slicing only supports a step of 1'),
         ('pipeline_type_mismatch', 'pipeline intermediate types must match'),
         ('cluster_pipeline_type_mismatch', 'pipeline intermediate types must match'),
         ('union_predict', "'predict'"), ('union_dtype', 'union input must be NDArray[dtype]'),

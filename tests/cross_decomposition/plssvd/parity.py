@@ -44,6 +44,14 @@ def cases():
                                     X=X, y=y, Xt=Xt, yt=yt, loose=loose, data=name))
     rng = np.random.RandomState(9)
     Xe, ye = rng.randn(10, 5), rng.randn(10, 3)
+    for dtype in ("float64", "float32"):
+        for scale in (True, False):
+            for yt in (ye[:4, 0], ye[:4, :1]):
+                out.append(dict(
+                    dtype=dtype, params=dict(n_components=2, scale=scale, copy=True),
+                    X=Xe, y=ye, Xt=Xe[2:8], yt=yt, loose=False,
+                    data=f"singleton-target-rank-{yt.ndim}",
+                ))
     bad = [(dict(n_components=4), Xe, ye), (dict(n_components=0), Xe, ye), ({}, Xe[:1], ye[:1]),
            ({}, Xe, ye[:9]), ({}, np.where(np.arange(50).reshape(10, 5) == 3, np.nan, Xe), ye)]
     for i, (params, X, y) in enumerate(bad):

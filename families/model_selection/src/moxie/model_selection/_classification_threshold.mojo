@@ -747,6 +747,7 @@ struct FixedThresholdClassifier[E: ClassifierClasses & Deinitable](
         refit: Bool = True, fit_weights: Optional[Self.SampleWeight] = None,
         score_weights: Optional[NDArray[DType.float64]] = None,
         prefit: Bool = False,
+        pos_label: Optional[Self._Label] = None,
     ) raises -> _ThresholdFit[Self.E, grid_dtype] where grid_dtype.is_floating_point() and conforms_to(Self.Target, Deinitable) and conforms_to(Self.SampleWeight, Deinitable):
         """Select a cutoff from validation responses and retain the classifier."""
         self._validate_fit(X, y)
@@ -764,7 +765,7 @@ struct FixedThresholdClassifier[E: ClassifierClasses & Deinitable](
         if prefit:
             comptime if conforms_to(Self.E, Copyable):
                 var model = Self(
-                    self.estimator.copy(), pos_label=self.pos_label.copy(),
+                    self.estimator.copy(), pos_label=pos_label.copy(),
                     response_method=self.response_method.copy(),
                 )
                 var curves = List[_ThresholdCurve[grid_dtype]](capacity=1)
@@ -793,7 +794,7 @@ struct FixedThresholdClassifier[E: ClassifierClasses & Deinitable](
             ref fold = folds[index]
             var estimator = self._fit_threshold_fold(features, y, fold.train, fit_weights)
             var model = Self(
-                estimator^, pos_label=self.pos_label.copy(), response_method=self.response_method.copy(),
+                estimator^, pos_label=pos_label.copy(), response_method=self.response_method.copy(),
             )
             var held_out = select_rows(features, fold.test, columns=fold.train) if pairwise_input(
                 self.estimator
@@ -1035,11 +1036,13 @@ struct TunedThresholdClassifierCV[
     comptime Probabilities where conforms_to(Self.E, ProbabilityPredictor) = Self.E.Probabilities
     comptime Decision where conforms_to(Self.E, DecisionFunction) = Self.E.Decision
     comptime _Fixed = FixedThresholdClassifier[Self.E]
+    comptime _Label = _ThresholdLabel[Self.E]
     comptime _Weights = Optional[NDArray[DType.float64]]
     comptime SplitTarget = Self.CV.Target if conforms_to(Self.CV, CrossValidator) else NoneType
     comptime Groups = Self.CV.Groups if conforms_to(Self.CV, CrossValidator) else NoneType
 
     var _model: Self._Fixed
+    var _pos_label: Optional[Self._Label]
     var scoring: _ThresholdScoring[Self.Target]
     var thresholds: _ThresholdGrid
     var cv: Self.CV
@@ -1107,9 +1110,8 @@ struct TunedThresholdClassifierCV[
         var thresholds: _ThresholdGrid, refit: Bool, random_state: Optional[Int],
         store_cv_results: Bool, var pos_label: Optional[_ThresholdLabel[Self.E]],
     ):
-        self._model = Self._Fixed(
-            estimator^, response_method=response_method^, pos_label=pos_label^,
-        )
+        self._model = Self._Fixed(estimator^, response_method=response_method^)
+        self._pos_label = pos_label^
         self.scoring = scoring^
         self.thresholds = thresholds^
         self.cv = cv^
@@ -1123,7 +1125,7 @@ struct TunedThresholdClassifierCV[
         return Self.Params(
             self._model.estimator.get_params(deep), self.scoring.copy(),
             self._model.response_method.copy(), self.thresholds.copy(), self.cv.copy(),
-            self.refit, self.random_state, self.store_cv_results, self._model.pos_label.copy(),
+            self.refit, self.random_state, self.store_cv_results, self._pos_label.copy(),
         )
 
     def set_params[
@@ -1137,14 +1139,14 @@ struct TunedThresholdClassifierCV[
         self.refit = params.refit
         self.random_state = params.random_state
         self.store_cv_results = params.store_cv_results
-        self._model.pos_label = params.pos_label.copy()
+        self._pos_label = params.pos_label.copy()
         return self
 
     def __sklearn_clone__(self) raises -> Self:
         return Self(
             clone(self._model.estimator), self.cv.copy(), self.scoring.copy(),
             self._model.response_method.copy(), self.thresholds.copy(), self.refit,
-            self.random_state, self.store_cv_results, self._model.pos_label.copy(),
+            self.random_state, self.store_cv_results, self._pos_label.copy(),
         )
 
     def __sklearn_is_fitted__(self) -> Bool:
@@ -1187,11 +1189,12 @@ struct TunedThresholdClassifierCV[
             ref values = rebind[List[Scalar[dtype]]](y)
             return SplitLabels._numeric(array[dtype](values, [len(values)]))
 
-    def _resolve_scoring(self) raises -> _ThresholdScorer[Self.Target]:
+    def _resolve_scoring(self) raises -> Tuple[_ThresholdScorer[Self.Target], Optional[Self._Label]]:
         if self.scoring.isa[Optional[_ThresholdScorer[Self.Target]]]():
-            return self.scoring[Optional[_ThresholdScorer[Self.Target]]].or_else(
+            var score = self.scoring[Optional[_ThresholdScorer[Self.Target]]].or_else(
                 Self._Fixed._score_labels_at_cutoff["balanced_accuracy"],
             )
+            return score, self._pos_label.copy()
 
         ref name = self.scoring[String]
         comptime single_label_metrics: InlineArray[StaticString, 5] = [
@@ -1200,7 +1203,7 @@ struct TunedThresholdClassifierCV[
         ]
         comptime for metric in single_label_metrics:
             if name == metric:
-                return Self._Fixed._score_labels_at_cutoff[metric]
+                return Self._Fixed._score_labels_at_cutoff[metric], self._pos_label.copy()
         comptime partition_metrics: InlineArray[StaticString, 9] = [
             "adjusted_mutual_info_score", "adjusted_rand_score", "completeness_score",
             "fowlkes_mallows_score", "homogeneity_score", "mutual_info_score",
@@ -1208,14 +1211,22 @@ struct TunedThresholdClassifierCV[
         ]
         comptime for metric in partition_metrics:
             if name == metric:
-                return Self._Fixed._score_partition_at_cutoff[metric]
+                return Self._Fixed._score_partition_at_cutoff[metric], self._pos_label.copy()
 
         comptime metrics: InlineArray[StaticString, 4] = ["precision", "recall", "f1", "jaccard"]
         comptime averages: InlineArray[StaticString, 3] = ["macro", "micro", "weighted"]
         comptime for metric in metrics:
+            if name == metric:
+                comptime if conforms_to(Self.E, NumericClassifierClasses):
+                    var positive = rebind[Self._Label](Scalar[Self.ClassLabelDType](1))
+                    if self._pos_label and self._pos_label.value() != positive:
+                        raise Error(t"ValueError: scorer '{name}' requires pos_label=1")
+                    return Self._Fixed._score_labels_at_cutoff[metric, "binary"], Optional(positive)
+                else:
+                    raise Error(t"ValueError: scorer '{name}' requires numeric positive label 1")
             comptime for average in averages:
                 if name == metric + "_" + average:
-                    return Self._Fixed._score_labels_at_cutoff[metric, average]
+                    return Self._Fixed._score_labels_at_cutoff[metric, average], self._pos_label.copy()
         raise Error(t"ValueError: unsupported threshold scorer '{name}'")
 
     def _folds(self, X: Self.Input, y: Self.Target, count: Int) raises -> List[IndexSplit]:
@@ -1255,27 +1266,31 @@ struct TunedThresholdClassifierCV[
         mut self, X: Self.Input, y: Self.Target, folds: List[IndexSplit],
         fit_weights: Optional[Self.SampleWeight], score_weights: Self._Weights,
     ) raises where conforms_to(Self.Target, Deinitable) and conforms_to(Self.SampleWeight, Deinitable):
-        var scoring = self._resolve_scoring()
+        var scoring, pos_label = self._resolve_scoring()
         var prefit = False
         comptime if Self.CV == _ThresholdCV:
             prefit = Bool(rebind[_ThresholdCV](self.cv).mode)
         if self.thresholds.isa[Int]():
             self._store(self._model._fit_tuned_threshold[DType.float64](
                 X, y, folds, scoring, count=self.thresholds[Int], refit=self.refit,
-                fit_weights=fit_weights, score_weights=score_weights, prefit=prefit,
-            ))
+                fit_weights=fit_weights, score_weights=score_weights, prefit=prefit, pos_label=pos_label,
+            ), pos_label)
         elif self.thresholds.isa[NDArray[DType.float32]]():
             self._store(self._model._fit_tuned_threshold[DType.float32](
                 X, y, folds, scoring, grid=self.thresholds[NDArray[DType.float32]].view(),
                 refit=self.refit, fit_weights=fit_weights, score_weights=score_weights, prefit=prefit,
-            ))
+                pos_label=pos_label,
+            ), pos_label)
         else:
             self._store(self._model._fit_tuned_threshold[DType.float64](
                 X, y, folds, scoring, grid=self.thresholds[NDArray[DType.float64]].view(),
                 refit=self.refit, fit_weights=fit_weights, score_weights=score_weights, prefit=prefit,
-            ))
+                pos_label=pos_label,
+            ), pos_label)
 
-    def _store[dtype: DType](mut self, var fitted: _ThresholdFit[Self.E, dtype]) raises:
+    def _store[dtype: DType](
+        mut self, var fitted: _ThresholdFit[Self.E, dtype], var pos_label: Optional[Self._Label],
+    ) raises:
         var index = fitted.selection.best_index
         ref curve = fitted.selection.curve
         var cutoff = Float64(curve.thresholds[Item(index)])
@@ -1288,6 +1303,7 @@ struct TunedThresholdClassifierCV[
             results = ThresholdCVResults(thresholds^, curve.scores.copy())
         self._model.estimator_ = fitted.estimator.take()
         self._model.threshold = cutoff
+        self._model.pos_label = pos_label^
         self._best_score = score
         self._cv_results = results^
 

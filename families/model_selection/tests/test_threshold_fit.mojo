@@ -9,7 +9,7 @@ from moxie.model_selection import (
     FixedThresholdClassifier, GroupShuffleSplit, IndexSplit, SplitSize, StratifiedKFold,
     ThresholdCVResults, TunedThresholdClassifierCV, select_rows,
 )
-from moxie.naive_bayes import GaussianNB, StringDomain
+from moxie.naive_bayes import GaussianNB, NumericDomain, StringDomain
 from moxie.svm import SVC
 from numojo import Item, NDArray, Shape, array
 
@@ -79,6 +79,7 @@ def probability_cases(folds: List[IndexSplit]) raises:
     single.append(folds[0].copy())
     var grid = array[DType.float32]([0.0, 0.27, 0.5, 0.5, 0.72, 1.0], [6])
     named_scoring_cases(X, y, score_weights, grid)
+    binary_scoring_cases(X, score_weights, grid)
     var explicit = TunedThresholdClassifierCV(
         GaussianNB[StringDomain](), cv=single, thresholds=grid.copy(), refit=False,
         scoring=string_accuracy, store_cv_results=True, pos_label=String("ant"),
@@ -198,6 +199,46 @@ def named_scoring_cases(
         with assert_raises(contains="unsupported threshold scorer"):
             _ = model.fit(X, y)
         assert_equal(model.best_threshold_(), cutoff)
+
+    params.scoring = "f1"
+    with assert_raises(contains="requires numeric positive label 1"):
+        _ = model.set_params(params).fit(X, y)
+
+
+def binary_scoring_cases(
+    X: NDArray[DType.float64], weights: NDArray[DType.float64], grid: NDArray[DType.float32],
+) raises:
+    var y = array[DType.int64]([1, 1, 7, 1, 7, 7, 1, 7, 1, 7, 1, 7], [12])
+    var model = TunedThresholdClassifierCV(
+        GaussianNB[NumericDomain[DType.int64]](), cv=StratifiedKFold(3), scoring="f1",
+        thresholds=grid.copy(), store_cv_results=True,
+    )
+    var params = model.get_params()
+    var names: List[String] = ["precision", "recall", "f1", "jaccard"]
+    for name in names:
+        params.scoring = name.copy()
+        _ = model.set_params(params).fit(X, y, score_weights=weights.copy())
+        assert_false(Bool(model.get_params().pos_label))
+        var key = "named_" + name
+        emit(key, model.cv_results_(), model.best_threshold_(), model.best_score_())
+        var response = model.predict_proba(X)
+        var labels = model.predict(X)
+        for row in range(y.size):
+            print(key + "_refit", response[Item(row, 0)])
+            print(key + "_predict", Int(labels[Item(row)] == 1))
+
+    var predictions = model.predict(X)
+    params.pos_label = Int64(7)
+    with assert_raises(contains="requires pos_label=1"):
+        _ = model.set_params(params).fit(X, y)
+    var retained = model.predict(X)
+    for row in range(y.size):
+        assert_equal(retained[Item(row)], predictions[Item(row)])
+
+    params.pos_label = None
+    _ = model.set_params(params)
+    with assert_raises(contains="pos_label is not a fitted class"):
+        _ = model.fit(X, array[DType.int64]([2, 2, 7, 2, 7, 7, 2, 7, 2, 7, 2, 7], [12]))
 
 
 def splitter_cases(

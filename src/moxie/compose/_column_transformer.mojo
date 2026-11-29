@@ -25,7 +25,9 @@ from moxie._pipeline import (
 )
 from moxie._pipeline_sequential import (
     _LabeledProjectionCopyRoutingPipeline,
+    _LabeledTrainingCopyRouter,
     _OutputProjectionCopyRoutingPipeline,
+    _OutputTrainingCopyRouter,
     _OptionalStepFitWeight,
     _append_optional_step_weight_requests,
     _RoutesOptionalFitWeight,
@@ -1343,6 +1345,7 @@ struct ColumnTransformer[L: ColumnList, R: ColumnComponent = NoTransformer[L.dty
     LabeledTransformer, NamedColumnTransformers, ConfigurableTransformOutput,
     _ProjectionCopyRoutingPipeline, _TrainingCopyWeightRouter,
     _LabeledProjectionCopyRoutingPipeline, _OutputProjectionCopyRoutingPipeline,
+    _LabeledTrainingCopyRouter, _OutputTrainingCopyRouter,
 ):
     """Applies transformers to columns of a dense array and concatenates the results.
 
@@ -1961,6 +1964,30 @@ struct ColumnTransformer[L: ColumnList, R: ColumnComponent = NoTransformer[L.dty
         var branches = self._training_copy_branches(requests, index)
         return self._fit_transform(_ColumnSource(Pointer(to=X)), X.shape[1], y, copy_requests=branches^)
 
+    def _resolve_training_projection_copy[labeled: Bool](
+        self, metadata: Dict[String, Bool], mut accepted: Set[String],
+        mut requests: List[Optional[Bool]],
+    ) raises -> Bool:
+        return self._resolve_training_copy(metadata, accepted, requests)
+
+    def _fit_transform_table_with_copy(
+        mut self, X: Self.Input, y: Optional[Self.Target],
+        requests: List[Optional[Bool]], mut index: Int,
+    ) raises -> Self.LabeledOutput:
+        self._check_input(X)
+        var branches = self._training_copy_branches(requests, index)
+        return self._fit_transform[labeled=True](
+            _ColumnSource(Pointer(to=X)), X.shape[1], y, copy_requests=branches^,
+        )
+
+    def _fit_transform_output_with_copy(
+        mut self, X: Self.Input, y: Optional[Self.Target],
+        requests: List[Optional[Bool]], mut index: Int,
+    ) raises -> Self.TransformOutput:
+        if self._table_output:
+            return Self.TransformOutput(self._fit_transform_table_with_copy(X, y, requests, index))
+        return Self.TransformOutput(self._fit_transform_with_copy(X, y, requests, index))
+
     def _fit_transform_with_copy_and_weights[W: Copyable & Deinitable](
         mut self, X: Self.Input, y: Optional[Self.Target],
         metadata: Dict[String, W],
@@ -2567,6 +2594,7 @@ struct TableColumnTransformer[L: ColumnList, R: ColumnComponent](
     NativeFeatureNamesOut, InputFeatureCount, EstimatorClassName, ConfigurableTransformOutput,
     _ProjectionCopyRoutingPipeline, _TrainingCopyWeightRouter,
     _LabeledProjectionCopyRoutingPipeline, _OutputProjectionCopyRoutingPipeline,
+    _LabeledTrainingCopyRouter, _OutputTrainingCopyRouter,
 ):
     """Expose a ColumnTransformer's native table input to generic composition."""
 
@@ -2653,6 +2681,30 @@ struct TableColumnTransformer[L: ColumnList, R: ColumnComponent](
         return self.columns._fit_transform(
             _ColumnSource(Pointer(to=X)), len(schema.names), y, schema^, copy_requests=branches^,
         )
+
+    def _resolve_training_projection_copy[labeled: Bool](
+        self, metadata: Dict[String, Bool], mut accepted: Set[String],
+        mut requests: List[Optional[Bool]],
+    ) raises -> Bool:
+        return self._resolve_training_copy(metadata, accepted, requests)
+
+    def _fit_transform_table_with_copy(
+        mut self, X: Self.Input, y: Optional[Self.Target],
+        requests: List[Optional[Bool]], mut index: Int,
+    ) raises -> Self.LabeledOutput:
+        var schema = X.schema()
+        var branches = self.columns._training_copy_branches(requests, index)
+        return self.columns._fit_transform[labeled=True](
+            _ColumnSource(Pointer(to=X)), len(schema.names), y, schema^, copy_requests=branches^,
+        )
+
+    def _fit_transform_output_with_copy(
+        mut self, X: Self.Input, y: Optional[Self.Target],
+        requests: List[Optional[Bool]], mut index: Int,
+    ) raises -> Self.TransformOutput:
+        if self.columns._table_output:
+            return Self.TransformOutput(self._fit_transform_table_with_copy(X, y, requests, index))
+        return Self.TransformOutput(self._fit_transform_with_copy(X, y, requests, index))
 
     def _fit_transform_with_copy_and_weights[W: Copyable & Deinitable](
         mut self, X: Self.Input, y: Optional[Self.Target],

@@ -122,6 +122,15 @@ order, per-fold scores, ranks, best parameters, and refit predictions.
 Pipeline cross-validation and grid search use weighted balanced accuracy with
 distinct fit and score weights.
 
+For binary ROC AUC, use `scaled_svc_roc_auc_adapter()` with
+`cross_val_score[ScaledSVCROCAUCSearch]` or `GridSearchCV[ScaledSVCROCAUCSearch]`.
+The adapter uses `make_scorer` with an explicit `decision_function` response
+callback. SVC returns one margin per sample, with larger values favoring the
+larger class label. The metric callback converts the label list to a Float64
+vector and forwards optional score weights to `roc_auc_score`. Multiclass
+decision matrices raise. The same notebook checks weighted binary fold scores,
+candidate rankings, and predictions after refitting against scikit-learn.
+
 For a precomputed kernel, use `PrecomputedSVCSearch()` from the same example
 module with `SVC(kernel="precomputed")`. Pass the square training Gram matrix
 to CV or search. The adapter selects training columns in fold index order

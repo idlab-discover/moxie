@@ -603,6 +603,57 @@ def posterior_weight_counts[dtype: DType]() raises:
         same_array(carried.degrees_of_freedom_, restored.degrees_of_freedom_)
 
 
+def zero_iteration_stick_breaking_gaussian_floors[dtype: DType]() raises:
+    comptime Schema = BayesianGaussianMixtureSchema[dtype]
+    var x = data[dtype]()
+    var path = "builds/mixture-bayesian-rejected-save.moxie"
+    var kinds: List[String] = ["diag", "tied"]
+    for kind in kinds:
+        var model = BayesianGaussianMixture[dtype](
+            n_components=1 if kind == "diag" else 2, covariance_type=kind,
+            mean_precision_prior=0.0000000001, degrees_of_freedom_prior=1.0000000001,
+            max_iter=1, random_state=7, warm_start=True,
+        )
+        _ = model.fit(x)
+        var previous_precision = model.mean_precision_.copy()
+        var previous_dof = model.degrees_of_freedom_.copy()
+        _ = model.set_params(mean_precision_prior=10.0, degrees_of_freedom_prior=32.0, max_iter=0)
+        _ = model.fit(x)
+        assert_equal(model.n_iter_, 0)
+        save_model[Schema](model, path)
+        var original = dumps(Schema.encode(model))
+        var restored = load_model[Schema](path)
+        same_array(restored.mean_precision_, previous_precision)
+        same_array(restored.degrees_of_freedom_, previous_dof)
+
+        # A common shift preserves differences between components but implies
+        # a nonpositive old mean-precision prior.
+        var precision = List[Scalar[dtype]]()
+        for index in range(model.mean_precision_.size):
+            var value = model.mean_precision_.unsafe_get(index) - Scalar[dtype](0.25)
+            model.mean_precision_.unsafe_set(index, value)
+            precision.append(value)
+        with assert_raises(contains="mean precision is below the stick-breaking count"):
+            save_model[Schema](model, path)
+        assert_equal(dumps(Schema.encode(load_model[Schema](path))), original)
+        var archive = loads(original)
+        replace_array[dtype](archive, "mean_precision_", [len(precision)], precision)
+        with assert_raises(contains="mean precision is below the stick-breaking count"):
+            _ = Schema.decode(loads(dumps(archive)))
+
+        # The same shift implies a degrees-of-freedom prior below features - 1.
+        model = restored^
+        var dof = model.degrees_of_freedom_.unsafe_get(0) - Scalar[dtype](0.25)
+        model.degrees_of_freedom_.unsafe_set(0, dof)
+        with assert_raises(contains="degrees of freedom are below the stick-breaking count"):
+            save_model[Schema](model, path)
+        assert_equal(dumps(Schema.encode(load_model[Schema](path))), original)
+        archive = loads(original)
+        replace_array[dtype](archive, "degrees_of_freedom_", [1], [dof])
+        with assert_raises(contains="degrees of freedom are below the stick-breaking count"):
+            _ = Schema.decode(loads(dumps(archive)))
+
+
 def zero_iteration_warm_start_concentrations[dtype: DType]() raises:
     comptime Schema = BayesianGaussianMixtureSchema[dtype]
     var x = data[dtype]()
@@ -654,6 +705,8 @@ def main() raises:
     posterior_gaussian_counts[DType.float64](zero_iteration=True)
     posterior_weight_counts[DType.float32]()
     posterior_weight_counts[DType.float64]()
+    zero_iteration_stick_breaking_gaussian_floors[DType.float32]()
+    zero_iteration_stick_breaking_gaussian_floors[DType.float64]()
     zero_iteration_warm_start_concentrations[DType.float32]()
     zero_iteration_warm_start_concentrations[DType.float64]()
     print("PASS: BayesianGaussianMixture archive round trips and invalid state")

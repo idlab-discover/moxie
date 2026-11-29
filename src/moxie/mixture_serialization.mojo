@@ -452,6 +452,47 @@ def _check_weight_posterior_counts[dtype: DType](model: BayesianGaussianMixture[
         )
 
 
+def _below_stick_breaking_count(
+    posterior: Float64, floor: Float64, count: Float64, tolerance: Float64,
+) -> Bool:
+    # Include the first concentration (one plus the count) in the scale
+    # to account for rounding before subtracting one.
+    return count - (posterior - floor) > tolerance * max(posterior, count + 1.0)
+
+
+def _check_zero_iteration_stick_breaking_floors[dtype: DType](
+    model: BayesianGaussianMixture[dtype],
+) raises:
+    # The old Gaussian priors may be unknown, but the first stick-breaking
+    # concentration always adds one to the effective component count.
+    ref concentration = model.weight_concentration_[0]
+    var tied = model._fitted_covariance_type == "tied"
+    var tolerance = 4 * dtype_eps[dtype]()
+    var dof_floor = Float64(model.n_features_in_ - 1)
+    comptime DOF_MESSAGE = (
+        "ModelSchemaError: BayesianGaussianMixture degrees of freedom are below the stick-breaking count"
+    )
+    comptime Sum = Compensated[DType.float64, 1]
+    var average = Sum(0.0, 0.0)
+    for index in range(concentration.size):
+        var count = Float64(_logical_value(concentration, index)) - 1.0
+        var precision = Float64(_logical_value(model.mean_precision_, index))
+        if _below_stick_breaking_count(precision, 0.0, count, tolerance):
+            raise Error("ModelSchemaError: BayesianGaussianMixture mean precision is below the stick-breaking count")
+        if tied:
+            average = average + Sum(count / Float64(concentration.size), 0.0)
+        else:
+            var dof = Float64(_logical_value(model.degrees_of_freedom_, index))
+            if _below_stick_breaking_count(dof, dof_floor, count, tolerance):
+                raise Error(DOF_MESSAGE)
+    if tied:
+        # Fitting sums counts sequentially before dividing by the component count.
+        tolerance += Float64(concentration.size) * dtype_eps[DType.float64]()
+        var dof = Float64(_logical_value(model.degrees_of_freedom_, 0))
+        if _below_stick_breaking_count(dof, dof_floor, average.value, tolerance):
+            raise Error(DOF_MESSAGE)
+
+
 def _check_bayesian_state[dtype: DType](model: BayesianGaussianMixture[dtype]) raises:
     if not model.__sklearn_is_fitted__():
         if (
@@ -557,6 +598,8 @@ def _check_bayesian_state[dtype: DType](model: BayesianGaussianMixture[dtype]) r
     )
     _check_gaussian_posterior_counts(model)
     _check_weight_posterior_counts(model)
+    if model.n_iter_ == 0 and concentration_count == 2:
+        _check_zero_iteration_stick_breaking_floors(model)
 
     if model.n_iter_ != len(model.lower_bounds_):
         raise Error("ModelSchemaError: BayesianGaussianMixture history length differs from n_iter_")

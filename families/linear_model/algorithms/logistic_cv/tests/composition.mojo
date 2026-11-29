@@ -17,14 +17,18 @@ def check[dtype: DType](solver: String) raises:
         y.unsafe_set(i, Int64(4 if i % 6 > 1 else -3))
     var pipeline = make_pipeline(
         StandardScaler[dtype](),
-        LogisticRegressionCV[dtype](Cs=[0.04, 0.6, 2.0], cv=3, tol=1e-9, solver=solver.copy()),
+        LogisticRegressionCV[dtype](
+            Cs=[0.04, 0.6, 2.0], cv=3, tol=1e-9, solver=solver.copy(), random_state=937,
+        ),
     )
     var probabilities = pipeline.fit(X, y).predict_proba(X)
     assert_equal(probabilities.shape, Shape(18, 2))
     assert_equal(pipeline.decision_function(X).shape, Shape(18))
-    assert_almost_equal(pipeline.score(X, y), 2.0 / 3, atol=1e-12)
+    var liblinear = solver == "liblinear"
+    assert_almost_equal(pipeline.score(X, y), (13.0 if liblinear else 12.0) / 18, atol=1e-12)
     assert_equal(pipeline.estimator.C_, Float64(Scalar[dtype](0.04)))
-    assert_almost_equal(Float64(probabilities.unsafe_get(0)), 0.3576671991236384, atol=2e-6)
+    var expected_probability = 0.50130285 if liblinear else 0.3576671991236384
+    assert_almost_equal(Float64(probabilities.unsafe_get(0)), expected_probability, atol=2e-6)
 
     var fresh = clone(pipeline)
     assert_false(fresh.__sklearn_is_fitted__())
@@ -37,7 +41,7 @@ def check[dtype: DType](solver: String) raises:
 
 
 def main() raises:
-    for solver in ["lbfgs", "newton-cg", "newton-cholesky", "newton-cd", "newton-cd-gram"]:
+    for solver in ["lbfgs", "newton-cg", "newton-cholesky", "newton-cd", "newton-cd-gram", "liblinear"]:
         check[DType.float32](solver)
         check[DType.float64](solver)
     print("PASS: StandardScaler and LogisticRegressionCV pipelines in both dtypes")

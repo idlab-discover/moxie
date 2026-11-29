@@ -377,6 +377,10 @@ struct LogisticRegression[dtype: DType = DType.float64, label_dtype: DType = DTy
         _fit_weights(targets, encoding, sample_weight, self.class_weight, weights)
         var fitted: _FittedCoefficients[Self.dtype]
         if liblinear:
+            for i in range(X.shape[0]):
+                for j in range(X.shape[1]):
+                    if _entry(X, i, j) > Scalar[Self.dtype](1e30):
+                        raise Error("ValueError: liblinear requires the maximum feature value to be <= 1e30")
             fitted = self._fit_liblinear(X, targets, weights, C, ratio == 1)
         else:
             fitted = self._fit_native(X, targets^, weights^, classes, C, ratio)
@@ -399,22 +403,19 @@ struct LogisticRegression[dtype: DType = DType.float64, label_dtype: DType = DTy
 
     def _fit_liblinear(
         self, X: Self.Input, targets: List[Int], weights: NDArray[DType.float64],
-        C: Float64, l1: Bool,
+        C: Float64, l1: Bool, *, solver_seed: Optional[Int] = None,
     ) raises -> _FittedCoefficients[Self.dtype]:
         var rows = X.shape[0]
         var columns = X.shape[1]
-        for i in range(rows):
-            for j in range(columns):
-                if _entry(X, i, j) > Scalar[Self.dtype](1e30):
-                    raise Error("ValueError: liblinear requires the maximum feature value to be <= 1e30")
         var labels = zeros[DType.float64](Shape(rows))
         for i in range(rows):
             labels.unsafe_set(i, Float64(targets[i]))
         var class_costs = full[DType.float64](Shape(2), 1)
         var solver_id = 6 if l1 else (7 if self.dual else 0)
-        var seed: Int
-        with check_random_state(self.random_state) as rng:
-            seed = rng[].randint(2147483647)
+        var seed = solver_seed.or_else(-1)
+        if seed < 0:
+            with check_random_state(self.random_state) as rng:
+                seed = rng[].randint(2147483647)
         var options = LinearOptions(
             solver_id, C, 0.0, self.tol, self.fit_intercept, self.intercept_scaling, self.max_iter, seed,
         )

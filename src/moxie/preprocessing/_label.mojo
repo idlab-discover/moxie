@@ -133,6 +133,11 @@ trait LabelKind:
         """Python `str(label)`, as used in generated feature names."""
         ...
 
+    @staticmethod
+    def warning_repr(value: Self.Value) -> String:
+        """Display one label in a diagnostic list."""
+        return Self.python_str(value)
+
 
 def _shape_text(rows: Int, cols: Int, ndim: Int) -> String:
     if ndim == 1:
@@ -227,6 +232,10 @@ struct StringLabels(LabelKind):
     @staticmethod
     def python_str(value: String) -> String:
         return value.copy()
+
+    @staticmethod
+    def warning_repr(value: String) -> String:
+        return repr(value)
 
 
 def _check_label_dtype[d: DType]():
@@ -1006,8 +1015,9 @@ struct MultiLabelBinarizer[K: LabelKind = StringLabels, L: Copyable & Deinitable
     """Convert per-sample label collections to a dense Int64 indicator matrix.
 
     Input is `List[List[K.Value]]` (one label list per sample). `classes_`
-    is a `K.Labels` vector. Unknown labels at transform are ignored silently
-    (sklearn also warns). `L` must stay at its default.
+    is a `K.Labels` vector. Unknown labels are ignored. Read `fit_warnings`
+    after training or call `transform_with_warning` for inference diagnostics.
+    `L` must stay at its default.
     """
     comptime Params = MultiLabelBinarizerParams[Self.K]
     comptime Labels = List[List[Self.K.Value]]
@@ -1015,6 +1025,7 @@ struct MultiLabelBinarizer[K: LabelKind = StringLabels, L: Copyable & Deinitable
     var classes: Optional[List[Self.K.Value]]
     var sparse_output: Bool
     var classes_: Self.L
+    var fit_warnings: List[FitWarning]
     var _order: List[Int]  # sorted permutation of classes_, for lookup
     var _fitted: Bool
 
@@ -1023,6 +1034,7 @@ struct MultiLabelBinarizer[K: LabelKind = StringLabels, L: Copyable & Deinitable
         self.classes = classes.copy()
         self.sparse_output = sparse_output
         self.classes_ = rebind_var[Self.L](Self.K.make(List[Self.K.Value]()))
+        self.fit_warnings = List[FitWarning]()
         self._order = List[Int]()
         self._fitted = False
 
@@ -1089,26 +1101,69 @@ struct MultiLabelBinarizer[K: LabelKind = StringLabels, L: Copyable & Deinitable
                     raise Error("ValueError: The classes argument contains duplicate classes. Remove these duplicates before passing them to MultiLabelBinarizer.")
         self.classes_ = rebind_var[Self.L](learned^)
         self._order = order^
+        self.fit_warnings.clear()
         self._fitted = True
         return self
 
     def fit_transform(mut self, y: List[List[Self.K.Value]]) raises -> NDArray[DType.int64]:
         _ = self.fit(y)
-        return self.transform(y)
+        if not self.classes:
+            return self.transform(y)
+        var warning: Optional[FitWarning] = None
+        var encoded = self._transform[True](y, warning)
+        if warning:
+            self.fit_warnings.append(warning.value().copy())
+        return encoded^
 
     def transform(self, y: List[List[Self.K.Value]]) raises -> NDArray[DType.int64]:
         """Row i has a 1 in each column whose class appears in y[i]; unknown labels are ignored."""
+        var warning: Optional[FitWarning] = None
+        return self._transform[False](y, warning)
+
+    def transform_with_warning(
+        self, y: List[List[Self.K.Value]],
+    ) raises -> Tuple[Self.Encoded, Optional[FitWarning]]:
+        """Return the indicator and an optional warning about ignored labels."""
+        var warning: Optional[FitWarning] = None
+        var encoded = self._transform[True](y, warning)
+        return (encoded^, warning^)
+
+    def _transform[record_warning: Bool](
+        self, y: List[List[Self.K.Value]], mut warning: Optional[FitWarning],
+    ) raises -> Self.Encoded:
         check_fitted(self._fitted, "MultiLabelBinarizer")
         require_dense_output(self.sparse_output)
         ref classes = rebind[Self.K.Labels](self.classes_)
         var k = Self.K.rows(classes)
         var result = matrix[DType.int64](len(y), k)
+        var unknown = List[Self.K.Value]()
         for i in range(len(y)):
             for label in y[i]:
                 var position = _lookup[Self.K](classes, self._order, label)
                 if position >= 0:
                     result.unsafe_set(i * k + self._order[position], 1)
+                else:
+                    comptime if record_warning:
+                        unknown.append(label.copy())
+        comptime if record_warning:
+            if len(unknown):
+                warning = Self._unknown_warning(unknown)
         return result^
+
+    @staticmethod
+    def _unknown_warning(unknown: List[Self.K.Value]) raises -> FitWarning:
+        var distinct = Self.K.unique(Self.K.make(unknown))
+        var keys = List[String](capacity=Self.K.rows(distinct))
+        for i in range(Self.K.rows(distinct)):
+            keys.append(Self.K.python_str(Self.K.get(distinct, i)))
+        var order = _argsort[StringLabels](keys)
+        var displays = List[String](capacity=len(order))
+        for i in order:
+            displays.append(Self.K.warning_repr(Self.K.get(distinct, i)))
+        return FitWarning(
+            "UserWarning",
+            "unknown class(es) [" + ", ".join(displays) + "] will be ignored",
+        )
 
     def inverse_transform(self, y: NDArray[DType.int64]) raises -> List[List[Self.K.Value]]:
         """Per row, the classes whose indicator is 1 (sklearn returns tuples)."""

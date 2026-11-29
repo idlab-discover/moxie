@@ -244,10 +244,30 @@ def test_multilabel_binarizer() raises:
     # Explicit classes keep their order; unknown labels are ignored.
     var order: List[String] = ["thriller", "comedy"]
     var given = MultiLabelBinarizer(classes=order^)
+    assert_equal(len(given.fit_warnings), 0)
+    with assert_raises(contains="MultiLabelBinarizer"):
+        _ = given.transform_with_warning(y)
     var G = given.fit_transform(y)
     assert_equal(G.shape[1], 2)
     assert_equal(Int(G.item(0, 0)), 1)
     assert_equal(Int(G.item(0, 1)), 0)
+    assert_equal(len(given.fit_warnings), 1)
+    assert_equal(given.fit_warnings[0].category, "UserWarning")
+    assert_equal(given.fit_warnings[0].message, "unknown class(es) ['sci-fi'] will be ignored")
+    var known: List[List[String]] = [["thriller"]]
+    var encoded = given.transform_with_warning(known)
+    assert_true(not encoded[1])
+    var unknown: List[List[String]] = [["O'Neil", "thriller", "O'Neil"]]
+    var diagnostic = given.transform_with_warning(unknown)
+    assert_equal(diagnostic[1].value().message, "unknown class(es) ['O\\'Neil'] will be ignored")
+    assert_equal(given.fit_warnings[0].message, "unknown class(es) ['sci-fi'] will be ignored")
+    var duplicates: List[String] = ["a", "a"]
+    _ = given.set_params(classes=duplicates^)
+    with assert_raises(contains="duplicate classes"):
+        _ = given.fit_transform(y)
+    assert_equal(len(given.fit_warnings), 1)
+    var restored_classes: List[String] = ["thriller", "comedy"]
+    _ = given.set_params(classes=restored_classes^)
     with assert_raises(contains="Expected only 0s and 1s in label indicator. Also got [2]"):
         _ = given.inverse_transform(int_matrix(1, 2, [2, 0]))
     with assert_raises(contains="Expected indicator for 2 classes, but got 3"):
@@ -259,6 +279,9 @@ def test_multilabel_binarizer() raises:
     var copy = clone(given)
     assert_false(copy.__sklearn_is_fitted__())
     assert_equal(len(copy.get_params().classes.value()), 2)
+    assert_equal(len(copy.fit_warnings), 0)
+    _ = given.fit(known)
+    assert_equal(len(given.fit_warnings), 0)
     # Integer labels.
     var numbers: List[List[Int64]] = [[3, 1], [2], [1, 1]]
     var numeric = MultiLabelBinarizer[NumericLabels[DType.int64]]()
@@ -269,6 +292,13 @@ def test_multilabel_binarizer() raises:
     var floats_model = MultiLabelBinarizer[NumericLabels[DType.float64]]()
     with assert_raises(contains="does not support NaN labels"):
         _ = floats_model.fit(nan_rows)
+    var float_rows: List[List[Float64]] = [[1.25, 7.5, 12.5], [12.5]]
+    var float_classes: List[Float64] = [1.25]
+    _ = floats_model.set_params(classes=float_classes^)
+    var F = floats_model.fit_transform(float_rows)
+    assert_equal(Int(F.item(0, 0)), 1)
+    assert_equal(Int(F.item(1, 0)), 0)
+    assert_equal(floats_model.fit_warnings[0].message, "unknown class(es) [12.5, 7.5] will be ignored")
     _ = numeric.set_params(sparse_output=True)
     with assert_raises(contains="sparse output is deferred"):
         _ = numeric.transform(numbers)

@@ -117,6 +117,15 @@ Its parameter applier maps the integer `max_depth` candidates to the typed
 tree parameter record. The notebook compares all 15 outer fold scores for
 each tuned strategy against scikit-learn.
 
+`tests/multiclass/test_nested_randomized_search.mojo` exercises a refitting
+`RandomizedSearchCV` inside OvR. Its seeded two-candidate draw, fold scores,
+tie ranks, chosen depths, labels and probabilities can be compared with
+pinned scikit-learn by passing the compiled fixture to
+`tests/multiclass/nested_randomized_search_parity.py`. The fixture uses a
+typed integer grid and a parameter applier for `max_depth`. It also checks
+that cloning drops fitted state and editing a fitted search copy leaves the
+original predictor fitted.
+
 OutputCode accepts a caller-owned native random stream through a
 [fit overload](output_code.md#configuration-and-learned-state).
 OvR supports routing sample weights into [batch fit](one_vs_rest.md#batch-fit-metadata)

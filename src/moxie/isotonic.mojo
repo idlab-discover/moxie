@@ -835,19 +835,34 @@ struct IsotonicRegression[dtype: DType = DType.float64](
         y: Self.Vector,
         sample_weight: Optional[Self.Vector] = None,
     ) raises -> Float64:
+        if sample_weight:
+            return self.score(X, y, sample_weight.value())
+        return self._score[weighted=False](X, y, _weights[Self.dtype](len(y), None))
+
+    def score(
+        self, X: Self.Vector, y: Self.Vector, sample_weight: Self.Vector,
+    ) raises -> Float64:
+        return self._score[weighted=True](X, y, sample_weight)
+
+    def _score[weighted: Bool](
+        self, X: Self.Vector, y: Self.Vector, weights: Self.Vector,
+    ) raises -> Float64:
         var predicted = self.predict(X)
         _validate(y, "y")
         _validate(predicted, "predictions")
         if len(y) != len(predicted):
             raise Error("ValueError: inconsistent numbers of samples")
         var n = len(y)
-        var weights = _weights[Self.dtype](n, sample_weight)
+        comptime if weighted:
+            if len(weights) != n:
+                raise Error("ValueError: inconsistent number of sample weights")
+            _validate(weights, "sample_weight")
 
         def weight(i: Int) {weights} -> Scalar[Self.dtype]:
             return weights[i]
 
         var total_weight = Scalar[Self.dtype](n)
-        if sample_weight:
+        comptime if weighted:
             total_weight = _score_sum[Self.dtype](n, weight)
         if total_weight == 0:
             raise Error("ValueError: score weights must not sum to zero")
@@ -884,6 +899,11 @@ struct IsotonicRegression[dtype: DType = DType.float64](
         X: List[List[Scalar[Self.dtype]]],
         y: Self.Vector,
         sample_weight: Optional[Self.Vector] = None,
+    ) raises -> Float64:
+        return self.score(_column(X), y, sample_weight)
+
+    def score(
+        self, X: List[Self.Vector], y: Self.Vector, sample_weight: Self.Vector,
     ) raises -> Float64:
         return self.score(_column(X), y, sample_weight)
 

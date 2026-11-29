@@ -63,7 +63,18 @@ def exercise[dtype: DType]() raises:
     assert_equal(model.predict(x), expected)
     _ = model.fit(x, x)
     assert_equal(copied.predict(x), expected)
-    assert_equal(model.score(x, x, sample_weight=weights.copy()), 1.0)
+    var score_target: List[Scalar[dtype]] = [0, 1, 10]
+    var score_weights: List[Scalar[dtype]] = [1, 1, 0]
+    assert_equal(model.score(x, score_target, sample_weight=score_weights), 1.0)
+    assert_equal(model.score(columns, score_target, sample_weight=score_weights), 1.0)
+    assert_equal(score_weights, [1, 1, 0])
+    assert_equal(model.score(columns, x, sample_weight=None), 1.0)
+    with assert_raises(contains="inconsistent number of sample weights"):
+        _ = model.score(x, score_target, sample_weight=invalid_weights)
+    var zero_weights: List[Scalar[dtype]] = [0, 0, 0]
+    with assert_raises(contains="must not sum to zero"):
+        _ = model.score(columns, score_target, sample_weight=zero_weights)
+    assert_equal(model.predict(x), x)
     var retained: List[Scalar[dtype]] = copied.X_thresholds_.copy()
     var endpoints: List[Scalar[dtype]] = [0, 2]
     assert_equal(retained, endpoints)
@@ -138,7 +149,7 @@ def exercise_metadata() raises:
     var query: List[Float64] = [1, 2]
     var target: List[Float64] = [1, 3]
     var score_weights: List[Float64] = [1, 0]
-    assert_equal(model.score(query, target, sample_weight=score_weights.copy()), 1.0)
+    assert_equal(model.score(query, target, sample_weight=score_weights), 1.0)
     var copied = model.copy()
     var cloned = clone(model)
     assert_false(cloned.__sklearn_is_fitted__())

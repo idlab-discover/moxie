@@ -283,6 +283,45 @@ Keyword overloads `set_params(n_jobs=...)` and `set_params(estimator=...)`
 cover partial updates. `clone` returns an unfitted wrapper around a clone of
 the component.
 
+## Native model files
+
+`OneVsOneClassifierSchema` uses Moxie's [experimental model format](../serialization.md).
+Choose the component schema and the wrapper's feature and label types at
+compile time. Numeric label arrays and `kind=StringLabels` are supported.
+
+```mojo
+from moxie.multiclass_serialization import OneVsOneClassifierSchema
+from moxie.naive_bayes import NumericDomain
+from moxie.naive_bayes_serialization import MultinomialNBSchema
+from moxie.serialization import load_model, save_model
+
+comptime Child = MultinomialNBSchema[NumericDomain[DType.int64]]
+comptime Schema = OneVsOneClassifierSchema[Child.Model, Child]
+var model = Schema.Model(Child.Model(alpha=0.5))
+_ = model.fit(X, y)
+save_model[Schema](model, "ovo.moxie")
+var restored = load_model[Schema]("ovo.moxie")
+```
+
+Loading restores the current template and learned pair estimators independently,
+without fitting. It preserves ordered classes, named features and precomputed
+kernel row selections. Incremental components that have seen no samples stay
+unfitted, and an incremental update can continue from the restored state.
+For components wrapped with `BinaryAdapter`, use
+`BinaryAdapterSchema[Native.Model, Native]` as the component schema, where
+`Native` is the wrapped classifier's schema, such as `SVCSchema[]`.
+
+After assembling dependencies, run the scoped file and parity checks. The
+parity runner uses pandas for the named MultinomialNB fit. It checks exact class
+order, class counts, predictions and precomputed row indices. Decision values
+allow floating-point rounding and SVC solver differences.
+
+```sh
+mojo build -O1 --fp-mode=contract=off -I builds/deps -I tests/multiclass tests/multiclass/test_ovo_serialization.mojo -o builds/ovo_serialization
+builds/ovo_serialization
+builds/reference-env/bin/python tests/multiclass/ovo_metadata_parity.py builds/ovo_serialization --serialized
+```
+
 ## Differences from scikit-learn
 
 - `n_jobs` runs components on threads that share memory, not in loky worker

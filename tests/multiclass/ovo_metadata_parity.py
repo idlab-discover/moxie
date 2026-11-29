@@ -48,6 +48,9 @@ def main():
         )
         assert Path(inspect.getfile(module)).read_bytes() == source, path
     binary = Path(sys.argv[1]).resolve()
+    if sys.argv[2:] == ["--serialized"]:
+        check_serialized(binary)
+        return
     if sys.argv[2:] == ["--feature-names"]:
         check_feature_names(binary)
         return
@@ -172,6 +175,55 @@ def check_nb_checkpoint(lines, model, X):
     counts = np.concatenate([component.class_count_ for component in model.estimators_])
     np.testing.assert_array_equal(np.fromstring(next(lines), sep=" "), counts)
     return error
+
+
+def check_serialized(binary):
+    import pandas as pd
+
+    lines = iter(subprocess.check_output([binary, "parity"], text=True).splitlines())
+    weights = [1.0, 2.0, 4.0, 3.0, 5.0, 8.0]
+    nb_error = 0.0
+    with config_context(enable_metadata_routing=True):
+        for dtype in (np.float32, np.float64):
+            X, y = training_data(dtype)
+            table = pd.DataFrame(X, columns=["tokens", "counts", "flags"])
+            child = naive_bayes.MultinomialNB(alpha=0.5)
+            child.set_fit_request(sample_weight="training")
+            child.set_partial_fit_request(sample_weight="batch")
+            model = multiclass.OneVsOneClassifier(child).fit(table, y, training=weights)
+            assert next(lines).split() == [dtype.__name__, "batch"]
+            nb_error = max(nb_error, check_nb_checkpoint(lines, model, table))
+
+            online = multiclass.OneVsOneClassifier(child)
+            first = [0, 3]
+            online.partial_fit(X[first], y[first], classes=[7, -3, 2], batch=[3.0, 5.0])
+            assert next(lines).split() == [dtype.__name__, "online-first"]
+            for component in online.estimators_:
+                expected = [0]
+                if hasattr(component, "class_count_"):
+                    np.testing.assert_array_equal(component.classes_, [0, 1])
+                    expected = [1, *component.class_count_]
+                np.testing.assert_array_equal(np.fromstring(next(lines), sep=" "), expected)
+            online.partial_fit(X, y, batch=weights)
+            assert next(lines).split() == [dtype.__name__, "online-resumed"]
+            nb_error = max(nb_error, check_nb_checkpoint(lines, online, X))
+
+        X, y = training_data(np.float64)
+        kernel = X @ X.T
+        child = svm.SVC(kernel="precomputed", C=0.02, tol=1e-9)
+        child.set_fit_request(sample_weight=True)
+        model = multiclass.OneVsOneClassifier(child)
+        model.fit(kernel, y, sample_weight=np.arange(1, 7, dtype=np.float64))
+        # Compare fitted children and a rectangular query kernel using SVC solver tolerances.
+        svc_error = check_checkpoint(lines, model, kernel[[4, 0, 2]], rtol=3e-5, atol=3e-6)
+        np.testing.assert_array_equal(
+            np.fromstring(next(lines), sep=" "), np.concatenate(model.pairwise_indices_),
+        )
+        for component in model.estimators_:
+            np.testing.assert_array_equal(component.classes_, [0, 1])
+    assert next(lines, None) is None
+    print("PASS: 7 restored OvO checkpoints match pinned sklearn.")
+    print(f"Max decision errors: MultinomialNB {nb_error:.3g}, SVC {svc_error:.3g}.")
 
 
 def check_feature_names(binary):

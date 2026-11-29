@@ -22,10 +22,9 @@ lists for prediction and transformation. Learned thresholds use Lists.
 Convert integer or mixed-dtype inputs to the chosen Float32 or Float64 dtype.
 Float32 PAVA uses the Float64 solver and rounds before clipping, matching
 the SciPy-backed reference.
-Tie accumulation and interpolation use the estimator dtype. R² uses that
-dtype for the centered targets, residuals, weighted squares and final ratio.
-`score` returns a Float64 scalar and accumulates sums in Float64, which can
-round differently from NumPy's reductions.
+Tie accumulation and interpolation use the estimator dtype. R² computes
+the mean, residuals, weighted squares, pairwise sums and final ratio in that
+same dtype. `score` returns the result as a Float64 scalar.
 Fit, predict, transform and score require finite, nonempty inputs. X, y and
 weights must have matching lengths where supplied.
 No input is mutated or retained by reference.

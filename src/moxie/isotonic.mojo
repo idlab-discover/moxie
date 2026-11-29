@@ -85,6 +85,36 @@ def _weights[dtype: DType = DType.float64](n: Int, weights: Optional[List[Scalar
     return result^
 
 
+def _score_sum[dtype: DType, F: def(Int) -> Scalar[dtype]](
+    n: Int, term: F, start: Int = 0,
+) -> Scalar[dtype]:
+    # NumPy's single-output reduction uses eight lanes in blocks of up to
+    # 128 terms. Evaluate the score terms on demand to avoid scratch arrays.
+    if n > 128:
+        var half = (n // 16) * 8
+        return _score_sum[dtype](half, term, start) + _score_sum[dtype](
+            n - half, term, start + half,
+        )
+    var i = 0
+    var total = Scalar[dtype](-0.0)
+    if n >= 8:
+        var lanes = SIMD[dtype, 8](0)
+        comptime for lane in range(8):
+            lanes[lane] = term(start + lane)
+        i = 8
+        while i <= n - 8:
+            comptime for lane in range(8):
+                lanes[lane] += term(start + i + lane)
+            i += 8
+        var low = (lanes[0] + lanes[1]) + (lanes[2] + lanes[3])
+        var high = (lanes[4] + lanes[5]) + (lanes[6] + lanes[7])
+        total = low + high
+    while i < n:
+        total += term(start + i)
+        i += 1
+    return total
+
+
 def _order[dtype: DType = DType.float64](X: List[Scalar[dtype]], y: List[Scalar[dtype]]) -> List[Int]:
     """Stable bottom-up merge sort of indices by (X, y), in O(n log n)."""
     var order = List[Int]()
@@ -716,31 +746,39 @@ struct IsotonicRegression[dtype: DType = DType.float64](
         _validate(predicted, "predictions")
         if len(y) != len(predicted):
             raise Error("ValueError: inconsistent numbers of samples")
-        var weights = _weights[Self.dtype](len(y), sample_weight)
-        var total_weight: Float64 = 0
-        var total: Float64 = 0
-        for i in range(len(y)):
-            total_weight += Float64(weights[i])
-            total += Float64(weights[i]) * Float64(y[i])
+        var n = len(y)
+        var weights = _weights[Self.dtype](n, sample_weight)
+
+        def weight(i: Int) {weights} -> Scalar[Self.dtype]:
+            return weights[i]
+
+        var total_weight = Scalar[Self.dtype](n)
+        if sample_weight:
+            total_weight = _score_sum[Self.dtype](n, weight)
         if total_weight == 0:
             raise Error("ValueError: score weights must not sum to zero")
-        if len(y) < 2:
+        if n < 2:
             print(
                 "UndefinedMetricWarning: R^2 score is not well-defined with less than two samples.",
                 file=stderr,
             )
             return Float64("nan")
-        var mean = Scalar[Self.dtype](total / total_weight)
-        var residual_sum: Float64 = 0
-        var variance_sum: Float64 = 0
-        for i in range(len(y)):
+
+        def weighted_target(i: Int) {weights, y} -> Scalar[Self.dtype]:
+            return weights[i] * y[i]
+
+        var mean = _score_sum[Self.dtype](n, weighted_target) / total_weight
+
+        def squared_error(i: Int) {weights, y, predicted} -> Scalar[Self.dtype]:
             var residual = y[i] - predicted[i]
+            return weights[i] * (residual * residual)
+
+        def squared_deviation(i: Int) {weights, y, mean} -> Scalar[Self.dtype]:
             var centered = y[i] - mean
-            # Round the terms before summing, as sklearn does in the prediction dtype.
-            residual_sum += Float64(weights[i] * (residual * residual))
-            variance_sum += Float64(weights[i] * (centered * centered))
-        var numerator = Scalar[Self.dtype](residual_sum)
-        var denominator = Scalar[Self.dtype](variance_sum)
+            return weights[i] * (centered * centered)
+
+        var numerator = _score_sum[Self.dtype](n, squared_error)
+        var denominator = _score_sum[Self.dtype](n, squared_deviation)
         if numerator == 0:
             return 1.0
         if denominator == 0:

@@ -131,6 +131,19 @@ vector and forwards optional score weights to `roc_auc_score`. Multiclass
 decision matrices raise. The same notebook checks weighted binary fold scores,
 candidate rankings, and predictions after refitting against scikit-learn.
 
+For multiclass macro one-vs-rest ROC AUC, use
+`scaled_svc_roc_auc_ovr_adapter()` with the same `ScaledSVCROCAUCSearch`
+type and configure `SVC(probability=True, random_state=42)`.
+The response callback uses the pipeline's `predict_proba` with one column
+per fitted class in sorted order. It requires at least three classes. The
+metric callback passes held-out sample weights to each one-vs-rest AUC and
+averages the class AUCs equally. Each validation fold must contain every
+fitted class. The notebook compares this typed scorer with scikit-learn's
+`roc_auc_ovr` for cross-validation and grid search and checks the refitted
+class order and probabilities. Ranks must agree for candidates whose mean
+scores differ by more than `2e-15`. Within that tolerance, rounding can
+change whether the search assigns a tied rank.
+
 For a precomputed kernel, use `PrecomputedSVCSearch()` from the same example
 module with `SVC(kernel="precomputed")`. Pass the square training Gram matrix
 to CV or search. The adapter selects training columns in fold index order

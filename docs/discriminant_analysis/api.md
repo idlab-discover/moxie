@@ -175,6 +175,16 @@ LDA output is Float64 for both Float32 and Float64 queries. Use
 `transform_table` for a statically typed native table regardless of the
 current `set_output` selection.
 
+When frozen PLSRegression is the first step before LDA, `transform_table`
+and `transform_output` preserve the caller's query for either copy flag.
+Use `transform_table_inplace(X, metadata={"pls_copy": False})` or
+`transform_output_inplace(X, metadata={"pls_copy": False})` to let the
+first step normalize a mutable `X` in place, as scikit-learn does when it
+routes `copy=False`. Set the `pls_copy` alias on PLSRegression before freezing
+it. The in-place methods preserve `X` when the flag is `True` or omitted and
+reject unknown keys before any transform. Both return the same LDA projection
+as the borrowed-input methods, with Float64 values for either input dtype.
+
 With LDA or QDA as the final estimator, `predict`, `predict_proba`,
 `predict_log_proba`, and `decision_function` accept the same Boolean metadata
 dictionary for scaler prefixes, including nested supervised pipelines.

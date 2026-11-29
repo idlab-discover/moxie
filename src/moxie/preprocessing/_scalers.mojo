@@ -241,6 +241,11 @@ struct StandardScaler[dtype: DType = DType.float64](
     comptime TransformOutput = Variant[Self.Transformed, Self.LabeledOutput]
     comptime FitTransformWeight = NDArray[Self.dtype]
     comptime FitWeight = Self.FitTransformWeight
+    # Arguments are the scaler, completed, X, y, vector weight, scalar weight.
+    comptime FitCallback = def(
+        Self, Bool, Self.Input, Optional[Self.Target],
+        Optional[Self.FitWeight], Optional[Float64],
+    ) thin raises -> None
     var copy_input: Bool
     var with_mean: Bool
     var with_std: Bool
@@ -255,6 +260,7 @@ struct StandardScaler[dtype: DType = DType.float64](
     var _transform_request: MetadataRequest["copy"]
     var _inverse_transform_request: MetadataRequest["copy"]
     var _table_output: Bool
+    var _fit_callbacks: List[Self.FitCallback]
     var _state: Optional[MomentsStateV1]
     var _count_only: Bool
     var _weighted: Bool
@@ -277,6 +283,7 @@ struct StandardScaler[dtype: DType = DType.float64](
         self._transform_request = MetadataRequest["copy"]()
         self._inverse_transform_request = MetadataRequest["copy"]()
         self._table_output = False
+        self._fit_callbacks = []
         self._state = None
         self._count_only = False
         self._weighted = False
@@ -324,10 +331,20 @@ struct StandardScaler[dtype: DType = DType.float64](
         cloned._transform_request = self._transform_request.copy()
         cloned._inverse_transform_request = self._inverse_transform_request.copy()
         cloned._table_output = self._table_output
+        cloned._fit_callbacks = self._fit_callbacks.copy()
         return cloned^
 
     def __sklearn_is_fitted__(self) -> Bool:
         return Bool(self._state)
+
+    def set_callbacks[origin: MutOrigin](
+        ref[origin] self, *callbacks: Self.FitCallback,
+    ) -> ref[self] Self:
+        """Replace the fit callbacks. An empty call clears them."""
+        self._fit_callbacks = List[Self.FitCallback](capacity=len(callbacks))
+        for callback in callbacks:
+            self._fit_callbacks.append(callback)
+        return self
 
     def set_output[origin: MutOrigin](
         ref[origin] self, *, transform: Optional[String] = None,
@@ -444,32 +461,47 @@ struct StandardScaler[dtype: DType = DType.float64](
                     present += 1
             state.count.unsafe_set(j, state.count.unsafe_get(j) + Float64(present))
 
-    def _partial(mut self, X: Self.Input, reset: Bool) raises:
+    def _notify_fit_callbacks(
+        self, completed: Bool, X: Self.Input, y: Optional[Self.Target],
+        sample_weight: Optional[Self.FitWeight], scalar_weight: Optional[Float64],
+    ) raises:
+        for index in range(len(self._fit_callbacks)):
+            var callback: Self.FitCallback = self._fit_callbacks[index]
+            callback(self, completed, X, y, sample_weight, scalar_weight)
+
+    def _partial[weight_origin: ImmOrigin](
+        mut self, X: Self.Input, y: Optional[Self.Target], reset: Bool,
+        *,
+        sample_weight: Optional[ImmPointer[Self.FitWeight, weight_origin]] = None,
+        scalar_weight: Optional[Float64] = None,
+        var feature_names: Optional[List[String]] = None,
+    ) raises:
         var state = self._start(X, reset)
+        var callback_weight: Optional[Self.FitWeight] = None
+        if self._fit_callbacks:
+            if sample_weight:
+                var weights = sample_weight.value()
+                callback_weight = weights[].view_with_layout(
+                    weights[].shape, weights[].strides, weights[].offset,
+                )
+            self._notify_fit_callbacks(False, X, y, callback_weight, scalar_weight)
+        if sample_weight:
+            var weights = sample_weight.value()
+            if weights[].ndim != 1 or weights[].shape[0] != X.shape[0]:
+                raise Error("ValueError: sample_weight.shape == (" + String(weights[].shape[0]) + ",), expected (" + String(X.shape[0]) + ",)!")
         if not self.with_mean and not self.with_std:
             self._count_update(X, state)
+        elif sample_weight:
+            update_moments_weighted(X, sample_weight.value()[], state)
+        elif scalar_weight:
+            update_moments_scalar(X, scalar_weight.value(), state)
         else:
             update_moments(X, state)
-        self._commit(state^, X.shape[1], False, reset)
-
-    def _partial_weighted(mut self, X: Self.Input, sample_weight: NDArray[Self.dtype], reset: Bool) raises:
-        var state = self._start(X, reset)
-        if sample_weight.ndim != 1 or sample_weight.shape[0] != X.shape[0]:
-            raise Error("ValueError: sample_weight.shape == (" + String(sample_weight.shape[0]) + ",), expected (" + String(X.shape[0]) + ",)!")
-        if not self.with_mean and not self.with_std:
-            # sklearn ignores weights in this branch but switches to a float count.
-            self._count_update(X, state)
-        else:
-            update_moments_weighted(X, sample_weight, state)
-        self._commit(state^, X.shape[1], True, reset)
-
-    def _partial_scalar(mut self, X: Self.Input, sample_weight: Float64, reset: Bool) raises:
-        var state = self._start(X, reset)
-        if not self.with_mean and not self.with_std:
-            self._count_update(X, state)
-        else:
-            update_moments_scalar(X, sample_weight, state)
-        self._commit(state^, X.shape[1], True, reset)
+        self._commit(state^, X.shape[1], Bool(sample_weight) or Bool(scalar_weight), reset)
+        if feature_names:
+            self.feature_names_in_ = feature_names^
+        if self._fit_callbacks:
+            self._notify_fit_callbacks(True, X, y, callback_weight, scalar_weight)
 
     def fit[
         origin: MutOrigin,
@@ -479,7 +511,7 @@ struct StandardScaler[dtype: DType = DType.float64](
         ref[x_origin] X: Self.Input,
         y: Optional[Self.Target] = None,
     ) raises -> ref[self] Self:
-        self._partial(X, True)
+        self._partial[ImmStaticOrigin](X, y, True)
         return self
 
     def fit[
@@ -492,7 +524,9 @@ struct StandardScaler[dtype: DType = DType.float64](
         y: Optional[Self.Target],
         ref[sample_weight_origin] sample_weight: NDArray[Self.dtype],
     ) raises -> ref[self] Self:
-        self._partial_weighted(X, sample_weight, True)
+        self._partial[sample_weight_origin](
+            X, y, True, sample_weight=Pointer(to=sample_weight),
+        )
         return self
 
     def fit[
@@ -505,7 +539,9 @@ struct StandardScaler[dtype: DType = DType.float64](
         *,
         ref[sample_weight_origin] sample_weight: NDArray[Self.dtype],
     ) raises -> ref[self] Self:
-        self._partial_weighted(X, sample_weight, True)
+        self._partial[sample_weight_origin](
+            X, None, True, sample_weight=Pointer(to=sample_weight),
+        )
         return self
 
     def fit[
@@ -519,7 +555,7 @@ struct StandardScaler[dtype: DType = DType.float64](
         ref[sample_weight_origin] sample_weight: Float64,
     ) raises -> ref[self] Self:
         """Scalar weights are broadcast logically, never expanded."""
-        self._partial_scalar(X, sample_weight, True)
+        self._partial[ImmStaticOrigin](X, None, True, scalar_weight=sample_weight)
         return self
 
     def fit_named[
@@ -533,8 +569,7 @@ struct StandardScaler[dtype: DType = DType.float64](
     ) raises -> ref[self] Self:
         check_matrix(X, allow_nan=True)
         check_names_length(feature_names, X.shape[1])
-        _ = self.fit(X, y)
-        self.feature_names_in_ = feature_names.copy()
+        self._partial[ImmStaticOrigin](X, y, True, feature_names=feature_names.copy())
         return self
 
     def fit[origin: MutOrigin](
@@ -552,7 +587,7 @@ struct StandardScaler[dtype: DType = DType.float64](
         ref[x_origin] X: Self.Input,
         y: Optional[Self.Target] = None,
     ) raises -> ref[self] Self:
-        self._partial(X, not self._state)
+        self._partial[ImmStaticOrigin](X, y, not self._state)
         return self
 
     def partial_fit[
@@ -565,7 +600,9 @@ struct StandardScaler[dtype: DType = DType.float64](
         y: Optional[Self.Target],
         ref[sample_weight_origin] sample_weight: NDArray[Self.dtype],
     ) raises -> ref[self] Self:
-        self._partial_weighted(X, sample_weight, not self._state)
+        self._partial[sample_weight_origin](
+            X, y, not self._state, sample_weight=Pointer(to=sample_weight),
+        )
         return self
 
     def partial_fit[
@@ -578,7 +615,9 @@ struct StandardScaler[dtype: DType = DType.float64](
         *,
         ref[sample_weight_origin] sample_weight: NDArray[Self.dtype],
     ) raises -> ref[self] Self:
-        self._partial_weighted(X, sample_weight, not self._state)
+        self._partial[sample_weight_origin](
+            X, None, not self._state, sample_weight=Pointer(to=sample_weight),
+        )
         return self
 
     def partial_fit[
@@ -591,7 +630,7 @@ struct StandardScaler[dtype: DType = DType.float64](
         *,
         ref[sample_weight_origin] sample_weight: Float64,
     ) raises -> ref[self] Self:
-        self._partial_scalar(X, sample_weight, not self._state)
+        self._partial[ImmStaticOrigin](X, None, not self._state, scalar_weight=sample_weight)
         return self
 
     def fit_transform(mut self, X: Self.Input, y: Optional[Self.Target] = None) raises -> Self.Transformed:

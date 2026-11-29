@@ -22,6 +22,7 @@ from harness import Driver, oracle
 oracle()
 from sklearn import config_context
 from sklearn.base import clone
+from sklearn.callback import FitCallback
 from sklearn import preprocessing as P
 from sklearn.utils.metadata_routing import MetadataRouter, MethodMapping, process_routing
 
@@ -516,6 +517,86 @@ emit("restored", model.inverse_transform(Z, copy=inverse))
         expect(tag, 'transformed', Z, dtype=dt)
         expect(tag, 'restored', ref.inverse_transform(Z, **inverse), dtype=dt)
 
+# Fit and partial_fit each notify registered observers in registration order.
+d.prelude("""
+def observe_fit[dtype: DType, observer: String](
+    model: StandardScaler[dtype], completed: Bool, X: NDArray[dtype],
+    y: Optional[NDArray[dtype]], sample_weight: Optional[NDArray[dtype]],
+    scalar_weight: Optional[Float64],
+) raises:
+    var event = observer + ("_end" if completed else "_begin")
+    emit(event + "_X", X)
+    if y:
+        emit(event + "_y", y.value())
+    if sample_weight:
+        emit(event + "_weights", sample_weight.value())
+    elif scalar_weight:
+        var weights = zeros[dtype](Shape(X.shape[0]))
+        for row in range(X.shape[0]):
+            weights.unsafe_set(row, Scalar[dtype](scalar_weight.value()))
+        emit(event + "_weights", weights)
+    if completed:
+        emit(event + "_mean", model.mean_.value())
+""")
+
+callback_orders = {}
+
+
+class Observer(FitCallback):
+    def __init__(self, name, case):
+        self.name = name
+        self.case = case
+
+    def record(self, event, X, y, weights, *, model=None):
+        key = f'{self.name}_{event}'
+        values = {f'{key}_X': X}
+        if y is not None:
+            values[f'{key}_y'] = y
+        values[f'{key}_weights'] = weights
+        if model is not None:
+            values[f'{key}_mean'] = model.mean_
+        for label, value in values.items():
+            callback_orders[self.case].append(label)
+            expect(self.case, label, value, 'exact', value.dtype)
+
+    def on_fit_task_begin(self, estimator, context, *, X, y, metadata):
+        actual_weight = metadata['sample_weight']
+        if np.isscalar(actual_weight):
+            actual_weight = np.full(X.shape[0], actual_weight, dtype=X.dtype)
+        self.record('begin', X, y, actual_weight)
+
+    def on_fit_task_end(self, estimator, context, *, X, y, metadata):
+        self.record('end', X, y, metadata['sample_weight'], model=estimator)
+
+
+for dt in (np.float32, np.float64):
+    X = np.array([[0, 10], [2, 6], [5, 1], [9, -3]], dtype=dt)
+    y = np.array([0, 1, 2, 3], dtype=dt)
+    w = np.array([1, 4, 3, 2], dtype=dt)
+    for method, args, kwargs in (
+        ('fit', f'X, Optional({d.input(y)}), {d.input(w)}', {'y': y, 'sample_weight': w}),
+        ('partial_fit', 'X, sample_weight=2.0', {'sample_weight': 2.0}),
+    ):
+        tag = f'std_callbacks_{method}_{dt.__name__}'
+        d.case(tag, f"""
+var configured = StandardScaler[{MOJO[dt]}]()
+_ = configured.set_callbacks(observe_fit[{MOJO[dt]}, "first"], observe_fit[{MOJO[dt]}, "second"])
+var model = clone(configured)
+_ = configured.set_callbacks()
+var X = {d.input(X)}
+_ = model.{method}({args})
+_ = model.set_callbacks()
+emit("transformed", model.fit_transform(X))
+""")
+        callback_orders[tag] = []
+
+        configured = P.StandardScaler().set_callbacks(Observer('first', tag), Observer('second', tag))
+        model = clone(configured)
+        configured.set_callbacks()
+        getattr(model, method)(X, **kwargs)
+        model.set_callbacks()
+        expect(tag, 'transformed', model.fit_transform(X), dtype=dt)
+
 # Errors and lifecycle edge cases.
 err = {
     'inf': ('var s = StandardScaler()\ns.fit({inf})', ValueError),
@@ -567,6 +648,8 @@ for case, name, value, kind, dtype in checks:
         d.close(label, got.get(name, 'missing'), value, dtype=dtype, rtol=0, atol=0)
     else:
         d.close(label, got.get(name, 'missing'), value, dtype=dtype, **TOL[dtype])
+for case, order in callback_orders.items():
+    d.equal(case + '.order', list(out[case]), [*order, 'transformed'])
 for name in err:
     needle = 'NotFittedError' if name == 'unfitted' else 'ValueError'
     d.raises(f'err_{name}', out[f'err_{name}'].get('error'), needle)

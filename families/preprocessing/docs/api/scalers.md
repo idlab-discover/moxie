@@ -150,6 +150,46 @@ for an in-place operation. StandardScaler implements
 and [transformer Pipeline inverse transforms](../../../../docs/pipeline/sequential.md#transformer-only-pipelines)
 forward their respective requests from a Boolean metadata dictionary.
 
+## Fit callbacks
+
+`StandardScaler.set_callbacks(*callbacks)` replaces the scaler's fit callbacks
+and returns a mutable borrow of the scaler. Call `set_callbacks()` to clear
+them. Each callback is a native `StandardScaler[dtype].FitCallback` with
+the following signature.
+
+```mojo
+from moxie.preprocessing import StandardScaler
+from numojo import NDArray
+
+def log_fit(
+    scaler: StandardScaler[], completed: Bool, X: NDArray[DType.float64],
+    y: Optional[NDArray[DType.float64]],
+    sample_weight: Optional[NDArray[DType.float64]],
+    scalar_weight: Optional[Float64],
+) raises:
+    if completed:
+        print("Fitted features:", scaler.n_features_in_)
+
+var scaler = StandardScaler()
+_ = scaler.set_callbacks(log_fit)
+_ = scaler.fit(X)
+```
+
+Callbacks run in registration order after validating `X`
+(`completed=False`) and after committing fitted attributes
+(`completed=True`). The hook borrows the scaler and batch values. Vector
+weights are exposed as a read-only view and scalar weights are passed
+as a Float64. Each `fit` or `partial_fit` invokes one pair of events.
+The same hooks run when a composition fits the configured scaler, including
+through a clone. Cloning copies callback registration independently of fitted state.
+
+A raised begin hook aborts the update and preserves any prior fitted state,
+which a begin hook can still inspect during a refit. A raised end hook
+propagates after the update has been committed. Mojo uses noncapturing
+functions and a phase flag for the two fit-task notifications. The shared
+scikit-learn callback context, setup and teardown, and automatic propagation from
+parent callbacks remain open.
+
 ## Memory
 
 Measured by `pixi run memory` (`algorithms/scalers/tests/memory/acceptance.py`),

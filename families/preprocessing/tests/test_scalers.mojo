@@ -98,6 +98,66 @@ def test_standard_scaler() raises:
     assert_equal(weighted.get_feature_names_out()[0], "x0")
 
 
+def reject_begin[dtype: DType](
+    model: StandardScaler[dtype], completed: Bool, X: NDArray[dtype],
+    y: Optional[NDArray[dtype]], sample_weight: Optional[NDArray[dtype]],
+    scalar_weight: Optional[Float64],
+) raises:
+    if not completed:
+        raise Error("begin hook rejected fit")
+
+
+def reject_end[dtype: DType](
+    model: StandardScaler[dtype], completed: Bool, X: NDArray[dtype],
+    y: Optional[NDArray[dtype]], sample_weight: Optional[NDArray[dtype]],
+    scalar_weight: Optional[Float64],
+) raises:
+    if completed:
+        raise Error("end hook rejected fit")
+
+
+def check_named_end[dtype: DType](
+    model: StandardScaler[dtype], completed: Bool, X: NDArray[dtype],
+    y: Optional[NDArray[dtype]], sample_weight: Optional[NDArray[dtype]],
+    scalar_weight: Optional[Float64],
+) raises:
+    if completed:
+        assert_equal(model.get_feature_names_out(), [String("left"), String("right")])
+        raise Error("named fit committed")
+
+
+def test_standard_scaler_callback_errors[dtype: DType]() raises:
+    var X = zeros[dtype](Shape(3, 2))
+    var model = StandardScaler[dtype]()
+    _ = model.set_callbacks(reject_begin[dtype])
+    var cloned = clone(model)
+    _ = model.set_callbacks()
+    _ = model.fit(X)
+    assert_false(cloned.__sklearn_is_fitted__())
+    with assert_raises(contains="begin hook rejected fit"):
+        _ = cloned.fit(X)
+    assert_false(cloned.__sklearn_is_fitted__())
+
+    _ = model.set_callbacks(reject_begin[dtype])
+    with assert_raises(contains="begin hook rejected fit"):
+        _ = model.partial_fit(X, sample_weight=2.0)
+    assert_equal(model.n_samples_seen_.value(), 3.0)
+    with assert_raises(contains="begin hook rejected fit"):
+        _ = model.fit(zeros[dtype](Shape(2, 1)))
+    assert_equal(model.n_features_in_, 2)
+    with assert_raises(contains="ValueError"):
+        _ = model.fit(zeros[dtype](Shape(0, 2)))
+
+    _ = model.set_callbacks(reject_end[dtype])
+    with assert_raises(contains="end hook rejected fit"):
+        _ = model.partial_fit(X, sample_weight=2.0)
+    assert_equal(model.n_samples_seen_.value(), 9.0)
+    _ = model.set_callbacks(check_named_end[dtype])
+    var table = ColumnTable[dtype](X, ["left", "right"])
+    with assert_raises(contains="named fit committed"):
+        _ = model.fit_transform_table(table)
+
+
 def test_standard_scaler_requests[dtype: DType]() raises:
     def resolve_fit[P: FitMetadataRequestProvider](
         model: P, metadata: Dict[String, Float64]
@@ -405,6 +465,8 @@ def main() raises:
     online[MinMaxScaler[DType.float32]]()
     online[MaxAbsScaler[DType.float64]]()
     test_standard_scaler()
+    test_standard_scaler_callback_errors[DType.float32]()
+    test_standard_scaler_callback_errors[DType.float64]()
     test_standard_scaler_requests[DType.float32]()
     test_standard_scaler_requests[DType.float64]()
     test_standard_scaler_copy_requests[DType.float32]()

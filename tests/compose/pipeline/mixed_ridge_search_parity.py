@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "columns"))
 from mixed_parity import ROOT, compose, data, encoders, impute, io, pipeline
 
 
-def main(*, include_scaled=True):
+def main(*, include_scaled=True, include_mixed=True):
     ridge_base = "sklearn/linear_model/_base.py"
     ridge_source = "sklearn/linear_model/_ridge.py"
     split_source = "sklearn/model_selection/_split.py"
@@ -74,6 +74,9 @@ def main(*, include_scaled=True):
         scaled_y = np.array([1, 5, 4, 12, 11, 9, 10, 20, 17], dtype=np.float64)
         scaled = pipeline.Pipeline([("scale", data.StandardScaler()), ("ridge", ridge.Ridge())])
         check("scaled_ridge_search", scaled, scaled_train, scaled_y, scaled_test)
+
+    if not include_mixed:
+        return
 
     train = pd.DataFrame({
         "age": [10.0, np.nan, 30.0, 40.0, 20.0, np.nan, 65.0, 52.0, 79.0],

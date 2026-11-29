@@ -539,6 +539,64 @@ def check_grouped_training(output):
     print('PASS: pinned sklearn grouped LDA projections, including nested-final output modes')
 
 
+def check_grouped_column_training(output):
+    """Compare native grouped mixed-table training to a pinned sklearn pipeline."""
+    import pandas as pd
+
+    columns_type = _module(
+        'sklearn.compose._da_pinned_columns', 'sklearn/compose/_column_transformer.py',
+    ).ColumnTransformer
+    encoder = load_target_encoder()
+    train = pd.DataFrame({
+        'signal': [1., 4., 2., 3., 9., 4., 2., 5., 3., 7., 4., 2., 6., 3., 9., 2., 4., 3.],
+        'category': np.tile(['a', 'b', 'c'], 6),
+    })
+    query = pd.DataFrame({'signal': [3., 7., 2.], 'category': ['new', 'b', 'a']})
+    y = np.array([
+        'no', 'yes', 'no', 'no', 'yes', 'yes', 'no', 'yes', 'yes',
+        'yes', 'yes', 'no', 'no', 'no', 'yes', 'no', 'yes', 'no',
+    ])
+    groups = np.repeat(np.arange(6).astype(str), 3)
+    results = defaultdict(list)
+    for line in output.splitlines():
+        if not line.startswith('PASS:'):
+            method, value = line.split()
+            results[method].append(float(value))
+    with config_context(enable_metadata_routing=True):
+        cv = ORACLE['split'].GroupKFold(3).set_split_request(groups=True)
+        columns = columns_type([
+            ('scaled', ORACLE['data'].StandardScaler(), ['signal']),
+            ('encoded', encoder(cv=cv, smooth=1.0), ['category']),
+        ])
+        lda = DA.LinearDiscriminantAnalysis(n_components=1)
+        pipe = ORACLE['pipeline'].make_pipeline(columns, lda)
+        pipe.fit(train, y, groups=groups)
+        fit_query = pipe.transform(query).ravel()
+        training = pipe.fit_transform(train, y, groups=groups).ravel()
+        train_inference = pipe.transform(train).ravel()
+        assert not np.allclose(training, train_inference)
+        assert lda.classes_.tolist() == ['no', 'yes']
+        assert columns.get_feature_names_out().tolist() == ['scaled__signal', 'encoded__category']
+        query_projection = pipe.transform(query).ravel()
+        labeled = pipe.set_output(transform='pandas').fit_transform(train, y, groups=groups)
+        assert labeled.columns.tolist() == ['lineardiscriminantanalysis0']
+        labeled_values = labeled.to_numpy().ravel()
+
+    expected = {
+        'training': training, 'train_inference': train_inference,
+        'query': query_projection, 'fit_query': fit_query,
+        'labeled': labeled_values, 'selected_dense': training, 'selected_table': labeled_values,
+    }
+    assert results.keys() == expected.keys()
+    sign = -1 if np.dot(results['training'], training) < 0 else 1
+    for method, values in expected.items():
+        # Allow different double-precision reduction/factorization roundoff.
+        np.testing.assert_allclose(
+            sign * np.asarray(results[method]), values, rtol=0, atol=1e-10, err_msg=method,
+        )
+    print(f'PASS: pinned sklearn mixed-column LDA projections ({sum(map(len, expected.values()))} values)')
+
+
 def check_training_metadata(output):
     """Compare LDA training output with weights and copy flags in one call."""
     path = 'sklearn/frozen/_frozen.py'
@@ -1187,6 +1245,8 @@ def main():
     check_mutable_prefix_output(subprocess.check_output([str(mutable_output)], text=True))
     grouped_training = ROOT / 'builds/tests/discriminant_analysis/grouped_training'
     check_grouped_training(subprocess.check_output([str(grouped_training)], text=True))
+    grouped_columns = ROOT / 'builds/tests/discriminant_analysis/grouped_column_training'
+    check_grouped_column_training(subprocess.check_output([str(grouped_columns)], text=True))
     training_metadata = ROOT / 'builds/tests/discriminant_analysis/training_metadata'
     check_training_metadata(subprocess.check_output([str(training_metadata)], text=True))
     column_output = ROOT / 'builds/tests/discriminant_analysis/column_output'

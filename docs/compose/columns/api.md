@@ -179,6 +179,13 @@ TypeError), `get_feature_names_out(input_features)`, `fit`, `fit_transform`,
   The final estimator trains on the cross-fitted columns. At prediction
   time, the column transformer uses the encodings learned from all training
   rows. See the [mixed-table pipeline comparison](../../../tests/compose/columns/column_group_pipeline_parity.py).
+  If the final estimator uses a different target representation, pass
+  `as_table_transformer(encode_target=encode)`. The native function borrows the
+  final estimator's target and returns an `NDArray` in the column transformer's
+  dtype, with the same samples in input row order. Column branches receive the
+  converted values during training. The final estimator receives the original
+  target. The table adapter retains the function when cloned or when its column
+  parameters change. See the [grouped LDA example](../../discriminant_analysis/api.md#grouped-mixed-table-training).
 - When the table adapter is the final step of a transformer-only pipeline,
   pass the same `groups_metadata` dictionary to the outer `fit_transform`,
   `fit_transform_table`, or `fit_transform_output`. Earlier steps must

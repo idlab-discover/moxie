@@ -151,12 +151,36 @@ def _pipeline_feature_names[P: TransformerMixin, E: BaseEstimator](
 
 def _resolve_fit_weight[W: Copyable & Deinitable](
     request: SampleWeightRequest, metadata: Dict[String, W], mut used: Set[String],
-) raises -> Optional[W]:
-    var weights = request.route(metadata)
-    if weights:
-        var key = request.requested_name()
-        used.add(key.take())
-    return weights^
+    mut keys: List[Optional[String]],
+) -> Bool:
+    if "sample_weight" in metadata and request.value().isa[NoneType]():
+        # Count the key as recognized so unexpected keys take precedence.
+        used.add("sample_weight")
+        keys.append(None)
+        return True
+    var key = request.requested_name()
+    if key and key.value() in metadata:
+        used.add(key.value())
+        keys.append(key^)
+        return False
+    keys.append(None)
+    return False
+
+
+trait _FitWeightRoutingPipeline(SupervisedEstimator):
+    comptime FitMetadataWeight: AnyType
+
+    def _resolve_fit_weights[W: Copyable & Deinitable](
+        self, metadata: Dict[String, W], mut used: Set[String],
+        mut keys: List[Optional[String]],
+    ) raises -> Bool:
+        ...
+
+    def _fit_with_routed_weights[W: Copyable & Deinitable](
+        mut self, X: Self.Input, y: Self.Target, metadata: Dict[String, W],
+        keys: List[Optional[String]], step: Int,
+    ) raises:
+        ...
 
 
 trait _NamedWeightedPipeline(WeightedSupervisedEstimator):
@@ -248,6 +272,12 @@ struct Pipeline[
   ClassifierClasses where conforms_to(E, ClassifierClasses),
   NumericClassifierClasses where conforms_to(E, NumericClassifierClasses),
   _NamedWeightedPipeline where conforms_to(E, WeightedSupervisedEstimator),
+  _FitWeightRoutingPipeline where conforms_to(P, WeightedFitTransformer & FitMetadataRequestProvider)
+      or conforms_to(E, _FitWeightRoutingPipeline)
+      or (conforms_to(E, WeightedSupervisedEstimator) and (
+          conforms_to(E, FitScoreMetadataRequestProvider)
+          or conforms_to(E, FitMetadataRequestProvider)
+      )),
   ProbabilityPredictor where conforms_to(E, ProbabilityPredictor),
   LogProbabilityPredictor where conforms_to(E, LogProbabilityPredictor),
   DecisionFunction where conforms_to(E, DecisionFunction),
@@ -288,7 +318,9 @@ struct Pipeline[
         conforms_to(Self.E, FitScoreMetadataRequestProvider)
         or conforms_to(Self.E, FitMetadataRequestProvider)
     )
-    comptime FitMetadataWeight = Self.PrefixWeight if Self.RoutesPrefixFitWeight else Self.SampleWeight
+    comptime FitMetadataWeight = Self.PrefixWeight if Self.RoutesPrefixFitWeight else (
+        Self.E.FitMetadataWeight if conforms_to(Self.E, _FitWeightRoutingPipeline) else Self.SampleWeight
+    )
     comptime Probabilities = Self.E.Probabilities if conforms_to(Self.E, ProbabilityPredictor) else Int
     comptime Decision = Self.E.Decision if conforms_to(Self.E, DecisionFunction) else Int
     comptime SampleScores = Self.E.SampleScores if conforms_to(Self.E, SampleScorer) else Int
@@ -436,59 +468,88 @@ struct Pipeline[
         ref[y_origin] y: Self.Target,
         *,
         metadata: Dict[String, Self.FitMetadataWeight],
-    ) raises -> ref[self] Self where (
-        Self.RoutesPrefixFitWeight or Self.RoutesFinalFitWeight
+    ) raises -> ref[self] Self where conforms_to(
+        Self, _FitWeightRoutingPipeline
     ) and conforms_to(Self.FitMetadataWeight, Copyable & Deinitable):
-        """Fit with sample weights requested by either step."""
+        """Fit with sample weights requested along the supervised pipeline."""
         if len(metadata) == 0:
             return self.fit(X, y)
-        self._validate_names()
         var used = Set[String]()
-        var prefix_weights = Optional[Self.FitMetadataWeight](None)
-        var final_weights = Optional[Self.FitMetadataWeight](None)
-        comptime if Self.RoutesPrefixFitWeight:
-            prefix_weights = _resolve_fit_weight(
-                self.transformer.get_metadata_routing(), metadata, used,
-            )
-        comptime if Self.RoutesFinalFitWeight:
-            comptime assert Self.SampleWeight == Self.FitMetadataWeight, (
-                "Pipeline.fit metadata requires matching sample-weight types"
-            )
-            comptime if conforms_to(Self.E, FitScoreMetadataRequestProvider):
-                var request = self.estimator.get_metadata_routing()
-                final_weights = _resolve_fit_weight(request.fit, metadata, used)
-            elif conforms_to(Self.E, FitMetadataRequestProvider):
-                final_weights = _resolve_fit_weight(
-                    self.estimator.get_metadata_routing(), metadata, used,
-                )
+        # One slot per prefix in execution order, then the terminal request.
+        var keys = List[Optional[String]]()
+        var unset = self._resolve_fit_weights(metadata, used, keys)
         if len(used) != len(metadata):
             raise Error("TypeError: Pipeline.fit got unexpected metadata keys")
-
-        comptime if conforms_to(Self.Target, Copyable & Deinitable) and conforms_to(Self.P.Transformed, Deinitable):
-            comptime if conforms_to(Self.P, WeightedFitTransformer & FitMetadataRequestProvider):
-                # Mojo 1.0 needs this bound after refining the prefix traits.
-                comptime if conforms_to(Self.P.Transformed, Deinitable):
-                    if prefix_weights:
-                        var weights = prefix_weights.take()
-                        var transformed = self.transformer.fit_transform(
-                            X, sample_weight=rebind[Self.P.FitTransformWeight](weights),
-                        )
-                        self._fit_with_resolved_weight(rebind[Self.E.Input](transformed), y, final_weights)
-                        return self
-            var transformed = _fit_transform(self.transformer, X, y)
-            self._fit_with_resolved_weight(rebind[Self.E.Input](transformed), y, final_weights)
-        else:
-            comptime assert False, "pipeline needs copyable targets and destructible intermediate values"
+        if unset:
+            raise Error("UnsetMetadataPassedError: sample_weight was not requested")
+        self._fit_with_routed_weights(X, y, metadata, keys, 0)
         return self
 
-    def _fit_with_resolved_weight(
-        mut self, X: Self.E.Input, y: Self.Target, weights: Optional[Self.FitMetadataWeight],
-    ) raises where conforms_to(Self.FitMetadataWeight, Copyable & Deinitable):
-        comptime if Self.RoutesFinalFitWeight and conforms_to(Self.E, WeightedSupervisedEstimator):
-            if weights:
-                _ = self.estimator.fit(X, y, sample_weight=rebind[Self.E.SampleWeight](weights.value()))
-                return
-        _ = self.estimator.fit(X, y)
+    def _resolve_fit_weights[W: Copyable & Deinitable](
+        self, metadata: Dict[String, W], mut used: Set[String],
+        mut keys: List[Optional[String]],
+    ) raises -> Bool where conforms_to(Self, _FitWeightRoutingPipeline):
+        self._validate_names()
+        var unset = False
+        comptime if Self.RoutesPrefixFitWeight:
+            unset = _resolve_fit_weight(
+                self.transformer.get_metadata_routing(), metadata, used, keys,
+            )
+        else:
+            keys.append(None)
+
+        var final_unset = False
+        comptime if conforms_to(Self.E, _FitWeightRoutingPipeline):
+            final_unset = self.estimator._resolve_fit_weights(metadata, used, keys)
+        elif Self.RoutesFinalFitWeight:
+            comptime if conforms_to(Self.E, FitScoreMetadataRequestProvider):
+                var request = self.estimator.get_metadata_routing()
+                final_unset = _resolve_fit_weight(request.fit, metadata, used, keys)
+            elif conforms_to(Self.E, FitMetadataRequestProvider):
+                final_unset = _resolve_fit_weight(
+                    self.estimator.get_metadata_routing(), metadata, used, keys,
+                )
+        return unset or final_unset
+
+    def _fit_with_routed_weights[W: Copyable & Deinitable](
+        mut self, X: Self.Input, y: Self.Target, metadata: Dict[String, W],
+        keys: List[Optional[String]], step: Int,
+    ) raises where conforms_to(Self, _FitWeightRoutingPipeline):
+        comptime if conforms_to(Self.Target, Copyable & Deinitable) and conforms_to(Self.P.Transformed, Deinitable):
+            var transformed = self._fit_routed_prefix(X, y, metadata, keys[step])
+            comptime if conforms_to(Self.E, _FitWeightRoutingPipeline):
+                self.estimator._fit_with_routed_weights(
+                    rebind[Self.E.Input](transformed), y, metadata, keys, step + 1,
+                )
+            else:
+                comptime if Self.RoutesFinalFitWeight and conforms_to(Self.E, WeightedSupervisedEstimator):
+                    comptime assert W == Self.E.SampleWeight, (
+                        "Pipeline.fit metadata requires matching sample-weight types"
+                    )
+                    ref key = keys[step + 1]
+                    if key:
+                        _ = self.estimator.fit(
+                            rebind[Self.E.Input](transformed), y,
+                            sample_weight=rebind[Self.E.SampleWeight](metadata[key.value()]),
+                        )
+                        return
+                _ = self.estimator.fit(rebind[Self.E.Input](transformed), y)
+        else:
+            comptime assert False, "pipeline needs copyable targets and destructible intermediate values"
+
+    def _fit_routed_prefix[W: Copyable & Deinitable](
+        mut self, X: Self.Input, y: Self.Target, metadata: Dict[String, W],
+        key: Optional[String],
+    ) raises -> Self.P.Transformed where conforms_to(Self.Target, Copyable & Deinitable):
+        comptime if conforms_to(Self.P, WeightedFitTransformer & FitMetadataRequestProvider):
+            comptime assert W == Self.P.FitTransformWeight, (
+                "Pipeline.fit metadata requires matching sample-weight types"
+            )
+            if key:
+                return self.transformer.fit_transform(
+                    X, sample_weight=rebind[Self.P.FitTransformWeight](metadata[key.value()]),
+                )
+        return _fit_transform(self.transformer, X, y)
 
     def _prefix_fit_weights(
         self, metadata: Dict[String, Self.PrefixWeight], method: String,

@@ -574,11 +574,13 @@ independently of an explicit probability reader. A nested self-training
 wrapper preserves that distinction.
 Use `fit`, `get_classes`, and `predict_proba` directly on the self-training
 wrapper. The shared pipeline prediction interface requires the base to
-provide `predict`. To nest probability-only self-training wrappers, pass
-readers that call the inner wrapper's `get_classes()` and `predict_proba(X)`.
-For a conditional inner reader, also forward its `has_predict_proba()` result.
-The outer adapter uses the default Float64 response type for that probability
-reader.
+provide `predict`. To nest self-training with integer sentinel targets, pass
+the inner wrapper directly to `NumericClassifierAdapter(inner^)`, then use
+that adapter as the outer wrapper's estimator. This also works with a
+probability-only inner wrapper. The adapter uses the inner wrapper's class
+order, Float64 probabilities, and fitted probability availability. For
+tagged integer targets use
+`ClassifierAdapter[type_of(inner), Int, tagged_targets=True](inner^)`.
 
 The adapter infers `String` from a `List[String]` or `StringTarget` target. Use
 `List[Optional[String]]` to fit the self-training wrapper. `None` denotes an
@@ -681,10 +683,12 @@ A separate nested case disables the probability reader and checks log
 probabilities after fitting and cloning. Its 2e-9 absolute tolerance allows
 for rounding in graph probabilities and their logarithms.
 The probability-only cases check direct and nested fits, including a Float32
-reader returning a strided matrix. They compare classes, pseudo-labels, and
-iteration state exactly. The Float32 case allows 1e-7 absolute error for graph
-affinity and probability rounding and checks cloned fits with different class
-labels.
+reader returning a strided matrix. The outer adapter uses the inner wrapper
+directly and follows its conditional availability, including when a
+zero-iteration fit succeeds with probabilities disabled. The cases compare
+classes, pseudo-labels, and iteration state exactly. The Float32 case allows
+1e-7 absolute error for graph affinity and probability rounding and checks
+cloned fits with different class labels.
 This command also checks that a Float64 scorer receives strided Float32
 weights in row order through both direct scoring and a metadata alias.
 

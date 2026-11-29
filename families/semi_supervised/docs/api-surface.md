@@ -43,6 +43,9 @@ following the current Moxie contract. Clone contains configuration
 only. Learned attributes are `X_`, `classes_`, `label_distributions_`,
 `transduction_`, `n_features_in_`, `feature_names_in_`, and `n_iter_`. `X_` is
 an independent copy, including when the input is strided.
+`get_classes()` returns an owned list in probability-column order and raises
+before fitting. Pipelines ending in a graph estimator expose the same list
+through the shared `ClassifierClasses` trait.
 
 Pass `ColumnTable(X, names)` from `moxie.compose` to `fit`, `predict`,
 `predict_proba`, or `score` with named features. The table dtype must match the
@@ -296,8 +299,9 @@ Float32 or Float64 outputs.
 `NumericClassifierAdapter` selects the integer-label specialization.
 
 The base can also be a pipeline whose final estimator exposes probabilities
-and ordered classes. For example, this pipeline scales the currently labeled
-rows on each fit before training a GaussianNB with string labels.
+and ordered classes, including `LabelPropagation`, `LabelSpreading`, and
+`GaussianNB`. For example, this pipeline scales the currently labeled rows on
+each fit before training a GaussianNB with string labels.
 
 ```mojo
 from moxie.naive_bayes import GaussianNB, StringDomain
@@ -410,6 +414,10 @@ The scaled GaussianNB pipelines check string class order, pseudo-labels,
 iteration counts, termination, predictions, and score against the pinned oracle
 for both feature dtypes. Probabilities use the GaussianNB tolerances above.
 The fixtures also check class-list ownership, cloning, and named-table refits.
+The scaled graph pipelines run the same checks with Float64
+`LabelPropagation` and Float32 `LabelSpreading`, using the graph probability
+tolerances above. They also verify that the pipeline rejects a class lookup
+before fit.
 
 The calibrated SVC composition checks probabilities to an absolute tolerance
 of 3e-5 for the binary and multiclass Float64 fixtures, allowing for

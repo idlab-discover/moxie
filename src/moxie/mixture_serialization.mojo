@@ -413,16 +413,27 @@ def _check_bayesian_state[dtype: DType](model: BayesianGaussianMixture[dtype]) r
         check_shape(concentration, Shape(components))
         _check_bayesian_values(concentration, "weight concentration", 0.0)
     if concentration_count == 2:
-        # Stick-breaking updates use 1 + count and prior + the count in the
-        # remaining sticks. The stored posterior can predate the resolved
-        # priors after a zero-iteration warm start.
+        ref first = model.weight_concentration_[0]
+        ref second = model.weight_concentration_[1]
+        var tolerance = 4 * dtype_eps[dtype]()
         var previous_b = inf[DType.float64]()
         for index in range(components):
-            if _logical_value(model.weight_concentration_[0], index) < 1:
+            var current_a = Float64(_logical_value(first, index))
+            if current_a < 1:
                 raise Error("ModelSchemaError: Dirichlet-process first concentration is below one")
-            var current_b = Float64(_logical_value(model.weight_concentration_[1], index))
+            var current_b = Float64(_logical_value(second, index))
             if current_b > previous_b:
                 raise Error("ModelSchemaError: Dirichlet-process second concentrations increase")
+            if index > 0:
+                # The prior cancels between adjacent tail counts, even when a
+                # zero-iteration warm start has resolved a new prior.
+                var tail_count = previous_b - current_b
+                var component_count = current_a - 1
+                # Scale by the concentrations before subtraction to allow
+                # storage rounding to hide a small count behind a large prior.
+                var scale = max(previous_b, current_a)
+                if abs(tail_count - component_count) > tolerance * scale:
+                    raise Error("ModelSchemaError: Dirichlet-process stick-breaking tail counts disagree")
             previous_b = current_b
 
     _check_covariance_prior(model.covariance_prior_, kind, features)

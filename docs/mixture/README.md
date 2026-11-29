@@ -63,7 +63,12 @@ to learn a new layout. Caller-owned RNG streams remain with the caller.
 Saving and loading check that learned covariances, precisions and precision
 factors agree. They check Bayesian weights against the fitted concentrations.
 In the Dirichlet-process layout, the first concentration array must contain
-values at least one and the second must be nonincreasing. Fitted full and tied
+values at least one and the second must be nonincreasing. The decrease between
+adjacent second concentrations must match the later first concentration minus
+one, within four storage-dtype epsilons scaled by the larger of the earlier
+second concentration and the later first concentration. Using the decrease
+lets archives preserve a posterior carried over by a zero-iteration warm start
+even if the resolved prior has changed. Fitted full and tied
 covariance priors must be positive semidefinite within a rounding tolerance.
 The check scales the lower triangle by its largest absolute entry and adds
 four storage-dtype epsilons per feature to the diagonal before Cholesky

@@ -12,6 +12,7 @@ import hashlib
 import importlib.util
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -28,7 +29,9 @@ FILES = ['sklearn/discriminant_analysis.py', 'sklearn/covariance/_empirical_cova
          'sklearn/utils/_array_api.py', 'sklearn/utils/extmath.py', 'sklearn/linear_model/_base.py',
          'sklearn/base.py', 'sklearn/tests/test_discriminant_analysis.py', 'sklearn/pipeline.py',
          'sklearn/utils/_metadata_requests.py',
-         'sklearn/model_selection/_search.py', 'sklearn/model_selection/_split.py']
+         'sklearn/model_selection/_search.py', 'sklearn/model_selection/_split.py',
+         'sklearn/preprocessing/_target_encoder.py', 'sklearn/preprocessing/_target_encoder_fast.pyx',
+         'sklearn/utils/_typedefs.pxd']
 
 
 def _module(name, relative):
@@ -87,3 +90,41 @@ def load():
     return dict(da=da, empirical=empirical, shrunk=shrunk, data=data,
                 pipeline=pipeline, split=split, search=search,
                 hashes={f: hashlib.sha256((SOURCE / f).read_bytes()).hexdigest() for f in FILES})
+
+
+def load_target_encoder():
+    """Load the pinned encoder and its Cython extension for grouped parity."""
+    import numpy
+    from Cython.Build import cythonize
+    from setuptools import Extension
+    from setuptools.command.build_ext import build_ext
+    from setuptools.dist import Distribution
+
+    module_path = 'sklearn/preprocessing/_target_encoder.py'
+    extension_path = 'sklearn/preprocessing/_target_encoder_fast.pyx'
+    extension = Extension(
+        'sklearn.preprocessing._target_encoder_fast',
+        [str(SOURCE / extension_path)], language='c++', include_dirs=[numpy.get_include()],
+        define_macros=[('NPY_NO_DEPRECATED_API', 'NPY_1_9_API_VERSION')],
+    )
+    with tempfile.TemporaryDirectory(prefix='grouped-encoder-', dir=ROOT / 'builds') as temp:
+        extensions = cythonize(
+            [extension], include_path=[str(SOURCE)], build_dir=temp, quiet=True,
+            compiler_directives={'language_level': 3, 'boundscheck': False, 'wraparound': False,
+                                 'initializedcheck': False, 'cdivision': True},
+        )
+        command = build_ext(Distribution({'ext_modules': extensions}))
+        command.build_lib = temp
+        command.build_temp = temp
+        command.ensure_finalized()
+        command.run()
+        binary = Path(temp) / command.get_ext_filename(extension.name)
+        spec = importlib.util.spec_from_file_location(
+            'sklearn.preprocessing._da_pinned._target_encoder_fast', binary,
+        )
+        compiled = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(compiled)
+    encoder = _module('sklearn.preprocessing._da_pinned_target_encoder', module_path)
+    encoder._fit_encoding_fast = compiled._fit_encoding_fast
+    encoder._fit_encoding_fast_auto_smooth = compiled._fit_encoding_fast_auto_smooth
+    return encoder.TargetEncoder

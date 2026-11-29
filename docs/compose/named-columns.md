@@ -301,3 +301,13 @@ The typed `apply_params` callback maps the grid keys to the pipeline's
 parameter record. Each fold fits its own imputer, scaler, encoder and
 predictor. The [mixed Ridge search regression](../../tests/compose/pipeline/mixed_ridge_search.mojo)
 shows how to tune `ridge__alpha` and predict with the refitted pipeline.
+
+Use `RidgeCV()` as the final step to select the penalty during fit with the
+linear-model owner's [dense leave-one-out implementation](../../families/linear_model/algorithms/ridge_cv/docs/api.md).
+To run selection on a transformed target, pass that pipeline to
+`TransformedTargetRegressor[DType.float64, type_of(pipe)]`. The fitted RidgeCV
+is available through `model.regressor_.value().estimator`. Its `alpha_` and
+`best_score_` are typed variants, indexed with `[Float64]` for a single
+target. The [mixed RidgeCV contract](../../tests/compose/pipeline/mixed_ridge_cv.mojo)
+compares alpha selection, stored leave-one-out errors and inverse-transformed
+predictions with pinned scikit-learn.

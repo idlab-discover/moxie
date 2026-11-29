@@ -208,6 +208,9 @@ def named_scoring_cases(
     params.scoring = "roc_auc"
     with assert_raises(contains="requires numeric predicted labels"):
         _ = model.set_params(params).fit(X, y)
+    params.scoring = "neg_brier_score"
+    with assert_raises(contains="requires numeric predicted labels"):
+        _ = model.set_params(params).fit(X, y)
     assert_equal(model.best_threshold_(), cutoff)
 
 
@@ -261,6 +264,22 @@ def binary_scoring_cases(
     _ = model.set_params(params)
     with assert_raises(contains="pos_label is not a fitted class"):
         _ = model.fit(X, array[DType.int64]([2, 2, 7, 2, 7, 7, 2, 7, 2, 7, 2, 7], [12]))
+
+    var zero_one = array[DType.int64]([0, 0, 1, 0, 1, 1, 0, 1, 0, 1, 0, 1], [12])
+    for name in ["neg_brier_score", "d2_brier_score"]:
+        params.scoring = name.copy()
+        _ = model.set_params(params).fit(X, zero_one, score_weights=weights.copy())
+        var key = "named_" + name
+        var cutoff = model.best_threshold_()
+        emit(key, model.cv_results_(), cutoff, model.best_score_())
+        var response = model.predict_proba(X)
+        var labels = model.predict(X)
+        for row in range(zero_one.size):
+            print(key + "_refit", response[Item(row, 1)])
+            print(key + "_predict", labels[Item(row)])
+        with assert_raises(contains="y_proba values must be finite and in [0, 1]"):
+            _ = model.fit(X, y, score_weights=weights.copy())
+        assert_equal(model.best_threshold_(), cutoff)
 
 
 def splitter_cases(

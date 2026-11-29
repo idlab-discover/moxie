@@ -76,7 +76,7 @@ def check_int32_thresholds(X: Dense, query: Dense, weights: Dense) raises:
     grid[Item(2)] = 0.5
     var tuned = TunedThresholdClassifierCV(
         LinearSVC[Int32](dual=False, random_state=0, tol=1e-9),
-        response_method="decision_function", cv=2, thresholds=grid^,
+        response_method="decision_function", cv=2, thresholds=grid^, store_cv_results=True,
     )
     _ = tuned.fit(X, labels)
     var classes: List[Int32] = tuned.get_classes()
@@ -86,6 +86,20 @@ def check_int32_thresholds(X: Dense, query: Dense, weights: Dense) raises:
     print("linear-svc-int32-tuned-score", tuned.score(query, truth, weights.copy()))
     print("linear-svc-int32-tuned-threshold", tuned.best_threshold_())
     print("linear-svc-int32-tuned-best-score", tuned.best_score_())
+
+    var binary_labels: List[Int32] = [0, 0, 0, 0, 1, 1, 1, 1]
+    var params = tuned.get_params()
+    for name in ["neg_brier_score", "d2_brier_score"]:
+        params.scoring = name.copy()
+        _ = tuned.set_params(params).fit(X, binary_labels)
+        var prefix = "linear-svc-int32-" + name
+        var curve = tuned.cv_results_()
+        var scores = List[Float64](capacity=curve.scores.size)
+        for i in range(curve.scores.size):
+            scores.append(curve.scores[Item(i)])
+        print(prefix + "-scores", scores)
+        print(prefix + "-threshold", tuned.best_threshold_())
+        print(prefix + "-labels", tuned.predict(query))
 
 
 def main() raises:

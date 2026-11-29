@@ -67,7 +67,7 @@ the same request values and return a mutable borrow. Their getters
 snapshots. The requests survive cloning, fitting and native archive round trips.
 A parent can validate the keys, call `route(metadata)` with a
 `Dict[String, Bool]`, and pass the resulting `Optional[Bool]` directly to
-`transform`, `transform_table` for X-only labeled scores, or `predict`.
+`transform`, `transform_table` for X-only or paired labeled scores, or `predict`.
 The estimators implement [`PredictCopyRequestProvider`](../../interfaces.md#predict-copy-requests),
 which gives typed callers the same prediction capability through `FrozenEstimator`.
 

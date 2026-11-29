@@ -259,6 +259,12 @@ struct PLSSVD[dtype: DType = DType.float64](
         """Fit both blocks and return labeled X scores and dense Y scores."""
         return _as_table_scores(self.fit_transform(X, y), self.get_feature_names_out())
 
+    def fit_transform_table_inplace(
+        mut self, mut X: Self.Input, mut y: Self.Target
+    ) raises -> PairedTableScores:
+        """Honor the configured copy flag during fit and label the resulting X scores."""
+        return _as_table_scores(self.fit_transform_inplace(X, y), self.get_feature_names_out())
+
     def fit_transform_table(
         mut self, X: Self.Input, y: Optional[Self.Target] = None
     ) raises -> Self.LabeledOutput:

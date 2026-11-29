@@ -305,6 +305,13 @@ def reference(module, case, perturb=0.0):
         result["transform_pair_copy_true_y_scores"] = pair_y
         result["transform_pair_copy_true_X"] = Xkept.copy()
         result["transform_pair_copy_true_y"] = ykept
+        # The labeled overload applies the same projections and mutations.
+        for mode in ("false", "true", "default"):
+            reference_mode = "true" if mode == "default" else mode
+            for suffix in ("X_scores", "y_scores", "X", "y"):
+                result[f"transform_table_pair_copy_{mode}_{suffix}"] = result[
+                    f"transform_pair_copy_{reference_mode}_{suffix}"
+                ]
         result["predict_default_copy"] = est.predict(Xkept)
         result["predict_default_copy_X"] = Xkept
         Xw, yw = X.copy(), y.copy()
@@ -391,6 +398,10 @@ def compare(case, ref, got, unstable):
     for key, source in (
         ("transform_pair_copy_true_X", "Xt"),
         ("transform_pair_copy_true_y", "yt"),
+        ("transform_table_pair_copy_true_X", "Xt"),
+        ("transform_table_pair_copy_true_y", "yt"),
+        ("transform_table_pair_copy_default_X", "Xt"),
+        ("transform_table_pair_copy_default_y", "yt"),
         ("predict_default_copy_X", "Xt"),
     ):
         if not np.array_equal(got[key], np.asarray(case[source], dtype=case["dtype"])):

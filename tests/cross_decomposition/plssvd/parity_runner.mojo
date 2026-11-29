@@ -73,8 +73,10 @@ def run_case[dtype: DType](f: List[String]) raises:
         var Xw = X.copy()
         var yw = y.copy()
         var mutable = est.__sklearn_clone__()
-        var training = mutable.fit_transform_inplace(Xw, yw)
-        emit(case_id, "fit_transform_x", training.x_scores)
+        var training = mutable.fit_transform_table_inplace(Xw, yw)
+        if training.x_scores.schema().names != mutable.get_feature_names_out():
+            raise Error("Wrong component names on paired labeled fit projection")
+        emit(case_id, "fit_transform_x", training.x_scores.values())
         emit(case_id, "fit_transform_y", training.y_scores)
         emit(case_id, "fit_inplace_X", Xw)
         emit(case_id, "fit_inplace_y", yw)

@@ -1453,6 +1453,14 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
         return _as_table_scores(self.transform(X, y), self.get_feature_names_out())
 
     def transform_table(
+        self, mut X: Self.Input, mut y: Self.Target, *, copy: Optional[Bool]
+    ) raises -> PairedTableScores:
+        """Return paired scores, labeling X and honoring the copy flag for both inputs."""
+        return _as_table_scores(
+            self.transform(X, y, copy=copy), self.get_feature_names_out()
+        )
+
+    def transform_table(
         self, X: ColumnTable[Self.dtype], y: Self.Target
     ) raises -> PairedTableScores:
         return _as_table_scores(self.transform(X, y), self.get_feature_names_out())
@@ -1460,6 +1468,12 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
     def fit_transform_table(mut self, X: Self.Input, y: Self.Target) raises -> PairedTableScores:
         """Fit both blocks and return labeled X scores and dense Y scores."""
         return _as_table_scores(self.fit_transform(X, y), self.get_feature_names_out())
+
+    def fit_transform_table_inplace(
+        mut self, mut X: Self.Input, mut y: Self.Target
+    ) raises -> PairedTableScores:
+        """Honor the configured copy flag during fit and label the resulting X scores."""
+        return _as_table_scores(self.fit_transform_inplace(X, y), self.get_feature_names_out())
 
     def fit_transform_table(
         mut self, X: Self.Input, y: Optional[Self.Target] = None

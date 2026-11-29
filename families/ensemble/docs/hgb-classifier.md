@@ -106,6 +106,16 @@ contain all fitted classes and at least two distinct labels. With two classes,
 every row counts as a hit and the metric emits an `UndefinedMetricWarning`
 diagnostic to stderr.
 
+The clustering agreement scorers `"adjusted_rand_score"`, `"rand_score"`,
+`"fowlkes_mallows_score"`, `"homogeneity_score"`, `"completeness_score"`,
+`"v_measure_score"`, `"mutual_info_score"`, `"adjusted_mutual_info_score"`,
+and `"normalized_mutual_info_score"` compare the partitions formed by the
+true and predicted labels. They work with numeric and string labels and are
+invariant to label permutations within either partition. Each scored split
+must be unweighted. Explicit weights, class-derived training weights, and
+explicit validation weights cause a Mojo error with a `TypeError` prefix
+when the corresponding split is scored.
+
 The classifier uses a seeded, stratified sample of 10,000 rows to calculate
 training scores when the training split exceeds that size. Loss scoring uses
 the entire training split, and all scorers use the entire holdout.
@@ -123,7 +133,6 @@ before refitting. Configuration updates and failed fits preserve the current
 fitted model. `moxie.base.clone` makes an unfitted estimator. Learned counters
 start at zero. Verbose fits emit native progress lines. Named tables support
 [stored categorical columns and feature names](hgb-categorical.md).
-Additional early-stopping scorers remain open.
 
 Set `warm_start=True`, increase `max_iter` through the parameter record, and
 refit on the same data to continue boosting. The first fit's baseline, trees,
@@ -157,6 +166,7 @@ The likelihood-ratio scorers delegate to the shared `class_likelihood_ratios`
 metric without supplying the fitted label set, so it infers labels from each
 scored split. Its zero-support behavior follows the
 [shared likelihood-ratio contract](../../../docs/metrics/classification.md#class-likelihood-ratios).
+Clustering scorers call the shared clustering metrics with encoded labels.
 Binary precision, recall, F1, and Jaccard resolve the numeric positive label before
 scoring, as does binary average precision. Ranking delegates tie handling,
 sample weights, and averaging to the shared ranking metrics. Ranking and

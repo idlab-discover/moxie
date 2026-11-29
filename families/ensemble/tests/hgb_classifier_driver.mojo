@@ -71,6 +71,10 @@ def _run_case[origin: ImmOrigin](fields: List[StringSpan[origin]]) raises:
         String("jaccard_weighted"), String("matthews_corrcoef"),
         String("d2_log_loss_score"), String("d2_brier_score"),
         String("positive_likelihood_ratio"), String("neg_negative_likelihood_ratio"),
+        String("adjusted_rand_score"), String("rand_score"), String("fowlkes_mallows_score"),
+        String("homogeneity_score"), String("completeness_score"), String("v_measure_score"),
+        String("mutual_info_score"), String("adjusted_mutual_info_score"),
+        String("normalized_mutual_info_score"),
     ]
     params.scoring = scorers[scoring].copy()
     if categories:
@@ -105,10 +109,13 @@ def _run_case[origin: ImmOrigin](fields: List[StringSpan[origin]]) raises:
     _ = model.set_params(params)
 
     var y_val = _Values(Shape(queries))
-    var w_val = _Values(Shape(queries))
+    var w_val: Optional[_Values] = None
     if mode == 3:
         read_values(fields, offset, y_val)
-        read_values(fields, offset, w_val)
+        if offset < len(fields):
+            var val_weights = _Values(Shape(queries))
+            read_values(fields, offset, val_weights)
+            w_val = val_weights^
     for pass_index in range(2 if initial > 0 else 1):
         if pass_index == 1:
             params.max_iter = 9
@@ -118,7 +125,7 @@ def _run_case[origin: ImmOrigin](fields: List[StringSpan[origin]]) raises:
         if mode == 3:
             _ = model.fit(
                 X, y, weights, X_val=query.view(), y_val=y_val.view(),
-                sample_weight_val=w_val.view(),
+                sample_weight_val=w_val.copy(),
             )
         else:
             _ = model.fit(X, y, weights)

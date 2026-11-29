@@ -135,7 +135,8 @@ must reject unsupported active members explicitly, never discard weights.
 Stacking keeps cross-validation fitting with model_selection.validation;
 `prefit` uses fitted members only when explicitly requested. Binary probability
 stacking drops the first class column; passthrough appends dense X after member
-outputs. No stacking fitting algorithm is part of this scaffold.
+outputs. [StackingRegressor](stacking-regressor.md) uses the model-selection
+validation owner for out-of-fold predictions.
 
 ## Histogram boundary
 

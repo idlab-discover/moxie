@@ -20,9 +20,8 @@ from .model_selection import (
     IndexArray,
     IndexSplit,
     RoutedPredictionAdapter,
-    RoutedScoringAdapter,
+    RoutedSearchScoringAdapter,
     RoutedStringPredictionAdapter,
-    SearchAdapter,
     SplitLabels,
     StratifiedKFold,
     TypedScorer,
@@ -152,7 +151,7 @@ def _stratified_folds(n: Int, var labels: IndexArray) raises -> List[IndexSplit]
 
 
 struct CalibratedCVAdapter[E: CalibrationEstimator, feature_dtype: DType = DType.float64](
-    RoutedScoringAdapter, RoutedPredictionAdapter, SearchAdapter,
+    RoutedSearchScoringAdapter, RoutedPredictionAdapter,
 ):
     """Route named fit and score weights for Float64 labels."""
 
@@ -211,6 +210,13 @@ struct CalibratedCVAdapter[E: CalibrationEstimator, feature_dtype: DType = DType
         _check_requests(estimator.get_fit_weight_requests(), metadata)
         return metadata.copy()
 
+    def route_score_metadata(
+        self, estimator: Self.Scorer.Estimator, metadata: _Weights,
+        scoring: Optional[Self.Scorer],
+    ) raises -> _Weights:
+        _check_requests([estimator.get_metadata_routing().score.copy()], metadata)
+        return metadata.copy()
+
     def route_scoring_metadata(
         self, estimator: Self.Scorer.Estimator, metadata: _Weights,
         scoring: Optional[Self.Scorer],
@@ -247,7 +253,7 @@ struct CalibratedCVAdapter[E: CalibrationEstimator, feature_dtype: DType = DType
 struct CalibratedNumericCVAdapter[
     E: ClassifierClasses & Deinitable, label_dtype: DType = DType.int64,
     feature_dtype: DType = DType.float64,
-](RoutedScoringAdapter, RoutedPredictionAdapter, SearchAdapter):
+](RoutedSearchScoringAdapter, RoutedPredictionAdapter):
     """Route CV weights for numeric array and list targets.
 
     Out-of-fold predictions use a rank-one array of the native label dtype.
@@ -320,6 +326,13 @@ struct CalibratedNumericCVAdapter[
         _check_requests(estimator.get_fit_weight_requests(), metadata)
         return metadata.copy()
 
+    def route_score_metadata(
+        self, estimator: Self._Model, metadata: _Weights,
+        scoring: Optional[Self.Scorer],
+    ) raises -> _Weights:
+        _check_requests([estimator.get_metadata_routing().score.copy()], metadata)
+        return metadata.copy()
+
     def route_scoring_metadata(
         self, estimator: Self._Model, metadata: _Weights, scoring: Optional[Self.Scorer],
     ) raises -> Tuple[_Weights, _Weights]:
@@ -372,7 +385,7 @@ struct CalibratedNumericCVAdapter[
 struct CalibratedStringCVAdapter[
     E: ClassifierClasses & Deinitable, feature_dtype: DType = DType.float64,
 ](
-    RoutedScoringAdapter, RoutedStringPredictionAdapter, SearchAdapter,
+    RoutedSearchScoringAdapter, RoutedStringPredictionAdapter,
 ):
     """Use native string labels throughout model selection."""
 
@@ -429,6 +442,13 @@ struct CalibratedStringCVAdapter[
         self, estimator: Self.Scorer.Estimator, metadata: _Weights,
     ) raises -> _Weights:
         _check_requests(estimator.get_fit_weight_requests(), metadata)
+        return metadata.copy()
+
+    def route_score_metadata(
+        self, estimator: Self.Scorer.Estimator, metadata: _Weights,
+        scoring: Optional[Self.Scorer],
+    ) raises -> _Weights:
+        _check_requests([estimator.get_metadata_routing().score.copy()], metadata)
         return metadata.copy()
 
     def route_scoring_metadata(

@@ -26,7 +26,8 @@ record to each base fit.
 
 The model-selection adapters are `CalibratedCVAdapter`,
 `CalibratedNumericCVAdapter` and `CalibratedStringCVAdapter`. They preserve
-label dtype and route fit and score weights through cross-validation.
+label dtype and route fit and score weights through cross-validation and both
+parameter searches.
 
 See [the family guide](family.md) for supported inputs, examples and explicit
 differences from Python scikit-learn. No public operation uses an opaque

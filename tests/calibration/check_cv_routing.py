@@ -40,6 +40,8 @@ io.pinned_code(selection.cross_val_predict, selection_path)
 io.pinned_code(selection.cross_val_score, selection_path)
 io.pinned_code(selection.validation_curve, selection_path)
 io.pinned_code(search.GridSearchCV.fit, search_path)
+io.pinned_code(search.RandomizedSearchCV.fit, search_path)
+io.pinned_code(search.GridSearchCV.score, search_path)
 assert search._fit_and_score is selection._fit_and_score
 io.pinned_code(calibration.CalibratedClassifierCV.fit, calibration_path)
 io.pinned_code(gaussian_nb.fit, bayes_path)
@@ -55,29 +57,44 @@ scoring_weights = 1.0 + (rows * 7) % 13
 lines = subprocess.check_output([sys.argv[1]], text=True).splitlines()
 
 
+def check_search_scores(offset, name, fitted_search, X, y):
+    expected = np.array([
+        [fitted_search.cv_results_[f"split{fold}_{kind}_score"][candidate]
+         for kind in ("train", "test")]
+        for candidate in range(len(fitted_search.cv_results_["params"]))
+        for fold in range(fitted_search.n_splits_)
+    ])
+    observed = np.loadtxt(StringIO("\n".join(lines[offset : offset + len(expected)])))
+    np.testing.assert_allclose(observed, expected, atol=2e-15, rtol=0)
+    best, score = lines[offset + len(expected)].split()
+    assert int(best) == fitted_search.best_index_
+    np.testing.assert_allclose(
+        float(score), fitted_search.score(X, y, scoring_weight=scoring_weights), atol=2e-15, rtol=0,
+    )
+    try:
+        fitted_search.score(X, y, training_weight=training_weights)
+    except TypeError as err:
+        assert "training_weight" in str(err)
+    else:
+        raise AssertionError("search.score accepted a fit-only alias")
+    error = np.max(np.abs(observed - expected))
+    print(f"PASS routed {name}: {expected.size} fold scores, max error {error:.3g}, and weighted refit score")
+    return offset + len(expected) + 1
+
+
 def check_search(offset, name, model, X, y, params, *, curve=False):
     methods = ["sigmoid", "isotonic"]
     grid = search.GridSearchCV(
         model, {"method": methods, "cv": [2, 3]},
         return_train_score=True, error_score="raise",
     ).fit(X, y, **params)
-    expected = np.array([
-        [grid.cv_results_[f"split{fold}_{kind}_score"][candidate]
-         for kind in ("train", "test")]
-        for candidate in range(len(grid.cv_results_["params"]))
-        for fold in range(grid.n_splits_)
-    ])
-    observed = np.loadtxt(StringIO("\n".join(lines[offset : offset + len(expected)])))
-    np.testing.assert_allclose(observed, expected, atol=2e-15, rtol=0)
-    best, score = lines[offset + len(expected)].split()
-    assert int(best) == grid.best_index_
-    np.testing.assert_allclose(
-        float(score), grid.score(X, y, scoring_weight=scoring_weights), atol=2e-15, rtol=0,
-    )
-    error = np.max(np.abs(observed - expected))
-    print(f"PASS routed {name} grid search: {expected.size} fold scores, max error {error:.3g}, and weighted refit score")
-    offset += len(expected) + 1
+    offset = check_search_scores(offset, f"{name} grid search", grid, X, y)
     if curve:
+        randomized = search.RandomizedSearchCV(
+            model, {"method": ["isotonic"], "cv": [3]}, n_iter=1, random_state=13,
+            return_train_score=True, error_score="raise",
+        ).fit(X, y, **params)
+        offset = check_search_scores(offset, f"{name} randomized search", randomized, X, y)
         train, test = selection.validation_curve(
             model, X, y, param_name="method", param_range=methods,
             params=params, error_score="raise",

@@ -1,8 +1,12 @@
 """Dense divisive clustering, adapted from sklearn (BSD-3-Clause)."""
 import numojo as nm
 from std.math import isfinite
+from moxie.base import WeightedUnsupervisedEstimator
 from moxie._feature_metadata import FeatureNamesOut
 from moxie._random import RandomState, check_random_state
+from moxie.metadata_routing import (
+    FitPredictWeightRequestProvider, SampleWeightRequest, SampleWeightUpdate,
+)
 from moxie.utils.validation import FittedState
 from moxie.cluster._base import PredictiveClusterer, ClusterDistanceTransformer
 from moxie.cluster._contracts import Labels, CentroidResult, validate_matrix
@@ -37,7 +41,8 @@ struct BisectingKMeansParams(Copyable, Movable):
 
 
 struct BisectingKMeans[dtype: DType = DType.float64](
-    PredictiveClusterer, ClusterDistanceTransformer, FeatureNamesOut, Copyable, Movable,
+    PredictiveClusterer, ClusterDistanceTransformer, FeatureNamesOut,
+    WeightedUnsupervisedEstimator, FitPredictWeightRequestProvider, Copyable, Movable,
 ):
     comptime Params = BisectingKMeansParams
     comptime Input = nm.NDArray[Self.dtype]
@@ -45,6 +50,8 @@ struct BisectingKMeans[dtype: DType = DType.float64](
     comptime Prediction = Labels
     comptime Labels = nm.NDArray[DType.int64]
     comptime Transformed = nm.NDArray[Self.dtype]
+    comptime FitWeight = Self.Input
+    comptime FitPredictWeight = Self.Input
     var params: Self.Params
     var cluster_centers_: Self.Input
     var labels_: Self.Labels
@@ -53,6 +60,7 @@ struct BisectingKMeans[dtype: DType = DType.float64](
     var _nodes: List[_BisectingNode[Self.dtype]]
     var _mean: Self.Input
     var _state: FittedState
+    var _fit_request: SampleWeightRequest
 
     def __init__(out self, n_clusters: Int = 8, *, init: String = "random", n_init: Int = 1, max_iter: Int = 300, tol: Float64 = 1e-4, verbose: Int = 0, random_state: Optional[Int] = None, copy_x: Bool = True, algorithm: String = "lloyd", bisecting_strategy: String = "biggest_inertia") raises:
         comptime assert Self.dtype == DType.float32 or Self.dtype == DType.float64
@@ -64,6 +72,7 @@ struct BisectingKMeans[dtype: DType = DType.float64](
         self._nodes = List[_BisectingNode[Self.dtype]]()
         self._mean = nm.zeros[Self.dtype](nm.Shape(0))
         self._state = FittedState()
+        self._fit_request = SampleWeightRequest()
 
     def get_params(self, deep: Bool = True) raises -> Self.Params:
         return self.params.copy()
@@ -88,10 +97,30 @@ struct BisectingKMeans[dtype: DType = DType.float64](
     def __sklearn_clone__(self) raises -> Self:
         var result = Self()
         result.params = self.params.copy()
+        result._fit_request = self._fit_request.copy()
         return result^
 
     def __sklearn_is_fitted__(self) -> Bool:
         return self._state.is_fitted()
+
+    def set_fit_request[origin: MutOrigin](
+        ref[origin] self, *, sample_weight: SampleWeightUpdate = SampleWeightUpdate(),
+    ) raises -> ref[self] Self:
+        """Configure how parents route sample weights during training."""
+        self._fit_request.set(sample_weight)
+        return self
+
+    def get_metadata_routing(self) -> SampleWeightRequest:
+        return self._fit_request.copy()
+
+    def fit[origin: MutOrigin, x_origin: ImmOrigin, sample_weight_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input,
+        *, ref[sample_weight_origin] sample_weight: Self.FitWeight,
+    ) raises -> ref[self] Self:
+        var weights = sample_weight.view_with_layout(
+            sample_weight.shape, sample_weight.strides, sample_weight.offset,
+        )
+        return self.fit(X, sample_weight=Optional[Self.Input](weights^))
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Self.Input, y: Optional[Self.Target] = None) raises -> ref[self] Self:
         _ = self.fit(X, y, sample_weight=None)
@@ -275,6 +304,15 @@ struct BisectingKMeans[dtype: DType = DType.float64](
 
     def fit_predict(mut self, X: Self.Input, y: Optional[Self.Target] = None) raises -> Self.Labels:
         return self.fit_predict(X, y, sample_weight=None)
+
+    def fit_predict(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+        *, sample_weight: Self.FitPredictWeight,
+    ) raises -> Self.Labels:
+        var weights = sample_weight.view_with_layout(
+            sample_weight.shape, sample_weight.strides, sample_weight.offset,
+        )
+        return self.fit_predict(X, y, sample_weight=Optional[Self.Input](weights^))
 
     def fit_predict(mut self, X: Self.Input, y: Optional[Self.Target] = None, *, sample_weight: Optional[Self.Input]) raises -> Self.Labels:
         _ = self.fit(X, y, sample_weight=sample_weight)

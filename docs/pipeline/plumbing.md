@@ -7,9 +7,10 @@ Moxie owns `moxie.pipeline`, `_pipeline`, `_pipeline_contracts`,
 `4358542a1bd39af2e7e1cbace8b9fed067473c5b`; BSD notices remain in the source
 and `LICENSES/scikit-learn.txt`.
 
-`NamedStep[E]` move-owns a named estimator. `CompositionStep` requires
-constructor parameters to be copyable and destructible. `StepPair[A, B]`
-provides a recursive heterogeneous product; clone delegates to each leaf's
+`NamedStep[E]` move-owns a named estimator. `BaseEstimator.Params` requires
+copyable and destructible constructor parameters. Pipeline uses that shared
+bound so concrete pipeline types can be named in model-selection adapters.
+`StepPair[A, B]` provides a recursive heterogeneous product. Clone delegates to each leaf's
 clone hook. Configuration replacement preserves the supplied instance's state;
 cloning normally produces unfitted children. `PairParams` contains both typed
 parameter records. Updates execute in declaration order and are not transactional
@@ -95,7 +96,8 @@ Run `tests/pipeline/heterogeneous_compositions_parity.py` with Python from a
 [pinned scikit-learn oracle](../tree/README.md). The script invokes just these
 three drivers and their four compositions.
 
-Variadic factories beyond two/three steps, unsupervised-final pipelines, sparse
-execution, prefix fit-weight routing, persistence schemas, and metadata routing remain
-unfinished. See [Pipeline](sequential.md) and [FeatureUnion](feature-union.md)
-for their full implemented boundaries. Integration does not extend these claims.
+Pipeline supports unsupervised finals and typed metadata routing for
+participating steps. The factories accept two or three steps, and longer
+pipelines use typed nesting. Fitted pipeline persistence requires a composition
+schema. Sparse composition remains deferred. See [Pipeline](sequential.md) and
+[FeatureUnion](feature-union.md) for the supported capabilities.

@@ -43,6 +43,13 @@ that record or named updates. `clone` produces an unfitted configuration copy.
 Successful refits replace the tree and learned arrays; failed fits preserve
 previous fitted state. Inference checks fitted state and feature counts.
 
+`set_fit_request(sample_weight=True)` allows a pipeline to route the same
+request to `fit`, `fit_predict`, and `fit_transform`. Use a string to request
+an alias, such as `set_fit_request(sample_weight="cluster_weight")`, and pass
+`metadata={"cluster_weight": weights}` to the outermost native pipeline.
+The dictionary contains same-dtype NuMojo weight vectors. Clones preserve
+the request, and `get_metadata_routing()` returns an owned snapshot.
+
 Integer seeds reset on each fit. `None` leases the shared process RNG.
 `fit(..., random_state=mutable_rng)` borrows and advances an explicit stream,
 overriding the constructor setting for that call. All splits and restarts

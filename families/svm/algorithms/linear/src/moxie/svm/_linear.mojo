@@ -615,7 +615,7 @@ struct LinearSVRParams(Copyable, Movable):
 
 
 struct LinearSVR(
-    SupportVectorRegressor, FitScoreMetadataRequestProvider, WeightedSupervisedEstimator,
+    SupportVectorRegressor, Copyable, FitScoreMetadataRequestProvider, WeightedSupervisedEstimator,
 ):
     comptime Params = LinearSVRParams
     comptime Input = Dense

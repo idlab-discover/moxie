@@ -43,6 +43,10 @@ an Optional may need `.copy()` under Mojo's ownership rules:
 not turn the training data into a mutable alias. Models own learned arrays.
 `get_params()` returns a typed record, `set_params(record)` or keyword updates
 change configuration, and `moxie.base.clone(model)` returns an unfitted model.
+`LinearSVR.copy()` preserves fitted state for callers that need an owned
+snapshot. The copy owns its coefficients, intercept, feature names, and
+fit warnings, and retains the estimator's configuration, metadata requests,
+and random stream state.
 Every fit overload, fit_with_random_state, and parameter setter returns a mutable
 borrow of the original estimator. Chaining works with weighted and Float32
 inputs too: `model.set_params(C=2.0).fit(X, labels).predict(X)`.

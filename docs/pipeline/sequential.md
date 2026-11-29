@@ -739,8 +739,9 @@ A key shared by several steps reaches each step that requests it. The final
 predictor receives the last transform's output, which it may modify when its
 contract allows `copy=False`.
 
-`predict` and `score` also route requests to mutable transformers that
-receive an intermediate from a preceding step. For example, a frozen
+`predict`, `score`, `predict_proba`, `predict_log_proba` and
+`decision_function` also route requests to mutable transformers that receive
+an intermediate from a preceding step. For example, a frozen
 PLSRegression at the start of a nested final pipeline can center the result
 returned by an outer StandardScaler in place. The public methods borrow the
 caller's input, so routing to the first transform requires that transform to

@@ -395,6 +395,30 @@ def check_nested_inference_copy() raises:
     assert_equal(inner_only.predict_log_proba(5, metadata={"copy": False}), 2216)
     assert_equal(inner_only.decision_function(5, metadata={"copy": False}), 3216)
 
+    var mutable_step = Unsupervised[True]()
+    mutable_step.copy_request.set("middle_copy")
+    var mutable_tail = Pipeline(Unsupervised(), Pipeline(FrozenEstimator(mutable_step^), Shift()))
+    _ = mutable_tail.fit(5, 7)
+    mutable_tail.transformer.copy_request.set("first_copy")
+    var query = 5
+    var copy = {"middle_copy": True}
+    var in_place = {"middle_copy": False}
+    assert_equal(mutable_tail.predict_proba(query, metadata=copy), 1032)
+    assert_equal(mutable_tail.predict_log_proba(query, metadata=copy), 2032)
+    assert_equal(mutable_tail.decision_function(query, metadata=copy), 3032)
+    assert_equal(mutable_tail.predict_proba(query, metadata=in_place), 1222)
+    assert_equal(mutable_tail.predict_log_proba(query, metadata=in_place), 2222)
+    assert_equal(mutable_tail.decision_function(query, metadata=in_place), 3222)
+    assert_equal(mutable_tail.decision_function(query, metadata={"first_copy": False}), 3422)
+    with assert_raises(contains="Pipeline.predict_proba got unexpected metadata keys"):
+        _ = mutable_tail.estimator.predict_proba(query, metadata=in_place)
+    assert_equal(query, 5)
+
+    var unset = Pipeline(Unsupervised(), Pipeline(FrozenEstimator(Unsupervised[True]()), Shift()))
+    _ = unset.fit(5, 7)
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = unset.predict_log_proba(-1, metadata={"copy": False})
+
 
 def check_nested_projection_copy() raises:
     var pipe = Pipeline(Unsupervised(), Pipeline(Unsupervised(), Shift()))

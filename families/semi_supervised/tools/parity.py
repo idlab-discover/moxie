@@ -192,6 +192,9 @@ def unscored_proba(base: UnscoredClassifier[], X: UnscoredClassifier[].Input) ra
 def unscored_proba_disabled(base: UnscoredClassifier[]) -> Bool:
     return False
 
+def unscored_log_proba_available(base: UnscoredClassifier[]) -> Bool:
+    return base.__sklearn_is_fitted__()
+
 @fieldwise_init
 struct LogOnlyAdapter(LogProbabilityEstimatorAdapter):
     comptime Input = NDArray[DType.float64]
@@ -387,6 +390,7 @@ def unscored_classifier_cases(training, graph):
     yield name, '\n'.join(lines)
     yield nested_unscored_classifier_case(training, UnscoredClassifier, X, query, targets)
     yield nested_log_only_case(training, LogOnlyClassifier, X, query, targets)
+    yield nested_log_only_case(training, LogOnlyClassifier, X, query, targets, independent_native_check=True)
     yield nested_log_only_case(training, LogOnlyWithoutPredict, X, query, targets, can_predict=False)
     yield probability_only_classifier_case(training, ConditionalProbabilityOnlyClassifier, X, query, targets)
     yield nested_float32_probability_case(training, ConditionalProbabilityOnlyClassifier, X, query, targets, refit_targets)
@@ -604,7 +608,8 @@ def nested_unscored_classifier_case(training, base, X, query, targets):
     return name, '\n'.join(lines)
 
 
-def nested_log_only_case(training, base, X, query, targets, *, can_predict=True):
+def nested_log_only_case(training, base, X, query, targets, *, can_predict=True,
+                         independent_native_check=False):
     inner = training.SelfTrainingClassifier(base(), max_iter=0)
     model = training.SelfTrainingClassifier(inner, max_iter=0)
     assert not hasattr(model, 'predict_log_proba')
@@ -616,8 +621,18 @@ def nested_log_only_case(training, base, X, query, targets, *, can_predict=True)
     name = 'nested_self_training_with_only_log_probabilities'
     if not can_predict:
         name += '_without_predict'
+    if independent_native_check:
+        name += '_with_independent_availability'
     lines = [f'@no_inline\ndef {name}() raises:'] + array('X', X) + array('query', query)
-    if can_predict:
+    if independent_native_check:
+        lines += [
+            '    var estimator = UnscoredClassifier(LabelPropagation(gamma=2.0), False)',
+            '    var base = NumericClassifierAdapter(',
+            '        estimator^, unscored_classes, has_predict_log_proba=unscored_log_proba_available,',
+            '    )',
+            '    var inner = UnscoredSelfTraining(base^, max_iter=0)',
+        ]
+    elif can_predict:
         lines += [
             '    var estimator = UnscoredClassifier(LabelPropagation(gamma=2.0), True)',
             '    var base = NumericClassifierAdapter(',

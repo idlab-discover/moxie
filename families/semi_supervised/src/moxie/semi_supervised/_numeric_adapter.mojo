@@ -52,7 +52,7 @@ comptime _ClassReader[E: SupervisedEstimator] = def(E) thin raises -> E.Target
 comptime _ProbabilityReader[E: SupervisedEstimator, dtype: DType] = (
     def(E, E.Input) thin raises -> NDArray[dtype]
 )
-comptime _ProbabilityCheck[E: SupervisedEstimator] = def(E) thin raises -> Bool
+comptime _AvailabilityCheck[E: SupervisedEstimator] = def(E) thin raises -> Bool
 
 
 struct ClassifierAdapter[
@@ -137,17 +137,23 @@ struct ClassifierAdapter[
     var estimator: Self.E
     var _read_classes: _ClassReader[Self.E]
     var _read_probabilities: _ProbabilityReader[Self.E, Self.probability_dtype]
-    var _check_probabilities: _ProbabilityCheck[Self.E]
+    var _check_probabilities: _AvailabilityCheck[Self.E]
+    var _check_log_probabilities: _AvailabilityCheck[Self.E]
 
     def __init__(
-        out self, var estimator: Self.E
+        out self, var estimator: Self.E, *,
+        has_predict_log_proba: _AvailabilityCheck[Self.E] = Self._native_log_probability_check,
     ) where Self.probability_dtype == DType.float64 and conforms_to(
         Self.E, ClassifierClasses & ProbabilityPredictor
     ):
-        self = Self(estimator^, Self._ordered_classes)
+        self = Self(
+            estimator^, Self._ordered_classes,
+            has_predict_log_proba=has_predict_log_proba,
+        )
 
     def __init__(
-        out self, var estimator: Self.E
+        out self, var estimator: Self.E, *,
+        has_predict_log_proba: _AvailabilityCheck[Self.E] = Self._native_log_probability_check,
     ) where Self.probability_dtype == DType.float64 and (
         conforms_to(Self.E, _SelfTrainingProbability)
         and not conforms_to(Self.E, ClassifierClasses & ProbabilityPredictor)
@@ -155,16 +161,19 @@ struct ClassifierAdapter[
         self = Self(
             estimator^, Self._self_training_classes, Self._self_training_probabilities,
             has_predict_proba=Self._native_probability_check,
+            has_predict_log_proba=has_predict_log_proba,
         )
 
     def __init__(
-        out self, var estimator: Self.E, read_classes: _ClassReader[Self.E]
+        out self, var estimator: Self.E, read_classes: _ClassReader[Self.E], *,
+        has_predict_log_proba: _AvailabilityCheck[Self.E] = Self._native_log_probability_check,
     ) where Self.probability_dtype == DType.float64 and conforms_to(
         Self.E, ProbabilityPredictor
     ):
         self = Self(
             estimator^, read_classes, Self._native_probabilities,
             has_predict_proba=Self._native_probability_check,
+            has_predict_log_proba=has_predict_log_proba,
         )
 
     def __init__(
@@ -173,7 +182,8 @@ struct ClassifierAdapter[
         read_classes: _ClassReader[Self.E],
         read_probabilities: _ProbabilityReader[Self.E, Self.probability_dtype],
         *,
-        has_predict_proba: _ProbabilityCheck[Self.E] = Self._always_available,
+        has_predict_proba: _AvailabilityCheck[Self.E] = Self._always_available,
+        has_predict_log_proba: _AvailabilityCheck[Self.E] = Self._native_log_probability_check,
     ):
         comptime assert (
             Self.probability_dtype == DType.float32 or Self.probability_dtype == DType.float64
@@ -195,6 +205,7 @@ struct ClassifierAdapter[
         self._read_classes = read_classes
         self._read_probabilities = read_probabilities
         self._check_probabilities = has_predict_proba
+        self._check_log_probabilities = has_predict_log_proba
 
     @staticmethod
     def _ordered_classes(
@@ -214,6 +225,7 @@ struct ClassifierAdapter[
             self._read_classes,
             self._read_probabilities,
             has_predict_proba=self._check_probabilities,
+            has_predict_log_proba=self._check_log_probabilities,
         )
 
     @staticmethod
@@ -365,9 +377,13 @@ struct ClassifierAdapter[
     def has_predict_log_proba(self) raises -> Bool where (
         conforms_to(Self.E, _SelfTrainingLogProbability) or conforms_to(Self.E, LogProbabilityPredictor)
     ):
+        return self._check_log_probabilities(self.estimator)
+
+    @staticmethod
+    def _native_log_probability_check(model: Self.E) raises -> Bool:
         comptime if conforms_to(Self.E, _SelfTrainingLogProbability):
-            return self.estimator.has_predict_log_proba()
-        return Self._native_probability_check(self.estimator)
+            return model.has_predict_log_proba()
+        return Self._native_probability_check(model)
 
     def predict_log_proba(
         self, X: Self.Input

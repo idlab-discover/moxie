@@ -570,10 +570,14 @@ explicit reader is available. The self-training wrapper checks the configured
 base before fit and the fitted base after a successful fit.
 When the adapter supports `predict_log_proba`, the wrapper also exposes
 `has_predict_log_proba()`. That query follows the configured or fitted base
-independently of an explicit probability reader. A nested self-training
-wrapper preserves that distinction, even if the inner adapter supplies log
-probabilities without a `predict` method. In this case, call
-`has_predict_log_proba()` and `predict_log_proba(X)` directly on the wrapper.
+independently of an explicit probability reader. For a native classifier with
+separate availability rules for the two methods, pass a non-capturing
+`has_predict_log_proba=check_log` function to `ClassifierAdapter`. It takes
+the base estimator and returns `Bool`. Cloning retains the check.
+A nested self-training wrapper preserves that distinction, even if the
+inner adapter supplies log probabilities without a `predict` method. In this
+case, call `has_predict_log_proba()` and `predict_log_proba(X)` directly on the
+wrapper.
 The shared `LogProbabilityPredictor` trait also requires `predict`.
 Use `fit`, `get_classes`, and `predict_proba` directly on the self-training
 wrapper. The shared pipeline prediction interface requires the base to

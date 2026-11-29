@@ -81,7 +81,10 @@ override that query. When the generic adapter wraps another self-training
 classifier, it uses a family-local contract for log probabilities and their
 availability. The contract supports wrappers whose adapters lack `predict`.
 For other native classifiers it uses the base's `ProbabilityAvailability`
-when present. A separate probability reader controls only `predict_proba`.
+when present. An optional non-capturing `has_predict_log_proba` check passed
+to `ClassifierAdapter` overrides this default for bases with a native
+log-probability method. Configuration clones retain the check. A separate
+probability reader controls only `predict_proba`.
 Self-training checks the fitted adapter before delegating log-probability inference.
 Self-training checks its own fitted state,
 even if the constructor received a fitted estimator. Probability values are

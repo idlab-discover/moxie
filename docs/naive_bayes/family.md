@@ -381,9 +381,10 @@ The accessors return independently owned snapshots, including before fit.
 `NaiveBayesMetadataRequestProvider` combines the shared fit/score weight,
 incremental weight, and incremental classes provider traits. A parent owns
 incoming key validation and resolves each request with `request.route(metadata)`.
-The dictionaries carry the model's class and weight types. MultinomialNB and
-GaussianNB also implement `WeightedIncrementalClassifier` with `List[Float64]`
-weights for generic forwarding.
+The dictionaries carry the model's class and weight types. All five models
+implement `WeightedIncrementalClassifier` with their native label domain for
+`Classes` and `List[Float64]` for `PartialFitWeight`. A generic parent can pass
+both resolved values to the same dense `partial_fit` overload.
 
 Fit, incremental updates, fitted copies and unfitted clones retain the
 request settings. Native archives with a configured classes request use state

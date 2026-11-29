@@ -5,7 +5,7 @@ from numax.core.libm import log
 from moxie._dense import row_squared_norms
 from moxie._feature_metadata import FeatureNamesOut
 from moxie._random import RandomState, check_random_state
-from moxie.base import UnsupervisedScorer, WeightedUnsupervisedEstimator
+from moxie.base import WeightedUnsupervisedEstimator, WeightedUnsupervisedScorer
 from moxie.metadata_routing import (
     FitPredictWeightRequestProvider, SampleWeightRequest, SampleWeightUpdate,
 )
@@ -238,7 +238,7 @@ def _single[dtype: DType](x: nm.NDArray[dtype], weights: nm.NDArray[dtype], var 
 
 
 struct KMeans[dtype: DType = DType.float64](
-    PredictiveClusterer, ClusterDistanceTransformer, UnsupervisedScorer, FeatureNamesOut,
+    PredictiveClusterer, ClusterDistanceTransformer, WeightedUnsupervisedScorer, FeatureNamesOut,
     WeightedUnsupervisedEstimator, FitPredictWeightRequestProvider, Copyable, Movable,
 ):
     comptime Params = KMeansParams[Self.dtype]
@@ -249,6 +249,7 @@ struct KMeans[dtype: DType = DType.float64](
     comptime Transformed = nm.NDArray[Self.dtype]
     comptime FitWeight = Self.Input
     comptime FitPredictWeight = Self.Input
+    comptime ScoreWeight = Self.Input
     var params: Self.Params
     var cluster_centers_: Self.Input
     var labels_: Self.Labels

@@ -276,6 +276,18 @@ trait UnsupervisedScorer(UnsupervisedEstimator):
         ...
 
 
+trait WeightedUnsupervisedScorer(UnsupervisedScorer):
+    """Opt-in aggregate scoring with per-sample weights and an optional target."""
+
+    comptime ScoreWeight: Movable
+
+    def score(
+        self, X: Self.Input, y: Optional[Self.Target] = None,
+        *, sample_weight: Optional[Self.ScoreWeight],
+    ) raises -> Float64:
+        ...
+
+
 trait DensityMixin(SampleScorer, UnsupervisedScorer):
     """Score aggregation follows the estimator; score_samples is per sample."""
 

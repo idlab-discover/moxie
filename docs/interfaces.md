@@ -42,6 +42,7 @@ recorded revision when adding algorithms; upstream main may have changed.
 | Cluster identity | `ClusterIdentity` | `moxie.base.is_clusterer(estimator)` recognizes this trait independently of fitted state |
 | Clustering | `ClusterMixin` | Includes `ClusterIdentity` and requires `fit_predict`; unseen-data prediction is separate |
 | Unsupervised scoring | `UnsupervisedScorer` | `score(X, y=None)` applies the estimator's aggregation |
+| Weighted unsupervised scoring | `WeightedUnsupervisedScorer` | `score(X, y=None, sample_weight=...)` accepts a keyword weight in the estimator's `ScoreWeight` type. Explicit `None` uses uniform weights. |
 | Density | `DensityMixin` | `score_samples`; `score` aggregation follows the estimator |
 | Outliers | `OutlierMixin` | +1 inliers, -1 outliers; zero decision boundary |
 | Weighted fit | `WeightedSupervisedEstimator` | Explicit opt-in overload |

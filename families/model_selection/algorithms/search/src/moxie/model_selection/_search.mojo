@@ -5,7 +5,7 @@ from moxie.base import (
     BaseEstimator, ClassifierClasses, ClassifierMixin, DecisionFunction, InputEstimator,
     InverseTransformer, LogProbabilityPredictor, NumericClassifierClasses,
     Predictor, ProbabilityAvailability, ProbabilityPredictor, RegressorMixin, SampleScorer,
-    SupervisedEstimator, SupervisedScorer, TransformerMixin, UnsupervisedScorer,
+    SupervisedEstimator, SupervisedScorer, TransformerMixin, TransformOutputProvider, UnsupervisedScorer,
     WeightedSupervisedEstimator, clone,
 )
 from moxie.model_selection._base import CrossValidator, SearchEstimator
@@ -573,6 +573,9 @@ struct _Search[A: SearchAdapter, R: SearchRefitPolicy, CV: Movable & Deinitable]
     comptime E = Self.A.Scorer.Estimator
     comptime Prediction where conforms_to(Self.E, Predictor) = Self.E.Prediction
     comptime Transformed where conforms_to(Self.E, TransformerMixin) = Self.E.Transformed
+    comptime TransformOutput where conforms_to(
+        Self.E, TransformOutputProvider
+    ) = Self.E.TransformOutput
     comptime SplitTarget = Self.CV.Target if conforms_to(Self.CV, CrossValidator) else NoneType
     comptime Groups = Self.CV.Groups if conforms_to(Self.CV, CrossValidator) else NoneType
 
@@ -651,6 +654,15 @@ struct _Search[A: SearchAdapter, R: SearchRefitPolicy, CV: Movable & Deinitable]
             return rebind_var[Self.Transformed](self.options.adapter.transform(estimator, X))
         else:
             comptime assert False, "search transformation requires matching input types or a transform adapter"
+
+    def transform_output(
+        self, X: Self.A.Scorer.Input,
+    ) raises -> Self.TransformOutput where conforms_to(Self.E, TransformOutputProvider):
+        comptime assert Self.A.Scorer.Input == Self.E.Input, (
+            "selected search output requires the estimator's input type"
+        )
+        self.check_refit()
+        return self.best_estimator.value().transform_output(rebind[Self.E.Input](X))
 
     def check_refit_attribute(self, name: String) raises:
         if not self.best_estimator:
@@ -908,6 +920,9 @@ struct GridSearchCV[A: SearchAdapter, R: SearchRefitPolicy = SearchRefit[A.Value
     comptime Probabilities where conforms_to(Self.E, ProbabilityPredictor) = Self.E.Probabilities
     comptime Decision where conforms_to(Self.E, DecisionFunction) = Self.E.Decision
     comptime Transformed where conforms_to(Self.E, TransformerMixin) = Self.E.Transformed
+    comptime TransformOutput where conforms_to(
+        Self.E, TransformOutputProvider
+    ) = Self.E.TransformOutput
     comptime InverseTransformed where conforms_to(Self.E, InverseTransformer) = Self.E.Input
     comptime SampleScores where conforms_to(Self.E, SampleScorer) = Self.E.SampleScores
     comptime ScoringMetadataValue = (
@@ -1292,6 +1307,12 @@ struct GridSearchCV[A: SearchAdapter, R: SearchRefitPolicy = SearchRefit[A.Value
     def transform(self, X: Self.Input) raises -> Self.Transformed where conforms_to(Self.E, TransformerMixin):
         return self._core.transform(X)
 
+    def transform_output(
+        self, X: Self.Input,
+    ) raises -> Self.TransformOutput where conforms_to(Self.E, TransformOutputProvider):
+        """Return the refitted estimator's selected transform container."""
+        return self._core.transform_output(X)
+
     def score_samples(self, X: Self.Input) raises -> Self.SampleScores where conforms_to(Self.E, SampleScorer):
         self._core.check_refit()
         comptime assert Self.Input == Self.E.Input
@@ -1340,6 +1361,9 @@ struct RandomizedSearchCV[A: SearchAdapter, D: ParameterDistribution & Copyable 
     comptime Probabilities where conforms_to(Self.E, ProbabilityPredictor) = Self.E.Probabilities
     comptime Decision where conforms_to(Self.E, DecisionFunction) = Self.E.Decision
     comptime Transformed where conforms_to(Self.E, TransformerMixin) = Self.E.Transformed
+    comptime TransformOutput where conforms_to(
+        Self.E, TransformOutputProvider
+    ) = Self.E.TransformOutput
     comptime InverseTransformed where conforms_to(Self.E, InverseTransformer) = Self.E.Input
     comptime SampleScores where conforms_to(Self.E, SampleScorer) = Self.E.SampleScores
     comptime ScoringMetadataValue = (
@@ -1739,6 +1763,12 @@ struct RandomizedSearchCV[A: SearchAdapter, D: ParameterDistribution & Copyable 
 
     def transform(self, X: Self.Input) raises -> Self.Transformed where conforms_to(Self.E, TransformerMixin):
         return self._core.transform(X)
+
+    def transform_output(
+        self, X: Self.Input,
+    ) raises -> Self.TransformOutput where conforms_to(Self.E, TransformOutputProvider):
+        """Return the refitted estimator's selected transform container."""
+        return self._core.transform_output(X)
 
     def score_samples(self, X: Self.Input) raises -> Self.SampleScores where conforms_to(Self.E, SampleScorer):
         self._core.check_refit()

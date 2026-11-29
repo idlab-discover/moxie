@@ -474,6 +474,50 @@ def run_cases[dtype: DType]() raises:
         var context = kind + " case " + String(count)
         if kind == "routing":
             check_routing[dtype](String(fields[1]), String(fields[2]), String(fields[3]), String(fields[4]))
+        elif kind == "search_selected_output":
+            comptime Estimator = IsotonicRegression[dtype]
+            comptime Adapter = IsotonicCVAdapter[dtype]
+            comptime Table = Estimator.LabeledOutput
+            comptime Dense = NDArray[dtype]
+            var x = vector[dtype](String(fields[1]))
+            var y = vector[dtype](String(fields[2]))
+            var query = vector[dtype](String(fields[3]))
+            var X = array(x, [len(x), 1])
+            var target = array(y, [len(y)])
+            var queries = array(query, [len(query)])
+            var model = Estimator(out_of_bounds="clip")
+            var column = String(fields[5])
+            if column != "-":
+                _ = model.set_output(transform="table")
+            var space = Dict[String, List[IsotonicSearchValue]]()
+            space["y_max"] = [IsotonicSearchValue(4.0)]
+            var result: Estimator.TransformOutput
+            if fields[4] == "grid":
+                var search = GridSearchCV[Adapter](model, space, Adapter())
+                with assert_raises(contains="NotFittedError"):
+                    _ = search.transform_output(queries)
+                result = search.fit(X, target).transform_output(queries)
+            else:
+                var grid = ParameterGrid[IsotonicSearchValue](space)
+                var search = RandomizedSearchCV[Adapter](
+                    model, grid, Adapter(), n_iter=1, random_state=7,
+                )
+                result = search.fit(X, target).transform_output(queries)
+                var no_refit = RandomizedSearchCV[Adapter](
+                    model, grid, Adapter(), n_iter=1, random_state=7, refit=False,
+                )
+                _ = no_refit.fit(X, target)
+                with assert_raises(contains="refit=True"):
+                    _ = no_refit.transform_output(queries)
+            var expected = vector[dtype](String(fields[6]))
+            if column != "-":
+                assert_true(result.isa[Table](), context)
+                compare_table(result[Table], column, expected, context)
+            else:
+                assert_true(result.isa[Dense](), context)
+                ref values = result[Dense]
+                assert_equal(values.ndim, 1)
+                compare(values.tolist(), expected, context)
         elif kind == "model_selection_predict":
             check_cv_predictions(
                 vector[dtype](String(fields[1])),

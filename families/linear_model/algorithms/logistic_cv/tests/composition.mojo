@@ -58,4 +58,6 @@ def main() raises:
     check[DType.float64]("lbfgs", scoring="neg_log_loss")
     check[DType.float32]("lbfgs", scoring="roc_auc")
     check[DType.float64]("lbfgs", scoring="roc_auc_ovr")
+    check[DType.float32]("lbfgs", scoring="f1_macro")
+    check[DType.float64]("lbfgs", scoring="jaccard_weighted")
     print("PASS: StandardScaler and LogisticRegressionCV pipelines in both dtypes")

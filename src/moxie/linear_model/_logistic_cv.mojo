@@ -14,6 +14,7 @@ from moxie._random import check_random_state
 from moxie.base import NumericClassifierClasses, WeightedSupervisedEstimator
 from moxie.metrics._confusion import balanced_accuracy_score, matthews_corrcoef
 from moxie.metrics._log_loss import log_loss
+from moxie.metrics._precision_recall import f1_score, jaccard_score, precision_score, recall_score
 from moxie.metrics._ranking import roc_auc_score
 from moxie.model_selection._indices import IndexArray, IndexSplit
 from moxie.model_selection._split import select_rows
@@ -80,7 +81,7 @@ struct LogisticRegressionCVParams(Copyable, Movable):
             if name in (
                 "accuracy", "balanced_accuracy", "matthews_corrcoef", "neg_log_loss",
                 "roc_auc", "roc_auc_ovr", "roc_auc_ovr_weighted", "roc_auc_ovo", "roc_auc_ovo_weighted",
-            ):
+            ) or _averaged_label_metric(name):
                 return name.copy()
             if name != "warn":
                 raise Error(t"ValueError: unsupported LogisticRegressionCV scorer '{name}'")
@@ -241,6 +242,8 @@ def _fold_path[dtype: DType, label_dtype: DType](
         score_targets = _score_labels(y_test)
         if encoding.n_classes() > 2:
             score_labels = encoding.classes.copy()
+    elif _averaged_label_metric(scoring):
+        score_labels = encoding.classes.copy()
     var features = X.shape[1]
     var width = features + Int(params.fit_intercept)
     var outputs = 1 if encoding.n_classes() == 2 else encoding.n_classes()
@@ -275,7 +278,9 @@ def _fold_path[dtype: DType, label_dtype: DType](
                     test_weights, score_labels,
                 )
             else:
-                score = _label_score(scoring, y_test, model.predict(X_test), test_weights)
+                score = _label_score(
+                    scoring, y_test, model.predict(X_test), test_weights, score_labels,
+                )
             if not isfinite(score):
                 raise Error("ValueError: LogisticRegressionCV requires finite validation scores")
             scores.unsafe_set(candidate, score.cast[dtype]())
@@ -688,6 +693,10 @@ struct LogisticRegressionCV[dtype: DType = DType.float64, label_dtype: DType = D
         _check_numeric_labels(y)
         if scoring == "accuracy":
             return accuracy(y, self.predict(X), sample_weight)
+        ref classes = self._encoding.value().classes
+        var averaged = _averaged_label_metric(scoring)
+        if len(classes) == 2 and averaged and averaged.value()[1] == "binary" and 1 not in classes:
+            raise Error("ValueError: pos_label=1 must be one of the fitted classes")
         var weights = Optional[NDArray[DType.float64]](None)
         if sample_weight:
             ref source = sample_weight.value()
@@ -726,9 +735,24 @@ def _roc_score[dtype: DType](
     )
 
 
+def _averaged_label_metric(scoring: String) -> Optional[Tuple[String, String]]:
+    var parts = scoring.split("_")
+    if len(parts) == 0 or len(parts) > 2:
+        return None
+    var metric = String(parts[0])
+    if metric not in ("precision", "recall", "f1", "jaccard"):
+        return None
+    if len(parts) == 1:
+        return (metric^, String("binary"))
+    var average = String(parts[1])
+    if average in ("macro", "micro", "weighted", "samples"):
+        return (metric^, average^)
+    return None
+
+
 def _label_score[label_dtype: DType](
     scoring: String, y: NDArray[label_dtype], predicted: NDArray[label_dtype],
-    weights: Optional[NDArray[DType.float64]],
+    weights: Optional[NDArray[DType.float64]], labels: Optional[List[Int]] = None,
 ) raises -> Float64:
     if scoring == "accuracy":
         return accuracy(y, predicted, weights)
@@ -738,7 +762,31 @@ def _label_score[label_dtype: DType](
     var estimates = _score_labels(predicted)
     if scoring == "balanced_accuracy":
         return balanced_accuracy_score(truth, estimates, sample_weight=weights)
-    return matthews_corrcoef(truth, estimates, sample_weight=weights)
+    if scoring == "matthews_corrcoef":
+        return matthews_corrcoef(truth, estimates, sample_weight=weights)
+
+    var averaged = _averaged_label_metric(scoring)
+    var metric, average = averaged.take()
+    # The reference uses encoded class 1 for fold scoring and the scorer's
+    # original-label default for public score().
+    var pos_label = Optional[Int](None)
+    if average == "binary" and labels:
+        pos_label = labels.value()[1]
+    if metric == "precision":
+        return precision_score(
+            truth, estimates, average=average, labels=labels, pos_label=pos_label, sample_weight=weights,
+        )
+    if metric == "recall":
+        return recall_score(
+            truth, estimates, average=average, labels=labels, pos_label=pos_label, sample_weight=weights,
+        )
+    if metric == "f1":
+        return f1_score(
+            truth, estimates, average=average, labels=labels, pos_label=pos_label, sample_weight=weights,
+        )
+    return jaccard_score(
+        truth, estimates, average=average, labels=labels, pos_label=pos_label, sample_weight=weights,
+    )
 
 
 def _score_labels[label_dtype: DType](y: NDArray[label_dtype]) raises -> List[Int]:

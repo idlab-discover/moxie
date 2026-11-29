@@ -59,18 +59,32 @@ ratio axis and the ratio reported after refit. Explicit `"elasticnet"`
 requires a nonempty grid of ratios in [0, 1]. Moxie accepts these string
 options without Python deprecation warnings.
 
-The label and loss scorers are `"accuracy"`, `"balanced_accuracy"`,
-`"matthews_corrcoef"`, and `"neg_log_loss"`. Balanced accuracy averages
+The label scorers include `"accuracy"`, `"balanced_accuracy"`, and
+`"matthews_corrcoef"`. Balanced accuracy averages
 class recall over classes with validation support. Matthews correlation uses
 the classification confusion counts for binary and multinomial targets.
-These scorers accept sample weights. The confusion-based scorers reject an
-all-zero weight vector under the native metrics contract. Balanced accuracy
-uses the supported class recalls without a warning for predicted-only classes.
+Balanced accuracy uses the supported class recalls without a warning for
+predicted-only classes.
+
+`"precision"`, `"recall"`, `"f1"`, and `"jaccard"` use binary
+averaging. For a binary fit, the second sorted class is positive during
+fold scoring. Public `score` uses the named scorer's original-label
+default of 1, which must be one of the fitted labels for a binary estimator.
+Multiclass targets require `_micro`, `_macro`, or
+`_weighted` suffixes. These variants use all fitted labels during fold
+scoring and infer labels from targets and predictions in public `score`.
+The `_samples` variants raise because they require multilabel indicators.
+Moxie supports the qualified binary-fit variants. The pinned scikit-learn
+fold wrapper passes the `pos_label` keyword twice for those variants.
+
+These scorers accept sample weights. The confusion, precision, recall, F1,
+and Jaccard scorers reject all-zero weight vectors under the native metrics
+contract.
 Omitting `scoring`, passing `None`, or using the pinned reference's `"warn"`
 spelling selects accuracy. Moxie accepts `"warn"` without a Python
 deprecation warning.
 Fit computes class weights once over the full training data and uses the
-resulting sample weights for both fold training and validation. Log-loss
+resulting sample weights for both fold training and validation. `"neg_log_loss"`
 validation uses the full fitted class order even if a test fold omits a
 class. The public `score(X, y, sample_weight=...)` uses the configured
 scorer and scores the supplied data using only the weights passed to it.
@@ -173,8 +187,12 @@ and response handling. They cover the supported scorer names, the legacy default
 weighted single-class validation folds, and cases where the chosen scorer
 changes the selected C. ROC AUC cases cover binary and multiclass targets,
 refit and fold averaging, zero-weight samples, and folds missing one fitted
-class. They compare scores to absolute tolerances of 3e-7 for Float32 and
-3e-12 for Float64. Negative log-loss comparisons use absolute tolerances
+class. Precision, recall, F1, and Jaccard cases cover label 1, arbitrary
+integer labels, all supported averages, and weighted folds missing fitted
+classes. The binary qualified oracle drops the duplicate `pos_label`
+keyword after checking the pinned failure. Nonbinary averages ignore the
+positive label. Score comparisons use absolute tolerances of 3e-7 for Float32
+and 3e-12 for Float64. Negative log-loss comparisons use absolute tolerances
 of 2e-6 for Float32 and 2e-8 for Float64 to allow for differences in the
 probabilities and loss accumulation. The Float32 scorer fixtures use
 `tol=1e-5` for the pinned Newton-Cholesky line search. Those fixtures allow

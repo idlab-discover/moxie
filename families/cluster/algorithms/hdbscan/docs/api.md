@@ -94,7 +94,10 @@ var cut_labels = model.dbscan_clustering(0.5, min_cluster_size=5)
   Both `"auto"` and `"brute"` use the same weighted distance for linkage and
   medoid selection. The weight vector has one finite, nonnegative entry
   per feature and a finite positive sum. Zero weights exclude coordinates
-  from centering and distance. Pass the HDBSCAN keyword
+  from centering and distance. Centered distances subtract the rounded
+  Float64 weighted mean in the original coordinates, as SciPy does. This
+  affects membership probabilities when rows share a large offset and differ
+  by only a few ulps. Pass the HDBSCAN keyword
   `correlation_centered=False` to match sklearn's
   `metric_params={"w": weights, "centered": False}`. The keyword defaults
   to `True` and is available in `get_params` and `set_params`. As in the
@@ -235,8 +238,10 @@ inputs at the same reduction boundaries, in both dtypes and layouts.
 Weighted correlation cases cover excluded coordinates, signed-stride weight
 views, centered and uncentered distances, both selection methods, serial and
 sliced pairwise calls, nonfinite row filtering, and zero weighted variance or
-norm. Lifecycle tests change the centering option, clone it, and verify that a
-failed refit preserves learned labels.
+norm. Large-offset weighted cases check centers and membership strengths
+across both input dtypes, layouts, and brute dispatch paths. Lifecycle tests
+change the centering option, clone it, and verify that a failed refit
+preserves learned labels.
 Weighted Boolean cases cover signed features, zero and reversed-stride
 weights, medoids, serial and sliced pairwise calls, and invalid weights
 and backend selections.

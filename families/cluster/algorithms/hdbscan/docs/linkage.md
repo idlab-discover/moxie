@@ -115,14 +115,18 @@ centered products on demand, holding two scalars per row. If a centered row
 has zero norm, core selection skips its undefined distances under the same
 rules as for the other brute metrics above.
 
-Weighted correlation uses Float64 products over contributing coordinates.
-With `correlation_centered=True` it first computes weighted means.
-Subtracting a contributing coordinate before centering keeps the variance
-of a constant row exactly zero. Uncentered correlation skips the means
-and uses the original coordinates.
-Numax's `linalg.blas.dot` requires static vector extents and MAX tensors.
-NuMojo's vector `dot` does not reduce to a scalar. The scalar loops handle
-runtime feature counts without allocating centered rows for each pair.
+Weighted correlation prepares a contiguous Float64 weight vector and
+normalizes it using the same pairwise sum as NumPy. It computes each weighted
+mean in the original coordinates before subtracting it, matching SciPy's
+centering formula. Uncentered correlation uses a zero mean. Preparation
+caches one mean and one squared norm per sample, and each pair accumulates
+the weighted cross product in feature order. BLAS dot reduction order can
+vary with the NumPy build and feature count, which can change the mean at
+the rounding boundary.
+Numax's `linalg.blas.dot` requires static vector extents and MAX tensors,
+and its `linalg.array.blas.dot` requires fixed-size arrays. NuMojo's vector
+`dot` returns elementwise products. The scalar loops accept runtime feature
+counts and keep scratch proportional to samples plus features.
 
 Callable feature distances use the same bounded-memory brute core-distance
 and Prim scans. The callback receives ordered pairs when the effective job

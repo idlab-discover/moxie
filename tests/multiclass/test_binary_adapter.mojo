@@ -62,6 +62,10 @@ def check_labels[Label: Copyable & Comparable & Deinitable]() raises:
         var native_codes = rebind_var[List[String]](model.estimator.get_classes())
         assert_equal(native_codes[0], "0")
         assert_equal(native_codes[1], "1")
+    elif Label == Int32:
+        var native_codes = rebind_var[List[Int32]](model.estimator.get_classes())
+        assert_equal(native_codes[0], 0)
+        assert_equal(native_codes[1], 1)
     assert_equal(prediction.ndim, 1)
     assert_equal(prediction.size, y.size)
     for i in range(y.size):
@@ -97,6 +101,10 @@ def check_labels[Label: Copyable & Comparable & Deinitable]() raises:
         var native_codes = rebind_var[List[String]](model.estimator.get_classes())
         assert_equal(native_codes[0], "-1")
         assert_equal(native_codes[1], "1")
+    elif Label == Int32:
+        var native_codes = rebind_var[List[Int32]](model.estimator.get_classes())
+        assert_equal(native_codes[0], -1)
+        assert_equal(native_codes[1], 1)
     check_class_codes(fitted_copy, 0)
     assert_equal(fitted_copy.predict(X)[nm.Item(0)], 0)
 
@@ -371,6 +379,7 @@ def check_dummy() raises:
 def main() raises:
     check_labels[Float64]()
     check_labels[Float32]()
+    check_labels[Int32]()
     check_labels[Int64]()
     check_labels[String]()
     check_lda()

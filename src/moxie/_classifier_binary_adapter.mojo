@@ -66,18 +66,23 @@ struct BinaryAdapter[E: ClassifierMixin & Copyable & Deinitable](
     comptime Probabilities where conforms_to(Self.E, ProbabilityPredictor) = Self.E.Probabilities
 
     comptime _domain = NumericListTarget[Self.E.Target]
+    comptime _uses_int32_labels = Self.E.Target == List[Int32]
     comptime _uses_dummy_labels = Self.E.Target == List[DummyLabel]
     comptime _uses_string_labels = Self.E.Target == List[String]
     comptime _label = (
         DummyLabel if Self._uses_dummy_labels else
-        String if Self._uses_string_labels else Self._domain.Label
+        String if Self._uses_string_labels else
+        Int32 if Self._uses_int32_labels else Self._domain.Label
     )
 
     var estimator: Self.E
 
     def __init__(out self, var estimator: Self.E):
-        comptime assert Self._domain.supported or Self._uses_dummy_labels or Self._uses_string_labels, (
-            "BinaryAdapter requires List[Int], List[Int64], List[Float32], List[Float64], List[String] or List[moxie.dummy.Label] targets"
+        comptime assert (
+            Self._domain.supported or Self._uses_int32_labels
+            or Self._uses_dummy_labels or Self._uses_string_labels
+        ), (
+            "BinaryAdapter requires List[Int], List[Int32], List[Int64], List[Float32], List[Float64], List[String] or List[moxie.dummy.Label] targets"
         )
         comptime assert Self.E.Prediction == Self.E.Target, (
             "BinaryAdapter requires prediction and target types to match"
@@ -119,6 +124,8 @@ struct BinaryAdapter[E: ClassifierMixin & Copyable & Deinitable](
                 labels.append(rebind_var[Self._label](DummyLabel(Int(code))))
             elif Self._uses_string_labels:
                 labels.append(rebind_var[Self._label](String(Int(code))))
+            elif Self._uses_int32_labels:
+                labels.append(rebind_var[Self._label](code.cast[DType.int32]()))
             else:
                 labels.append(rebind_var[Self._label](Self._domain.from_array_label(code)))
         if signed and zero:
@@ -241,6 +248,8 @@ struct BinaryAdapter[E: ClassifierMixin & Copyable & Deinitable](
                     code = 1
                 else:
                     raise Error("ValueError: component returned a value outside the binary codes")
+            elif Self._uses_int32_labels:
+                code = Float64(rebind[Int32](labels[i]))
             else:
                 code = Self._domain.as_float64(rebind[Self._domain.Label](labels[i]))
             if code != -1 and code != 0 and code != 1:

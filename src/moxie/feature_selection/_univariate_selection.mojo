@@ -4,6 +4,7 @@ from std.utils import Variant
 from moxie._feature_metadata import FeatureNamesOut
 from moxie._labels import StringTarget
 from moxie.base import FitTransformer
+from moxie.warnings import FitWarning
 from moxie.feature_selection._base import UnsupervisedSelector
 from moxie.feature_selection._selection import SelectionState, SupportResult
 from moxie.feature_selection._contracts import ScoreResult, UnivariateScorer
@@ -101,6 +102,20 @@ def _policy[dt: DType](mode: String, parameter: SelectionParameter) raises -> Un
         return UnivariatePolicy[dt](mode, Float64(parameter[Int]))
     return UnivariatePolicy[dt](mode, parameter[Float64])
 
+def _k_best_warnings(mode: String, parameter: SelectionParameter, width: Int) -> List[FitWarning]:
+    var warnings = List[FitWarning]()
+    if mode == "k_best" and not parameter.isa[String]():
+        var integer = parameter.isa[Int]()
+        var exceeds_width = parameter[Int] > width if integer else parameter[Float64] > Float64(width)
+        if exceeds_width:
+            var requested = String(parameter[Int]) if integer else String(parameter[Float64])
+            warnings.append(FitWarning(
+                "UserWarning",
+                String(t"k={requested} is greater than n_features={width}. All the features will be returned."),
+            ))
+    return warnings^
+
+
 @fieldwise_init
 struct SelectorParams[S: ConfiguredScorer & Deinitable](Copyable, Movable):
     var score_func: Self.S
@@ -117,15 +132,24 @@ struct _FilterState[dt: DType](Copyable, Movable):
         self.result = None
         self.names = List[String]()
 
-    def commit(mut self, var result: ScoreResult[Self.dt], features: Int, names: List[String]) raises:
+    def commit(
+        mut self,
+        var result: ScoreResult[Self.dt],
+        features: Int,
+        names: List[String],
+        var warnings: List[FitWarning] = List[FitWarning](),
+    ) raises -> List[FitWarning]:
         if result.scores.shape[0] != features:
             raise Error("ValueError: scorer returned wrong feature count")
         var mask = List[Bool]()
         for _ in range(features):
             mask.append(True)
+        for warning in result.warnings:
+            warnings.append(warning.copy())
         self.selection.commit(mask, names)
         self.result = result^
         self.names = names.copy()
+        return warnings^
 
     def selected(self, policy: UnivariatePolicy[Self.dt]) raises -> SelectionState:
         self.selection.check()
@@ -159,11 +183,13 @@ struct SelectKBest[S: ConfiguredScorer & Deinitable = BuiltinScorer[DType.float6
     comptime Params = SelectorParams[Self.S]
     var score_func: Self.S
     var k: SelectionParameter
+    var fit_warnings: List[FitWarning]
     var _state: _FilterState[Self.S.score_dtype]
 
     def __init__(out self, var score_func: Self.S = Self.S(), *, k: SelectionParameter = SelectionParameter(10)):
         self.score_func = score_func^
         self.k = k.copy()
+        self.fit_warnings = List[FitWarning]()
         self._state = _FilterState[Self.S.score_dtype]()
 
     def _policy(self) raises -> UnivariatePolicy[Self.S.score_dtype]:
@@ -176,8 +202,9 @@ struct SelectKBest[S: ConfiguredScorer & Deinitable = BuiltinScorer[DType.float6
     def fit_named(mut self, X: Self.Input, y: Optional[Self.Target], names: List[String]) raises:
         _validate_x(X)
         self._policy().validate()
+        var warnings = _k_best_warnings("k_best", self.k, X.shape[1])
         var result = self.score_func.score(X, y)
-        self._state.commit(result^, X.shape[1], names)
+        self.fit_warnings = self._state.commit(result^, X.shape[1], names, warnings^)
 
     def get_support(self, indices: Bool = False) raises -> Self.Support:
         return self._state.selected(self._policy()).get_support(indices)
@@ -251,11 +278,13 @@ struct SelectPercentile[S: ConfiguredScorer & Deinitable = BuiltinScorer[DType.f
     comptime Params = SelectorParams[Self.S]
     var score_func: Self.S
     var percentile: Float64
+    var fit_warnings: List[FitWarning]
     var _state: _FilterState[Self.S.score_dtype]
 
     def __init__(out self, var score_func: Self.S = Self.S(), *, percentile: Float64 = 10):
         self.score_func = score_func^
         self.percentile = percentile
+        self.fit_warnings = List[FitWarning]()
         self._state = _FilterState[Self.S.score_dtype]()
 
     def _policy(self) raises -> UnivariatePolicy[Self.S.score_dtype]:
@@ -269,7 +298,7 @@ struct SelectPercentile[S: ConfiguredScorer & Deinitable = BuiltinScorer[DType.f
         _validate_x(X)
         self._policy().validate()
         var result = self.score_func.score(X, y)
-        self._state.commit(result^, X.shape[1], names)
+        self.fit_warnings = self._state.commit(result^, X.shape[1], names)
 
     def get_support(self, indices: Bool = False) raises -> Self.Support:
         return self._state.selected(self._policy()).get_support(indices)
@@ -343,11 +372,13 @@ struct SelectFpr[S: ConfiguredScorer & Deinitable = BuiltinScorer[DType.float64]
     comptime Params = SelectorParams[Self.S]
     var score_func: Self.S
     var alpha: Float64
+    var fit_warnings: List[FitWarning]
     var _state: _FilterState[Self.S.score_dtype]
 
     def __init__(out self, var score_func: Self.S = Self.S(), *, alpha: Float64 = 0.05):
         self.score_func = score_func^
         self.alpha = alpha
+        self.fit_warnings = List[FitWarning]()
         self._state = _FilterState[Self.S.score_dtype]()
 
     def _policy(self) raises -> UnivariatePolicy[Self.S.score_dtype]:
@@ -361,7 +392,7 @@ struct SelectFpr[S: ConfiguredScorer & Deinitable = BuiltinScorer[DType.float64]
         _validate_x(X)
         self._policy().validate()
         var result = self.score_func.score(X, y)
-        self._state.commit(result^, X.shape[1], names)
+        self.fit_warnings = self._state.commit(result^, X.shape[1], names)
 
     def get_support(self, indices: Bool = False) raises -> Self.Support:
         return self._state.selected(self._policy()).get_support(indices)
@@ -435,11 +466,13 @@ struct SelectFdr[S: ConfiguredScorer & Deinitable = BuiltinScorer[DType.float64]
     comptime Params = SelectorParams[Self.S]
     var score_func: Self.S
     var alpha: Float64
+    var fit_warnings: List[FitWarning]
     var _state: _FilterState[Self.S.score_dtype]
 
     def __init__(out self, var score_func: Self.S = Self.S(), *, alpha: Float64 = 0.05):
         self.score_func = score_func^
         self.alpha = alpha
+        self.fit_warnings = List[FitWarning]()
         self._state = _FilterState[Self.S.score_dtype]()
 
     def _policy(self) raises -> UnivariatePolicy[Self.S.score_dtype]:
@@ -453,7 +486,7 @@ struct SelectFdr[S: ConfiguredScorer & Deinitable = BuiltinScorer[DType.float64]
         _validate_x(X)
         self._policy().validate()
         var result = self.score_func.score(X, y)
-        self._state.commit(result^, X.shape[1], names)
+        self.fit_warnings = self._state.commit(result^, X.shape[1], names)
 
     def get_support(self, indices: Bool = False) raises -> Self.Support:
         return self._state.selected(self._policy()).get_support(indices)
@@ -527,11 +560,13 @@ struct SelectFwe[S: ConfiguredScorer & Deinitable = BuiltinScorer[DType.float64]
     comptime Params = SelectorParams[Self.S]
     var score_func: Self.S
     var alpha: Float64
+    var fit_warnings: List[FitWarning]
     var _state: _FilterState[Self.S.score_dtype]
 
     def __init__(out self, var score_func: Self.S = Self.S(), *, alpha: Float64 = 0.05):
         self.score_func = score_func^
         self.alpha = alpha
+        self.fit_warnings = List[FitWarning]()
         self._state = _FilterState[Self.S.score_dtype]()
 
     def _policy(self) raises -> UnivariatePolicy[Self.S.score_dtype]:
@@ -545,7 +580,7 @@ struct SelectFwe[S: ConfiguredScorer & Deinitable = BuiltinScorer[DType.float64]
         _validate_x(X)
         self._policy().validate()
         var result = self.score_func.score(X, y)
-        self._state.commit(result^, X.shape[1], names)
+        self.fit_warnings = self._state.commit(result^, X.shape[1], names)
 
     def get_support(self, indices: Bool = False) raises -> Self.Support:
         return self._state.selected(self._policy()).get_support(indices)
@@ -620,12 +655,14 @@ struct GenericUnivariateSelect[S: ConfiguredScorer & Deinitable = BuiltinScorer[
     var score_func: Self.S
     var param: SelectionParameter
     var mode: String
+    var fit_warnings: List[FitWarning]
     var _state: _FilterState[Self.S.score_dtype]
 
     def __init__(out self, var score_func: Self.S = Self.S(), *, param: SelectionParameter = SelectionParameter(Float64(1e-5)), mode: String = "percentile"):
         self.score_func = score_func^
         self.param = param.copy()
         self.mode = mode
+        self.fit_warnings = List[FitWarning]()
         self._state = _FilterState[Self.S.score_dtype]()
 
     def _policy(self) raises -> UnivariatePolicy[Self.S.score_dtype]:
@@ -638,8 +675,9 @@ struct GenericUnivariateSelect[S: ConfiguredScorer & Deinitable = BuiltinScorer[
     def fit_named(mut self, X: Self.Input, y: Optional[Self.Target], names: List[String]) raises:
         _validate_x(X)
         self._policy().validate()
+        var warnings = _k_best_warnings(self.mode, self.param, X.shape[1])
         var result = self.score_func.score(X, y)
-        self._state.commit(result^, X.shape[1], names)
+        self.fit_warnings = self._state.commit(result^, X.shape[1], names, warnings^)
 
     def get_support(self, indices: Bool = False) raises -> Self.Support:
         return self._state.selected(self._policy()).get_support(indices)

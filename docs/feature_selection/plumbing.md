@@ -58,7 +58,7 @@ to check the shared mapping and optional-list validation against pinned sklearn.
 
 | Interface | Contract |
 | --- | --- |
-| `ScoreResult[dtype](scores, pvalues=None)` | Owned rank-1 NuMojo scores (p,), optional same-shaped p-values; constructor moves arrays and validates shapes |
+| `ScoreResult[dtype](scores, pvalues=None, *, warnings=[])` | Owned rank-1 NuMojo scores (p,), optional same-shaped p-values, and scorer diagnostics; constructor moves fields and validates array shapes |
 | `UnivariateScorer` | Associated input `dtype`, result `score_dtype` and `Target`; `score(X: NDArray[dtype], y: Optional[Target]) -> ScoreResult[score_dtype]` |
 | `SelectionPolicy` | Associated dtype; `select(scores: ScoreResult[dtype]) -> List[Bool]` of exactly p entries |
 | `ImportanceProvider` | Associated dtype; `feature_importances() -> NDArray[dtype]`, an owned raw (p,) importance vector or (outputs,p) coefficient matrix from a real fitted estimator |

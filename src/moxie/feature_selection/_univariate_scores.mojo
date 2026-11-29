@@ -2,6 +2,7 @@
 import numojo as nm
 from std.math import sqrt, isnan, isinf, isfinite
 from moxie._labels import StringTarget, encode_column
+from moxie.warnings import FitWarning
 from moxie._dense import sum_axis2d, row_squared_norms
 from moxie.feature_selection._contracts import ScoreResult
 from moxie.feature_selection._selection import SelectionState
@@ -125,14 +126,26 @@ def f_oneway[dt: DType](groups: List[nm.NDArray[dt]]) raises -> ScoreResult[DTyp
             between.unsafe_set(j, between.unsafe_get(j) + Float64(s * s) / Float64(samples))
     var scores = nm.zeros[DType.float64](nm.Shape(p))
     var pvalues = nm.zeros[DType.float64](nm.Shape(p))
+    var df_between = Float64(len(groups) - 1)
+    var df_within = Float64(n - len(groups))
+    var zero_within = List[String]()
+    var has_zero_between = False
     for j in range(p):
         var correction = total.unsafe_get(j) * total.unsafe_get(j) / SIMD[dt, 1](n)
         var ss_total = Float64(squares.unsafe_get(j) - correction)
         var ss_between = between.unsafe_get(j) - Float64(correction)
-        var f = (ss_between / Float64(len(groups) - 1)) / ((ss_total - ss_between) / Float64(n - len(groups)))
+        var ms_between = ss_between / df_between
+        var ms_within = (ss_total - ss_between) / df_within
+        has_zero_between = has_zero_between or ms_between == 0
+        if ms_within == 0:
+            zero_within.append(String(j))
+        var f = ms_between / ms_within
         scores.unsafe_set(j, f)
-        pvalues.unsafe_set(j, f_survival(f, Float64(len(groups) - 1), Float64(n - len(groups))))
-    return ScoreResult[DType.float64](scores^, pvalues^)
+        pvalues.unsafe_set(j, f_survival(f, df_between, df_within))
+    var warnings = List[FitWarning]()
+    if has_zero_between and len(zero_within) > 0:
+        warnings.append(FitWarning("UserWarning", "Features [" + " ".join(zero_within) + "] are constant."))
+    return ScoreResult[DType.float64](scores^, pvalues^, warnings=warnings^)
 
 def _class_codes[dt: DType](y: nm.NDArray[dt], n: Int, classification: Bool = True) raises -> nm.NDArray[DType.float64]:
     _validate_y(y, n)

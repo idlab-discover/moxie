@@ -160,3 +160,24 @@ With live dependencies assembled and the locked toolchain active, run
 supplied, and fitted names exactly against the pinned scikit-learn selector
 mixin in both feature dtypes. The native `univariate/test_selectors.mojo` test
 also checks name propagation through `ColumnTransformer`.
+
+## Fit warnings
+
+All six univariate selectors expose `fit_warnings: List[FitWarning]` using the
+[shared lifecycle contract](../../interfaces.md#fit-warnings). Read the records
+after a successful fit. `SelectKBest` and `GenericUnivariateSelect(mode="k_best")`
+record a `UserWarning` when a numeric count exceeds the fitted width and keep
+all features. This warning precedes any scorer warnings from the same fit.
+
+The direct `f_oneway` and `f_classif` functions return ANOVA constant-feature
+diagnostics in `ScoreResult.warnings`. The warning uses the calculated mean
+squares and lists zero-within-group columns when any between-group mean square
+is zero. Native index text uses single spaces and lists all indices without
+NumPy's padding, wrapping, or summarization. Custom scorers can supply their
+own records via the optional `warnings=` argument to `ScoreResult`.
+
+With the locked toolchain and live dependencies assembled, compile
+`tests/feature_selection/test_univariate.mojo` and pass its executable to
+`python tests/feature_selection/univariate/parity_warnings.py`. The parity
+runner executes the pinned scikit-learn estimators and checks warning category,
+text, and order in Float32 and Float64.

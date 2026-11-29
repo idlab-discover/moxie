@@ -1,11 +1,20 @@
 """Extension signatures only; no scoring, importance aggregation or CV engines."""
 import numojo as nm
+from moxie.warnings import FitWarning
 
 struct ScoreResult[dtype: DType](Copyable, Movable):
     var scores: nm.NDArray[Self.dtype]
     var pvalues: Optional[nm.NDArray[Self.dtype]]
 
-    def __init__(out self, var scores: nm.NDArray[Self.dtype], var pvalues: Optional[nm.NDArray[Self.dtype]] = None) raises:
+    var warnings: List[FitWarning]
+
+    def __init__(
+        out self,
+        var scores: nm.NDArray[Self.dtype],
+        var pvalues: Optional[nm.NDArray[Self.dtype]] = None,
+        *,
+        var warnings: List[FitWarning] = List[FitWarning](),
+    ) raises:
         comptime assert Self.dtype == DType.float32 or Self.dtype == DType.float64
         if scores.ndim != 1:
             raise Error("ValueError: scores must have rank one")
@@ -14,6 +23,7 @@ struct ScoreResult[dtype: DType](Copyable, Movable):
                 raise Error("ValueError: pvalues must match scores")
         self.scores = scores^
         self.pvalues = pvalues^
+        self.warnings = warnings^
 
 trait UnivariateScorer:
     comptime dtype: DType

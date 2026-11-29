@@ -347,13 +347,24 @@ struct ClassifierAdapter[
 
     @staticmethod
     def _probability_response[T: Movable](var values: T) raises -> NDArray[DType.float64]:
-        comptime if T == List[NDArray[DType.float64]]:
-            var outputs = rebind_var[List[NDArray[DType.float64]]](values^)
-            if len(outputs) != 1:
-                raise Error("ValueError: self-training requires one probability matrix for a single target")
-            return outputs.pop()
+        comptime if T == List[NDArray[DType.float32]]:
+            return Self._single_probability_matrix(
+                rebind_var[List[NDArray[DType.float32]]](values^)
+            )
+        elif T == List[NDArray[DType.float64]]:
+            return Self._single_probability_matrix(
+                rebind_var[List[NDArray[DType.float64]]](values^)
+            )
         else:
             return Self._response(values^)
+
+    @staticmethod
+    def _single_probability_matrix[dtype: DType](
+        var outputs: List[NDArray[dtype]],
+    ) raises -> NDArray[DType.float64]:
+        if len(outputs) != 1:
+            raise Error("ValueError: self-training requires one probability matrix for a single target")
+        return Self._response(outputs.pop())
 
     @staticmethod
     def _native_probabilities(

@@ -14,6 +14,7 @@ from moxie.neural_network._plumbing import LayerLayout
 
 
 def check[dtype: DType](kind: Int, weighted: Bool, mode: Int) raises:
+    var check_epoch_precision = mode >= 7
     var hidden = String("relu")
     var output = String("identity")
     var loss = String("squared_error")
@@ -36,9 +37,11 @@ def check[dtype: DType](kind: Int, weighted: Bool, mode: Int) raises:
     var params = allocate[dtype](LayerLayout([2, 9, width]))
     var rng = RandomState(42)
     initialize(params, rng, hidden)
+    if check_epoch_precision:
+        params = allocate[dtype](LayerLayout([2, 9, width]))
     var initial = pack(params)
 
-    var rows = 203 if mode == 6 else 8
+    var rows = 203 if mode >= 6 else 8
     var input_data = zeros[dtype](Shape(rows * 2))
     var target_data = zeros[dtype](Shape(rows * width))
     var weight_data = zeros[dtype](Shape(rows))
@@ -48,6 +51,9 @@ def check[dtype: DType](kind: Int, weighted: Bool, mode: Int) raises:
     for i in range(rows):
         var a = SIMD[dtype, 1](i % 8 - 3) / 4
         var b = SIMD[dtype, 1](i * i % 7 - 3) / 4
+        if check_epoch_precision:
+            a = 0
+            b = 0
         X.unsafe_set(-2 * i, a)
         X.unsafe_set(-2 * i + 1, b)
         weights.unsafe_set(-i, SIMD[dtype, 1](i % 4 + 1) / 2)
@@ -59,10 +65,12 @@ def check[dtype: DType](kind: Int, weighted: Bool, mode: Int) raises:
                 value = SIMD[dtype, 1](Int(i % width == j))
             elif kind == 3:
                 value = SIMD[dtype, 1](i % 3)
+            if check_epoch_precision:
+                value = SIMD[dtype, 1](1 if i < 200 else i - 198)
             y.unsafe_set(i * width - j, value)
 
     var optimizer = OptimizerOptions(
-        solver="sgd" if mode <= 3 else "adam",
+        solver="sgd" if mode <= 3 or check_epoch_precision else "adam",
         learning_rate_init=1e-5 if mode == 3 else 0.01,
         momentum=Float64(0) if mode == 0 else 0.65,
         nesterovs_momentum=mode != 1,
@@ -88,13 +96,27 @@ def check[dtype: DType](kind: Int, weighted: Bool, mode: Int) raises:
         options.n_iter_no_change = None
         options.tol = 10
         options.max_iter = 4
+    elif check_epoch_precision:
+        # The update stays below the precision of every target. This isolates
+        # epoch reduction and a tolerance smaller than a Float32 ULP at the loss.
+        optimizer.learning_rate_init = 1e-30
+        optimizer.momentum = 0
+        options.batch_size = None if mode == 7 else Optional[Int](200)
+        options.shuffle = False
+        options.tol = Float64(1) / (1 << 27)
+        options.n_iter_no_change = 1
+        options.max_iter = 5
 
     var trainer = StochasticTrainer(params, optimizer)
-    var cycles = 3 if mode == 4 else (2 if mode == 2 else 1)
+    var cycles = 3 if mode == 4 else (2 if mode in (2, 8) else 1)
     for cycle in range(cycles):
-        if cycle == 1 and mode == 2:
+        if cycle == 1 and mode in (2, 8):
             trainer.reset_optimizer(optimizer)
-            options.max_iter = 3
+            if mode == 2:
+                options.max_iter = 3
+            else:
+                options.batch_size = None
+                options.max_iter = 1
         var report = trainer.train(X, y, rng, hidden, output, loss, 0.1, weights, options) if weighted else trainer.train(
             X, y, rng, hidden, output, loss, 0.1, options,
         )
@@ -191,3 +213,6 @@ def main() raises:
             for mode in range(7):
                 check[DType.float32](kind, weighted, mode)
                 check[DType.float64](kind, weighted, mode)
+    for mode in range(7, 9):
+        check[DType.float32](0, False, mode)
+        check[DType.float64](0, False, mode)

@@ -154,3 +154,11 @@ absolute and relative tolerances of 3e-6 for Float32 and 2e-12 for Float64
 to allow rounding from batch loss and gradient reductions. Native contracts
 also exercise invalid options, zero-weight batches and independent ownership
 of strided starting parameters and trainer copies.
+
+Four additional fixtures compare epoch loss, loss history and best loss
+exactly for a squared-error setup with unequal batches. Automatic and
+explicit batch sizing select the same rows. A tolerance below half a
+Float32 ULP at the loss exposes the reference's different stopping
+decisions for the two batch-size settings in Float32. Two more snapshots
+compare a warm refit that switches from explicit to automatic batch sizing
+while retaining the earlier best loss.

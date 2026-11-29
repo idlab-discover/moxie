@@ -116,6 +116,15 @@ such an epoch, and that epoch cannot replace the best checkpoint.
   is accepted without Python's conversion warning. Stochastic verbose output
   prints the iteration and loss using Mojo's numeric formatter.
 
+Stochastic training weights each batch loss by its row count when computing
+the epoch loss. For Float32 models with automatic batch sizing, the epoch
+reduction and training-loss patience comparison use Float32 when the batch
+loss does. Explicit batch sizes promote the epoch reduction to Float64,
+matching scikit-learn's integer scalar promotion. When batch sizing changes
+on a warm refit, subtracting the tolerance uses the dtype of the stored best
+loss. Binary and multilabel classification use Float64 Boolean-target
+cross-entropy. The public loss getters return Float64.
+
 ## Warm-start refitting
 
 With `warm_start=True`, `fit` starts from the fitted coefficients and

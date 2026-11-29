@@ -70,8 +70,11 @@ OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 pixi run -e notebooks notebooks noteboo
 ```
 
 The gallery compiles the native MLP and scaler pipeline. It compares the
-training loss, test probabilities and mesh probabilities at the native
-fitted parameters against pinned scikit-learn on all 15 panels. Independent
+training loss, packed gradient, test probabilities and mesh probabilities at
+the native fitted parameters against pinned scikit-learn on all 15 panels.
+The gradient check uses the respective scaler outputs and holds the fitted
+parameters fixed, with absolute and relative tolerances of `2e-12` for
+Float64 preprocessing and backpropagation rounding. Independent
 full-budget fits check exact iteration counts and test labels, and compare
 training loss and test and mesh probabilities. They cover moons and circles
 at the two largest regularization strengths and the linearly separable

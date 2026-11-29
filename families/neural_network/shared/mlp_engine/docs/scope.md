@@ -36,6 +36,9 @@ The logistic activation matches the reference's zero probability when
 absolute tolerance to distinguish zero from positive subnormal probabilities.
 It uses relative tolerances of 5e-7 in Float32 and 6e-16 in Float64 for nonzero
 values, allowing rounding in the exponential and division.
+On the locked toolchain, 129 Float32 logits from -8 through 8 in increments
+of one eighth compare exactly. The grid includes negative logits that round
+differently when the reciprocal is evaluated using a sign split.
 Hidden logistic backpropagation multiplies the incoming gradient by the
 activation and then by its complement, rounding each product in the working
 dtype. ReLU propagates NaN in the forward pass and assigns a positive zero

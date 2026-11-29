@@ -3231,7 +3231,8 @@
             "adapt_floating_classifier": "moxie.semi_supervised._numeric_adapter",
             "NumericClassifierAdapter": "moxie.semi_supervised._numeric_adapter",
             "CalibratedClassifierAdapter": "moxie.semi_supervised._calibrated_adapter",
-            "SVCAdapter": "moxie.semi_supervised._svc_adapter"
+            "SVCAdapter": "moxie.semi_supervised._svc_adapter",
+            "CallableSVCAdapter": "moxie.semi_supervised._svc_adapter"
           }
         }
       }

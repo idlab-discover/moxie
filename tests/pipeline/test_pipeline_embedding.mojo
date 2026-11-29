@@ -51,6 +51,15 @@ def check_embedding[dtype: DType]() raises:
     assert_equal(fresh.estimator.embedding_.value().shape[1], 2)
     var nested = make_pipeline(StandardScaler[dtype](), clone(fresh))
     result.add("nested", nested.fit_transform(X))
+    _ = nested.transformer.set_fit_request(sample_weight="outer_weight")
+    _ = nested.estimator.transformer.set_fit_request(sample_weight="inner_weight")
+    var weights = zeros[dtype](Shape(5))
+    for i in range(5):
+        weights.unsafe_set(i, Scalar[dtype](i + 1))
+    var weighted: NDArray[DType.float64] = nested.fit_transform(X, target, metadata={
+        "outer_weight": weights.copy(), "inner_weight": weights.copy(),
+    })
+    result.add("weighted_nested", weighted)
     result.emit()
 
 

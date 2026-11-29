@@ -101,3 +101,39 @@ contracts cover parameter resets, cloning, refits, singleton axes and errors.
 When a residual correlation is close to the solver's machine-epsilon cutoff,
 rounding can change the iteration count and premature-stop flag even when
 the fitted coefficients and predictions agree within tolerance.
+
+## OrthogonalMatchingPursuitCV
+
+`OrthogonalMatchingPursuitCV[dtype]()` selects an active-set size by mean
+held-out squared error and refits OMP on all rows. It accepts Float32 or
+Float64 designs with at least two features and a same-dtype vector or
+single-column target. Each fold centers its training rows and uses those
+means for validation when `fit_intercept=True`. The search stops at the
+shortest usable fold path, gives each fold equal weight, and takes the
+smallest active-set size in a tie. A fold with no active step raises a
+`ValueError`.
+
+The default is five unshuffled folds. Use `cv=OMPCV(3)` for three folds,
+`cv=OMPCV(KFold(4, shuffle=True, random_state=17))` for a configured splitter,
+or `cv=OMPCV(splits)` for a `List[IndexSplit]`. For other native splitters,
+call `OMPCV.from_cursor(splitter.split(...))` with the splitter's typed
+metadata and pass the resulting configuration to the estimator.
+`max_iter=None` and `max_iter=0` both search up to
+`min(max(features // 10, 5), features)` steps.
+
+The `copy` argument is accepted for compatibility. Fold row selection owns
+its working arrays with either setting. `n_jobs=None` uses one worker,
+positive counts set the worker limit, and negative counts offset the number
+of logical CPUs. Fold losses are reduced in split order. `verbose` is a
+nonnegative integer and positive values report fold completion in split
+order. The parameter record calls the copy setting `copy_input` so the
+record can retain its Mojo `copy()` operation. Use the record overload of
+`set_params` to reset optional parameters.
+
+Learned state includes input-dtype `coef_` of shape `(features,)` and
+`intercept_` of shape `(1,)`, plus integer `n_features_in_`,
+`n_nonzero_coefs_` and `n_iter_`. Predictions have shape `(samples,)`;
+`score` computes R² and accepts optional scoring weights. A failed fit
+preserves learned state and a clone starts unfitted. Fold errors are computed
+in Float64, while centering, pursuit and refit preserve the input dtype.
+Near rank or score ties, rounding can change the selected path length.

@@ -5,6 +5,7 @@ import sys
 import warnings
 
 import numpy as np
+from sklearn.model_selection import KFold, TimeSeriesSplit
 
 FAMILY = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(FAMILY / "tools"))
@@ -224,6 +225,103 @@ def compare_estimator(expected, got):
     print(f"Maximum absolute estimator error by dtype: {worst}")
 
 
+def cv_cases(fixtures, rejected, reference):
+    oracle = reference.OrthogonalMatchingPursuitCV
+    pinned_code(oracle.fit, SOURCE)
+    pinned_code(reference._omp_path_residues, SOURCE)
+    rng = np.random.default_rng(821)
+    expected = {}
+
+    def fixture(X, y, dtype, *, fold_config=None, max_iter=None, fit_intercept=True,
+                n_jobs=1, copy=True, reject=False):
+        bits = np.dtype(dtype).itemsize * 8
+        label = f"cv-{len(expected)}" if not reject else f"reject-{len(rejected)}"
+        fields = dict(cv_estimator=1, fit_intercept=int(fit_intercept), copy=int(copy),
+                      n_jobs=n_jobs)
+        cv = fold_config
+        if isinstance(fold_config, int):
+            fields["folds"] = fold_config
+        elif fold_config == "shuffled":
+            cv = KFold(4, shuffle=True, random_state=17)
+            fields["shuffled"] = 1
+        elif fold_config == "time_series":
+            cv = list(TimeSeriesSplit(n_splits=4).split(X))
+            fields["time_series"] = 1
+        if max_iter is not None:
+            fields["max_iter"] = max_iter
+        weights = np.linspace(0.25, 1.5, len(X), dtype=dtype)
+        arrays = dict(design=X, target=y, weights=weights)
+        fixtures.append(case_line(label, bits, fields, arrays))
+        model = oracle(cv=cv, max_iter=max_iter, fit_intercept=fit_intercept,
+                       copy=copy, n_jobs=1 if n_jobs else 0)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            if reject:
+                with np.testing.assert_raises(ValueError):
+                    model.fit(X, y)
+                rejected.append(label)
+                return
+            model.fit(X, y)
+        expected[label] = (bits, dict(
+            coef=model.coef_, intercept=np.atleast_1d(model.intercept_),
+            prediction=model.predict(X), score=model.score(X, y),
+            weighted_score=model.score(X, y, sample_weight=weights),
+        ), dict(features=model.n_features_in_, count=model.n_nonzero_coefs_,
+                steps=model.n_iter_))
+
+    for dtype in (np.float32, np.float64):
+        for rows, columns in ((31, 8), (49, 63), (43, 2)):
+            X = rng.normal(size=(rows, columns)).astype(dtype)
+            for fit_intercept in (False, True):
+                y = 3 * X[:, 0] - 2 * X[:, 1]
+                y += rng.normal(scale=0.3, size=rows).astype(dtype)
+                if fit_intercept:
+                    y += 4
+                for fold_config in (None, 3, "shuffled", "time_series"):
+                    for limit in (None, 0, 1, min(columns, 4)):
+                        fixture(X, y if limit != 0 else y[:, None], dtype,
+                                fold_config=fold_config, max_iter=limit,
+                                fit_intercept=fit_intercept,
+                                n_jobs=2 if limit in (0, 1) else 1, copy=limit != 0)
+
+        # The first time-series training block has rank one. The other blocks
+        # have rank two and can supply longer paths, which must be truncated.
+        X = np.zeros((25, 3), dtype=dtype)
+        X[:, 0] = np.arange(-12, 13)
+        X[5:, 1] = np.tile([-1, 1], 10)
+        y = 4 * X[:, 0] + 0.1 * X[:, 1]
+        fixture(X, y, dtype, fold_config="time_series", n_jobs=-1, max_iter=3)
+
+        for bad_X, bad_y, params in (
+            (X[:4], y[:4], {}),
+            (X[:, :1], y, {}),
+            (X, np.column_stack((y, y)), {}),
+            (X, np.zeros_like(y), {}),
+            (X, np.full_like(y, np.nan), {}),
+            (X, y, {"max_iter": -1}),
+            (X, y, {"max_iter": 4}),
+            (X, y, {"fold_config": 1}),
+            (X, y, {"n_jobs": 0}),
+        ):
+            fixture(bad_X, bad_y, dtype, reject=True, **params)
+    return expected
+
+
+def compare_cv(expected, got):
+    worst = {32: 0.0, 64: 0.0}
+    for label, (bits, arrays, fields) in expected.items():
+        actual = got[label]
+        assert "error" not in actual, (label, actual)
+        tolerance = 2e-5 if bits == 32 else 2e-12
+        for name, want in arrays.items():
+            error = close(actual[name], want, tolerance, tolerance, f"{label}.{name}")
+            worst[bits] = max(worst[bits], error)
+        for name, want in fields.items():
+            assert actual[name] == want, (label, name, actual[name], want)
+    print(f"PASS: {len(expected)} dense OMP CV cases against {REVISION}")
+    print(f"Maximum absolute OMP CV error by dtype: {worst}")
+
+
 def compare():
     print("scikit-learn source SHA256", verify_reference([SOURCE, BASE_SOURCE]))
     load_pinned(BASE_SOURCE, register=True)
@@ -301,10 +399,11 @@ def compare():
 
     direct_expected = direct_cases(fixtures, rejected, reference)
     estimator_expected = estimator_cases(fixtures, rejected, reference)
+    cv_expected = cv_cases(fixtures, rejected, reference)
     data = OUTPUT / "fixtures.txt"
     data.write_text("\n".join(fixtures) + "\n")
     got = parse_results(subprocess.check_output([OUTPUT / "parity_driver", data], text=True))
-    assert set(got) == set(expected) | set(direct_expected) | set(estimator_expected) | set(rejected)
+    assert set(got) == set(expected) | set(direct_expected) | set(estimator_expected) | set(cv_expected) | set(rejected)
     worst = {32: 0.0, 64: 0.0}
     for label, (bits, arrays, count, tol, path) in expected.items():
         gram, cov = arrays["gram"], arrays["cov"]
@@ -350,6 +449,7 @@ def compare():
                 assert f"path_steps{target}" not in actual
     compare_direct(direct_expected, got)
     compare_estimator(estimator_expected, got)
+    compare_cv(cv_expected, got)
     for label in rejected:
         assert got[label].get("error", "").startswith("ValueError:"), (label, got[label])
     print(f"PASS: {len(expected)} Gram OMP cases against {REVISION} and {len(rejected)} total native input rejections")

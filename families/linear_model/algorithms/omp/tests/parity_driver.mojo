@@ -1,14 +1,53 @@
 from moxie.linear_model import (
+    OMPCV,
     OMPGramResult,
     OrthogonalMatchingPursuit,
+    OrthogonalMatchingPursuitCV,
     orthogonal_mp,
     orthogonal_mp_gram,
 )
+from moxie.model_selection import KFold, TimeSeriesSplit
 from numojo import NDArray
 from parity_io import Fixture, ResultLine, fixture_lines, report_error
 
 
+def run_cv[dtype: DType](fx: Fixture) raises:
+    var X = fx.array[dtype]("design")
+    var y = fx.array[dtype]("target")
+    var weights = fx.array[dtype]("weights")
+    var cv = Optional[OMPCV](None)
+    var max_iter = Optional[Int](None)
+    if fx.has("max_iter"):
+        max_iter = fx.integer("max_iter")
+    if fx.has("folds"):
+        cv = OMPCV(fx.integer("folds"))
+    if fx.has("shuffled"):
+        cv = OMPCV(KFold(4, shuffle=True, random_state=17))
+    if fx.has("time_series"):
+        cv = OMPCV.from_cursor(TimeSeriesSplit(n_splits=4).split(X.shape[0]))
+    var model = OrthogonalMatchingPursuitCV[dtype](
+        copy=fx.flag("copy"),
+        fit_intercept=fx.flag("fit_intercept"),
+        cv=cv^,
+        max_iter=max_iter,
+        n_jobs=fx.integer("n_jobs"),
+    )
+    _ = model.fit(X, y)
+    var result = ResultLine(fx.id)
+    result.add("coef", model.coef_)
+    result.add("intercept", model.intercept_)
+    result.add("prediction", model.predict(X))
+    result.scalar("score", model.score(X, y))
+    result.scalar("weighted_score", model.score(X, y, weights^))
+    result.integer("features", model.n_features_in_)
+    result.integer("count", model.n_nonzero_coefs_)
+    result.integer("steps", model.n_iter_)
+    result.emit()
+
+
 def run[dtype: DType](fx: Fixture) raises:
+    if fx.has("cv_estimator"):
+        return run_cv[dtype](fx)
     var count = Optional[Int](None)
     var tol = Optional[Float64](None)
     var norms = Optional[NDArray[dtype]](None)

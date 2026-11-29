@@ -2,11 +2,14 @@ from std.testing import assert_almost_equal, assert_equal, assert_true, assert_r
 
 from moxie.base import SupervisedEstimator, clone
 from moxie.linear_model import (
+    OMPCV,
     OMPGramResult,
     OrthogonalMatchingPursuit,
+    OrthogonalMatchingPursuitCV,
     orthogonal_mp,
     orthogonal_mp_gram,
 )
+from moxie.model_selection import IndexArray, IndexSplit, KFold, TimeSeriesSplit
 from numojo import NDArrayStrides, Shape, zeros
 
 
@@ -161,6 +164,70 @@ def estimator_contracts[dtype: DType]() raises:
         _ = model.predict(zeros[dtype](Shape(3, 2)))
 
 
+def cv_contracts[dtype: DType]() raises:
+    var X = zeros[dtype](Shape(12, 2))
+    var y = zeros[dtype](Shape(12))
+    for row in range(12):
+        X.unsafe_set(2 * row, Scalar[dtype](row - 4))
+        X.unsafe_set(2 * row + 1, Scalar[dtype](row % 3 - 1))
+        y.unsafe_set(row, Scalar[dtype](3 * (row - 4) + 7))
+    var design = X.view_with_layout(Shape(12, 2), NDArrayStrides(-2, 1), 22)
+    var target = y.view_with_layout(Shape(12), NDArrayStrides(-1), 11)
+    var model = OrthogonalMatchingPursuitCV[dtype](copy=False)
+    with assert_raises():
+        _ = model.predict(X)
+
+    _ = model.fit(design, target)
+    assert_equal(model.n_nonzero_coefs_, 1)
+    assert_equal(model.n_iter_, 1)
+    assert_equal(model.n_features_in_, 2)
+    assert_equal(model.coef_.ndim, 1)
+    assert_equal(model.intercept_.shape[0], 1)
+    assert_almost_equal(Float64(model.intercept_.item(0)), 7, atol=1e-5)
+    assert_almost_equal(model.score(X, y), 1.0, atol=1e-10)
+    assert_equal(X.item(0, 0), -4)
+    assert_equal(y.item(0), -5)
+
+    var saved = model.copy()
+    var folds = OMPCV.from_cursor(TimeSeriesSplit(n_splits=3).split(12))
+    var column = y.reshape(Shape(12, 1))
+    assert_equal(
+        model.set_params(cv=folds^, n_jobs=2, max_iter=1).fit(X, column).predict(X).ndim, 1
+    )
+    assert_almost_equal(model.score(X, column), 1.0, atol=1e-10)
+    var fresh = clone(model)
+    assert_true(not fresh.__sklearn_is_fitted__())
+    assert_equal(fresh.get_params().n_jobs.value(), 2)
+    _ = fresh.fit(X, y)
+    assert_equal(fresh.n_nonzero_coefs_, 1)
+    var params = fresh.get_params()
+    assert_true(not params.copy_input)
+    params.cv = None
+    params.max_iter = None
+    params.n_jobs = None
+    _ = fresh.set_params(params).fit(X, y)
+    assert_true(not fresh.get_params().cv)
+    _ = fresh.set_params(cv=OMPCV(KFold(3, shuffle=True, random_state=13)))
+    assert_equal(fresh.fit(X, y).n_nonzero_coefs_, 1)
+    _ = fresh.set_params(cv=OMPCV(3))
+    assert_equal(fresh.fit(X, y).n_nonzero_coefs_, 1)
+
+    var train = IndexArray(Shape(1))
+    train.unsafe_set(0, 12)
+    var test = IndexArray(Shape(1))
+    test.unsafe_set(0, 0)
+    var invalid_splits = List[IndexSplit]()
+    invalid_splits.append(IndexSplit(train^, test^))
+    _ = model.set_params(cv=OMPCV(invalid_splits))
+    with assert_raises():
+        _ = model.fit(X, y)
+    with assert_raises():
+        _ = model.predict(zeros[dtype](Shape(12, 1)))
+    assert_almost_equal(model.score(X, y), 1.0, atol=1e-10)
+    saved.coef_.unsafe_set(0, 9)
+    assert_almost_equal(Float64(model.coef_.item(0)), 3.0, atol=1e-5)
+
+
 def main() raises:
     contracts[DType.float32]()
     contracts[DType.float64]()
@@ -168,4 +235,6 @@ def main() raises:
     direct_contracts[DType.float64]()
     estimator_contracts[DType.float32]()
     estimator_contracts[DType.float64]()
+    cv_contracts[DType.float32]()
+    cv_contracts[DType.float64]()
     print("PASS: public dense OMP contracts in Float32 and Float64")

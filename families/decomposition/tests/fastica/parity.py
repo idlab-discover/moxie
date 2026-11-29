@@ -5,6 +5,7 @@ use sign-normalized whitening (u *= sign(u[0])), and symmetric decorrelation is
 basis invariant, so estimated sources, unmixing and mixing matrices are
 compared directly, without permutation or sign alignment.
 """
+import os
 import sys
 import warnings
 from pathlib import Path
@@ -15,7 +16,7 @@ from oracle import ROOT, REVISION, load_pinned, run_native, assert_close
 
 module = load_pinned("sklearn/decomposition/_fastica.py")
 Reference = module.FastICA
-DRIVER = ROOT / "builds/fastica_driver"
+DRIVER = Path(os.environ.get("MOXIE_FASTICA_DRIVER", ROOT / "builds/fastica_driver"))
 count = 0
 
 
@@ -34,12 +35,13 @@ def tol_for(dtype, iterative):
 
 
 def compare(x, k=None, algorithm="parallel", whiten="unit-variance", fun="logcosh", alpha=1.0,
-            max_iter=200, tol=1e-4, solver="svd", seed=0, w_init=None, mode="fit_transform"):
+            max_iter=200, tol=1e-4, solver="svd", seed=0, w_init=None, mode="fit_transform",
+            held_out_rows=3):
     global count
     kwargs = dict(n_components=k, algorithm=algorithm, whiten=whiten, fun=fun,
                   fun_args=None if alpha == 1.0 else {"alpha": alpha}, max_iter=max_iter, tol=tol,
                   w_init=w_init, whiten_solver=solver, random_state=seed)
-    held_out = (x[:3] * 0.75 + 0.5).astype(x.dtype)
+    held_out = (x[:held_out_rows] * 0.75 + 0.5).astype(x.dtype)
     with warnings.catch_warnings(record=True) as diagnostics:
         warnings.simplefilter("always")
         if mode == "function":
@@ -55,7 +57,7 @@ def compare(x, k=None, algorithm="parallel", whiten="unit-variance", fun="logcos
     got = run_native(DRIVER, x.dtype, [x, w0, held_out], -1 if k is None else k, algorithm,
                      "false" if whiten is False else whiten, fun, alpha, max_iter, tol, solver, seed,
                      int(w_init is not None), mode)
-    label = f"{x.dtype} {x.shape} {k=} {algorithm} {whiten} {fun} {alpha=} {solver} {mode}"
+    label = f"{x.dtype} {x.shape} {k=} {algorithm} {whiten} {fun} {alpha=} {solver} {mode} {held_out_rows=}"
     observed_warnings = [
         tuple(bytes(got[f"warning_{field}_{i}"].astype(np.uint8)).decode()
               for field in ("category", "message"))
@@ -118,7 +120,10 @@ for dtype in (np.float64, np.float32):
     wide = np.random.RandomState(102).normal(size=(7, 11)).astype(dtype)
     compare(wide, 3, mode="fit")
     compare(wide, 3, algorithm="deflation", solver="eigh")
+    compare(wide, 3, mode="fit", held_out_rows=1)
+    compare(wide, 1, whiten="arbitrary-variance", held_out_rows=1)
     one = np.array([[-2], [-1], [1], [2]], dtype=dtype)
+    compare(one, whiten=False, held_out_rows=1)
     for mode in ("fit", "fit_transform", "function"):
         # One iteration can converge, even when it is the last one allowed.
         compare(one, max_iter=1, mode=mode)

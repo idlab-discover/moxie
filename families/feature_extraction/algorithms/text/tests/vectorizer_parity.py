@@ -259,6 +259,17 @@ def possessive_vectorizer_cases(reference, start):
     ]
 
 
+def nullable_group_vectorizer_cases(reference, start):
+    return [
+        mojo_case(start + i, reference, POSSESSIVE_DOCS, POSSESSIVE_DOCS[::-1],
+                  token_pattern=pattern, dtype=dtype, lowercase=False, sublinear_tf=True)
+        for i, (pattern, dtype) in enumerate((
+            (r"(a?)*", np.float32), (r"(a?)*?", np.float64),
+            (r"(?:|a){0,3}b|é", np.float32), (r"(?:(a)|é|){2,4}?b|😀", np.float64),
+        ))
+    ]
+
+
 def verbose_vectorizer_cases(reference, start):
     return [
         mojo_case(start + i, reference, VERBOSE_DOCS, VERBOSE_DOCS[::-1],
@@ -404,6 +415,7 @@ def main():
     cases.extend(lookbehind_vectorizer_cases(reference, len(cases)))
     cases.extend(atomic_group_vectorizer_cases(reference, len(cases)))
     cases.extend(possessive_vectorizer_cases(reference, len(cases)))
+    cases.extend(nullable_group_vectorizer_cases(reference, len(cases)))
     cases.extend(verbose_vectorizer_cases(reference, len(cases)))
     cases.extend(scoped_flag_vectorizer_cases(reference, len(cases)))
     calls = "\n".join(f"    case_{i}()" for i in range(len(cases)))

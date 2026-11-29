@@ -464,6 +464,8 @@ struct _TokenStep(Copyable, Movable):
     var maximum: Int
     var lazy: Bool
     var possessive: Bool
+    var group_consumes: Bool
+    var group_width: Int
     var ascii_only: Bool
     var branch_offsets: List[Int]
     var lookbehind_width: Int
@@ -473,6 +475,7 @@ struct _TokenStep(Copyable, Movable):
         minimum: Int = 1, maximum: Int = 1, lazy: Bool = False,
         var branch_offsets: List[Int] = [], *, ascii_only: Bool = False,
         lookbehind_width: Int = 0, possessive: Bool = False,
+        group_consumes: Bool = False, group_width: Int = -1,
     ):
         self.kind = kind
         self.characters = characters^
@@ -480,6 +483,8 @@ struct _TokenStep(Copyable, Movable):
         self.maximum = maximum
         self.lazy = lazy
         self.possessive = possessive
+        self.group_consumes = group_consumes
+        self.group_width = group_width
         self.ascii_only = ascii_only
         self.branch_offsets = branch_offsets^
         self.lookbehind_width = lookbehind_width
@@ -802,11 +807,10 @@ def _parse_token_group(
                     minimum, maximum, branch_offsets=[group_start],
                 ))
             elif maximum > 1:
-                if minimum != maximum and not group_consumes:
-                    raise Error("NotImplementedError: unsupported word token_pattern group repetition")
                 steps.append(_TokenStep(
                     _TokenStep.GROUP_REPEAT, _BracketClass(False),
                     minimum, maximum, lazy, branch_offsets=[group_start],
+                    group_consumes=group_consumes, group_width=group_width,
                 ))
             elif bounds[1] == 0:
                 while len(steps) > group_start:
@@ -1013,6 +1017,69 @@ def _repeat_committed_group(
     return repeated^
 
 
+def _prefer_repeat(body: _TokenChoices, stop: _TokenChoices, lazy: Bool) -> _TokenChoices:
+    var preferred = stop if lazy else body
+    var fallback = body if lazy else stop
+    return _TokenChoices(
+        preferred.first if preferred.first.end >= 0 else fallback.first,
+        preferred.nonempty if preferred.nonempty.end >= 0 else fallback.nonempty,
+    )
+
+
+def _match_nullable_group(
+    steps: List[_TokenStep], start_step: Int, stop_step: Int,
+    codepoints: List[Int], boundaries: List[UInt8],
+    mut suffix: List[_TokenChoices], mut current: List[_TokenChoices], mut reachable: List[Int],
+):
+    ref step = steps[stop_step]
+    var end = len(codepoints)
+    var stop = suffix.copy()
+    var remaining = step.maximum - step.minimum
+
+    # With room for every advancing iteration plus one empty iteration,
+    # the upper bound cannot restrict the optional part. Evaluate from right
+    # to left so advancing matches use the already-computed repeat result.
+    if step.group_width != 0 and remaining > end:
+        for i in range(end, -1, -1):
+            if step.lazy and stop[i].nonempty.end >= 0:
+                continue
+            var body = suffix.copy()
+            _match_token_steps(
+                steps, start_step, stop_step, codepoints, boundaries,
+                body, current, reachable,
+            )
+            suffix[i] = _prefer_repeat(body[i], stop[i], step.lazy)
+        return
+
+    if step.group_width == 0:
+        remaining = 1
+    for _ in range(remaining):
+        var body = suffix.copy()
+        _match_token_steps(
+            steps, start_step, stop_step, codepoints, boundaries,
+            body, current, reachable,
+        )
+        var result = stop.copy()
+        for i in range(end + 1):
+            if step.lazy and stop[i].nonempty.end >= 0:
+                continue
+            if suffix[i] != stop[i]:
+                # An empty iteration goes directly to the original tail.
+                # Preserve the body's alternative order and let advancing
+                # alternatives use the previous repeat layer.
+                var with_empty_stop = suffix.copy()
+                with_empty_stop[i] = stop[i]
+                _match_token_steps(
+                    steps, start_step, stop_step, codepoints, boundaries,
+                    with_empty_stop, current, reachable,
+                )
+                body[i] = with_empty_stop[i]
+            result[i] = _prefer_repeat(body[i], stop[i], step.lazy)
+        if result == suffix:
+            break
+        suffix = result^
+
+
 def _match_token_steps(
     steps: List[_TokenStep], start_step: Int, stop_step: Int,
     codepoints: List[Int], boundaries: List[UInt8],
@@ -1065,9 +1132,12 @@ def _match_token_steps(
             continue
         if step.kind == _TokenStep.GROUP_REPEAT:
             var group_start = step.branch_offsets[0]
-            if step.minimum != step.maximum:
-                # Each iteration consumes at least one code point, so even
-                # an unbounded range needs at most one pass per code point.
+            if step.minimum != step.maximum and not step.group_consumes:
+                _match_nullable_group(
+                    steps, group_start, k, codepoints, boundaries, suffix, current, reachable,
+                )
+            elif step.minimum != step.maximum:
+                # Each iteration consumes at least one code point.
                 if step.minimum > end:
                     for i in range(end + 1):
                         suffix[i] = _TokenChoices()
@@ -1083,14 +1153,7 @@ def _match_token_steps(
                     # A greedy repeat tries the body first. A lazy repeat
                     # tries the continuation before any further iterations.
                     for i in range(end + 1):
-                        var body = suffix[i]
-                        var stop = continuation[i]
-                        var preferred = stop if step.lazy else body
-                        var fallback = body if step.lazy else stop
-                        suffix[i] = _TokenChoices(
-                            preferred.first if preferred.first.end >= 0 else fallback.first,
-                            preferred.nonempty if preferred.nonempty.end >= 0 else fallback.nonempty,
-                        )
+                        suffix[i] = _prefer_repeat(suffix[i], continuation[i], step.lazy)
                     if suffix == previous:
                         break
             # Each pass prepends one required iteration to the continuation.

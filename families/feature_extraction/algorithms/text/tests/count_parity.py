@@ -649,6 +649,27 @@ POSSESSIVE_DOCS = [
 ]
 
 
+def nullable_group_count_cases(reference, start):
+    patterns = (
+        r"(a?)*", r"(a?)*?", r"(a?)+", r"(a?)+?",
+        r"(a?){2,4}", r"(a?){2,4}?", r"(a?){2,}", r"(a?){2,}?",
+        r"(?:a|){0,3}", r"(?:a|){0,3}?", r"(?:|a)*b|é", r"(?:|a)*?b|é",
+        r"(?:|a){0,3}b|é", r"(?:|a){0,3}?b|é",
+        r"(?:(a)|é|){2,4}", r"(?:(a)|é|){2,4}?",
+        r"(?:(a)|é|){2,4}b|😀", r"(?:(a)|é|){2,4}?b|😀",
+        r"(?:(?:a?){1,2}|é)+?b|😀", r"(?:(?>|a)|é)*b|😀",
+        r"(?:(?=([a-z]))){2,4}", r"(?:(?=([a-z]))){2,4}?",
+        r"(?:(?<=(.))){0,3}", r"(?<=(?:^){1,3})a|é",
+        r"(?:^){2,}", r"(?:^){2,}?", r"(?:|a){0,4294967294}b|é",
+    )
+    return [
+        mojo_case(start + i, reference, POSSESSIVE_DOCS, POSSESSIVE_DOCS[::-1],
+                  inspect=POSSESSIVE_DOCS, token_pattern=pattern, lowercase=False,
+                  ngram_range=(1, 2))
+        for i, pattern in enumerate(patterns)
+    ]
+
+
 def possessive_count_cases(reference, start):
     patterns = (
         r"a*+a|b", r"a++a|b", r"a?+a|b", r"[é😀]{1,2}+é|a",
@@ -918,6 +939,7 @@ def main():
     cases.extend(lookbehind_count_cases(reference, len(cases)))
     cases.extend(atomic_group_count_cases(reference, len(cases)))
     cases.extend(possessive_count_cases(reference, len(cases)))
+    cases.extend(nullable_group_count_cases(reference, len(cases)))
     cases.extend(verbose_count_cases(reference, len(cases)))
     cases.extend(scoped_flag_count_cases(reference, len(cases)))
     char_train = ["A\tB\t\t猫 😺", "É Éİ 👩‍🔬", "中国 中国", "  X ", ""]

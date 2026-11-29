@@ -161,7 +161,7 @@ def test_accent_preprocessing() raises:
 
 def test_validation_and_decode() raises:
     var docs: List[String] = ["one two", "one three"]
-    var model = CountVectorizer(token_pattern="(?:a|)+")
+    var model = CountVectorizer(token_pattern="(a)\\1")
     with assert_raises(contains="unsupported word token_pattern"):
         _ = model.fit(docs)
     _ = model.set_params(CountVectorizerParams(min_df=2, max_df=Float64(0.5)))
@@ -335,9 +335,21 @@ def test_bounded_group_repetition() raises:
     for pattern in ["(ab){4,2}", "(?:é){2,4294967295}", "(?:a){2,4}??"]:
         with assert_raises():
             _ = CountVectorizer(token_pattern=pattern).build_tokenizer()
-    for pattern in ["(?:a?){2,4}", "(?:a|){0,3}", "(?:a|)*", "(?:^){2,}"]:
-        with assert_raises(contains="unsupported word token_pattern group repetition"):
-            _ = CountVectorizer(token_pattern=pattern).build_tokenizer()
+
+
+def test_nullable_group_repetition() raises:
+    var greedy = CountVectorizer(token_pattern="(a?)*").build_tokenizer()
+    assert_equal(greedy("aa"), ["", ""])
+    var lazy = CountVectorizer(token_pattern="(a?)*?").build_tokenizer()
+    assert_equal(lazy("aa"), ["", "a", "", "a", ""])
+    var retry_greedy = CountVectorizer(token_pattern="(?:|a)*b").build_tokenizer()
+    assert_equal(retry_greedy("aab"), ["aab"])
+    var retry_lazy = CountVectorizer(token_pattern="(?:|a)*?b").build_tokenizer()
+    assert_equal(retry_lazy("aab"), ["aab"])
+    var finite = CountVectorizer(token_pattern="(a?){2,4}?").build_tokenizer()
+    assert_equal(finite("aaaaa"), ["a", "a", "", ""])
+    var stationary = CountVectorizer(token_pattern="(?:^){4294967294,}").build_tokenizer()
+    assert_equal(stationary("é"), [""])
 
 
 def test_unbounded_group_repetition() raises:
@@ -692,6 +704,7 @@ def main() raises:
     test_optional_token_groups()
     test_fixed_token_group_repetition()
     test_bounded_group_repetition()
+    test_nullable_group_repetition()
     test_unbounded_group_repetition()
     test_token_pattern_lookahead()
     test_token_pattern_lookbehind()

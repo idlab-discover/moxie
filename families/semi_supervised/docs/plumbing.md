@@ -2,8 +2,8 @@
 
 The family owns `moxie.semi_supervised._contracts`, `_affinity`, `_probability`,
 `_label_propagation`, `_self_training`, `_gaussian_adapter`,
-`_logistic_adapter`, and `_calibrated_adapter`. Both graph estimators consume the
-same affinity and normalization engines. The foundation
+`_logistic_adapter`, `_numeric_adapter`, `_calibrated_adapter`, and `_svc_adapter`.
+Both graph estimators consume the same affinity and normalization engines. The foundation
 capability traits remain unchanged. [Family development](development.md) defines
 the repository ownership boundary; [the API guide](api-surface.md) describes the
 concrete estimator interfaces.
@@ -74,10 +74,28 @@ and its existing optimizer dependency. It converts owned target and prediction
 vectors at the adapter boundary and copies fitted class labels in their original
 order. The adapter delegates fit, prediction and scoring to the classifier.
 
+`ClassifierAdapter` reads class order through Moxie's shared
+`NumericClassifierClasses` trait or a typed function supplied by the caller.
+The function reads the fitted estimator and returns its owned classes in
+target storage and probability-column order. It must be a non-capturing
+function so clones can retain the reader with the estimator configuration.
+The adapter borrows list targets directly and creates a dense Int64 vector for
+integer classifiers that use array targets. It infers `Int` or `String` from
+the estimator's target type. For other list element types, specify the label
+type explicitly. `NumericClassifierAdapter` selects `Int` explicitly.
+The adapter uses NuMojo coordinate indexing for strided labels. For a
+strided Float32 response, it calls `contiguous()` before `astype()` because
+the dtype cast reads consecutive elements.
+
 `CalibratedClassifierAdapter` uses the calibration owner's classifier and
 validates integer label range before converting targets to Float64. It
 delegates clone, fit, prediction, probability, and scoring and converts
 ordered classes and predictions back to owned integer lists.
+
+`SVCAdapter` delegates to the SVM owner's native dense SVC and uses its typed
+target lists directly. It copies the fitted vocabulary and delegates
+configuration-only cloning to SVC. The focused closure consumes the C-SVM
+owner, the native LIBSVM engine, and their shared trait dependencies.
 
 ## Assembly and verification
 
@@ -92,8 +110,9 @@ pins or cached snapshots are used.
 Family modules and fixture modules are live inputs; edits do not require
 repinning their contents. Each consumer gets one `builds/deps` namespace.
 Module and export collisions fail before replacing an existing valid assembly.
-The focused closure includes the splitters and their RNG dependency for
-calibration. Published baseline tags remain unchanged.
+The focused closure includes calibration's splitters and the logistic solver's
+dense SAG engine. Both use the shared RNG module. Published baseline tags remain
+unchanged.
 
 Use Mojo 1.0.0 / MAX 26.5.0 with the current local NuMojo source. From Moxie, run
 `pixi run semi-supervised-test` and `pixi run semi-supervised-parity`. The latter records oracle revisions,

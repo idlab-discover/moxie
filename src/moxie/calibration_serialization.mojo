@@ -274,6 +274,30 @@ struct _SVCCodec(_AdapterCodec):
         return adapter.estimator().n_features_in_
 
 
+struct _FrozenSVCCodec(_AdapterCodec):
+    comptime Adapter = ClassifierCalibrationAdapter[FrozenEstimator[SVC[]]]
+    comptime TypeId: StaticString = (
+        "moxie.calibration.CalibratedClassifierCV.FrozenSVC"
+    )
+
+    @staticmethod
+    def encode(adapter: Self.Adapter) raises -> ModelArchive:
+        if not adapter._builtin_reader:
+            raise Error(
+                "ModelSchemaError: calibration requires the built-in frozen SVC adapter"
+            )
+        return SVCSchema[].encode(adapter.estimator().estimator())
+
+    @staticmethod
+    def decode(archive: ModelArchive) raises -> Self.Adapter:
+        var estimator = SVCSchema[].decode(archive)
+        return adapt_classifier(FrozenEstimator(estimator^))
+
+    @staticmethod
+    def feature_count(adapter: Self.Adapter) -> Int:
+        return adapter.estimator().estimator().n_features_in_
+
+
 struct _GaussianNBCodec(_AdapterCodec):
     comptime Adapter = ClassifierCalibrationAdapter[GaussianNB[]]
     comptime TypeId: StaticString = (
@@ -888,6 +912,7 @@ struct _CalibrationSchema[Codec: _AdapterCodec](ModelSchema):
 # Each concrete schema has a distinct archive identifier.
 comptime CalibratedClassifierCVSchema = _CalibrationSchema[_LinearSVCCodec]
 comptime CalibratedSVCClassifierCVSchema = _CalibrationSchema[_SVCCodec]
+comptime CalibratedFrozenSVCClassifierCVSchema = _CalibrationSchema[_FrozenSVCCodec]
 comptime CalibratedGaussianNBClassifierCVSchema = _CalibrationSchema[_GaussianNBCodec]
 comptime CalibratedFrozenGaussianNBClassifierCVSchema = _CalibrationSchema[
     _FrozenGaussianNBCodec[

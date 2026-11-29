@@ -34,6 +34,7 @@ from moxie.calibration_serialization import (
     CalibratedFrozenLDAClassifierCVSchema,
     CalibratedFrozenMultinomialNBClassifierCVSchema,
     CalibratedFrozenQDAClassifierCVSchema,
+    CalibratedFrozenSVCClassifierCVSchema,
     CalibratedGaussianNBClassifierCVSchema,
     CalibratedLDAClassifierCVSchema,
     CalibratedMultinomialNBClassifierCVSchema,
@@ -482,6 +483,18 @@ def main() raises:
         elif kind == "list_float32":
             compare_production(
                 adapt_classifier(LinearSVC[Float32](dual=False, random_state=0, tol=1e-10)),
+                x, y, w, q, expected, fields, context,
+            )
+        elif kind == "production_frozen_svc":
+            var train_x = array(String(fields[10]))
+            var train_y = array(String(fields[11]))
+            var labels = List[Float64](capacity=train_y.size)
+            for i in range(train_y.size):
+                labels.append(train_y.item(i))
+            var estimator = SVC(tol=1e-8)
+            _ = estimator.fit(train_x, labels)
+            compare_serialized[CalibratedFrozenSVCClassifierCVSchema](
+                adapt_classifier(FrozenEstimator(estimator^)),
                 x, y, w, q, expected, fields, context,
             )
         elif kind == "production_frozen_logistic":

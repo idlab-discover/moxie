@@ -268,14 +268,27 @@ def _svc_classes(labels: List[Float64]) raises -> Array:
     return result^
 
 
+def _svc_feature_classes(model: SVC[]) raises -> Array:
+    if model.kernel == "precomputed" or model.kernel == "callable":
+        raise Error("ValueError: calibration requires SVC feature input")
+    if len(model.classes_) > 2 and model.decision_function_shape == "ovo":
+        raise Error("ValueError: multiclass SVC calibration requires ovr scores")
+    return _svc_classes(model.classes_)
+
+
 def adapt_classifier(var estimator: SVC[]) -> ClassifierCalibrationAdapter[SVC[]]:
     """Calibrate decision scores from an SVC with a built-in feature kernel."""
-    def classes(model: SVC[]) raises -> Array:
-        if model.kernel == "precomputed":
-            raise Error("ValueError: calibration requires SVC feature input")
-        if len(model.classes_) > 2 and model.decision_function_shape == "ovo":
-            raise Error("ValueError: multiclass SVC calibration requires ovr scores")
-        return _svc_classes(model.classes_)
+    var adapter = ClassifierCalibrationAdapter(estimator^, _svc_feature_classes, "SVC")
+    adapter._builtin_reader = True
+    return adapter^
+
+
+def adapt_classifier(
+    var estimator: FrozenEstimator[SVC[]],
+) -> ClassifierCalibrationAdapter[FrozenEstimator[SVC[]]]:
+    """Calibrate decision scores from a frozen SVC with a built-in feature kernel."""
+    def classes(model: FrozenEstimator[SVC[]]) raises -> Array:
+        return _svc_feature_classes(model.estimator())
 
     var adapter = ClassifierCalibrationAdapter(estimator^, classes, "SVC")
     adapter._builtin_reader = True

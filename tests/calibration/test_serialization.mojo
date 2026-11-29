@@ -26,6 +26,7 @@ from moxie.calibration_serialization import (
     CalibratedFrozenLDAClassifierCVSchema,
     CalibratedFrozenMultinomialNBClassifierCVSchema,
     CalibratedFrozenQDAClassifierCVSchema,
+    CalibratedFrozenSVCClassifierCVSchema,
     CalibratedGaussianNBClassifierCVSchema,
     CalibratedLDAClassifierCVSchema,
     CalibratedMultinomialNBClassifierCVSchema,
@@ -124,6 +125,78 @@ def check_unfitted[E: CalibrationEstimator, //, Schema: ModelSchema](
     with assert_raises(contains="NotFittedError"):
         _ = restored.predict(X)
     assert_equal(dumps(Schema.encode(rebind[Schema.Model](restored))), dumps(archive))
+
+
+def test_frozen_svc(X: Dense, y: Dense) raises:
+    comptime FrozenSchema = CalibratedFrozenSVCClassifierCVSchema
+    var model = CalibratedClassifierCV(
+        adapt_classifier(FrozenEstimator(SVC())), cv=3,
+    )
+    check_unfitted[FrozenSchema](model, X)
+    var empty = FrozenSchema.decode(loads(dumps(FrozenSchema.encode(model))))
+    assert_true(empty.estimator.is_frozen())
+    with assert_raises(contains="NotFittedError"):
+        _ = empty.fit(X, y)
+
+    var labels = List[Float64](capacity=y.size)
+    for i in range(y.size):
+        labels.append(y.item(i))
+    var base = SVC(C=0.5)
+    _ = base.fit(X, labels)
+    _ = model.set_params(estimator=adapt_classifier(FrozenEstimator(base^)))
+    check_unfitted[FrozenSchema](model, X)
+    var prefit = FrozenSchema.decode(loads(dumps(FrozenSchema.encode(model))))
+    assert_true(prefit.estimator.__sklearn_is_fitted__())
+    _ = prefit.fit(X, y)
+    _ = model.fit(X, y)
+    assert_equal_predictions(model, prefit, X, y)
+
+    var replacement = SVC(C=2.0, kernel="linear")
+    _ = replacement.fit(X, labels)
+    _ = model.set_params(
+        estimator=adapt_classifier(FrozenEstimator(replacement^)), method="isotonic",
+    )
+    var file = "builds/calibration-frozen-svc-model.moxie"
+    save_model[FrozenSchema](model, file)
+    var restored = load_model[FrozenSchema](file)
+    assert_equal(restored.method, "isotonic")
+    assert_equal(restored.estimator.estimator().estimator().C, 2.0)
+    assert_equal(len(restored.calibrated_classifiers_), 1)
+    ref pair = restored.calibrated_classifiers_[0]
+    assert_equal(pair.method, "sigmoid")
+    assert_equal(pair.estimator.estimator().estimator().C, 0.5)
+    assert_equal_predictions(model, restored, X, y)
+    var cloned = clone(restored)
+    assert_false(cloned.__sklearn_is_fitted__())
+    assert_true(cloned.estimator.__sklearn_is_fitted__())
+    _ = cloned.fit(X, y)
+    assert_equal(cloned.calibrated_classifiers_[0].method, "isotonic")
+    assert_equal(cloned.calibrated_classifiers_[0].estimator.estimator().estimator().C, 2.0)
+    assert_equal_predictions(model, restored, X, y)
+
+    var malformed = FrozenSchema.encode(restored)
+    with assert_raises(contains="unsupported estimator type or state schema"):
+        _ = CalibratedSVCClassifierCVSchema.decode(loads(dumps(malformed)))
+    malformed.payloads[len(malformed.payloads) - 1].name = "unexpected"
+    with assert_raises(contains="unexpected calibration child array"):
+        _ = FrozenSchema.decode(loads(dumps(malformed)))
+
+    def custom_classes(estimator: FrozenEstimator[SVC[]]) raises -> Dense:
+        return Dense(nm.Shape(0))
+
+    var custom = CalibratedClassifierCV(
+        ClassifierCalibrationAdapter(FrozenEstimator(SVC()), custom_classes, "SVC")
+    )
+    with assert_raises(contains="requires the built-in frozen SVC adapter"):
+        _ = FrozenSchema.encode(custom)
+
+    var ovo = SVC(decision_function_shape="ovo")
+    _ = ovo.fit(X, labels)
+    var unsupported = CalibratedClassifierCV(
+        adapt_classifier(FrozenEstimator(ovo^)), cv=3,
+    )
+    with assert_raises(contains="multiclass SVC calibration requires ovr scores"):
+        _ = unsupported.fit(X, y)
 
 
 def test_discriminant_configuration(X: Dense) raises:
@@ -751,6 +824,7 @@ def main() raises:
         X[nm.Item(i, 1)] = Float64(i % 11) / 13.0
         y[nm.Item(i)] = label
     test_svc(X, y)
+    test_frozen_svc(X, y)
     test_discriminant_configuration(X)
     test_frozen_discriminants(X, y)
     test_lda_fold_fit_warnings(X, y)

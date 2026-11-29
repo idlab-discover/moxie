@@ -115,7 +115,7 @@ representable in the component's target type. For example,
 `adapt_classifier(LinearSVC[Float32]())` rejects 16777217 because Float32
 rounds it to 16777216. It forwards explicit weights to all five Naive Bayes
 classifiers, LogisticRegression, LinearSVC and SVC. LDA and QDA require
-unweighted classifier fits. Standalone SVC calibration expects
+unweighted classifier fits. Standalone and frozen SVC calibration expect
 feature input with a built-in kernel. Multiclass SVC requires one-vs-rest
 decision scores, the default `decision_function_shape="ovr"`.
 
@@ -152,10 +152,11 @@ classifier supports fitted copying. Ordinary clones are unfitted.
 Pass a `FrozenEstimator` handle directly to `adapt_classifier` for all five
 fitted default Naive Bayes specializations, Float32 `GaussianNB` with its
 default integer label domain, `LinearDiscriminantAnalysis[]`,
-`QuadraticDiscriminantAnalysis[]` and `LogisticRegression[]`. The same overload
-works for other classifiers implementing `NumericClassifierClasses`, including
-a fitted pipeline whose final step implements that trait. Integer-label LDA
-and QDA expose it with either Float32 or Float64 features.
+`QuadraticDiscriminantAnalysis[]`, `LogisticRegression[]` and `SVC[]`.
+The generic frozen adapter also accepts classifiers implementing
+`NumericClassifierClasses`, including a fitted pipeline whose final step
+implements that trait. Integer-label LDA and QDA expose it with either
+Float32 or Float64 features.
 
 ```mojo
 var calibrated = CalibratedClassifierCV(adapt_classifier(frozen.copy()))
@@ -394,6 +395,7 @@ and version 1 for models without them.
 | --- | --- |
 | Default LinearSVC or `adapt_classifier(LinearSVC(...))` | `CalibratedClassifierCVSchema` |
 | `adapt_classifier(SVC(...))` | `CalibratedSVCClassifierCVSchema` |
+| `adapt_classifier(FrozenEstimator(SVC(...)))` | `CalibratedFrozenSVCClassifierCVSchema` |
 | `adapt_classifier(GaussianNB(...))` | `CalibratedGaussianNBClassifierCVSchema` |
 | `adapt_classifier(FrozenEstimator(GaussianNB(...)))` with Float64 features | `CalibratedFrozenGaussianNBClassifierCVSchema` |
 | `adapt_classifier(FrozenEstimator(GaussianNB[dtype=DType.float32](...)))` | `CalibratedFrozenGaussianNBFloat32ClassifierCVSchema` |
@@ -433,10 +435,10 @@ representation in the file. The LDA and QDA schemas require
 `covariance_estimator=None`. For CategoricalNB, use `min_categories` for a
 scalar minimum and `min_categories_values=List[Int]([4, 3, 5])` for
 scikit-learn's per-feature minimum. Both settings are preserved in the
-archive. The frozen Naive Bayes, LDA and QDA schemas preserve the current base
-snapshot and each fitted calibrator's snapshot, including when the base was
-replaced after calibration. On load the snapshots are independent. Clone still
-retains the restored frozen base and discards the calibration state.
+archive. The frozen SVC, Naive Bayes, LDA and QDA schemas preserve the current
+base snapshot and each fitted calibrator's snapshot, including when the base
+was replaced after calibration. On load the snapshots are independent. Clone
+still retains the restored frozen base and discards the calibration state.
 See [native model files](../serialization.md) for format and load
 limits.
 
@@ -465,7 +467,7 @@ probabilities. SVC, GaussianNB, MultinomialNB, ComplementNB, BernoulliNB,
 CategoricalNB, LDA and QDA cases exercise native round trips for all three
 calibration methods in ensemble and pooled modes. The weighted ComplementNB
 cases use `norm=True`.
-Frozen Naive Bayes (including Float32 GaussianNB), LDA and QDA round trips
+Frozen SVC, Naive Bayes (including Float32 GaussianNB), LDA and QDA round trips
 cover binary and multiclass classification, all three methods, automatic pooled
 calibration and explicit ensembles with sample weights. The weighted
 BernoulliNB cases use a nondefault binarization threshold.

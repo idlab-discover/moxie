@@ -32,9 +32,13 @@ var cut_labels = model.dbscan_clustering(0.5, min_cluster_size=5)
 - `n_features_in_` records the original column count. `centroids_` and
   `medoids_` are optional Float64 arrays of shape
   `(n_clusters, n_features)`. Centroids average rows weighted by membership,
-  and medoids minimize membership-weighted distance to the cluster. Medoid
-  search reuses the brute feature distances and stores one weighted distance
-  row per cluster. It sums that row in NumPy's contiguous Float64 pairwise
+  and medoids minimize membership-weighted distance to the cluster. Centroid
+  calculation uses NumPy's Float64 pairwise order for the weight sum and for
+  the weighted values of a single feature. For multiple features it sums each
+  column in sample order, matching the reference's strided column reductions.
+  Center calculations share one Float64 scratch vector per cluster. Medoid
+  search fills it with the brute feature distances weighted by membership
+  strength. It sums the vector in NumPy's contiguous Float64 pairwise
   order so that nearly equal sums select the same sample for the same input
   distances. If the sums are equal, the first sample wins.
   Centers require feature input. The pinned reference indexes a filtered array
@@ -197,7 +201,7 @@ linkage and tree sources. It checks exact labels, medoid rows, warning
 categories and result shapes. Cut labels are compared exactly, with
 partition membership and negative labels checked for sliced weighted
 correlation. Center and probability comparisons allow 2e-12 relative error
-for reduction order and decimal output. Centroids
+for differences in strengths and decimal output. Centroids
 allow 2e-15 absolute error near zero. Cosine and correlation probabilities
 allow 1e-10 relative error because both distances subtract the similarity
 from one. See [tree extraction](tree.md) for the oracle's NumPy compatibility
@@ -226,6 +230,8 @@ reduction's lane and block boundaries, both input layouts, serial and sliced
 pairwise calls, and defined and undefined cores for constant rows.
 Manhattan medoid cases cover nearly equal row sums, cluster sizes around
 the reduction's lane and block boundaries, both dtypes, and both layouts.
+Hamming centroid cases exercise cancellation in single- and multi-feature
+inputs at the same reduction boundaries, in both dtypes and layouts.
 Weighted correlation cases cover excluded coordinates, signed-stride weight
 views, centered and uncentered distances, both selection methods, serial and
 sliced pairwise calls, nonfinite row filtering, and zero weighted variance or

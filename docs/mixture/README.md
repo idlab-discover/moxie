@@ -104,9 +104,14 @@ the estimator's mean log-likelihood score. The negative-BIC adapter delegates
 input validation, fold generation, row selection, fitting and parameter
 application to the same shared adapter. It supplies a typed
 `SearchScorer` through `scoring`. The notebook compares fold scores, rankings
-and held-out scores after refitting. To use an explicit splitter for one fit,
-pass `cv=KFold(n_splits=4)` to `search.fit(X, None, ...)`. The notebook checks
-that refitting with this splitter replaces the five-fold BIC results.
+and held-out scores after refitting. To store a splitter, specialize the search
+as `GridSearchCV[Adapter, CV=KFold]` and pass `cv=KFold(...)` to its constructor.
+The notebook stores a seeded, shuffled four-fold splitter and overrides it
+for one fit with `search.fit(X, None, cv=KFold(n_splits=5))`. The next plain
+fit uses the stored splitter. An unfitted clone keeps the splitter configuration
+and generates fresh folds when fitted on a smaller batch. Rounding can give the
+one-component full and tied covariance candidates adjacent ranks or a shared
+rank. The notebook compares all other ranks exactly.
 
 Use `ErrorPolicy(True, 0)` to raise on a failed fold or
 `ErrorPolicy(False, fallback)` to record a score for failed folds.

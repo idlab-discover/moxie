@@ -9,6 +9,7 @@ check that both sides raise, plus a message fragment.
 """
 import json
 import math
+import warnings
 
 import numpy as np
 
@@ -28,6 +29,14 @@ NP = {'int64': np.int64, 'float32': np.float32, 'float64': np.float64}
 
 d.prelude('''
 from moxie.preprocessing._label import StringLabels, NumericLabels
+from moxie.warnings import FitWarning
+
+def emit_warning(name: String, warning: Optional[FitWarning]) raises:
+    if warning:
+        ref diagnostic = warning.value()
+        emit_names(name, [diagnostic.category, diagnostic.message])
+    else:
+        emit_names(name, List[String]())
 
 def emit_labels(name: String, x: List[String]) raises:
     emit_names(name, x)
@@ -89,6 +98,45 @@ def as_expected(value, kind):
 
 # ---------------------------------------------------------------------------
 # LabelEncoder
+
+for kind in NP:
+    case = f'enc_warning_{kind}'
+    y = np.array([4, 2, 4], dtype=NP[kind])
+    column = y[:, None]
+    ref = P.LabelEncoder()
+    line(case, f'var model = LabelEncoder[{MOJO[kind]}]()')
+    line(case, f'var column = {d.input(column)}')
+    line(case, f'var vector = {d.input(y)}')
+
+    def capture(name, fn):
+        with warnings.catch_warnings(record=True) as recorded:
+            warnings.simplefilter('always')
+            result = fn()
+        expect(case, name + '_warning',
+               [text for w in recorded for text in (w.category.__name__, str(w.message))])
+        return result
+
+    capture('fit', lambda: ref.fit(column))
+    line(case, '_ = model.fit(column)')
+    line(case, 'emit_names("fit_warning", [model.fit_warnings[0].category, model.fit_warnings[0].message])')
+    expect(case, 'fit_transform', capture('fit_transform', lambda: ref.fit_transform(column)))
+    line(case, 'emit("fit_transform", model.fit_transform(column))')
+    line(case, 'emit_names("fit_transform_warning", [model.fit_warnings[0].category, model.fit_warnings[0].message])')
+
+    for layout, values in [('column', column), ('vector', y)]:
+        name = 'transform_' + layout
+        codes = capture(name, lambda: ref.transform(values))
+        expect(case, name, codes)
+        line(case, f'var {name} = model.transform_with_warning({layout})')
+        line(case, f'emit("{name}", {name}[0])')
+        line(case, f'emit_warning("{name}_warning", {name}[1])')
+
+        name = 'inverse_' + layout
+        codes = codes[:, None] if layout == 'column' else codes
+        expect(case, name, capture(name, lambda: ref.inverse_transform(codes)))
+        line(case, f'var {name} = model.inverse_transform_with_warning({d.input(codes)})')
+        line(case, f'emit("{name}", {name}[0])')
+        line(case, f'emit_warning("{name}_warning", {name}[1])')
 
 ENC = {
     'int_a': ([2, 1, 3, 1, 3], 'int64', [3, 1]),

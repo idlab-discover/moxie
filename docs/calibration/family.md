@@ -148,8 +148,10 @@ are implementation details, not additional public sklearn estimators.
 
 Pass `adapt_classifier(estimator)` to `CalibratedClassifierCV`. The adapter
 supports all five Naive Bayes classifiers, `LogisticRegression`, and the default
-type specializations of `LinearDiscriminantAnalysis`,
-`QuadraticDiscriminantAnalysis` and `SVC`. For `LinearSVC`, use any of `Int`, `Int64`,
+type specialization of `SVC`. For `LinearDiscriminantAnalysis` and
+`QuadraticDiscriminantAnalysis`, use Float32 or Float64 features with the
+default `Int` label type and covariance type. The adapter widens Float32
+decision scores for calibration. For `LinearSVC`, use any of `Int`, `Int64`,
 `Float32` or `Float64` as the label type.
 Adapters with `predict_proba` also support direct use with
 `CalibrationDisplay.from_estimator` after fitting. The adapter prefers
@@ -256,9 +258,9 @@ success. Updating adapter parameters preserves fitted state when the base
 classifier supports fitted copying. Ordinary clones are unfitted.
 Pass a `FrozenEstimator` handle directly to `adapt_classifier` for all five
 fitted Naive Bayes classifiers with the feature and label types above,
-`LinearDiscriminantAnalysis[]`, `QuadraticDiscriminantAnalysis[]`,
-`LogisticRegression` with the feature and label types above, `LinearSVC` with
-numeric labels, and `SVC[]`.
+`LinearDiscriminantAnalysis` and `QuadraticDiscriminantAnalysis` with the types
+above, `LogisticRegression` with the feature and label types above,
+`LinearSVC` with numeric labels, and `SVC[]`.
 The generic frozen adapter also accepts classifiers implementing
 `NumericClassifierClasses`, including a fitted pipeline whose final step
 implements that trait. Integer-label LDA and QDA expose it with either
@@ -898,6 +900,13 @@ The aliases in the table select `Float64` and read existing archives.
 Calibration's public targets, learned classes and predictions still use
 Float64 and follow the integral-label bounds described above.
 
+For LDA and QDA with Float32 features, use `CalibratedLDASchema[DType.float32]`
+or `CalibratedQDASchema[DType.float32]`. For frozen bases, use
+`CalibratedFrozenLDASchema[DType.float32]` or
+`CalibratedFrozenQDASchema[DType.float32]`. With the default Float64 feature
+dtype, these schemas read the archives written by the corresponding
+`ClassifierCVSchema` aliases above.
+
 For typed Naive Bayes adapters, use the corresponding schema below with the
 base estimator's label domain and feature dtype.
 
@@ -993,12 +1002,22 @@ matching schema below. Each schema restores `classes_`, `get_classes()` and
 | ComplementNB | `CalibratedListComplementNBSchema[dtype]` | `CalibratedFrozenListComplementNBSchema[dtype]` |
 | BernoulliNB | `CalibratedListBernoulliNBSchema[dtype]` | `CalibratedFrozenListBernoulliNBSchema[dtype]` |
 | CategoricalNB | `CalibratedListCategoricalNBSchema[dtype]` | `CalibratedFrozenListCategoricalNBSchema[dtype]` |
+| LinearDiscriminantAnalysis | `CalibratedListLDASchema[dtype]` | `CalibratedFrozenListLDASchema[dtype]` |
+| QuadraticDiscriminantAnalysis | `CalibratedListQDASchema[dtype]` | `CalibratedFrozenListQDASchema[dtype]` |
 | LinearSVC | `CalibratedNumericLinearSVCSchema[Label]` | `CalibratedFrozenNumericLinearSVCSchema[Label]` |
 | SVC | `CalibratedNumericSVCSchema[Label]` | `CalibratedFrozenNumericSVCSchema[Label]` |
 
-Naive Bayes uses `List[Int]` and accepts Float32 or Float64 features. Its
-schema's feature dtype defaults to Float64. The native List schemas for
-LinearSVC and SVC accept `Int`, `Int64`, `Float32` and `Float64` labels.
+Naive Bayes, LDA and QDA List schemas use `List[Int]` and accept Float32 or
+Float64 features. Their feature dtype defaults to Float64.
+The discriminant comparison checks exact classes, predictions and accuracy
+after restoration, including adjacent labels above `2**53`. Moxie uses
+Float64 working values for the discriminant and sigmoid fits. The comparison
+allows an absolute probability difference of `1e-4` for LDA and `5e-6` for
+QDA against the Float32 reference, and `5e-7` for both against the Float64
+reference. [Discriminant comparison](../../tests/calibration/check_discriminant_adapter.py)
+
+The native List schemas for LinearSVC and SVC accept `Int`, `Int64`,
+`Float32` and `Float64` labels.
 LinearSVC's List schemas default to `Int`, and SVC's default to `Float64`.
 Pass the label type to the schema when it differs from the default. For
 example, load a Float32-label calibrator backed by LinearSVC with

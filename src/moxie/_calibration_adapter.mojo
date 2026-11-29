@@ -68,12 +68,14 @@ def _dense_numeric_classes[Target: Movable](labels: Target) raises -> Array:
     return result^
 
 
-# Dedicated Naive Bayes and LinearSVC overloads install archive readers.
+# Dedicated Naive Bayes, discriminant and LinearSVC overloads install archive readers.
 def adapt_classifier[E: NumericClassifierClasses & Deinitable](
     var estimator: FrozenEstimator[E],
 ) -> ClassifierCalibrationAdapter[FrozenEstimator[E]] where (
     E != LinearSVC[Int] and E != LinearSVC[Int64]
     and E != LinearSVC[Float32] and E != LinearSVC[Float64]
+    and E != LinearDiscriminantAnalysis[DType.float32] and E != LinearDiscriminantAnalysis[]
+    and E != QuadraticDiscriminantAnalysis[DType.float32] and E != QuadraticDiscriminantAnalysis[]
     and not conforms_to(E, _BuiltinNaiveBayesClassifier)
 ):
     """Calibrate a fitted dense classifier through its ordered class metadata."""
@@ -205,10 +207,10 @@ def adapt_classifier[dtype: DType, D: ClassDomain](
     return adapter^
 
 
-def adapt_classifier(
-    var estimator: LinearDiscriminantAnalysis[],
-) -> ClassifierCalibrationAdapter[LinearDiscriminantAnalysis[]]:
-    def classes(model: LinearDiscriminantAnalysis[]) raises -> Array:
+def adapt_classifier[dtype: DType](
+    var estimator: LinearDiscriminantAnalysis[dtype],
+) -> ClassifierCalibrationAdapter[LinearDiscriminantAnalysis[dtype]]:
+    def classes(model: LinearDiscriminantAnalysis[dtype]) raises -> Array:
         return _numeric_classes(model.classes_)
 
     var adapter = ClassifierCalibrationAdapter(estimator^, classes, "LinearDiscriminantAnalysis")
@@ -216,10 +218,10 @@ def adapt_classifier(
     return adapter^
 
 
-def adapt_classifier(
-    var estimator: FrozenEstimator[LinearDiscriminantAnalysis[]],
-) -> ClassifierCalibrationAdapter[FrozenEstimator[LinearDiscriminantAnalysis[]]]:
-    def classes(model: FrozenEstimator[LinearDiscriminantAnalysis[]]) raises -> Array:
+def adapt_classifier[dtype: DType](
+    var estimator: FrozenEstimator[LinearDiscriminantAnalysis[dtype]],
+) -> ClassifierCalibrationAdapter[FrozenEstimator[LinearDiscriminantAnalysis[dtype]]]:
+    def classes(model: FrozenEstimator[LinearDiscriminantAnalysis[dtype]]) raises -> Array:
         return _numeric_classes(model.estimator().classes_)
 
     var adapter = ClassifierCalibrationAdapter(estimator^, classes, "LinearDiscriminantAnalysis")
@@ -227,10 +229,10 @@ def adapt_classifier(
     return adapter^
 
 
-def adapt_classifier(
-    var estimator: QuadraticDiscriminantAnalysis[],
-) -> ClassifierCalibrationAdapter[QuadraticDiscriminantAnalysis[]]:
-    def classes(model: QuadraticDiscriminantAnalysis[]) raises -> Array:
+def adapt_classifier[dtype: DType](
+    var estimator: QuadraticDiscriminantAnalysis[dtype],
+) -> ClassifierCalibrationAdapter[QuadraticDiscriminantAnalysis[dtype]]:
+    def classes(model: QuadraticDiscriminantAnalysis[dtype]) raises -> Array:
         return _numeric_classes(model.classes_)
 
     var adapter = ClassifierCalibrationAdapter(estimator^, classes, "QuadraticDiscriminantAnalysis")
@@ -238,10 +240,10 @@ def adapt_classifier(
     return adapter^
 
 
-def adapt_classifier(
-    var estimator: FrozenEstimator[QuadraticDiscriminantAnalysis[]],
-) -> ClassifierCalibrationAdapter[FrozenEstimator[QuadraticDiscriminantAnalysis[]]]:
-    def classes(model: FrozenEstimator[QuadraticDiscriminantAnalysis[]]) raises -> Array:
+def adapt_classifier[dtype: DType](
+    var estimator: FrozenEstimator[QuadraticDiscriminantAnalysis[dtype]],
+) -> ClassifierCalibrationAdapter[FrozenEstimator[QuadraticDiscriminantAnalysis[dtype]]]:
+    def classes(model: FrozenEstimator[QuadraticDiscriminantAnalysis[dtype]]) raises -> Array:
         return _numeric_classes(model.estimator().classes_)
 
     var adapter = ClassifierCalibrationAdapter(estimator^, classes, "QuadraticDiscriminantAnalysis")

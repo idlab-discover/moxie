@@ -16,6 +16,7 @@ from ._calibration_cv import (
 from ._calibration_estimator import (
     CalibrationEstimator,
     ClassifierCalibrationAdapter,
+    _check_svc_response,
     validate_integral_labels,
 )
 from ._calibration_splits import CalibrationCV, CalibrationSplit, is_grouped_cv
@@ -51,8 +52,8 @@ from .naive_bayes_serialization import (
     MultinomialNBSchema,
 )
 from .serialization import BinaryReader, BinaryWriter, ModelArchive, ModelSchema
-from .svm import LinearSVC, SVC
-from .svm.kernel_serialization import SVCSchema
+from .svm import LinearSVC, NuSVC, SVC
+from .svm.kernel_serialization import NuSVCSchema, SVCSchema
 from .svm.linear_serialization import LinearSVCSchema
 
 
@@ -265,6 +266,10 @@ trait _AdapterCodec:
     @staticmethod
     def feature_count(adapter: Self.Adapter) -> Int: ...
 
+    @staticmethod
+    def validate_fitted(adapter: Self.Adapter) raises:
+        pass
+
 
 struct _LinearSVCCodec[
     Label: Copyable & Comparable & Deinitable, native_labels: Bool = False,
@@ -417,6 +422,52 @@ def _restore_native_adapter[E: ClassifierClasses & Deinitable](
     return ClassifierCalibrationAdapter(
         estimator^, String(reflect[E].base_name()), _read_classes=None,
     )
+
+
+struct _NuSVCCodec[Label: Copyable & Comparable & Deinitable](_AdapterCodec):
+    comptime Adapter = ClassifierCalibrationAdapter[NuSVC[Self.Label]]
+    comptime TypeId: StaticString = "moxie.calibration.CalibratedClassifierCV.NuSVC"
+
+    @staticmethod
+    def encode(adapter: Self.Adapter) raises -> ModelArchive:
+        if adapter._read_classes:
+            raise Error("ModelSchemaError: calibration requires the native NuSVC adapter")
+        return NuSVCSchema[Self.Label].encode(adapter.estimator())
+
+    @staticmethod
+    def decode(archive: ModelArchive) raises -> Self.Adapter:
+        return _restore_native_adapter(NuSVCSchema[Self.Label].decode(archive))
+
+    @staticmethod
+    def feature_count(adapter: Self.Adapter) -> Int:
+        return adapter.estimator().n_features_in_
+
+    @staticmethod
+    def validate_fitted(adapter: Self.Adapter) raises:
+        _check_svc_response[Label=Self.Label](adapter.estimator())
+
+
+struct _FrozenNuSVCCodec[Label: Copyable & Comparable & Deinitable](_AdapterCodec):
+    comptime Adapter = ClassifierCalibrationAdapter[FrozenEstimator[NuSVC[Self.Label]]]
+    comptime TypeId: StaticString = "moxie.calibration.CalibratedClassifierCV.FrozenNuSVC"
+
+    @staticmethod
+    def encode(adapter: Self.Adapter) raises -> ModelArchive:
+        if adapter._read_classes:
+            raise Error("ModelSchemaError: calibration requires the native frozen NuSVC adapter")
+        return NuSVCSchema[Self.Label].encode(adapter.estimator().estimator())
+
+    @staticmethod
+    def decode(archive: ModelArchive) raises -> Self.Adapter:
+        return _restore_native_adapter(FrozenEstimator(NuSVCSchema[Self.Label].decode(archive)))
+
+    @staticmethod
+    def feature_count(adapter: Self.Adapter) -> Int:
+        return adapter.estimator().estimator().n_features_in_
+
+    @staticmethod
+    def validate_fitted(adapter: Self.Adapter) raises:
+        _check_svc_response[Label=Self.Label](adapter.estimator().estimator())
 
 
 struct _GaussianNBCodec[D: ClassDomain, dtype: DType](_AdapterCodec):
@@ -858,6 +909,7 @@ struct _FrozenQDACodec[
 def _check_pair[Codec: _AdapterCodec](
     pair: _CalibratedClassifier[Codec.Adapter], classes: Array, features: Int
 ) raises:
+    Codec.validate_fitted(pair.estimator)
     if Codec.feature_count(pair.estimator) != features:
         raise Error("ModelSchemaError: calibration child feature count mismatch")
     var child_classes = pair.estimator.class_labels()
@@ -1673,6 +1725,22 @@ comptime CalibratedFrozenNumericSVCSchema[
     FrozenEstimator[SVC[Label]],
     NumericListTarget[List[Label]].dtype,
     _FrozenSVCCodec[Label, native_labels=True],
+]
+
+comptime CalibratedNumericNuSVCSchema[
+    Label: Copyable & Comparable & Deinitable = Float64,
+] = _NumericCalibrationSchema[
+    NuSVC[Label],
+    NumericListTarget[List[Label]].dtype,
+    _NuSVCCodec[Label],
+]
+
+comptime CalibratedFrozenNumericNuSVCSchema[
+    Label: Copyable & Comparable & Deinitable = Float64,
+] = _NumericCalibrationSchema[
+    FrozenEstimator[NuSVC[Label]],
+    NumericListTarget[List[Label]].dtype,
+    _FrozenNuSVCCodec[Label],
 ]
 
 comptime CalibratedListLDASchema[dtype: DType = DType.float64] = (

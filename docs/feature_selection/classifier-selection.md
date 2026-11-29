@@ -179,12 +179,14 @@ var decision = selector.decision_function(X)
 
 Constructing the adapter from a model infers the label type. Use
 `SVCImportance[Label, DType.float32]` for Float32 features and sample weights.
-The adapter promotes these arrays to the SVM engine's Float64 dtype and
-returns importances in the selector's feature dtype. Both `"auto"` and
-`"coef_"` return an owned coefficient matrix with one row for binary
-classification and one row per class pair for multiclass classification.
-The default SelectFromModel threshold is the mean of the aggregated
-importances. Fitting through the adapter requires `kernel="linear"`.
+The adapter promotes these arrays to the SVM engine's Float64 dtype.
+`selection_importances()` returns the native Float64 coefficients for
+thresholding and ranking. `importances()` and `feature_importances()` return
+owned coefficients in the selector's feature dtype. Both `"auto"` and
+`"coef_"` select the coefficient matrix, with one row for binary classification
+and one row per class pair for multiclass classification. The default
+SelectFromModel threshold is the mean of the aggregated importances.
+Fitting through the adapter requires `kernel="linear"`.
 
 RFE and RFECV forward class order, predictions, accuracy and Float64 decision
 values on the selected columns. A model fitted with `probability=True` also
@@ -213,8 +215,11 @@ var selector = RFE(Adapter(Model(kernel="linear", probability=True)))
 
 After live assembly, run
 `OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python tests/feature_selection/parity_svc.py`.
-The six binary Float64 and multiclass Float32 selector cases check strided
-inputs, weights in SelectFromModel and RFE, and stratified RFECV. The oracle
+The binary Float64 and multiclass Float32 cases check strided inputs,
+weights in SelectFromModel and RFE, and stratified RFECV. A Float32 case for
+each selector checks that two distinct Float64 coefficients that round to
+the same Float32 value still yield the correct support. Run just those
+cases with `--near-tie`. The oracle
 runs pinned sklearn selectors, SVC wrappers and LIBSVM. Masks, ranks, labels
 and shapes match exactly. Numerical outputs use the SVM owner's tolerances
 of `rtol=3e-5` and `atol=3e-6`.

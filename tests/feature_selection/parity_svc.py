@@ -56,24 +56,38 @@ def pinned_estimators(model_name):
     return svc, (from_model.SelectFromModel, rfe.RFE, rfe.RFECV)
 
 
-def fixture(dtype, labels, selector_type, svc, typed_coefficients):
-    rng = np.random.default_rng(118)
-    groups = rng.permutation(np.tile(np.arange(len(labels)), 12))
-    X = rng.normal(scale=0.22, size=(len(groups), 4))
-    X[:, 2] += 2.7 * groups
-    X[:, 0] += 1.2 * (groups != 0)
-    X = X.astype(dtype)
+def fixture(dtype, labels, selector_type, svc, typed_coefficients, *, near_tie=False):
+    if near_tie:
+        # The first coefficient is larger in Float64 but both round to the
+        # same Float32 value. An early cast erases the selection boundary.
+        next_one = np.nextafter(np.float32(1), np.float32(2))
+        X = np.tile(np.array([[-1, -1], [next_one, 1]], dtype=dtype), (6, 1))
+        groups = np.tile(np.arange(2), 6)
+        weights = np.ones(len(X), dtype=dtype)
+    else:
+        rng = np.random.default_rng(118)
+        groups = rng.permutation(np.tile(np.arange(len(labels)), 12))
+        X = rng.normal(scale=0.22, size=(len(groups), 4))
+        X[:, 2] += 2.7 * groups
+        X[:, 0] += 1.2 * (groups != 0)
+        X = X.astype(dtype)
+        weights = np.linspace(0.5, 1.5, len(X)).astype(dtype)
     y = np.array(labels)[groups]
-    weights = np.linspace(0.5, 1.5, len(y)).astype(dtype)
     name = selector_type.__name__
     weighted = name != "RFECV"
     getter = "auto" if name == "SelectFromModel" else "coef_"
-    options = {"RFE": {"n_features_to_select": 2}, "RFECV": {"cv": 3}}.get(name, {})
+    feature_count = 1 if near_tie else 2
+    options = {"RFE": {"n_features_to_select": feature_count}, "RFECV": {"cv": 3}}.get(name, {})
     model_name = svc.__name__
-    parameter = {"nu": 0.3} if model_name == "NuSVC" else {"C": 0.7}
+    parameter = {"nu": 0.3} if model_name == "NuSVC" else {"C": 0.0045 if near_tie else 0.7}
     model = svc(kernel="linear", **parameter, tol=1e-7, random_state=11, probability=True)
     reference = selector_type(model, importance_getter=getter, **options)
     reference.fit(X, y, **({"sample_weight": weights} if weighted else {}))
+    if near_tie:
+        np.testing.assert_array_equal(reference.get_support(), [True, False])
+        if name == "SelectFromModel":
+            first, second = reference.estimator_.coef_[0]
+            assert first > second and np.float32(first) == np.float32(second)
 
     label = "String" if isinstance(labels[0], str) else "Int64"
     model_type = f"{model_name}[{label}]"
@@ -130,7 +144,7 @@ def fixture(dtype, labels, selector_type, svc, typed_coefficients):
         'random_state=11, probability=True))')
     constructors = {
         "SelectFromModel": "SelectFromModel(estimator^)",
-        "RFE": 'RFE(estimator^, n_features_to_select=FeatureCount(2), importance_getter="coef_")',
+        "RFE": f'RFE(estimator^, n_features_to_select=FeatureCount({feature_count}), importance_getter="coef_")',
         "RFECV": 'RFECV[DenseSupervisedCV[E, dtype]](estimator^, cv=SequentialCV(3), importance_getter="coef_")',
     }
     add(f"var selector = {constructors[name]}")
@@ -159,7 +173,7 @@ def fixture(dtype, labels, selector_type, svc, typed_coefficients):
     exact("fitted.classes_()", reference.estimator_.classes_)
     # Read outputs before the next sklearn fit replaces the bridge's native state.
     dump('fitted.importances("coef_")', reference.estimator_.coef_.astype(dtype), "dtype")
-    if model_name == "NuSVC":
+    if not typed_coefficients:
         dump('fitted.selection_importances("coef_")', reference.estimator_.coef_, "DType.float64")
     component = "fitted" if name == "SelectFromModel" else "selector"
     predictor = reference.estimator_ if component == "fitted" else reference
@@ -219,22 +233,29 @@ def main():
     variants = parser.add_mutually_exclusive_group()
     variants.add_argument("--typed-coefficients", action="store_true", help="test the generic Float64 SVC adapter")
     variants.add_argument("--nu-svc", action="store_true", help="test the public Float32 and Float64 NuSVC adapter")
+    variants.add_argument("--near-tie", action="store_true", help="run only the Float32 SVC precision regression")
     args = parser.parse_args()
     warnings.filterwarnings("ignore", category=FutureWarning, module="sklearn")
     svc, selector_types = pinned_estimators("NuSVC" if args.nu_svc else "SVC")
     OUTPUT.mkdir(parents=True, exist_ok=True)
     count = 0
-    datasets = [(np.float64, [2**53 + 1, 2**53])]
+    datasets = [(np.float64, [2**53 + 1, 2**53], False)]
     if not args.typed_coefficients:
-        datasets.append((np.float32, ["é", "alpha", "z"]))
+        datasets.append((np.float32, ["é", "alpha", "z"], False))
     if args.nu_svc:
-        datasets.append((np.float64, ["é", "alpha", "z"]))
+        datasets.append((np.float64, ["é", "alpha", "z"], False))
+    elif not args.typed_coefficients:
+        near_tie = (np.float32, [1, 2], True)
+        datasets = [near_tie] if args.near_tie else [*datasets, near_tie]
     prefix = "nu-" if args.nu_svc else ("typed-" if args.typed_coefficients else "")
     for selector_type in selector_types:
-        for dtype, labels in datasets:
-            code, expected, comparisons = fixture(dtype, labels, selector_type, svc, args.typed_coefficients)
+        for dtype, labels, near_tie in datasets:
+            code, expected, comparisons = fixture(
+                dtype, labels, selector_type, svc, args.typed_coefficients, near_tie=near_tie,
+            )
             label_type = "-string" if isinstance(labels[0], str) else ""
-            source = OUTPUT / f"{prefix}{selector_type.__name__}-{np.dtype(dtype).name}{label_type}.mojo"
+            suffix = "-near-tie" if near_tie else label_type
+            source = OUTPUT / f"{prefix}{selector_type.__name__}-{np.dtype(dtype).name}{suffix}.mojo"
             source.write_text(code)
             binary = source.with_suffix("")
             log = source.with_suffix(".log")

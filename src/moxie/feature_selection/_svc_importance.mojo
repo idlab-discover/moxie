@@ -41,6 +41,7 @@ struct SVCImportance[
     """Expose the linear-kernel SVC's one-vs-one coefficients to selectors."""
 
     comptime dtype = Self.dt
+    comptime selection_importance_dtype = DType.float64
     comptime Model = SVC[Self.Label]
     comptime Params = Self.Model.Params
     comptime Input = nm.NDArray[Self.dtype]
@@ -174,16 +175,19 @@ struct SVCImportance[
         return self.model.n_features_in_
 
     def feature_importances(self) raises -> Self.Input:
-        var coefficients = self.model.coef_()
+        return self.importances("auto")
+
+    def importances(self, getter: String) raises -> Self.Input:
+        var coefficients = self.selection_importances(getter)
         comptime if Self.dtype == DType.float64:
             return rebind_var[Self.Input](coefficients^)
         else:
             return coefficients.astype[Self.dtype]()
 
-    def importances(self, getter: String) raises -> Self.Input:
+    def selection_importances(self, getter: String = "auto") raises -> Self.Model.Input:
         if getter != "auto" and getter != "coef_":
             raise Error("ValueError: SVC exposes coef_; use a typed adapter for other getters")
-        return self.feature_importances()
+        return self.model.coef_()
 
     def uses_l1_threshold(self) -> Bool:
         return False

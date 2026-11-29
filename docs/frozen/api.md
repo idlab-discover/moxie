@@ -226,6 +226,10 @@ key preserves it. Use `transform(X)` with immutable inputs. The request
 and overload are available through clones and nested wrappers. The two copy
 providers are selected by the child's trait. The borrowed provider takes
 precedence because Mojo treats its overload as a candidate for both traits.
+In a sequential pipeline, `transform(X, metadata=...)` can route this request
+to a frozen step that receives an intermediate from a preceding transform.
+For example, `pipe.transform(X, metadata={"projection_copy": False})` lets a
+frozen PLS step normalize the array produced by an earlier StandardScaler.
 
 Configure `scaler.set_inverse_transform_request(copy="inverse_copy")` before
 freezing to request copy metadata independently for the inverse method. Pass

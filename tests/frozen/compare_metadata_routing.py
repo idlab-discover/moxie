@@ -163,6 +163,17 @@ def main():
             "mutable_transform_copy_centered": query.ravel().copy(),
             "mutable_transform_copy_scores": scores.ravel(),
         }
+        scaler = FitOnlyScaler(with_std=False).set_transform_request(copy="scale_copy")
+        scaler.fit(features)
+        nested_pipeline = reference_pipeline.make_pipeline(
+            scaler, reference_pipeline.make_pipeline(nested_projection, clone(frozen_projection))
+        )
+        query = np.array([[2.0], [6.0]])
+        scores = nested_pipeline.transform(query, **{projection_alias: False})
+        np.testing.assert_array_equal(scores, nested_pipeline.transform(query, **{projection_alias: True}))
+        np.testing.assert_array_equal(scores, nested_pipeline.transform(query, scale_copy=True))
+        projection_copy_observations["nested_pipeline_transform_copy_scores"] = scores.ravel()
+        projection_copy_observations["nested_pipeline_transform_copy_input"] = query.ravel().copy()
 
         model = PLSRegression(n_components=1).set_predict_request(copy="predict_copy")
         model.fit(features, targets)

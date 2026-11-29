@@ -114,8 +114,8 @@ the Python warnings. The fitted estimator owns its
 clears it, a failed fit preserves it, and an unfitted clone starts with
 `None`.
 
-LinearSVR accepts the same rank-one numeric array targets for named `fit`
-and `score`, including Float32 and Int64. Targets convert to Float64 in
+LinearSVR accepts rank-one numeric array targets for `fit` and `score` with
+plain arrays, named arrays, and tables. Targets convert to Float64 in
 logical order, so strided target views work. Score accepts optional Float64
 sample weights and returns Float64 R².
 

@@ -140,8 +140,8 @@ kernels, the names identify Gram matrix columns in training-row order.
 Callable-kernel fit and provider-based inference use the array directly,
 matching the reference callable path.
 
-SVR and NuSVR accept the same rank-one numeric array targets for named
-`fit` and `score`, including Float32 and Int64. Targets convert to Float64
+SVR and NuSVR accept rank-one numeric array targets for `fit` and `score`
+with plain arrays, named arrays, and tables. Targets convert to Float64
 in logical order, so strided target views work. Score accepts optional
 Float64 sample weights and returns Float64 R².
 

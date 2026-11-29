@@ -847,20 +847,14 @@ struct LinearSVR(
         feature_names: List[String],
         sample_weight: Optional[Dense] = None,
     ) raises -> ref[self] Self:
-        comptime if ydtype != DType.float64:
-            _ = self.fit(
-                X, _feature_float64(y),
-                feature_names=feature_names, sample_weight=sample_weight,
-            )
+        _check_feature_names_width(X, feature_names)
+        var names = feature_names.copy()
+        comptime if xdtype == DType.float64:
+            _ = self.fit(rebind[Dense](X), y, sample_weight)
         else:
-            _check_feature_names_width(X, feature_names)
-            var names = feature_names.copy()
-            comptime if xdtype == DType.float64:
-                _ = self.fit(rebind[Dense](X), rebind[Dense](y), sample_weight)
-            else:
-                comptime assert xdtype == DType.float32, "LinearSVR requires Float32 or Float64 features"
-                _ = self.fit(_feature_float64(X), rebind[Dense](y), sample_weight)
-            self.feature_names_in_ = names^
+            comptime assert xdtype == DType.float32, "SVM requires Float32 or Float64 features"
+            _ = self.fit(rebind[nm.NDArray[DType.float32]](X), y, sample_weight)
+        self.feature_names_in_ = names^
         return self
 
     def fit[
@@ -907,19 +901,10 @@ struct LinearSVR(
         feature_names: List[String],
         sample_weight: Optional[Dense] = None,
     ) raises -> Float64:
-        comptime if target_dtype != DType.float64:
-            return self.score(
-                X, _feature_float64(y), feature_names=feature_names, sample_weight=sample_weight
-            )
-        else:
-            _check_feature_names(
-                X, feature_names, self.feature_names_in_, self.__sklearn_is_fitted__()
-            )
-            comptime if dtype == DType.float64:
-                return self.score(rebind[Dense](X), rebind[Dense](y), sample_weight)
-            else:
-                comptime assert dtype == DType.float32, "linear SVM requires Float32 or Float64 features"
-                return self.score(_feature_float64(X), rebind[Dense](y), sample_weight)
+        _check_feature_names(
+            X, feature_names, self.feature_names_in_, self.__sklearn_is_fitted__()
+        )
+        return self.score(X, y, sample_weight)
 
     def predict(self, X: Dense) raises -> Dense:
         return _decision(X, self.coef_, self.intercept_, self.n_features_in_)
@@ -987,10 +972,34 @@ struct LinearSVR(
     def score(self, X: nm.NDArray[DType.float32], y: Self.Target, sample_weight: Optional[Dense] = None) raises -> Float64:
         return self.score(_feature_float64(X), y, sample_weight)
 
-    def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Dense, ref[y_origin] y: nm.NDArray[DType.float32], sample_weight: Optional[Dense] = None) raises -> ref[self] Self:
-        _ = self.fit(X, _feature_float64(y), sample_weight)
-        return self
+    def score[dtype: DType, target_dtype: DType](
+        self, X: nm.NDArray[dtype], y: nm.NDArray[target_dtype],
+        sample_weight: Optional[Dense] = None,
+    ) raises -> Float64:
+        comptime if target_dtype == DType.float64:
+            comptime if dtype == DType.float64:
+                return self.score(rebind[Dense](X), rebind[Dense](y), sample_weight)
+            else:
+                comptime assert dtype == DType.float32, "SVM requires Float32 or Float64 features"
+                return self.score(_feature_float64(X), rebind[Dense](y), sample_weight)
+        else:
+            return self.score(X, _feature_float64(y), sample_weight)
 
-    def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: nm.NDArray[DType.float32], ref[y_origin] y: nm.NDArray[DType.float32], sample_weight: Optional[Dense] = None) raises -> ref[self] Self:
-        _ = self.fit(_feature_float64(X), _feature_float64(y), sample_weight)
-        return self
+    def fit[
+        dtype: DType, origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin,
+    ](
+        ref[origin] self, ref[x_origin] X: Dense, ref[y_origin] y: nm.NDArray[dtype],
+        sample_weight: Optional[Dense] = None,
+    ) raises -> ref[self] Self:
+        comptime if dtype == DType.float64:
+            return self.fit(X, rebind[Dense](y), sample_weight)
+        else:
+            return self.fit(X, _feature_float64(y), sample_weight)
+
+    def fit[
+        dtype: DType, origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin,
+    ](
+        ref[origin] self, ref[x_origin] X: nm.NDArray[DType.float32],
+        ref[y_origin] y: nm.NDArray[dtype], sample_weight: Optional[Dense] = None,
+    ) raises -> ref[self] Self:
+        return self.fit(_feature_float64(X), y, sample_weight)

@@ -1,4 +1,4 @@
-"""Compare named SVM regression predictions and R² with pinned sklearn."""
+"""Compare named and unnamed SVM regression predictions and R² with pinned sklearn."""
 
 from pathlib import Path
 import subprocess
@@ -41,25 +41,37 @@ def main():
     output = subprocess.check_output(
         [ROOT / "builds/test_regressor_named_targets"], text=True
     ).splitlines()
-    assert len(output) == len(models) * (len(X) + 1)
+    block_size = len(X) + 1
+    assert len(output) == 3 * len(models) * block_size
+    dense = X.to_numpy(dtype=np.float64)
     for index, estimator in enumerate(models):
-        offset = index * (len(X) + 1)
-        name, *scores = output[offset].split()
-        assert name == type(estimator).__name__
-        estimator.fit(X, y, sample_weight=weights)
-        np.testing.assert_array_equal(estimator.feature_names_in_, ["position", "count"])
-        prediction = np.array(output[offset + 1 : offset + 1 + len(X)], dtype=np.float64)
-        expected = [
-            estimator.score(X, y),
-            estimator.score(X, y, sample_weight=weights),
-            estimator.score(X, counts, sample_weight=weights),
-        ]
-        # Solver stopping and Float64 reduction order may differ.
-        np.testing.assert_allclose(prediction, estimator.predict(X), rtol=2e-7, atol=2e-8)
-        np.testing.assert_allclose(np.asarray(scores, dtype=float), expected, rtol=2e-7, atol=2e-8)
-        with np.testing.assert_raises_regex(ValueError, "same order"):
-            estimator.score(X[["count", "position"]], y)
-    print("PASS pinned sklearn named numeric targets on SVR, NuSVR, and LinearSVR")
+        for group, features, labels, other_labels in (
+            (0, X, y, counts),
+            (1, dense, y, counts),
+            (2, dense, counts, y),
+        ):
+            offset = (group * len(models) + index) * block_size
+            name, *scores = output[offset].split()
+            assert name == type(estimator).__name__
+            estimator.fit(features, labels, sample_weight=weights)
+            prediction = np.asarray(output[offset + 1 : offset + block_size], dtype=float)
+            expected = [
+                estimator.score(features, labels),
+                estimator.score(features, labels, sample_weight=weights),
+                estimator.score(features, other_labels, sample_weight=weights),
+            ]
+            # Solver stopping and Float64 reduction order may differ.
+            np.testing.assert_allclose(
+                prediction, estimator.predict(features), rtol=2e-7, atol=2e-8
+            )
+            np.testing.assert_allclose(np.asarray(scores, dtype=float), expected, rtol=2e-7, atol=2e-8)
+            if group == 0:
+                np.testing.assert_array_equal(estimator.feature_names_in_, ["position", "count"])
+                with np.testing.assert_raises_regex(ValueError, "same order"):
+                    estimator.score(X[["count", "position"]], y)
+            else:
+                assert not hasattr(estimator, "feature_names_in_")
+    print("PASS pinned sklearn named and unnamed numeric targets on SVR, NuSVR, and LinearSVR")
 
 
 if __name__ == "__main__":

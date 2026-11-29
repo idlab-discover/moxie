@@ -43,6 +43,19 @@ def main():
         labeled = pipe.set_output(transform="pandas").fit_transform(train, y, groups=groups)
         cloned = sklearn.base.clone(pipe).fit_transform(train, y, groups=groups)
 
+        # Keep the intermediate positional, as in the native pipeline. Cloning
+        # retains set_output, so explicitly restore the default before nesting.
+        prefix = sklearn.base.clone(pipe).set_output(transform="default")
+        prefix_pipe = make_pipeline(prefix, StandardScaler())
+        prefix_dense = prefix_pipe.fit_transform(train, y, groups=groups)
+        prefix_inference = prefix_pipe.transform(test)
+        fitted_on_full_data = StandardScaler().fit_transform(prefix.transform(train))
+        assert not np.allclose(prefix_dense[:, -1], fitted_on_full_data[:, -1])
+        # Only configure the final step to label the positional intermediate.
+        prefix_pipe[-1].set_output(transform="pandas")
+        prefix_labeled = prefix_pipe.fit_transform(train, y, groups=groups)
+        assert prefix_labeled.columns.tolist() == [f"x{i}" for i in range(dense.shape[1])]
+
     binary = ROOT / "builds/tests/compose/columns/column_group_projection_pipeline"
     output = io.run(ROOT, binary, capture=True).stdout
     actual = io.parse_results(output)["column_group_projection_pipeline"]
@@ -55,9 +68,16 @@ def main():
         "configured": labeled.to_numpy(),
         "dense": dense,
         "clone": cloned.to_numpy(),
+        "prefix_dense": prefix_dense,
+        "prefix_inference": prefix_inference,
+        "prefix_labeled": prefix_labeled.to_numpy(),
+        "prefix_default": prefix_dense,
+        "prefix_configured": prefix_labeled.to_numpy(),
+        "prefix_after_invalid": prefix_inference,
     }
     assert actual.keys() == expected.keys()
     np.testing.assert_array_equal(actual["after_invalid"], actual["inference"])
+    np.testing.assert_array_equal(actual["prefix_after_invalid"], actual["prefix_inference"])
     names = [line.removeprefix("name|") for line in output.splitlines() if line.startswith("name|")]
     spans = {
         name: slice(int(start), int(stop))
@@ -68,7 +88,8 @@ def main():
     assert spans == columns.output_indices_
     max_error = 0.0
     for name, values in expected.items():
-        np.testing.assert_array_equal(actual[name][:, spans["onehot"]], values[:, spans["onehot"]])
+        if not name.startswith("prefix_"):
+            np.testing.assert_array_equal(actual[name][:, spans["onehot"]], values[:, spans["onehot"]])
         # Numeric scaling and smoothed category means use floating-point reductions.
         max_error = max(max_error, io.close(actual[name], values, 1e-12, 1e-12, name))
     print(f"Grouped mixed-table training projection parity passed for {len(expected)} outputs "

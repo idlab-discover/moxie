@@ -46,6 +46,9 @@ def main():
         "sklearn.cross_decomposition._moxie_metadata_pls", source / files[-1]
     ).PLSRegression
     reference_pipeline = load("sklearn._moxie_metadata_pipeline", source / files[4])
+    LDA = load(
+        "sklearn._moxie_metadata_lda", source / "sklearn/discriminant_analysis.py"
+    ).LinearDiscriminantAnalysis
 
     with config_context(enable_metadata_routing=True):
         model = Isotonic()
@@ -190,6 +193,24 @@ def main():
         projection_copy_observations["nested_mutable_prefix_predictions"] = predictions
         projection_copy_observations["nested_mutable_prefix_score"] = [score]
 
+        classifier = reference_pipeline.make_pipeline(
+            FitOnlyScaler(with_std=False),
+            reference_pipeline.make_pipeline(clone(nested_projection), LDA()),
+        ).fit(features, [0, 0, 1, 1])
+        classification_query = np.array([[3.5], [4.5]])
+        for method, key in (
+            ("predict_proba", "probability"),
+            ("predict_log_proba", "log_probability"),
+            ("decision_function", "decision"),
+        ):
+            infer = getattr(classifier, method)
+            result = infer(classification_query, **copy_metadata)
+            np.testing.assert_array_equal(
+                result, infer(classification_query, **{projection_alias: True})
+            )
+            projection_copy_observations[f"nested_mutable_prefix_{key}"] = result.ravel()
+        np.testing.assert_array_equal(classification_query.ravel(), [3.5, 4.5])
+
         model = PLSRegression(n_components=1).set_predict_request(copy="predict_copy")
         model.fit(features, targets)
         nested = Frozen(clone(Frozen(model)))
@@ -255,9 +276,11 @@ def main():
     assert len(actual) == len(observations)
     copy_observations = predict_copy_observations | projection_copy_observations
     for key, reference in copy_observations.items():
-        # PLS matmul may differ from NumPy in its final rounding. Centering
+        # PLS and LDA can differ from sklearn in final rounding. Centering
         # and the untouched input use exactly representable fixture values.
-        tol = 1e-12 if key.endswith(("_predictions", "_score", "_scores")) else 0
+        tol = 1e-12 if key.endswith(
+            ("_predictions", "_score", "_scores", "_probability", "_decision")
+        ) else 0
         np.testing.assert_allclose(
             np.fromstring(actual.pop(key), sep=" "), reference,
             rtol=tol, atol=tol, err_msg=key,

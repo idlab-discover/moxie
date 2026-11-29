@@ -232,6 +232,37 @@ def check_mutable_transform_request() raises:
     print("nested_mutable_prefix_predictions", predictions[0], predictions[1])
     print("nested_mutable_prefix_score", score)
 
+    # Fit the classifier separately because PLS and LDA use different target types.
+    var classifier_scaler = StandardScaler(with_std=False)
+    _ = classifier_scaler.fit(X)
+    var classifier_projection = clone(nested)
+    var lda = LinearDiscriminantAnalysis()
+    _ = lda.fit(classifier_projection.transform(classifier_scaler.transform(X)), [0, 0, 1, 1])
+    var classifier = Pipeline(classifier_scaler^, Pipeline(classifier_projection^, lda^))
+    var classification_query = array[DType.float64]([3.5, 4.5], [2, 1])
+    var copy_metadata = {alias_name: True}
+    var probability = classifier.predict_proba(classification_query, metadata=metadata)
+    var log_probability = classifier.predict_log_proba(classification_query, metadata=metadata)
+    var decision = classifier.decision_function(classification_query, metadata=metadata)
+    assert_equal(probability.tolist(), classifier.predict_proba(
+        classification_query, metadata=copy_metadata,
+    ).tolist())
+    assert_equal(log_probability.tolist(), classifier.predict_log_proba(
+        classification_query, metadata=copy_metadata,
+    ).tolist())
+    assert_equal(decision.tolist(), classifier.decision_function(
+        classification_query, metadata=copy_metadata,
+    ).tolist())
+    assert_equal(classification_query.tolist(), [3.5, 4.5])
+    var probabilities = probability.tolist()
+    var log_probabilities = log_probability.tolist()
+    var decisions = decision.tolist()
+    print("nested_mutable_prefix_probability",
+          probabilities[0], probabilities[1], probabilities[2], probabilities[3])
+    print("nested_mutable_prefix_log_probability",
+          log_probabilities[0], log_probabilities[1], log_probabilities[2], log_probabilities[3])
+    print("nested_mutable_prefix_decision", decisions[0], decisions[1])
+
 
 def check_inverse_transform_request() raises:
     comptime assert not conforms_to(

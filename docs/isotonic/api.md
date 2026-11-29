@@ -329,6 +329,26 @@ constructing the search with this model. This is an explicit adapter call in
 Mojo. The generic model-selection methods take typed `fit_metadata` and
 `score_metadata` arguments.
 
+An explicit `IsotonicScorer` can request its own weights. Pass the same scorer
+to the resolver and to model selection. The resolver uses the estimator's fit
+request and the scorer's score request. Without a scorer request, the explicit
+scorer consumes no metadata. Set `sample_weight=None` to reject a supplied
+standard weight key as unset, or use `True`, `False`, or an alias as with the
+estimator setter.
+
+```mojo
+var scorer = Adapter.Scorer("neg_mean_absolute_error")
+_ = scorer.set_score_request(sample_weight="scoring_weights")
+var routed = adapter.route_metadata(model, metadata, scoring=scorer)
+var scores = cross_val_score[Adapter](
+    model, X, y, adapter, scoring=scorer.copy(),
+    fit_metadata=routed.fit, score_metadata=routed.score,
+)
+```
+
+For grid search with one explicit scorer, pass `scoring=List[Adapter.Scorer]([scorer^])`
+to the constructor and the resolved weights to `fit`.
+
 For `cross_val_predict`, pass `adapter.route_fit_metadata(model, metadata)`
 as `fit_metadata`. This explicit adapter call returns the owned optional
 training weights for either NDArray or List inputs. It considers only the

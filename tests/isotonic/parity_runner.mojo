@@ -156,15 +156,33 @@ def check_named_scorer[
     comptime tolerance = 2e-6 if dtype == DType.float32 else 2e-12
     var model = IsotonicRegression[dtype](out_of_bounds="clip")
     var adapter = Adapter()
+    var scorer = Adapter.Scorer(name.copy())
+    _ = model.set_fit_request(sample_weight="training").set_score_request(sample_weight="unused")
+    _ = scorer.set_score_request(sample_weight="scoring")
+    var metadata = Dict[String, Adapter.Scorer.Target]()
+    metadata["training"] = fit_weights.copy()
+    metadata["scoring"] = score_weights.copy()
+    var routed = adapter.route_metadata(model, metadata, scoring=scorer)
     var scores = cross_val_score[Adapter](
         model, X, y, adapter, scoring=name.copy(),
         fit_metadata=fit_weights.copy(), score_metadata=score_weights.copy(),
     )
     compare(scores.tolist(), folds, context + " folds", tolerance)
+    var routed_scores = cross_val_score[Adapter](
+        model, X, y, adapter, scoring=scorer.copy(),
+        fit_metadata=routed.fit, score_metadata=routed.score,
+    )
+    compare(routed_scores.tolist(), folds, context + " scorer-routed folds", tolerance)
     var grid = Dict[String, List[IsotonicSearchValue]]()
     grid["y_max"] = [IsotonicSearchValue(4.0), IsotonicSearchValue(8.0)]
-    var search = GridSearchCV[Adapter](model, grid, adapter, scoring=name.copy())
-    _ = search.fit(X, y, fit_weights.copy(), score_weights.copy())
+    var named_search = GridSearchCV[Adapter](model, grid, adapter, scoring=name.copy())
+    _ = named_search.fit(X, y, fit_weights.copy(), score_weights.copy())
+    compare(named_search.cv_results_().mean_test_score.tolist(), candidates,
+            context + " named candidate scores", tolerance)
+    var search = GridSearchCV[Adapter](
+        model, grid, adapter, scoring=List[Adapter.Scorer]([scorer^]),
+    )
+    _ = search.fit(X, y, routed.fit, routed.score)
     compare(search.cv_results_().mean_test_score.tolist(), candidates,
             context + " candidate scores", tolerance)
     assert_equal(search.best_index_(), best_index)

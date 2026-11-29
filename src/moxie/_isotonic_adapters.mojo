@@ -3,6 +3,7 @@
 from std.utils import Variant
 
 from moxie.isotonic import Increasing, IsotonicRegression
+from moxie.metadata_routing import SampleWeightRequest, SampleWeightUpdate
 from moxie.metrics import NamedScorer
 from moxie.model_selection import (
     IndexArray,
@@ -42,12 +43,30 @@ struct IsotonicScorer[dtype: DType = DType.float64, list_inputs: Bool = False](
     comptime _RegisteredScorer = NamedScorer[Self.Estimator, Self.dtype]
 
     var _named: Optional[Self._RegisteredScorer]
+    var _score_request: Optional[SampleWeightRequest]
 
     def __init__(out self):
         self._named = None
+        self._score_request = None
 
     def __init__(out self, name: String) raises:
         self._named = None if name == "r2" else Self._RegisteredScorer(name)
+        self._score_request = None
+
+    def set_score_request[origin: MutOrigin](
+        ref[origin] self,
+        *,
+        sample_weight: SampleWeightUpdate,
+    ) raises -> ref[self] Self:
+        """Set the request used when this scorer is passed explicitly."""
+        var request = SampleWeightRequest()
+        request.set(sample_weight)
+        self._score_request = request^
+        return self
+
+    def get_metadata_routing(self) -> Optional[SampleWeightRequest]:
+        """Return an independently owned score request."""
+        return self._score_request.copy()
 
     def score(
         self,
@@ -121,14 +140,35 @@ struct IsotonicCVAdapter[dtype: DType = DType.float64, list_inputs: Bool = False
     def route_metadata(
         self, estimator: Self.Scorer.Estimator, metadata: Dict[String, Self.Scorer.Target]
     ) raises -> IsotonicRoutedMetadata[Self.Scorer.Target]:
-        """Resolve named weights before evaluating any folds."""
+        """Resolve named weights for fitting and the estimator's default score."""
         var requests = estimator.get_metadata_routing()
-        var fit_name = requests.fit.requested_name()
-        var score_name = requests.score.requested_name()
-        var rejects_standard_name = (
-            requests.fit.value().isa[NoneType]()
-            or requests.score.value().isa[NoneType]()
+        return self._route_metadata(requests.fit, requests.score.copy(), metadata)
+
+    def route_metadata(
+        self,
+        estimator: Self.Scorer.Estimator,
+        metadata: Dict[String, Self.Scorer.Target],
+        *,
+        scoring: Self.Scorer,
+    ) raises -> IsotonicRoutedMetadata[Self.Scorer.Target]:
+        """Resolve fit weights and the explicit scorer's own score weights."""
+        return self._route_metadata(
+            estimator.get_metadata_routing().fit, scoring.get_metadata_routing(), metadata,
         )
+
+    def _route_metadata(
+        self,
+        fit_request: SampleWeightRequest,
+        score_request: Optional[SampleWeightRequest],
+        metadata: Dict[String, Self.Scorer.Target],
+    ) raises -> IsotonicRoutedMetadata[Self.Scorer.Target]:
+        var fit_name = fit_request.requested_name()
+        var score_name: Optional[String] = None
+        var rejects_standard_name = fit_request.value().isa[NoneType]()
+        if score_request:
+            ref request = score_request.value()
+            score_name = request.requested_name()
+            rejects_standard_name = rejects_standard_name or request.value().isa[NoneType]()
         for key in metadata.keys():
             if (
                 (fit_name and key == fit_name.value())
@@ -137,9 +177,11 @@ struct IsotonicCVAdapter[dtype: DType = DType.float64, list_inputs: Bool = False
             ):
                 continue
             raise Error("TypeError: unexpected metadata " + key)
-        return IsotonicRoutedMetadata(
-            requests.fit.route(metadata), requests.score.route(metadata),
-        )
+        var fit_weights = fit_request.route(metadata)
+        var score_weights: Self.Scorer.Metadata = None
+        if score_request:
+            score_weights = score_request.value().route(metadata)
+        return IsotonicRoutedMetadata(fit_weights^, score_weights^)
 
     def n_samples(self, X: Self.Scorer.Input, y: Self.Scorer.Target) raises -> Int:
         var n: Int

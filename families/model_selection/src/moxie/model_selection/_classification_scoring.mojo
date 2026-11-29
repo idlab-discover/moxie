@@ -1,10 +1,11 @@
 """Typed adapters for classification label metrics."""
+from std.builtin.sort import sort
 from std.iter import downcast
 
 from moxie._labels import StringTarget
 from moxie.base import Predictor
 from moxie.metrics._classification import accuracy_score
-from moxie.metrics._confusion import balanced_accuracy_score
+from moxie.metrics._confusion import balanced_accuracy_score, matthews_corrcoef
 from moxie.metrics._precision_recall import f1_score, jaccard_score, precision_score, recall_score
 from moxie.model_selection._evaluation import TypedScorer
 from numojo import Item, NDArray, Shape, array
@@ -20,6 +21,8 @@ def _score_labels[dtype: DType, //, metric: StaticString](
         return balanced_accuracy_score(y, predicted, sample_weight=weights)
     elif metric == "jaccard":
         return jaccard_score(y, predicted, average=average, sample_weight=weights)
+    elif metric == "matthews_corrcoef":
+        return matthews_corrcoef(y, predicted, sample_weight=weights)
     elif metric == "precision":
         return precision_score(y, predicted, average=average, sample_weight=weights)
     elif metric == "recall":
@@ -38,6 +41,8 @@ def _score_labels[Label: Hashable & Comparable & Copyable & Deinitable, //, metr
         return balanced_accuracy_score(y, predicted, sample_weight=weights)
     elif metric == "jaccard":
         return jaccard_score(y, predicted, average=average, sample_weight=weights)
+    elif metric == "matthews_corrcoef":
+        return matthews_corrcoef(y, predicted, sample_weight=weights)
     elif metric == "precision":
         return precision_score(y, predicted, average=average, sample_weight=weights)
     elif metric == "recall":
@@ -56,6 +61,8 @@ def _score_labels[metric: StaticString](
         return balanced_accuracy_score(y, predicted, sample_weight=weights)
     elif metric == "jaccard":
         return jaccard_score(y, predicted, average=average, sample_weight=weights)
+    elif metric == "matthews_corrcoef":
+        return matthews_corrcoef(y, predicted, sample_weight=weights)
     elif metric == "precision":
         return precision_score(y, predicted, average=average, sample_weight=weights)
     elif metric == "recall":
@@ -135,6 +142,8 @@ struct _ClassificationScorer[
                 return self._score_metric["f1"](y, predicted, weights)
             if self._metric == "jaccard":
                 return self._score_metric["jaccard"](y, predicted, weights)
+            if self._metric == "matthews_corrcoef":
+                return self._score_metric["matthews_corrcoef"](y, predicted, weights)
             if self._metric == "precision":
                 return self._score_metric["precision"](y, predicted, weights)
             return self._score_metric["recall"](y, predicted, weights)
@@ -208,8 +217,12 @@ def _average_suffixes() -> List[String]:
     return ["macro", "micro", "samples", "weighted"]
 
 
+def _unaveraged_metrics() -> List[String]:
+    return ["accuracy", "balanced_accuracy", "matthews_corrcoef"]
+
+
 def _lookup(name: String) raises -> Tuple[String, String]:
-    if name == "accuracy" or name == "balanced_accuracy":
+    if name in _unaveraged_metrics():
         return (name.copy(), "")
     var parts = name.split("_")
     if len(parts) == 1 and String(parts[0]) in _averaged_metrics():
@@ -239,10 +252,11 @@ def get_scorer[E: Predictor & Deinitable, weight_dtype: DType = DType.float64](
 
 def get_scorer_names() -> List[String]:
     """Return the supported dense scorer names in alphabetical order."""
-    var names: List[String] = ["accuracy", "balanced_accuracy"]
+    var names = _unaveraged_metrics()
     var suffixes = _average_suffixes()
     for metric in _averaged_metrics():
         names.append(metric.copy())
         for suffix in suffixes:
             names.append(metric + "_" + suffix)
+    sort(Span(names))
     return names^

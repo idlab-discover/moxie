@@ -43,8 +43,12 @@ def named_scores(names):
     text = FixedPrediction(["cat", "dog", "dog", "cat"])
     text_truth = ["cat", "cat", "dog", "dog"]
     expected["string_f1_macro"] = [get_scorer("f1_macro")(text, None, text_truth)]
+    matthews = get_scorer("matthews_corrcoef")
+    expected["string_matthews_corrcoef"] = [matthews(text, None, text_truth)]
     with np.testing.assert_raises(ValueError):
         get_scorer("f1")(text, None, text_truth)
+    with np.testing.assert_raises(ValueError):
+        matthews(multilabel, None, matrix)
     for name in ["", "unknown", "Accuracy", "f1_binary", "precision_macro_extra"]:
         with np.testing.assert_raises(ValueError):
             get_scorer(name)
@@ -56,7 +60,10 @@ def cv_scores():
     y = np.array([0, 0, 1, 1, 0, 1, 1, 1, 0, 0, 0, 1])
     scoring = {
         name: get_scorer(name)
-        for name in ("accuracy", "balanced_accuracy", "f1_weighted", "jaccard_weighted")
+        for name in (
+            "accuracy", "balanced_accuracy", "f1_weighted", "jaccard_weighted",
+            "matthews_corrcoef",
+        )
     }
     with config_context(enable_metadata_routing=True):
         for scorer in scoring.values():
@@ -111,7 +118,7 @@ def main():
 
     expected_names = [
         name for name in get_scorer_names()
-        if name in {"accuracy", "balanced_accuracy"}
+        if name in {"accuracy", "balanced_accuracy", "matthews_corrcoef"}
         or name.split("_")[0] in {"f1", "jaccard", "precision", "recall"}
     ]
     actual = native_output(args.registry, expected_warnings=[])
@@ -124,7 +131,7 @@ def main():
     aliases = check_existing_aliases(args.aliases)
     print(
         f"Matched {len(expected_names)} registry names, {len(expected)} direct scores, "
-        f"{sum(map(len, cv.values()))} weighted CV scores, 10 shared error cases, "
+        f"{sum(map(len, cv.values()))} weighted CV scores, 11 shared error cases, "
         f"and {aliases} existing alias scores against sklearn {REVISION}. "
         "Native unfitted and alias validation assertions also passed."
     )

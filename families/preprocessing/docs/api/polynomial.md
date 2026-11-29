@@ -68,6 +68,23 @@ scalar, and is validated like sklearn's `_check_sample_weight`.
 Learned attributes: `bsplines_` (`List[BSpline]`), `n_features_in_`,
 `feature_names_in_` and `n_features_out_`.
 
+## Labeled output
+
+Use `fit_transform_table(X)` or `transform_table(X)` to return an owned
+`ColumnTable[dtype]` with the expanded column names. These methods accept a
+dense array or a `ColumnTable[dtype]` backed by a single dense matrix. Fitting
+on a table records its column names in order, including through `fit(table)`.
+A later table transform checks the names against that fitted order. Fitting
+on an array uses generated input names `x0, x1, ...`, which the transformer
+expands into its usual polynomial or spline names.
+
+SplineTransformer accepts `sample_weight=weights` on both labeled fit-transform
+overloads. Weights are a dense array in row order. Rows in the output use
+positional indexing, and the table owns a copy of the transformed values.
+ColumnTable requires unique names, so a polynomial expansion that generates
+duplicate names raises on labeled output. ColumnTransformer can label its
+combined output when either transformer is a component.
+
 ## Native adaptations
 
 * **Tuple degree and knot arrays.** `degree=(min, max)` is a constructor
@@ -125,13 +142,14 @@ in place through their strides.
 
 ## Parity
 
-`tests/parity/test_polynomial.py` runs 4,925 checks. All of them compare
+`tests/parity/test_polynomial.py` runs 4,969 checks. All of them compare
 exactly (`rtol=0, atol=0`), in Float32 and Float64:
 
 | Area | What is covered |
 | --- | --- |
 | PolynomialFeatures | Degrees 0–4 and several `(min, max)` tuples; `interaction_only` and `include_bias` both ways; C and F order; outputs, `n_output_features_`, `powers_` and names. Inputs: one, three and five features; strided and negative-stride input; named features; refit. |
 | SplineTransformer | Degrees 0–4 with 2–6 knots; uniform, quantile and explicit knots; all five extrapolation modes, with test points inside, at and beyond the range. Outputs, every knot vector, `c`, `n_features_out_` and names. |
+| Labeled output | Dense and named fits in both dtypes, column order validation, and weighted spline output. Values and names are compared with sklearn pandas output when pandas is installed. |
 | Weights, missing values, edge cases | Zero, integer, scalar and negative sample weights; `handle_missing="zeros"` with NaN, all-NaN columns and infinity; constant features; sklearn's docstring and base-knot examples. |
 | Errors | 35 explicit error cases, plus `error`-mode transforms beyond the knots. |
 | Primitives | `BSpline.evaluate` for nu = 0, 1, 2 against SciPy; `_fmod` and `_remainder` against NumPy, including signed zeros, subnormals and 1e300. |

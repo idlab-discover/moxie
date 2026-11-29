@@ -111,7 +111,9 @@ same steps give by hand.
   columns from a [native table](../../../docs/compose/named-columns.md).
 * StandardScaler, MinMaxScaler, MaxAbsScaler, and RobustScaler can return
   [owned labeled tables](api/scalers.md#labeled-scaler-output) with
-  `fit_transform_table` and `transform_table`.
+  `fit_transform_table` and `transform_table`. PolynomialFeatures and
+  SplineTransformer expose the same [labeled methods](api/polynomial.md#labeled-output)
+  with expanded feature names.
 * A dense `Pipeline(StandardScaler(), Ridge())` supports `cross_val_score` and
   `GridSearchCV` through a `DenseSupervisedAdapter[type_of(pipe)]`. The adapter
   slices dense arrays and applies grid values through the typed pipeline

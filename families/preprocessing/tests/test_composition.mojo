@@ -164,7 +164,8 @@ def test_column_transformer() raises:
         ColumnEntry("bins", KBinsDiscretizer(3, encode="ordinal", strategy="uniform"), [3]),
         remainder="passthrough",
     )
-    var Z = ct.fit_transform(X)
+    var labeled = ct.fit_transform_table(X)
+    ref Z = labeled.values()
     assert_equal(Z.shape[0], 12)
     assert_equal(Z.shape[1], 7)
     var poly = PolynomialFeatures(2, include_bias=False)
@@ -177,6 +178,7 @@ def test_column_transformer() raises:
         assert_equal(Z.item(i, 5), right.item(i, 0))
         assert_equal(Z.item(i, 6), X.item(i, 2))
     var names = ct.get_feature_names_out()
+    assert_equal(labeled.schema().names, names)
     assert_equal(names[0], "poly__x0")
     assert_equal(names[4], "poly__x1^2")
     assert_equal(names[5], "bins__x3")
@@ -188,9 +190,12 @@ def test_column_transformer() raises:
         assert_equal(T.item(i, 5), bins.transform(_columns(X_new, [3])).item(i, 0))
     var spline = ColumnTransformer(
         ColumnEntry("spline", SplineTransformer(n_knots=4, degree=2), [1, 2]),
-        ColumnEntry("same", FunctionTransformer(), [0]),
+        ColumnEntry("same", FunctionTransformer(feature_names_out="one-to-one"), [0]),
     )
-    var S = spline.fit(X).transform(X_new)
+    _ = spline.fit(X)
+    var spline_table = spline.transform_table(X_new)
+    assert_equal(spline_table.schema().names[0], "spline__x1_sp_0")
+    ref S = spline_table.values()
     var direct = SplineTransformer(n_knots=4, degree=2)
     _ = direct.fit(_columns(X, [1, 2]))
     var D = direct.transform(_columns(X_new, [1, 2]))

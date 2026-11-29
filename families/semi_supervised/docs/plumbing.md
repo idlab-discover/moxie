@@ -98,6 +98,9 @@ Float32. Float32 readers use the same stride-aware widening as shared-trait
 probability responses.
 Prediction, scoring, and score-weight routing follow the base's
 prediction, scoring, and metadata request traits.
+The scorer may use a Float64 weight vector with Float32 features, as native
+decision trees do. When the base supports score-weight routing, the adapter
+widens the supplied Float32 weights in logical order for a Float64 scorer.
 The adapter borrows plain list targets directly. It wraps known labels in
 `Optional` for tagged targets and unwraps returned classes, rejecting missing
 labels. It materializes dense Int64 vectors for array targets and rank-one

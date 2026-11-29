@@ -99,14 +99,18 @@ def ints(values):
 
 
 UNSCORED_CLASSIFIER_FIXTURE = '''
-from numojo import Strides
+from numojo import Item, Strides
 from moxie.base import Predictor, ProbabilityPredictor, SupervisedEstimator, SupervisedScorer
+from moxie.metadata_routing import FitScoreMetadataRequest, FitScoreMetadataRequestProvider
 from moxie.pipeline import make_pipeline
 from moxie.preprocessing import StandardScaler
 
 @fieldwise_init
-struct UnscoredClassifier[can_predict: Bool = True, dtype: DType = DType.float64](
+struct UnscoredClassifier[
+    can_predict: Bool = True, dtype: DType = DType.float64, can_score: Bool = False,
+](
     SupervisedEstimator, ProbabilityPredictor where can_predict, Copyable,
+    SupervisedScorer where can_score, FitScoreMetadataRequestProvider where can_score,
 ):
     comptime Model = LabelPropagation[Self.dtype]
     comptime Input = Self.Model.Input
@@ -114,6 +118,7 @@ struct UnscoredClassifier[can_predict: Bool = True, dtype: DType = DType.float64
     comptime Prediction = Self.Model.Prediction
     comptime Probabilities = Self.Model.Probabilities
     comptime Params = Self.Model.Params
+    comptime SampleWeight = NDArray[DType.float64]
     var model: Self.Model
 
     def get_params(self, deep: Bool = True) raises -> Self.Params:
@@ -142,6 +147,24 @@ struct UnscoredClassifier[can_predict: Bool = True, dtype: DType = DType.float64
 
     def predict_proba(self, X: Self.Input) raises -> Self.Probabilities:
         return self.model.predict_proba(X)
+
+    def get_metadata_routing(self) -> FitScoreMetadataRequest where Self.can_score:
+        return self.model.get_metadata_routing()
+
+    def score(
+        self, X: Self.Input, y: Self.Target, sample_weight: Optional[Self.SampleWeight] = None,
+    ) raises -> Float64 where Self.can_score:
+        if not sample_weight:
+            return self.model.score(X, y)
+        var weights = List[Float64](capacity=len(y))
+        for i in range(len(y)):
+            weights.append(sample_weight.value()[Item(i)])
+        return self.model.score(X, y, weights^)
+
+comptime WideWeightClassifier = UnscoredClassifier[True, DType.float32, True]
+
+def wide_weight_classes(base: WideWeightClassifier) raises -> WideWeightClassifier.Target:
+    return base.model.get_classes()
 
 def unscored_classes(base: UnscoredClassifier[]) raises -> UnscoredClassifier[].Target:
     return base.model.get_classes()
@@ -251,6 +274,35 @@ def unscored_classifier_cases(training, graph):
     yield nested_unscored_classifier_case(training, UnscoredClassifier, X, query, targets)
     yield probability_only_classifier_case(training, ProbabilityOnlyClassifier, X, query, targets)
     yield nested_float32_probability_case(training, ProbabilityOnlyClassifier, X, query, targets, refit_targets)
+    yield float64_score_weight_case(training, graph, X, query, targets)
+
+
+def float64_score_weight_case(training, graph, X, query, targets):
+    X, query = X.astype(np.float32), query.astype(np.float32)
+    model = training.SelfTrainingClassifier(graph.LabelPropagation(gamma=2.0)).fit(X, targets)
+    truth = model.predict(query)
+    truth[0] = 3 if truth[0] == 7 else 7
+    weights = np.array([5., 1., 1., 1.], dtype=np.float32)
+    weighted = model.estimator_.score(query, truth, sample_weight=weights.astype(np.float64))
+    name = 'float32_features_with_float64_score_weights'
+    lines = [f'@no_inline\ndef {name}() raises:'] + array('X', X, 'float32') + array('query', query, 'float32')
+    lines += [
+        '    var graph = LabelPropagation[DType.float32](gamma=2.0)',
+        '    _ = graph.set_score_request(sample_weight="validation_weights")',
+        '    var native = WideWeightClassifier(graph^)',
+        '    var base = NumericClassifierAdapter[WideWeightClassifier](native^, wide_weight_classes)',
+        '    var model = SelfTrainingClassifier(base^)',
+        f'    _ = model.fit(X, {ints(targets)})',
+        f'    var truth = {ints(truth)}',
+        f'    assert_equal(model.score(query, truth), {literal(model.score(query, truth))})',
+        '    var padded = zeros[DType.float32](Shape(8))',
+        '    for i in range(4):',
+        '        padded.unsafe_set(2 * i + 1, Float32(5 if i == 0 else 1))',
+        '    var weights = padded.view_with_layout(Shape(4), Strides(2), 1)',
+        f'    assert_equal(model.score(query, truth, sample_weight=weights.view()), {literal(weighted)})',
+        f'    assert_equal(model.score(query, truth, metadata={{"validation_weights": weights^}}), {literal(weighted)})',
+    ]
+    return name, '\n'.join(lines)
 
 
 def nested_float32_probability_case(training, base, X, query, targets, refit_targets):
@@ -1722,6 +1774,79 @@ def neighbors_classifier_case(training):
     return name, '\n'.join(lines)
 
 
+TREE_IMPORTS = '''
+from moxie.pipeline import make_pipeline
+from moxie.preprocessing import StandardScaler
+from moxie.tree import DecisionTreeClassifier
+
+comptime Tree = DecisionTreeClassifier[label_dtype=DType.int64]
+
+def tree_classes(estimator: Tree) raises -> Tree.Target:
+    if len(estimator.classes_) != 1:
+        raise Error("ValueError: expected one fitted class vector")
+    return estimator.classes_[0].copy()
+'''
+
+
+def tree_classifier_case(training):
+    tree = reference('sklearn.tree._moxie_reference_classes', 'sklearn/tree/_classes.py')
+    X = np.array([[-3], [-2], [-2], [-2], [-2], [-1], [0], [1], [2], [3]], dtype=np.float32)
+    query = np.array([[-3], [-2], [0], [1], [3]], dtype=np.float32)
+    y = [7, 7, 3, 7, 7, -1, 3, -1, 11, 11]
+    refit_y = [23 if label == 11 else label for label in y]
+    truth = [7, 3, 3, 11, 11]
+    model = make_pipeline(
+        StandardScaler(),
+        training.SelfTrainingClassifier(tree.DecisionTreeClassifier(random_state=0)),
+    ).fit(X, y)
+    fitted = model[-1]
+    assert fitted.termination_condition_ == 'all_labeled'
+    probabilities = model.predict_proba(query)
+    assert np.any((probabilities > 0) & (probabilities < 1))
+    refit = sklearn.base.clone(model).fit(X, refit_y)
+    name = 'float32_tree_self_training_pipeline'
+    lines = [f'@no_inline\ndef {name}() raises:'] + array('X', X, 'float32') + array('query', query, 'float32')
+    lines += [
+        '    var base = NumericClassifierAdapter[Tree](Tree(random_state=0), tree_classes)',
+        '    var model = SelfTrainingClassifier(base^)',
+        '    var pipe = make_pipeline(StandardScaler[DType.float32](), model^)',
+        '    with assert_raises(contains="NotFittedError"):',
+        '        _ = pipe.predict_proba(query)',
+        f'    _ = pipe.fit(X, {ints(y)})',
+        f'    assert_equal(pipe.get_classes(), {ints(model.classes_)})',
+        f'    assert_equal(pipe.estimator.labeled_iter_, {ints(fitted.labeled_iter_)})',
+        f'    assert_equal(pipe.estimator.n_iter_, {fitted.n_iter_})',
+        f'    assert_equal(pipe.estimator.termination_condition_, "{fitted.termination_condition_}")',
+        f'    var expected = {ints(fitted.transduction_)}',
+        '    for i in range(len(expected)):',
+        '        assert_equal(pipe.estimator.transduction_[i].value(), expected[i])',
+        f'    assert_equal(pipe.predict(query), {ints(model.predict(query))})',
+        f'    assert_equal(pipe.score(query, {ints(truth)}), {literal(model.score(query, truth))})',
+    ]
+    lines += check_array('pipe.predict_proba(query)', probabilities, 0.0)
+    lines += ['    var log_proba = pipe.predict_log_proba(query)']
+    for i, value in enumerate(model.predict_log_proba(query).ravel()):
+        if np.isneginf(value):
+            lines.append(f'    assert_equal(log_proba.unsafe_get({i}), {literal(value)})')
+        else:
+            lines.append(f'    assert_true(abs(log_proba.unsafe_get({i}) - ({literal(value)})) <= 1e-12)')
+    lines += [
+        '    var cloned = pipe.__sklearn_clone__()',
+        '    with assert_raises(contains="NotFittedError"):',
+        '        _ = cloned.get_classes()',
+        f'    _ = cloned.fit(X, {ints(refit_y)})',
+        f'    assert_equal(cloned.get_classes(), {ints(refit.classes_)})',
+        f'    assert_equal(cloned.predict(query), {ints(refit.predict(query))})',
+        f'    assert_equal(pipe.get_classes(), {ints(model.classes_)})',
+    ]
+    lines += check_array('cloned.predict_proba(query)', refit.predict_proba(query), 0.0)
+    lines += [
+        f'    _ = cloned.fit(X, {ints(y)})',
+        f'    assert_equal(cloned.get_classes(), {ints(model.classes_)})',
+    ]
+    return name, '\n'.join(lines)
+
+
 def run_batch(name, preamble, cases, fixtures):
     entry = 'def main() raises:\n' + '\n'.join(f'    {case}()\n    print("PASS {case}")' for case in cases)
     path = OUT / f'oracle_cases_{name}.mojo'
@@ -1731,7 +1856,8 @@ def run_batch(name, preamble, cases, fixtures):
     return run(ROOT / 'builds' / binary, check=False)
 
 
-def main(named_inputs=False, integral_labels=False, unscored_classifier=False, neighbors_classifier=False):
+def main(named_inputs=False, integral_labels=False, unscored_classifier=False,
+         neighbors_classifier=False, tree_classifier=False):
     assert subprocess.check_output(['git', '-C', str(REFERENCE), 'rev-parse', 'HEAD'], text=True).strip() == REVISION
     OUT.mkdir(parents=True, exist_ok=True)
     routing_hashes = {}
@@ -1811,6 +1937,14 @@ struct CallableRBF[dtype: DType](DenseAffinity, Copyable, Movable):
         assemble(ROOT)
         result = run_batch('neighbors_classifier', preamble + NEIGHBORS_IMPORTS, [name], [fixture])
         (OUT / 'neighbors_classifier.log').write_text(result.stdout + result.stderr)
+        print(result.stdout + result.stderr, end='')
+        result.check_returncode()
+        return
+    if tree_classifier:
+        name, fixture = tree_classifier_case(training)
+        assemble(ROOT)
+        result = run_batch('tree_classifier', preamble + TREE_IMPORTS, [name], [fixture])
+        (OUT / 'tree_classifier.log').write_text(result.stdout + result.stderr)
         print(result.stdout + result.stderr, end='')
         result.check_returncode()
         return
@@ -2051,6 +2185,10 @@ struct CallableRBF[dtype: DType](DenseAffinity, Copyable, Movable):
     source.append(code)
     cases.append(name)
     batches['neighbors_classifier'] = len(cases)
+    name, code = tree_classifier_case(training)
+    source.append(code)
+    cases.append(name)
+    batches['tree_classifier'] = len(cases)
     if named_inputs:
         import pandas
         validation_path = 'sklearn/utils/validation.py'
@@ -2107,6 +2245,8 @@ struct CallableRBF[dtype: DType](DenseAffinity, Copyable, Movable):
                 imports += UNSCORED_CLASSIFIER_FIXTURE
             if name == 'neighbors_classifier':
                 imports += NEIGHBORS_IMPORTS
+            if name == 'tree_classifier':
+                imports += TREE_IMPORTS
             result = run_batch(name, preamble + imports, cases[start:stop], source[start:stop])
             log.write(result.stdout + result.stderr)
             if result.returncode:
@@ -2157,13 +2297,16 @@ if __name__ == '__main__':
                        help='compare self-training models with unscored and probability-only bases')
     scope.add_argument('--neighbors-classifier', action='store_true',
                        help='compare the single-output KNN self-training pipeline')
+    scope.add_argument('--tree-classifier', action='store_true',
+                       help='compare the Float32 decision tree self-training pipeline')
     args = parser.parse_args()
     with warnings.catch_warnings():
         warnings.simplefilter('ignore')
         try:
             main(named_inputs=args.named_inputs, integral_labels=args.integral_labels,
                  unscored_classifier=args.unscored_classifier,
-                 neighbors_classifier=args.neighbors_classifier)
+                 neighbors_classifier=args.neighbors_classifier,
+                 tree_classifier=args.tree_classifier)
         except subprocess.CalledProcessError as error:
             (OUT / "compiler.log").write_text((error.stdout or "") + (error.stderr or ""))
             print((error.stderr or "")[:5000])

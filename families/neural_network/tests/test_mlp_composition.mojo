@@ -137,6 +137,7 @@ def main() raises:
     pipelines(X, labels)
     pipelines(X, indicators)
     pipelines(X, boolean_labels)
+    pipelines(X, labels.astype[DType.float64]())
     cross_validation()
     routed_weights(X.astype[DType.float64](), labels)
     print("PASS StandardScaler MLP pipeline, clone and weighted MLP cross-validation")

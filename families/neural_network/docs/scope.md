@@ -8,8 +8,9 @@ See the [RBM scope](../algorithms/rbm/docs/scope.md) and
 [native persistence API](../algorithms/rbm/docs/api.md#native-persistence).
 
 The [MLP estimators](mlp.md) implement ordinary fit with dense Float32/Float64
-features, integer and Boolean single-label classification, typed multilabel
-indicators, single- and multi-output regression, optional sample weights,
+features, integer, Boolean and integral floating-point single-label
+classification, typed multilabel indicators, single- and multi-output
+regression, optional sample weights,
 L-BFGS, SGD and Adam. SGD and Adam also
 support one-epoch `partial_fit`. All three solvers support warm-start refitting.
 SGD and Adam support validation-set early stopping. See the

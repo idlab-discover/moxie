@@ -1,6 +1,7 @@
 """Dense public MLP incremental state and trait contracts."""
 
-from numojo import Shape, arange, zeros
+from numojo import NDArrayStrides, Shape, arange, zeros
+from std.math import inf, nan
 from std.testing import assert_equal, assert_false, assert_raises
 from moxie._random import RandomState
 from moxie.base import clone
@@ -157,8 +158,47 @@ def classifier_requests() raises:
     assert_equal(cloned_weight.requested_name().value(), "batch_weights")
 
 
+def floating_label_validation() raises:
+    var X = arange[DType.float64](8).reshape(Shape(4, 2))
+    var labels = zeros[DType.float32](Shape(4))
+    labels.unsafe_set(0, -5)
+    var model = MLPClassifier[DType.float64, DType.float32](
+        [3], random_state=17, max_iter=2,
+    )
+    var invalid = labels.copy()
+    invalid.unsafe_set(2, 0.5)
+    with assert_raises(contains="continuous"):
+        _ = model.partial_fit(X, labels, classes=invalid.copy())
+    assert_false(model.__sklearn_is_fitted__())
+    _ = model.fit(X, labels)
+    var prior = model.predict_proba(X)
+    with assert_raises(contains="continuous"):
+        _ = model.fit(X, invalid)
+    with assert_raises(contains="continuous"):
+        _ = model.partial_fit(X, invalid)
+    with assert_raises(contains="continuous"):
+        _ = model.score(X, invalid)
+    invalid.unsafe_set(2, nan[DType.float32]())
+    with assert_raises(contains="finite"):
+        _ = model.fit(X, invalid)
+    invalid.unsafe_set(2, inf[DType.float32]())
+    with assert_raises(contains="finite"):
+        _ = model.score(X, invalid)
+    invalid.unsafe_set(2, 9223372036854775808.0)
+    with assert_raises(contains="continuous"):
+        _ = model.fit(X, invalid)
+    invalid.unsafe_set(2, 6)
+    with assert_raises(contains="unseen label"):
+        _ = model.partial_fit(X, invalid)
+    var too_wide = labels.view_with_layout(Shape(4, (1 << 24) + 3), NDArrayStrides(1, 0), 0)
+    with assert_raises(contains="column indices must fit"):
+        _ = model.fit(X, too_wide)
+    equal(model.predict_proba(X), prior)
+
+
 def main() raises:
     classifier()
     regressor()
     classifier_requests()
+    floating_label_validation()
     print("PASS dense MLP incremental traits, class domains, warnings, atomic update, and routing requests")

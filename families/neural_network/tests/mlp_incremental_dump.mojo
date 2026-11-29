@@ -123,26 +123,26 @@ def cases[dtype: DType]() raises:
                 regressor[dtype](solver, explicit, poisson)
 
 
-def routed_classifier[dtype: DType]() raises:
-    var child = MLPClassifier[dtype]([3], solver="sgd", batch_size=3, random_state=42)
+def routed_classifier[dtype: DType, label_dtype: DType = DType.int64]() raises:
+    var child = MLPClassifier[dtype, label_dtype]([3], solver="sgd", batch_size=3, random_state=42)
     _ = child.set_partial_fit_request(classes="batch_classes", sample_weight="batch_weights")
-    var model = MultiOutputClassifier[MLPClassifier[dtype], dtype](clone(child))
-    var classes = List[NDArray[DType.int64]]()
+    var model = MultiOutputClassifier[MLPClassifier[dtype, label_dtype], dtype, label_dtype](clone(child))
+    var classes = List[NDArray[label_dtype]]()
     for count in [2, 3]:
-        var domain = zeros[DType.int64](Shape(count))
+        var domain = zeros[label_dtype](Shape(count))
         for index in range(count):
-            domain.unsafe_set(index, Int64(3 * (count - index - 1) - 4))
+            domain.unsafe_set(index, Scalar[label_dtype](3 * (count - index - 1) - 4))
         classes.append(domain^)
     var class_metadata = {"batch_classes": classes^}
     for step in range(2):
         var batch = data[dtype](step)
         ref X = batch[0]
         ref weights = batch[1]
-        var y = zeros[DType.int64](Shape(X.shape[0], 2))
+        var y = zeros[label_dtype](Shape(X.shape[0], 2))
         for row in range(X.shape[0]):
             for column in range(2):
                 var present = column + 1 + step
-                y.unsafe_set(2 * row + column, Int64(3 * ((row + step) % present) - 4))
+                y.unsafe_set(2 * row + column, Scalar[label_dtype](3 * ((row + step) % present) - 4))
         var metadata = {"batch_weights": weights.astype[DType.float64]()}
         if step == 0:
             _ = model.partial_fit(X, y, classes_metadata=class_metadata, metadata=metadata)
@@ -150,7 +150,7 @@ def routed_classifier[dtype: DType]() raises:
             _ = model.partial_fit(X, y, metadata=metadata)
         for column in range(2):
             ref fitted = model.estimators_[column]
-            var target = zeros[DType.int64](Shape(X.shape[0]))
+            var target = zeros[label_dtype](Shape(X.shape[0]))
             for row in range(X.shape[0]):
                 target.unsafe_set(row, y.unsafe_get(2 * row + column))
             print(fitted.parameter_dtype() == DType.float64)
@@ -222,12 +222,73 @@ def boolean_classifier[dtype: DType, solver: StaticString]() raises:
             emit(model.predict_log_proba[DType.float64](X))
 
 
+def floating_classifier[dtype: DType, label_dtype: DType, solver: StaticString]() raises:
+    comptime Label = NDArray[label_dtype]
+    comptime Estimator = MLPClassifier[dtype, label_dtype]
+    comptime parameter_dtype = DType.float64 if solver == "lbfgs" else dtype
+    var model = Estimator([3], solver=solver, batch_size=3, max_iter=2, random_state=42)
+    var domain = zeros[label_dtype](Shape(3))
+    domain.unsafe_set(0, 16777216)
+    domain.unsafe_set(1, -7)
+    domain.unsafe_set(2, Scalar[label_dtype](16777217 if label_dtype == DType.float64 else 2))
+    for step in range(5 if solver != "lbfgs" else 3):
+        var batch = data[dtype](step)
+        ref X = batch[0]
+        ref weights = batch[1]
+        var rows = X.shape[0]
+        var y: Label
+        if step == 2:
+            y = zeros[label_dtype](Shape(rows, 3))
+            for row in range(rows):
+                y.unsafe_set(3 * row + row, 1)
+        else:
+            var labels = zeros[label_dtype](Shape(rows))
+            var active_classes = 2 if step == 3 else 3
+            for row in range(rows):
+                labels.unsafe_set(rows - 1 - row, domain.unsafe_get((row + step) % active_classes))
+            # Exercise both strided column labels and vectors.
+            if step == 0:
+                y = labels.view_with_layout(Shape(rows, 1), NDArrayStrides(-1, 1), rows - 1)
+            else:
+                y = labels.view_with_layout(Shape(rows), NDArrayStrides(-1), rows - 1)
+        if step < 3:
+            _ = model.set_params(warm_start=step == 1).fit(X, y, sample_weight=weights)
+        elif step == 3:
+            model = clone(model)
+            _ = model.partial_fit(X, y, classes=domain.copy(), sample_weight=weights)
+        else:
+            _ = model.partial_fit(X, y, sample_weight=weights)
+
+        print(model.parameter_dtype() == DType.float64)
+        emit_model(
+            (model.n_iter_(), model.t_(), model.n_outputs_(), model.n_layers_(),
+             model.get_n_features_in()), model.out_activation_(), model.loss_(),
+            model.best_loss_(), model.score(X, y, weights.copy()), model.loss_curve_(),
+            model.coefs_[parameter_dtype](), model.intercepts_[parameter_dtype](),
+            model.fit_warnings,
+        )
+        var classes: Label = model.classes_()
+        var prediction: Label = model.predict(X)
+        emit(classes)
+        emit(prediction)
+        emit(model.predict_proba(X))
+        emit(model.predict_log_proba(X))
+        comptime if solver == "lbfgs" and dtype == DType.float32:
+            emit(model.predict_proba[DType.float64](X))
+            emit(model.predict_log_proba[DType.float64](X))
+
+
 def main() raises:
     cases[DType.float32]()
     cases[DType.float64]()
     routed_classifier[DType.float32]()
     routed_classifier[DType.float64]()
+    routed_classifier[DType.float32, DType.float64]()
+    routed_classifier[DType.float64, DType.float32]()
     comptime solvers = ("lbfgs", "sgd", "adam")
     comptime for index in range(len(solvers)):
         boolean_classifier[DType.float32, solvers[index]]()
         boolean_classifier[DType.float64, solvers[index]]()
+    comptime for index in range(len(solvers)):
+        floating_classifier[DType.float32, DType.float64, solvers[index]]()
+        floating_classifier[DType.float64, DType.float32, solvers[index]]()

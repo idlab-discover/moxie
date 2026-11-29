@@ -19,8 +19,11 @@ constant, invscaling and adaptive learning rates. The regressor accepts
 for Poisson, whose objective is undefined for negative targets. It returns
 a vector for one output and a matrix for multiple outputs. Its score is R²
 with uniform output averaging and Float64 reductions. The classifier supports
-one or more distinct integer or Boolean classes in a vector or single-column
-matrix. Use `MLPClassifier[DType.float64, DType.bool]` for Boolean targets.
+one or more distinct classes in a vector or single-column matrix. Labels can
+be integer, Boolean, or integral Float32 or Float64 values. Select their type
+with the second compile-time argument, independently of the feature dtype.
+For example, use `MLPClassifier[DType.float32, DType.float64]` for Float32
+features and Float64 labels.
 It orders `classes_()` in ascending order, predicts the original label dtype,
 and scores weighted or unweighted accuracy. Its binary probability result has
 two columns, including the one-class case supported by scikit-learn.
@@ -30,10 +33,10 @@ The classifier implements `ClassifierClasses`. Both `get_classes()` and
 before fit. Use `pipe.classes_()` to read the same labels through a fitted
 pipeline ending in the classifier.
 
-For multilabel classification, pass a dense integer or Boolean indicator matrix
-with at least two columns. Each column represents a label, and `classes_()`
-returns the column indices in order. All columns remain part of the class
-domain even when a batch has no positive entries for a label. Each column
+For multilabel classification, pass a dense zero-one indicator matrix with
+at least two columns in the declared label dtype. Each column represents a
+label, and `classes_()` returns the column indices in order. All columns remain
+part of the class domain even when a batch has no positive entries for a label. Each column
 uses a logistic output. `predict_proba` returns the independent positive
 class probabilities, and `predict_log_proba` returns their logs. `predict`
 returns an indicator matrix in `label_dtype`, using a strict threshold of 0.5.
@@ -43,7 +46,9 @@ The native interface uses the declared label dtype for both indicator
 predictions and column indices. A Boolean specialization therefore supports
 two indicator columns and returns Boolean predictions and indices
 `[False, True]`. scikit-learn returns integer arrays for both in this case.
-Use an integer specialization and a zero-one integer matrix for wider targets.
+Use an integer or floating label specialization for wider targets. With
+floating indicator matrices Moxie also returns predictions and column indices
+in the declared floating dtype, while scikit-learn returns integers.
 Binary and multilabel classifiers keep encoded indicators in the feature
 dtype for native backpropagation. When
 training in Float32, they reproduce scikit-learn's Boolean-target loss,
@@ -54,9 +59,12 @@ Use `MLPClassifier[dtype, label_dtype]` or `MLPRegressor[dtype]` to specialize
 the input dtype. Defaults are Float64 features and Int64 classifier labels.
 Features are finite rank-2 NuMojo arrays. Regression targets and sample weights
 use the feature dtype. Integer classifier targets must be representable in
-Int64 for the shared encoder. All three solvers and prediction accept valid strided
-views. L-BFGS compacts strided features before widening for prediction because
-NuMojo's `astype` assumes contiguous storage.
+Int64 for the shared encoder. Float32 and Float64 class values must be finite,
+integral and in the Int64 range. Their encoding preserves the original floating
+precision. The same class-label contract applies to `partial_fit` and `score`.
+All three solvers and prediction accept valid strided views. L-BFGS compacts
+strided features before widening for prediction because NuMojo's `astype`
+assumes contiguous storage.
 
 The typed predictor returns regressions and probabilities in the compile-time
 feature dtype. With Float32 inputs, scikit-learn returns Float64 for L-BFGS

@@ -27,9 +27,10 @@ compositions.
 The `mlp-incremental` target compiles the public incremental trait and error
 contracts and tests 200 successive estimator snapshots, including updates
 after ordinary fit. It checks the next draw of explicit RNG streams,
-class domains and missing classes. It also compares eight component snapshots
-from routed `MultiOutputClassifier` batches in both feature dtypes. The first
-batch supplies aliased per-output class domains and sample weights. The next
+class domains and missing classes. It also compares 16 component snapshots
+from routed `MultiOutputClassifier` batches in both feature dtypes with integer
+and integral floating-point class domains. The first batch supplies aliased
+per-output class domains and sample weights. The next
 batch supplies weights and uses the stored domains. The pinned oracle resolves
 the class alias with the Python router and supplies the result through the
 parent's explicit `classes` argument. The public comparison below applies the
@@ -40,6 +41,14 @@ and weighted SGD and Adam updates starting with an incomplete batch domain.
 The native checks verify Boolean predictions and classes through a
 StandardScaler pipeline, and reject indicator widths whose column indices
 cannot fit in the declared label dtype.
+
+A further 26 snapshots compare integral Float32 and Float64 labels independently
+of feature dtype with all three solvers. Cases include strided column targets,
+weighted warm starts, zero-one matrices and two incremental calls with a
+partially observed first domain. Class values and order match exactly. Native
+checks also cover prediction dtype through a StandardScaler pipeline, rejection
+of fractional and nonfinite targets, and preservation of the fitted state
+after an invalid update.
 
 Numerical comparisons run original method bodies from local scikit-learn revision
 `4358542a1bd39af2e7e1cbace8b9fed067473c5b`. They cover six RBM kernel workloads

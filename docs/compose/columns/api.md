@@ -176,6 +176,12 @@ TypeError), `get_feature_names_out(input_features)`, `fit`, `fit_transform`,
   ```
 
   The pipeline validates keys across its training consumers before fitting.
+  With a direct table adapter as the prefix, supervised `fit` also accepts
+  `metadata={"scale_weight": weights}` and
+  `copy_metadata={"branch_copy": False}` in the same call. Sample weights
+  and copy flags are routed by request to the numeric branch, while groups
+  reach the categorical encoder. This overload supports copy requests in
+  the table adapter's training branches.
   The final estimator trains on the cross-fitted columns. At prediction
   time, the column transformer uses the encodings learned from all training
   rows. See the [mixed-table pipeline comparison](../../../tests/compose/columns/column_group_pipeline_parity.py).

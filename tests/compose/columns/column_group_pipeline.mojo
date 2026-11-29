@@ -1,9 +1,11 @@
 """Train a Ridge pipeline on cross-fitted features from a mixed ColumnTable."""
+from column_copy_probe import CopyProbe
 from mixed_integer_columns import table
 from moxie.base import clone
 from moxie.compose import ColumnEntry, ColumnTransformer, make_column_selector
 from moxie.impute import SimpleImputer
 from moxie.linear_model import Ridge
+from moxie.metadata_routing import MetadataRequest
 from moxie.model_selection import GroupKFold, SplitLabels
 from moxie.pipeline import make_pipeline
 from moxie.preprocessing import OneHotEncoder, StandardScaler, TargetEncoder
@@ -31,9 +33,18 @@ def main() raises:
     unexpected["unknown"] = metadata["groups"].copy()
     var numbers: List[String] = ["number"]
     var color: List[String] = ["color"]
+    var scaler = StandardScaler[DType.float64]()
+    _ = scaler.set_fit_request(sample_weight="scale_weight")
+    var copy_request = MetadataRequest["copy"]()
+    copy_request.set("branch_copy")
+    var probe = CopyProbe[DType.float64](copy_request^)
+    var weights = zeros[DType.float64](Shape(6))
+    for row in range(weights.size):
+        weights.unsafe_set(row, Float64(row + 1))
+    var weight_metadata = {"scale_weight": weights.copy()}
     var columns = ColumnTransformer(
         ColumnEntry(
-            "num", make_pipeline(SimpleImputer(strategy="median"), StandardScaler()),
+            "num", make_pipeline(SimpleImputer(strategy="median"), scaler^, probe^),
             make_column_selector(dtype_include=numbers^),
         ),
         ColumnEntry("onehot", OneHotEncoder(sparse_output=False, handle_unknown="ignore"), color.copy()),
@@ -64,6 +75,39 @@ def main() raises:
     assert_false(fresh.__sklearn_is_fitted__())
     _ = fresh.fit(train, y, groups_metadata=metadata)
     result.add("clone", fresh.predict(test))
+    _ = model.fit(train, y, groups_metadata=metadata, metadata=weight_metadata)
+    result.add("grouped_weighted", model.predict(test))
+    _ = model.fit(
+        train, y, groups_metadata=metadata, metadata=weight_metadata, copy_metadata=Dict[String, Bool](),
+    )
+    result.add("empty_copy", model.predict(test))
+    _ = model.fit(
+        train, y, groups_metadata=metadata, metadata=weight_metadata, copy_metadata={"branch_copy": False},
+    )
+    result.add("joint_false", model.predict(test))
+    _ = model.fit(
+        train, y, groups_metadata=metadata, metadata=weight_metadata, copy_metadata={"branch_copy": True},
+    )
+    result.add("joint_true", model.predict(test))
+    result.add("joint_coefficients", model.estimator.coef_)
+    with assert_raises(contains="Pipeline.fit got unexpected metadata keys"):
+        _ = model.fit(
+            train, y, groups_metadata=metadata, metadata=weight_metadata, copy_metadata={"unknown_copy": False},
+        )
+    with assert_raises(contains="Pipeline.fit got unexpected metadata keys"):
+        _ = model.fit(
+            train, y, groups_metadata=metadata, metadata={"unknown_weight": weights.copy()},
+            copy_metadata={"branch_copy": False},
+        )
+    with assert_raises(contains="Pipeline.fit got unexpected metadata keys"):
+        _ = model.fit(
+            train, y, groups_metadata=unexpected, metadata=weight_metadata, copy_metadata={"branch_copy": False},
+        )
+    with assert_raises(contains="expected a rank-one array of matching length"):
+        _ = model.fit(
+            train, y, groups_metadata=invalid, metadata=weight_metadata, copy_metadata={"branch_copy": False},
+        )
+    result.add("joint_after_invalid", model.predict(test))
     for row in range(y.size):
         y.unsafe_set(row, y.unsafe_get(row) * 2.0)
     _ = model.fit(train, y, groups_metadata=metadata)

@@ -2859,11 +2859,12 @@ struct TableColumnTransformer[
     def _fit_grouped_projection[labeled: Bool, G: Copyable & Deinitable](
         mut self, X: Self.Input, y: Optional[Self.Target], metadata: Dict[String, G],
         weights: Dict[String, Self.FitMetadataWeight] = Dict[String, Self.FitMetadataWeight](),
+        var branches: _CopyRequests = _CopyRequests(),
     ) raises -> (Self.LabeledOutput if labeled else Self.Transformed):
         var schema = X.schema()
         return self.columns._fit_transform[labeled, G](
             _ColumnSource(Pointer(to=X)), len(schema.names), self._column_target(y), schema^,
-            metadata=weights, parent_validated=True, groups_metadata=metadata,
+            metadata=weights, parent_validated=True, groups_metadata=metadata, copy_requests=branches^,
         )
 
     def _fit_transform_with_routed_groups_and_weights[
@@ -2871,10 +2872,15 @@ struct TableColumnTransformer[
     ](
         mut self, X: Self.Input, y: Optional[Self.Target],
         groups_metadata: Dict[String, G], metadata: Dict[String, W],
+        copy_requests: List[Optional[Bool]],
     ) raises -> Self.Transformed:
         comptime assert W == Self.FitMetadataWeight, "ColumnTransformer requires matching sample-weight types"
+        var branches = _CopyRequests()
+        if len(copy_requests) > 0:
+            var copy_index = 0
+            branches = self.columns._training_copy_branches(copy_requests, copy_index)
         return self._fit_grouped_projection[False](
-            X, y, groups_metadata, rebind[Dict[String, Self.FitMetadataWeight]](metadata),
+            X, y, groups_metadata, rebind[Dict[String, Self.FitMetadataWeight]](metadata), branches^,
         )
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin, G: Copyable & Deinitable](

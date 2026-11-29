@@ -674,8 +674,8 @@ preserves the selection, so an unfitted pipeline clone uses it on the next fit.
 
 When a prefix implements `TransformCopyRequestProvider`, the pipeline can route
 its `copy` request through `metadata: Dict[String, Bool]`. With LDA as the final
-estimator, both `transform` and `transform_table` accept this dictionary for
-the immediate prefix.
+estimator, `transform`, `transform_table`, and `transform_output` accept this
+dictionary for the immediate prefix.
 
 ```mojo
 _ = pipe.transformer.set_transform_request(copy=String("scaler_copy"))
@@ -689,7 +689,9 @@ For `transform_table`, the final step can itself be a supervised projection
 pipeline, with requests on its prefixes. Pass all copy keys to the outermost
 call. Distinct aliases allow different flags, and a shared key reaches every
 step that requests it. The pipeline validates all keys before applying any
-transform.
+transform. `transform_output` routes through both nested transformer prefixes
+and prefixes of nested supervised pipelines, then returns the configured array
+or table from the terminal estimator.
 
 ```mojo
 var nested = make_pipeline(
@@ -698,7 +700,8 @@ var nested = make_pipeline(
 _ = nested.fit(X, y)
 _ = nested.transformer.set_transform_request(copy=String("outer_copy"))
 _ = nested.estimator.transformer.set_transform_request(copy=String("inner_copy"))
-var projected = nested.transform_table(X_query, metadata={"outer_copy": True, "inner_copy": False})
+_ = nested.set_output(transform="table")
+var projected = nested.transform_output(X_query, metadata={"outer_copy": True, "inner_copy": False})
 ```
 
 `predict` accepts transform copy requests from each prefix in a nested

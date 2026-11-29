@@ -158,12 +158,12 @@ raise a `ValueError` at configuration time.
 with LDA as its final estimator. The pipeline can also select the final
 container with `set_output` and return it from `transform_output` or
 `fit_transform_output`.
-When StandardScaler is the prefix, both `transform` and `transform_table`
-can route its requested copy option through a typed Boolean metadata dictionary.
-Both methods route through nested supervised pipelines. Set the request on
-each scaler and pass its key to the outermost call. Distinct aliases allow a
-different value for each scaler. `transform_table` uses the final LDA's column
-names and preserves the projection dtype.
+When StandardScaler is the prefix, `transform`, `transform_table`, and
+`transform_output` can route its requested copy option through a typed Boolean
+metadata dictionary, including through the prefixes of nested supervised
+pipelines. Set the request on each scaler and pass its key to the outermost
+call. Distinct aliases allow a different value for each scaler. Both labeled
+output paths use the final LDA's column names and preserve the projection dtype.
 
 With LDA or QDA as the final estimator, `predict`, `predict_proba`,
 `predict_log_proba`, and `decision_function` accept the same Boolean metadata

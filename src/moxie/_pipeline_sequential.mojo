@@ -294,6 +294,19 @@ trait _LabeledProjectionCopyRoutingPipeline(LabeledTransformer):
         ...
 
 
+trait _OutputProjectionCopyRoutingPipeline(ConfigurableTransformOutput):
+    def _resolve_output_projection_copy(
+        self, metadata: Dict[String, Bool], mut accepted: Set[String],
+        mut requests: List[Optional[Bool]],
+    ) raises -> Bool:
+        ...
+
+    def _project_output_with_copy(
+        self, X: Self.Input, requests: List[Optional[Bool]], mut index: Int,
+    ) raises -> Self.TransformOutput:
+        ...
+
+
 def _validate_copy_metadata(method: String, supplied: Int, accepted: Int, unset: Bool) raises:
     if supplied != accepted:
         raise Error(t"TypeError: Pipeline.{method} got unexpected metadata keys")
@@ -360,6 +373,10 @@ struct Pipeline[
   FitTransformer where conforms_to(E, FitTransformer) or conforms_to(E, TransformerMixin),
   LabeledTransformer where conforms_to(E, LabeledTransformer),
   ConfigurableTransformOutput where conforms_to(E, ConfigurableTransformOutput),
+  _OutputProjectionCopyRoutingPipeline where conforms_to(E, ConfigurableTransformOutput) and (
+      conforms_to(P, TransformCopyRequestProvider) or conforms_to(P, _ProjectionCopyRoutingPipeline)
+      or conforms_to(E, _OutputProjectionCopyRoutingPipeline)
+  ),
   _LabeledProjectionCopyRoutingPipeline where conforms_to(E, LabeledTransformer) and (
       conforms_to(E, _LabeledProjectionCopyRoutingPipeline) or (
           conforms_to(P, TransformCopyRequestProvider) and
@@ -971,6 +988,44 @@ struct Pipeline[
         comptime if conforms_to(Self.P.Transformed, Deinitable):
             var transformed = self.transformer.transform(X)
             return self.estimator.transform_output(rebind[Self.E.Input](transformed))
+        else:
+            comptime assert False, "pipeline needs destructible intermediate values"
+
+    def transform_output(
+        self, X: Self.Input, *, metadata: Dict[String, Bool],
+    ) raises -> Self.TransformOutput where conforms_to(Self, _OutputProjectionCopyRoutingPipeline):
+        """Route prefix copy requests and return the selected final output."""
+        if len(metadata) == 0:
+            return self.transform_output(X)
+        check_is_fitted(self)
+        var accepted = Set[String]()
+        var requests = List[Optional[Bool]]()
+        var unset = self._resolve_output_projection_copy(metadata, accepted, requests)
+        _validate_copy_metadata("transform_output", len(metadata), len(accepted), unset)
+        var index = 0
+        return self._project_output_with_copy(X, requests, index)
+
+    def _resolve_output_projection_copy(
+        self, metadata: Dict[String, Bool], mut accepted: Set[String],
+        mut requests: List[Optional[Bool]],
+    ) raises -> Bool where conforms_to(Self, _OutputProjectionCopyRoutingPipeline):
+        var unset = _resolve_projection_step(self.transformer, metadata, accepted, requests)
+        comptime if conforms_to(Self.E, _OutputProjectionCopyRoutingPipeline):
+            var final_unset = self.estimator._resolve_output_projection_copy(metadata, accepted, requests)
+            return unset or final_unset
+        return unset
+
+    def _project_output_with_copy(
+        self, X: Self.Input, requests: List[Optional[Bool]], mut index: Int,
+    ) raises -> Self.TransformOutput where conforms_to(Self, _OutputProjectionCopyRoutingPipeline):
+        comptime if conforms_to(Self.P.Transformed, Deinitable):
+            var transformed = _project_step_with_copy(self.transformer, X, requests, index)
+            ref final_input = rebind[Self.E.Input](transformed)
+            comptime if conforms_to(Self.E, _OutputProjectionCopyRoutingPipeline):
+                check_is_fitted(self.estimator)
+                return self.estimator._project_output_with_copy(final_input, requests, index)
+            else:
+                return self.estimator.transform_output(final_input)
         else:
             comptime assert False, "pipeline needs destructible intermediate values"
 

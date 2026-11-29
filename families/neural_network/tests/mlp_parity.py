@@ -205,6 +205,33 @@ def compare_weighted_lbfgs_warm_start(reference, actual):
     print("PASS mixed-precision weighted L-BFGS warm start against pinned sklearn")
 
 
+def compare_lbfgs_log_probabilities(reference, actual):
+    X = np.zeros((6, 1), dtype=np.float32)
+    query = np.array([-4000, -420, 0, 60, 420, 4000], dtype=np.float32)[:, None]
+    rows = np.arange(len(X))
+
+    def read_matrix():
+        assert int(next(actual)) == 2
+        shape = int(next(actual)), int(next(actual))
+        return np.fromiter((float(next(actual)) for _ in range(np.prod(shape))), float).reshape(shape)
+
+    for y in (rows % 2, indicators(rows), rows % 3):
+        model = reference.MLPClassifier(
+            hidden_layer_sizes=(), solver="lbfgs", alpha=0, max_iter=1,
+            random_state=42, tol=1,
+        ).fit(X, y)
+        assert int(next(actual)) == model.n_iter_ == 0
+        probabilities = model.predict_proba(query).astype(np.float32)
+        with np.errstate(divide="ignore"):
+            logs = model.predict_log_proba(query)
+        assert np.any((probabilities == 0) & np.isfinite(logs))
+        assert np.any(np.isneginf(logs))
+        np.testing.assert_allclose(read_matrix(), probabilities, rtol=1e-7, atol=0)
+        np.testing.assert_allclose(read_matrix(), logs.astype(np.float32), rtol=1e-7, atol=0)
+        np.testing.assert_allclose(read_matrix(), logs, rtol=2e-12, atol=0)
+    print("PASS Float32 L-BFGS binary, multilabel and multiclass log probabilities against pinned sklearn")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path, default=FAMILY / "builds/mlp_dump")
@@ -231,6 +258,7 @@ def main():
     print("Maximum absolute differences", {str(dtype): float(error) for dtype, error in worst.items()})
     compare_poisson_overflow(reference, actual)
     compare_weighted_lbfgs_warm_start(reference, actual)
+    compare_lbfgs_log_probabilities(reference, actual)
     assert next(actual, None) is None
 
 

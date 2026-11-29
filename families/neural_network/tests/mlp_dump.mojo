@@ -193,6 +193,28 @@ def dump_weighted_lbfgs_warm_start() raises:
     print(model.intercepts_[DType.float64]()[0].unsafe_get(0))
 
 
+def dump_lbfgs_log_probabilities() raises:
+    var X = zeros[DType.float32](Shape(6, 1))
+    var query = zeros[DType.float32](Shape(6, 1))
+    var probes: List[Float32] = [-4000, -420, 0, 60, 420, 4000]
+    for row in range(query.size):
+        query.unsafe_set(row, probes[row])
+
+    for classes in [2, 0, 3]:
+        var y = indicators(X.shape[0]) if classes == 0 else zeros[DType.int64](Shape(X.shape[0]))
+        if classes:
+            for row in range(y.size):
+                y.unsafe_set(row, Int64(row % classes))
+        var model = MLPClassifier[DType.float32](
+            [], solver="lbfgs", alpha=0, max_iter=1, random_state=42, tol=1,
+        )
+        _ = model.fit(X, y)
+        print(model.n_iter_())
+        emit(model.predict_proba(query))
+        emit(model.predict_log_proba(query))
+        emit(model.predict_log_proba[DType.float64](query))
+
+
 def main() raises:
     for warm_start in [False, True]:
         run_cases[DType.float32](warm_start)
@@ -202,3 +224,4 @@ def main() raises:
     dump_poisson_overflow[DType.float32]()
     dump_poisson_overflow[DType.float64]()
     dump_weighted_lbfgs_warm_start()
+    dump_lbfgs_log_probabilities()

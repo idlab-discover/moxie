@@ -23,6 +23,11 @@ def pipelines(X: NDArray[DType.float32], y: NDArray[DType.int64]) raises:
     assert_equal(actual.shape, expected.shape)
     for i in range(actual.size):
         assert_equal(actual.unsafe_get(i), expected.unsafe_get(i))
+    var log_probabilities = pipe.predict_log_proba(X)
+    var expected_logs = model.predict_log_proba[DType.float64](X_scaled).astype[DType.float32]()
+    assert_equal(log_probabilities.shape, expected_logs.shape)
+    for i in range(log_probabilities.size):
+        assert_equal(log_probabilities.unsafe_get(i), expected_logs.unsafe_get(i))
     assert_equal(pipe.predict(X).shape, y.shape)
     assert_equal(pipe.score(X, y), model.score(X_scaled, y))
     assert_equal(pipe.n_features_in_(), 2)

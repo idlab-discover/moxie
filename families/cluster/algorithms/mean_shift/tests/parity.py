@@ -21,8 +21,27 @@ def run(dtype, mode, x, options, seeds=None):
 
 def main():
     oracle,hashes=load(); rng=np.random.RandomState(72); reports=[]
+    boundary_cases = {
+        np.float32: [-.25, -1.125, -3.375, 3.875, -3.75, -.75, 4],
+        np.float64: [1.4, -1.5, -.5, 0, -1.2, 1.3, .7],
+    }
     for dtype in [np.float32,np.float64]:
         tol=3e-5 if dtype==np.float32 else 1e-12
+        # Scaling precision changes first-neighborhood membership at the radius.
+        boundary = np.array(boundary_cases[dtype], dtype=dtype).reshape(-1, 1)
+        estimated = float(oracle['estimate_bandwidth'](boundary))
+        auto = oracle['MeanShift'](bin_seeding=True, max_iter=0).fit(boundary)
+        explicit = oracle['MeanShift'](bandwidth=estimated, bin_seeding=True, max_iter=0).fit(boundary)
+        assert auto.cluster_centers_.shape != explicit.cluster_centers_.shape
+        for bandwidth, expected in [(-1, auto), (estimated, explicit)]:
+            out = run(dtype, 'fit', boundary, [bandwidth, 1, 1, 0, -1])
+            np.testing.assert_array_equal(out['SHAPE'], expected.cluster_centers_.shape)
+            np.testing.assert_allclose(out['CENTER'], expected.cluster_centers_.ravel(), rtol=tol, atol=tol)
+            np.testing.assert_array_equal(out['LABEL'], expected.labels_)
+            np.testing.assert_array_equal(out['PREDICT'], expected.predict(boundary))
+            assert out['ITER'][0] == expected.n_iter_
+            reports.append(f'{dtype.__name__}/seed-radius-boundary/{bandwidth}')
+
         x=np.vstack([rng.normal(loc=v,scale=.25,size=(21,3)) for v in [-3,0,3]]).astype(dtype)
         cases=[('blobs',x),('toy',np.array([[1,1],[2,1],[1,0],[4,7],[3,5],[3,6]],dtype=dtype)),
                ('constant',np.ones((10,1),dtype=dtype)),('duplicates',np.array([[1],[1],[1],[2],[2],[2],[3],[3]],dtype=dtype)),

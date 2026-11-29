@@ -31,7 +31,8 @@ def native(operation, x, n_components, *options):
     return iter(result.stdout.splitlines())
 
 
-def eigenspace(actual, expected, adjacency, *, normed, skip, label, degenerate=False):
+def eigenspace(actual, expected, adjacency, *, normed, skip, label, degenerate=False,
+               arpack=False):
     assert actual.shape == expected.shape, label
     dtype = expected.dtype
     assert actual.dtype == dtype, label
@@ -40,6 +41,8 @@ def eigenspace(actual, expected, adjacency, *, normed, skip, label, degenerate=F
         assert_allclose(actual, expected, atol=tol, rtol=tol, err_msg=label)
     symmetric = (adjacency.astype(np.float64) + adjacency.T) * 0.5
     operator, scales = laplacian(symmetric, normed=normed, return_diag=True)
+    if arpack and normed:
+        np.fill_diagonal(operator, 1)
     vectors = actual.astype(np.float64)
     expected_vectors = expected.astype(np.float64)
     if normed:
@@ -48,13 +51,18 @@ def eigenspace(actual, expected, adjacency, *, normed, skip, label, degenerate=F
     if degenerate:
         assert_allclose(vectors @ vectors.T, expected_vectors @ expected_vectors.T,
                         atol=tol, rtol=tol, err_msg=label)
-    eigenvalues = eigh(operator, eigvals_only=True)[skip : skip + actual.shape[1]]
+    eigenvalues = eigh(operator, eigvals_only=True)
+    count = skip + actual.shape[1]
+    if arpack and count < len(eigenvalues):
+        indices = np.argsort(abs(eigenvalues + 1e-5))[:count]
+        eigenvalues = eigenvalues[np.sort(indices)]
+    eigenvalues = eigenvalues[skip:count]
     assert_allclose(operator @ vectors, vectors * eigenvalues, atol=tol, rtol=tol, err_msg=label)
     assert_allclose(vectors.T @ vectors, np.eye(actual.shape[1]), atol=tol, rtol=tol, err_msg=label)
 
 
 def function_case(reference, adjacency, label, *, n_components=2, solver="lobpcg",
-                  normed=True, drop_first=True, degenerate=False):
+                  normed=True, drop_first=True, degenerate=False, native_solver="dense"):
     # For these small cases, the reference's LOBPCG path dispatches to LAPACK eigh.
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)
@@ -62,23 +70,24 @@ def function_case(reference, adjacency, label, *, n_components=2, solver="lobpcg
             adjacency, n_components=n_components, eigen_solver=solver, random_state=17,
             eigen_tol=1e-7, norm_laplacian=normed, drop_first=drop_first,
         )
-    lines = native("function", adjacency, n_components, normed, drop_first)
+    lines = native("function", adjacency, n_components, normed, drop_first, native_solver)
     actual = read_matrix(lines, adjacency.dtype)
     assert not list(lines)
     eigenspace(actual, expected, adjacency, normed=normed, skip=int(drop_first),
-               label=label, degenerate=degenerate)
+               label=label, degenerate=degenerate, arpack=native_solver != "dense")
     print(f"PASS {label}")
 
 
-def estimator_case(reference, x, label, *, affinity, gamma=None, n_components=2, degenerate=False):
+def estimator_case(reference, x, label, *, affinity, gamma=None, n_components=2, degenerate=False,
+                   native_solver="dense"):
     reference_affinity = custom_affinity if affinity == "callable" else affinity
     with warnings.catch_warnings(record=True) as seen:
         warnings.simplefilter("always")
         expected = reference.SpectralEmbedding(
             n_components, affinity=reference_affinity, gamma=gamma,
-            eigen_solver="lobpcg", random_state=17,
+            eigen_solver="lobpcg" if native_solver == "dense" else native_solver, random_state=17,
         ).fit(x)
-    lines = native("estimator", x, n_components, affinity, gamma)
+    lines = native("estimator", x, n_components, affinity, gamma, native_solver)
     n_features, n_warnings = map(int, next(lines).split())
     assert n_features == expected.n_features_in_
     assert [(next(lines), next(lines)) for _ in range(n_warnings)] == [
@@ -98,7 +107,8 @@ def estimator_case(reference, x, label, *, affinity, gamma=None, n_components=2,
         tol = 3e-7 if x.dtype == np.float32 else 2e-13
         assert_allclose(actual_affinity, expected.affinity_matrix_, atol=tol, rtol=tol, err_msg=label)
     eigenspace(actual_embedding, expected.embedding_, expected.affinity_matrix_,
-               normed=True, skip=1, label=label, degenerate=degenerate)
+               normed=True, skip=1, label=label, degenerate=degenerate,
+               arpack=native_solver != "dense")
     print(f"PASS {label}")
 
 
@@ -151,6 +161,17 @@ def main():
     disconnected[5:11, 5:11] = affinity[5:11, 5:11]
     asymmetric = affinity.copy()
     asymmetric[2, 5] = 0.7
+    signed = np.array([
+        [-4, 1, -1, 0],
+        [1, -1, 0, 2],
+        [-1, 0, -3, 3],
+        [0, 2, 3, -2],
+    ], dtype=np.float64)
+    signed_negative_degree = signed.copy()
+    signed_negative_degree[0, 2] = signed_negative_degree[2, 0] = -2
+    signed_asymmetric = signed.copy()
+    signed_asymmetric[1, 0] = 2.5
+    signed_asymmetric[3, 1] = -1
     x = rng.normal(size=(13, 4))
     digits = load_digits().data[::47][:28] / 16
     for dtype in (np.float32, np.float64):
@@ -177,7 +198,26 @@ def main():
                        affinity="rbf", gamma=0.0, n_components=len(x) - 1, degenerate=True)
         estimator_case(reference, x.astype(dtype), f"{name} asymmetric callable affinity",
                        affinity="callable")
-    print("PASS: 28 dense spectral comparisons against pinned sklearn")
+        function_case(reference, signed.astype(dtype), f"{name} signed zero-degree vertex",
+                      drop_first=False)
+        function_case(reference, signed_negative_degree.astype(dtype),
+                      f"{name} signed negative degree without normalization",
+                      normed=False, drop_first=False)
+        estimator_case(reference, signed_asymmetric.astype(dtype), f"{name} signed asymmetric precomputed",
+                       affinity="precomputed")
+        for normed in (True, False):
+            for drop in (True, False):
+                function_case(reference, signed.astype(dtype),
+                              f"{name} ARPACK signed normalized={normed} drop_first={drop}",
+                              normed=normed, drop_first=drop, solver="arpack", native_solver="arpack")
+        function_case(reference, signed.astype(dtype), f"{name} ARPACK skips negative mode",
+                      n_components=1, normed=False, drop_first=False, solver="arpack",
+                      native_solver="arpack")
+        function_case(reference, graph, f"{name} ARPACK all eigenpairs",
+                      n_components=len(graph), drop_first=False, solver="arpack", native_solver="arpack")
+        estimator_case(reference, x.astype(dtype), f"{name} default solver RBF",
+                       affinity="rbf", native_solver=None)
+    print("PASS: 48 dense spectral comparisons against pinned sklearn")
 
 
 if __name__ == "__main__":

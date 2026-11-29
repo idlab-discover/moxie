@@ -11,7 +11,7 @@ from moxie._multiclass_contracts import pairwise_input
 from moxie._random import RandomState
 from moxie.base import (
     ClassifierClasses, DecisionFunction, LogProbabilityPredictor, NumericClassifierClasses,
-    ProbabilityPredictor, WeightedSupervisedEstimator, clone,
+    ProbabilityAvailability, ProbabilityPredictor, WeightedSupervisedEstimator, clone,
 )
 from moxie.metrics._classification import accuracy_score
 from moxie.model_selection._base import CrossValidator
@@ -171,6 +171,7 @@ struct FixedThresholdParams[E: ClassifierClasses](Copyable):
 struct FixedThresholdClassifier[E: ClassifierClasses & Deinitable](
     ClassifierClasses,
     NumericClassifierClasses where conforms_to(E, NumericClassifierClasses),
+    ProbabilityAvailability where conforms_to(E, ProbabilityAvailability),
     ProbabilityPredictor where conforms_to(E, ProbabilityPredictor),
     LogProbabilityPredictor where conforms_to(E, LogProbabilityPredictor),
     DecisionFunction where conforms_to(E, DecisionFunction),
@@ -304,7 +305,12 @@ struct FixedThresholdClassifier[E: ClassifierClasses & Deinitable](
         return self._fitted_estimator().get_n_features_in()
 
     def _validate_fit(self, X: Self.Input, y: Self.Target) raises:
-        _ = self._uses_probability()
+        if (
+            self.response_method != "auto"
+            and self.response_method != "predict_proba"
+            and self.response_method != "decision_function"
+        ):
+            raise Error("ValueError: unknown response_method")
         var rows: Int
         comptime if Self._UsesStringTarget:
             ref values = rebind[StringTarget](y)
@@ -362,14 +368,24 @@ struct FixedThresholdClassifier[E: ClassifierClasses & Deinitable](
         self.estimator_ = estimator^
         return self
 
-    def _uses_probability(self) raises -> Bool:
+    def _uses_probability(self, estimator: Self.E) raises -> Bool:
         if self.response_method == "auto":
-            return conforms_to(Self.E, ProbabilityPredictor)
+            comptime if conforms_to(Self.E, ProbabilityAvailability):
+                return estimator.has_predict_proba()
+            else:
+                return conforms_to(Self.E, ProbabilityPredictor)
         if self.response_method == "predict_proba":
             return True
         if self.response_method == "decision_function":
             return False
         raise Error("ValueError: unknown response_method")
+
+    def has_predict_proba(self) raises -> Bool where conforms_to(
+        Self.E, ProbabilityAvailability
+    ):
+        if self.estimator_:
+            return self.estimator_.value().has_predict_proba()
+        return self.estimator.has_predict_proba()
 
     def predict_proba(self, X: Self.Input) raises -> Self.Probabilities where conforms_to(
         Self.E, ProbabilityPredictor
@@ -681,8 +697,6 @@ struct FixedThresholdClassifier[E: ClassifierClasses & Deinitable](
     ) raises -> _ThresholdFit[Self.E, grid_dtype] where response_dtype.is_floating_point() and grid_dtype.is_floating_point() and conforms_to(Self.Target, Deinitable) and conforms_to(Self.SampleWeight, Deinitable):
         """Select a cutoff from validation responses and retain the classifier."""
         self._validate_fit(X, y)
-        if self._uses_probability() != probability:
-            raise Error("ValueError: threshold tuning response does not match response_method")
         if grid:
             _check_threshold_grid(grid.value())
         elif count < 1:
@@ -756,7 +770,7 @@ struct FixedThresholdClassifier[E: ClassifierClasses & Deinitable](
         var first, second = self._binary_labels()
         var column = self._positive_column(first, second)
 
-        if self._uses_probability():
+        if self._uses_probability(self._fitted_estimator()):
             comptime if conforms_to(Self.E, ProbabilityPredictor):
                 return self._predict_from[Self.Probabilities, True, wide_cutoff](
                     self.predict_proba(X), column, first, second,
@@ -950,6 +964,7 @@ struct TunedThresholdClassifierCV[
 ](
     ClassifierClasses,
     NumericClassifierClasses where conforms_to(E, NumericClassifierClasses),
+    ProbabilityAvailability where conforms_to(E, ProbabilityAvailability),
     ProbabilityPredictor where conforms_to(E, ProbabilityPredictor),
     LogProbabilityPredictor where conforms_to(E, LogProbabilityPredictor),
     DecisionFunction where conforms_to(E, DecisionFunction),
@@ -1286,7 +1301,7 @@ struct TunedThresholdClassifierCV[
         mut self, X: Self.Input, y: Self.Target, folds: List[IndexSplit],
         fit_weights: Optional[Self.SampleWeight], score_weights: Self._Weights,
     ) raises where conforms_to(Self.Target, Deinitable) and conforms_to(Self.SampleWeight, Deinitable):
-        if self._model._uses_probability():
+        if self._model._uses_probability(self._model.estimator):
             comptime if conforms_to(Self.E, ProbabilityPredictor):
                 comptime if Self.E.Probabilities == NDArray[DType.float32]:
                     self._fit_response[DType.float32, True](X, y, folds, fit_weights, score_weights)
@@ -1393,6 +1408,9 @@ struct TunedThresholdClassifierCV[
     def score(self, X: Self.Input, y: Self.Target, sample_weight: Optional[Self.SampleWeight] = None) raises -> Float64:
         check_is_fitted(self)
         return self._model._score[True](X, y, sample_weight)
+
+    def has_predict_proba(self) raises -> Bool where conforms_to(Self.E, ProbabilityAvailability):
+        return self._model.has_predict_proba()
 
     def predict_proba(self, X: Self.Input) raises -> Self.Probabilities where conforms_to(Self.E, ProbabilityPredictor):
         return self.estimator_().predict_proba(X)

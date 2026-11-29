@@ -18,12 +18,15 @@ clone preserves its shared fitted model, so fitting the wrapper with new binary
 targets leaves the frozen model fitted on the original training data.
 
 `threshold=None` means automatic. `response_method="auto"` selects probability
-when the estimator provides it, then decision function. The automatic cutoff is
-0.5 for probability and 0 for decision. Scores equal to the cutoff predict the
-positive label. By default the second fitted class is positive. To select the
-first class, pass its typed label, such as `pos_label=Int64(-3)` for the default
-logistic regression label dtype. This selects the first probability column or
-reverses the sign of the binary decision score.
+when the active classifier enables it, then decision function. For SVC and
+NuSVC this follows the classifier’s `probability` setting, including through
+`FrozenEstimator`. An explicit response method is used as requested. The
+automatic cutoff is 0.5 for probability and 0 for decision. Scores equal to
+the cutoff predict the positive label. By default the second fitted class is
+positive. To select the first class, pass its typed label, such as
+`pos_label=Int64(-3)` for the default logistic regression label dtype. This
+selects the first probability column or reverses the sign of the binary
+decision score.
 
 `classes_()` reads the ordered fitted labels and `get_n_features_in()` forwards
 the estimator's learned width when that trait is available. Probability,

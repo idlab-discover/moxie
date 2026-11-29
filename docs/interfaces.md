@@ -57,6 +57,14 @@ choose their storage, dtype, ownership layout, or numerical backend. Concrete
 estimators must document shapes and validate their supported inputs. Traits
 check signatures; behavioral parity still requires algorithm-specific tests.
 
+Estimators with configuration-dependent probability methods implement
+`ProbabilityAvailability` from `moxie.base`. Its `has_predict_proba()`
+query reports whether the current configuration enables the method, including
+before fit. Automatic response selection can query it without invoking
+inference. Estimators providing `ProbabilityPredictor` alone have a
+statically available probability method. A composition that forwards a
+conditionally available method can expose the same query for its active child.
+
 Constructor names/defaults and learned public names such as `classes_`, `coef_`,
 `intercept_`, and `n_features_in_` follow scikit-learn. Algorithms expose these
 attributes themselves; traits cannot enforce runtime fields. `FittedState` is

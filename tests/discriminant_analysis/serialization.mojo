@@ -445,7 +445,7 @@ def named_lda[dtype: DType](emit_parity: Bool) raises:
         _ = Schema.encode(restored)
 
     _ = model.set_score_request(sample_weight=String("validation_weight"))
-    restored = named_archive_round_trip[Schema](model, Schema.Model(), Schema.StateVersion)
+    restored = named_archive_round_trip[Schema](model, Schema.Model(), 6)
     var score_labels = y.copy()
     score_labels[0] = 2
     var score_weights = matrix[dtype](1, 9, [4.0, 1, 1, 1, 1, 1, 1, 1, 1]).reshape(Shape(9))
@@ -569,6 +569,59 @@ def named_qda[dtype: DType](emit_parity: Bool) raises:
     assert_false(model.__sklearn_is_fitted__())
 
 
+def configured_lda_output[dtype: DType](emit_parity: Bool) raises:
+    comptime Schema = LinearDiscriminantAnalysisSchema[dtype]
+    comptime Array = Schema.Model.Transformed
+    comptime Table = Schema.Model.LabeledOutput
+    var X = training_data[dtype]()
+    var y: List[Int] = [1, 1, 1, 1, 1, 2, 2, 2, 2]
+    var table = Table(X, ["mass", "âge"])
+    var model = Schema.Model()
+    with assert_raises(contains="NotFittedError"):
+        _ = model.transform_output(X)
+    var dense = model.fit_transform_output(X, y.copy())
+    assert_true(dense.isa[Array]())
+    assert_equal(dense[Array].tolist(), model.transform(X).tolist())
+
+    _ = model.set_output(transform="table").set_output()
+    with assert_raises(contains="output must be 'default' or 'table'"):
+        _ = model.set_output(transform="pandas")
+    var fresh = named_archive_round_trip[Schema](clone(model), Schema.Model(), 7)
+    assert_false(fresh.__sklearn_is_fitted__())
+    var training = fresh.fit_transform_output(table, y.copy())
+    assert_true(training.isa[Table]())
+    var names: List[String] = ["lineardiscriminantanalysis0"]
+    assert_equal(training[Table].schema().names, names)
+    assert_equal(training[Table].schema().dtypes, [String(dtype)])
+    assert_equal(training[Table].values().shape.tolist(), [9, 1])
+    assert_equal(training[Table].values().tolist(), fresh.transform(table).tolist())
+    var reordered = Table(X, ["âge", "mass"])
+    with assert_raises(contains="feature names should match"):
+        _ = fresh.transform_output(reordered)
+    assert_true(fresh.transform_output(table).isa[Table]())
+
+    _ = fresh.set_score_request(sample_weight=String("validation_weight"))
+    var restored = named_archive_round_trip[Schema](fresh, Schema.Model(), 7)
+    assert_equal(restored.feature_names_in_.value(), ["mass", "âge"])
+    assert_equal(restored.get_metadata_routing().score.route({"validation_weight": 3}).value(), 3)
+    var query = restored.transform_output(X)
+    assert_true(query.isa[Table]())
+    assert_equal(query[Table].schema().names, names)
+    assert_equal(query[Table].values().tolist(), training[Table].values().tolist())
+    _ = fresh.set_output(transform="default")
+    assert_true(fresh.transform_output(table).isa[Array]())
+    assert_equal(Schema.encode(fresh).schema_version, 6)
+    assert_true(restored.transform_output(X).isa[Table]())
+    _ = restored.set_params(solver="lsqr")
+    with assert_raises(contains="transform not implemented for 'lsqr' solver"):
+        _ = restored.transform_output(X)
+    if emit_parity:
+        print("runtime_train|", String(dtype), "|", names,
+              "|", training[Table].values().tolist(), sep="")
+        print("runtime_query|", String(dtype), "|", names,
+              "|", query[Table].values().tolist(), sep="")
+
+
 def main() raises:
     var binary_labels: List[Int] = [-1, -1, -1, -1, -1, 2, 2, 2, 2]
     var text_labels: List[String] = ["β", "a", "c", "a", "c", "β", "a", "c", "β"]
@@ -593,3 +646,6 @@ def main() raises:
     named_qda[DType.float32](emit_parity)
     named_qda[DType.float64](emit_parity)
     print("PASS: discriminant named input and archive contracts")
+    configured_lda_output[DType.float32](emit_parity)
+    configured_lda_output[DType.float64](emit_parity)
+    print("PASS: LDA runtime projection and archive contracts")

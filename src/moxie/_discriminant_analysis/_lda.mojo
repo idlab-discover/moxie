@@ -1,6 +1,7 @@
 # Adapted from scikit-learn; authors: scikit-learn developers.
 # SPDX-License-Identifier: BSD-3-Clause
 """LinearDiscriminantAnalysis: 'svd', 'lsqr' and 'eigen' solvers (sklearn.discriminant_analysis)."""
+from std.utils import Variant
 from std.math import sqrt, abs
 from numojo import NDArray, Shape, zeros
 from moxie.base import ClassifierClasses, LabeledTransformer, NumericClassifierClasses
@@ -378,6 +379,7 @@ struct LinearDiscriminantAnalysis[
     comptime Decision = NDArray[Self.dtype]
     comptime Transformed = NDArray[Self.dtype]
     comptime LabeledOutput = ColumnTable[Self.dtype]
+    comptime TransformOutput = Variant[Self.Transformed, Self.LabeledOutput]
 
     var solver: String
     var shrinkage: Shrinkage
@@ -403,6 +405,7 @@ struct LinearDiscriminantAnalysis[
     var _fitted_solver: String
     var _state: FittedState
     var _score_request: SampleWeightRequest
+    var _table_output: Bool
 
     def __init__(
         out self,
@@ -438,6 +441,7 @@ struct LinearDiscriminantAnalysis[
         self._fitted_solver = ""
         self._state = FittedState()
         self._score_request = SampleWeightRequest()
+        self._table_output = False
 
     # ----- configuration -------------------------------------------------
 
@@ -509,6 +513,17 @@ struct LinearDiscriminantAnalysis[
             fit=SampleWeightRequest(), score=self._score_request.copy()
         )
 
+    def set_output[origin: MutOrigin](
+        ref[origin] self, *, transform: Optional[String] = None,
+    ) raises -> ref[self] Self:
+        """Select the container returned by the runtime projection methods."""
+        if transform:
+            var mode = transform.value()
+            if mode != "default" and mode != "table":
+                raise Error(t"ValueError: LDA output must be 'default' or 'table', got '{mode}'")
+            self._table_output = mode == "table"
+        return self
+
     def __sklearn_clone__(self) raises -> Self:
         """Unfitted estimator with an independent copy of the configuration."""
         var cloned = Self(
@@ -521,6 +536,7 @@ struct LinearDiscriminantAnalysis[
             clone_covariance_configuration(self.covariance_estimator),
         )
         cloned._score_request = self._score_request.copy()
+        cloned._table_output = self._table_output
         return cloned^
 
     def __sklearn_is_fitted__(self) -> Bool:
@@ -858,6 +874,31 @@ struct LinearDiscriminantAnalysis[
     ) raises -> ColumnTable[Self.dtype]:
         """Fit with named input and return a labeled projection of the training data."""
         return Self._projection_table(self.fit_transform(X, y))
+
+    def transform_output(self, X: Self.Input) raises -> Self.TransformOutput:
+        """Project positional input using the container selected by set_output."""
+        return self._selected_output(self.transform(X))
+
+    def transform_output(self, X: Self.LabeledOutput) raises -> Self.TransformOutput:
+        """Validate named input and project it using the selected container."""
+        return self._selected_output(self.transform(X))
+
+    def fit_transform_output(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> Self.TransformOutput:
+        """Fit on positional input and project it using the selected container."""
+        return self._selected_output(self.fit_transform(X, y))
+
+    def fit_transform_output(
+        mut self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+    ) raises -> Self.TransformOutput:
+        """Fit on named input and project it using the selected container."""
+        return self._selected_output(self.fit_transform(X, y))
+
+    def _selected_output(self, var projection: Self.Transformed) raises -> Self.TransformOutput:
+        if self._table_output:
+            return Self.TransformOutput(Self._projection_table(projection^))
+        return Self.TransformOutput(projection^)
 
     @staticmethod
     def _projection_table(projection: NDArray[Self.dtype]) raises -> ColumnTable[Self.dtype]:

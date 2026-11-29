@@ -5,18 +5,19 @@
 See docs/api.md for the native adaptations, including typed dtypes,
 in-place methods and compile-time selection of returned norms.
 """
-from moxie.base import LabeledTransformer
+from std.utils import Variant
+from moxie.base import ConfigurableTransformOutput, LabeledTransformer
 from moxie.compose._table import ColumnTable
 from moxie._feature_metadata import FeatureNamesOut as NativeFeatureNamesOut
 from numojo import NDArray, Shape
 from moxie.preprocessing._base import Preprocessor
 from moxie.preprocessing._common import (
     at, put, matrix, vector, check_matrix, check_fitted, check_n_features,
-    check_set_output, check_names_length, feature_names_in, prefixed_feature_names,
+    check_names_length, feature_names_in, prefixed_feature_names,
     check_writable,
 )
 from moxie.preprocessing import _dense_transforms as engine
-from moxie.preprocessing._scalers import _check_table_names
+from moxie.preprocessing._scalers import _check_table_names, _table_output_mode
 
 
 def _norm_code(norm: String, owner: String) raises -> Int:
@@ -138,7 +139,8 @@ struct NormalizerParams(Copyable, Movable):
 
 
 struct Normalizer[dtype: DType = DType.float64](
-    Preprocessor, NativeFeatureNamesOut, LabeledTransformer, Copyable,
+    Preprocessor, NativeFeatureNamesOut, LabeledTransformer,
+    ConfigurableTransformOutput, Copyable,
 ):
     """Normalize samples individually to unit norm. Stateless: transform works unfitted."""
     comptime Params = NormalizerParams
@@ -146,6 +148,8 @@ struct Normalizer[dtype: DType = DType.float64](
     comptime Target = NDArray[Self.dtype]
     comptime Transformed = NDArray[Self.dtype]
     comptime LabeledOutput = ColumnTable[Self.dtype]
+    comptime TransformOutput = Variant[Self.Transformed, Self.LabeledOutput]
+    var _table_output: Bool
     var norm: String
     var copy_input: Bool
     var n_features_in_: Int
@@ -155,6 +159,7 @@ struct Normalizer[dtype: DType = DType.float64](
         comptime assert Self.dtype == DType.float32 or Self.dtype == DType.float64, "Float32/Float64 only"
         self.norm = norm
         self.copy_input = copy
+        self._table_output = False
         self.n_features_in_ = 0
         self.feature_names_in_ = None
 
@@ -187,14 +192,19 @@ struct Normalizer[dtype: DType = DType.float64](
         return self
 
     def __sklearn_clone__(self) raises -> Self:
-        return Self(self.norm, copy=self.copy_input)
+        var cloned = Self(self.norm, copy=self.copy_input)
+        cloned._table_output = self._table_output
+        return cloned^
 
     def __sklearn_is_fitted__(self) -> Bool:
         # Stateless (sklearn requires_fit=False).
         return True
 
-    def set_output(mut self, *, transform: Optional[String] = None) raises:
-        check_set_output(transform)
+    def set_output[origin: MutOrigin](
+        ref[origin] self, *, transform: Optional[String] = None,
+    ) raises -> ref[self] Self:
+        self._table_output = _table_output_mode(transform, self._table_output, "Normalizer")
+        return self
 
     def fit[
         origin: MutOrigin,
@@ -277,6 +287,29 @@ struct Normalizer[dtype: DType = DType.float64](
         _check_table_names(X, self.feature_names_in_)
         return self.transform_table(X.values())
 
+    def transform_output(self, X: Self.Input) raises -> Self.TransformOutput:
+        if self._table_output:
+            return Self.TransformOutput(self.transform_table(X))
+        return Self.TransformOutput(self.transform(X))
+
+    def transform_output(self, X: Self.LabeledOutput) raises -> Self.TransformOutput:
+        if self._table_output:
+            return Self.TransformOutput(self.transform_table(X))
+        _check_table_names(X, self.feature_names_in_)
+        return Self.TransformOutput(self.transform(X.values()))
+
+    def fit_transform_output(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> Self.TransformOutput:
+        _ = self.fit(X, y)
+        return self.transform_output(X)
+
+    def fit_transform_output(
+        mut self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+    ) raises -> Self.TransformOutput:
+        _ = self.fit(X, y)
+        return self.transform_output(X.values())
+
     def get_feature_names_out(self, input_features: Optional[List[String]] = None) raises -> List[String]:
         check_fitted(self.n_features_in_ > 0, "Normalizer")
         return feature_names_in(self.n_features_in_, self.feature_names_in_, input_features)
@@ -293,7 +326,8 @@ struct BinarizerParams(Copyable, Movable):
 
 
 struct Binarizer[dtype: DType = DType.float64](
-    Preprocessor, NativeFeatureNamesOut, LabeledTransformer, Copyable,
+    Preprocessor, NativeFeatureNamesOut, LabeledTransformer,
+    ConfigurableTransformOutput, Copyable,
 ):
     """Threshold features: values > threshold map to 1, others to 0. Stateless."""
     comptime Params = BinarizerParams
@@ -301,6 +335,8 @@ struct Binarizer[dtype: DType = DType.float64](
     comptime Target = NDArray[Self.dtype]
     comptime Transformed = NDArray[Self.dtype]
     comptime LabeledOutput = ColumnTable[Self.dtype]
+    comptime TransformOutput = Variant[Self.Transformed, Self.LabeledOutput]
+    var _table_output: Bool
     var threshold: Float64
     var copy_input: Bool
     var n_features_in_: Int
@@ -310,6 +346,7 @@ struct Binarizer[dtype: DType = DType.float64](
         comptime assert Self.dtype == DType.float32 or Self.dtype == DType.float64, "Float32/Float64 only"
         self.threshold = threshold
         self.copy_input = copy
+        self._table_output = False
         self.n_features_in_ = 0
         self.feature_names_in_ = None
 
@@ -342,13 +379,18 @@ struct Binarizer[dtype: DType = DType.float64](
         return self
 
     def __sklearn_clone__(self) raises -> Self:
-        return Self(threshold=self.threshold, copy=self.copy_input)
+        var cloned = Self(threshold=self.threshold, copy=self.copy_input)
+        cloned._table_output = self._table_output
+        return cloned^
 
     def __sklearn_is_fitted__(self) -> Bool:
         return True
 
-    def set_output(mut self, *, transform: Optional[String] = None) raises:
-        check_set_output(transform)
+    def set_output[origin: MutOrigin](
+        ref[origin] self, *, transform: Optional[String] = None,
+    ) raises -> ref[self] Self:
+        self._table_output = _table_output_mode(transform, self._table_output, "Binarizer")
+        return self
 
     def fit[
         origin: MutOrigin,
@@ -428,6 +470,29 @@ struct Binarizer[dtype: DType = DType.float64](
         _check_table_names(X, self.feature_names_in_)
         return self.transform_table(X.values())
 
+    def transform_output(self, X: Self.Input) raises -> Self.TransformOutput:
+        if self._table_output:
+            return Self.TransformOutput(self.transform_table(X))
+        return Self.TransformOutput(self.transform(X))
+
+    def transform_output(self, X: Self.LabeledOutput) raises -> Self.TransformOutput:
+        if self._table_output:
+            return Self.TransformOutput(self.transform_table(X))
+        _check_table_names(X, self.feature_names_in_)
+        return Self.TransformOutput(self.transform(X.values()))
+
+    def fit_transform_output(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> Self.TransformOutput:
+        _ = self.fit(X, y)
+        return self.transform_output(X)
+
+    def fit_transform_output(
+        mut self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+    ) raises -> Self.TransformOutput:
+        _ = self.fit(X, y)
+        return self.transform_output(X.values())
+
     def get_feature_names_out(self, input_features: Optional[List[String]] = None) raises -> List[String]:
         check_fitted(self.n_features_in_ > 0, "Binarizer")
         return feature_names_in(self.n_features_in_, self.feature_names_in_, input_features)
@@ -443,7 +508,8 @@ struct KernelCentererParams(Copyable, Movable):
 
 
 struct KernelCenterer[dtype: DType = DType.float64](
-    Preprocessor, NativeFeatureNamesOut, LabeledTransformer, Copyable,
+    Preprocessor, NativeFeatureNamesOut, LabeledTransformer,
+    ConfigurableTransformOutput, Copyable,
 ):
     """Center an arbitrary kernel matrix K (equivalent to centering phi(X))."""
     comptime Params = KernelCentererParams
@@ -451,6 +517,8 @@ struct KernelCenterer[dtype: DType = DType.float64](
     comptime Target = NDArray[Self.dtype]
     comptime Transformed = NDArray[Self.dtype]
     comptime LabeledOutput = ColumnTable[Self.dtype]
+    comptime TransformOutput = Variant[Self.Transformed, Self.LabeledOutput]
+    var _table_output: Bool
     var K_fit_rows_: NDArray[Self.dtype]
     var K_fit_all_: Scalar[Self.dtype]
     var n_features_in_: Int
@@ -460,6 +528,7 @@ struct KernelCenterer[dtype: DType = DType.float64](
         comptime assert Self.dtype == DType.float32 or Self.dtype == DType.float64, "Float32/Float64 only"
         self.K_fit_rows_ = vector[Self.dtype](0)
         self.K_fit_all_ = 0
+        self._table_output = False
         self.n_features_in_ = 0
         self.feature_names_in_ = None
 
@@ -476,13 +545,18 @@ struct KernelCenterer[dtype: DType = DType.float64](
         return self
 
     def __sklearn_clone__(self) raises -> Self:
-        return Self()
+        var cloned = Self()
+        cloned._table_output = self._table_output
+        return cloned^
 
     def __sklearn_is_fitted__(self) -> Bool:
         return self.n_features_in_ > 0
 
-    def set_output(mut self, *, transform: Optional[String] = None) raises:
-        check_set_output(transform)
+    def set_output[origin: MutOrigin](
+        ref[origin] self, *, transform: Optional[String] = None,
+    ) raises -> ref[self] Self:
+        self._table_output = _table_output_mode(transform, self._table_output, "KernelCenterer")
+        return self
 
     def fit[
         origin: MutOrigin,
@@ -602,6 +676,29 @@ struct KernelCenterer[dtype: DType = DType.float64](
         check_fitted(self.n_features_in_ > 0, "KernelCenterer")
         _check_table_names(X, self.feature_names_in_)
         return self.transform_table(X.values())
+
+    def transform_output(self, X: Self.Input) raises -> Self.TransformOutput:
+        if self._table_output:
+            return Self.TransformOutput(self.transform_table(X))
+        return Self.TransformOutput(self.transform(X))
+
+    def transform_output(self, X: Self.LabeledOutput) raises -> Self.TransformOutput:
+        if self._table_output:
+            return Self.TransformOutput(self.transform_table(X))
+        _check_table_names(X, self.feature_names_in_)
+        return Self.TransformOutput(self.transform(X.values()))
+
+    def fit_transform_output(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> Self.TransformOutput:
+        _ = self.fit(X, y)
+        return self.transform_output(X)
+
+    def fit_transform_output(
+        mut self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+    ) raises -> Self.TransformOutput:
+        _ = self.fit(X, y)
+        return self.transform_output(X.values())
 
     def get_feature_names_out(self, input_features: Optional[List[String]] = None) raises -> List[String]:
         check_fitted(self.__sklearn_is_fitted__(), "KernelCenterer")

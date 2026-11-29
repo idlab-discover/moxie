@@ -225,6 +225,26 @@ def scoring_contract[dtype: DType]() raises:
     with assert_raises(contains="sample_weight must contain a nonzero value"):
         _ = model.score(X, y, sample_weight=zeros[dtype](Shape(12)))
 
+    # Numeric loss uses the original -3/8 label gap in public scoring.
+    params.scoring = "neg_mean_absolute_error"
+    _ = model.set_params(params)
+    assert_almost_equal(model.score(X, y), -11.0 / 12.0, atol=1e-12)
+    var regression_weights = backing.view_with_layout(Shape(12), NDArrayStrides(2), 1)
+    assert_almost_equal(
+        model.score(X, y, sample_weight=regression_weights^), -33.0 / 24.0, atol=1e-12,
+    )
+    with assert_raises(contains="sample_weight must contain a nonzero value"):
+        _ = model.score(X, y, sample_weight=zeros[dtype](Shape(12)))
+    params.scoring = "neg_max_error"
+    _ = model.set_params(params)
+    assert_equal(model.score(X, y), -11.0)
+    with assert_raises(contains="TypeError: scorer 'neg_max_error' does not accept sample_weight"):
+        _ = model.score(X, y, sample_weight=full[dtype](Shape(12), 1))
+    params.scoring = "neg_mean_squared_log_error"
+    _ = model.set_params(params)
+    with assert_raises(contains="logarithmic error"):
+        _ = model.score(X, y)
+
     params.scoring = "positive_likelihood_ratio"
     _ = model.set_params(params)
     assert_almost_equal(model.score(X, y), 1.0)

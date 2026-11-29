@@ -22,6 +22,12 @@ from moxie.metrics._confusion import balanced_accuracy_score, class_likelihood_r
 from moxie.metrics._log_loss import d2_log_loss_score, log_loss
 from moxie.metrics._precision_recall import f1_score, jaccard_score, precision_score, recall_score
 from moxie.metrics._ranking import average_precision_score, roc_auc_score, top_k_accuracy_score
+from moxie.metrics._regression import (
+    d2_absolute_error_score, explained_variance_score, max_error, mean_absolute_error,
+    mean_absolute_percentage_error, mean_gamma_deviance, mean_poisson_deviance,
+    mean_squared_error, mean_squared_log_error, median_absolute_error, r2_score,
+    root_mean_squared_error, root_mean_squared_log_error,
+)
 from moxie.model_selection._indices import IndexArray, IndexSplit
 from moxie.model_selection._split import select_rows
 
@@ -89,6 +95,7 @@ struct LogisticRegressionCVParams(Copyable, Movable):
                 or _is_ranking_scorer(name)
                 or _is_probability_loss_scorer(name)
                 or _is_unweighted_scorer(name)
+                or _is_regression_scorer(name)
                 or _averaged_label_metric(name)
             ):
                 return name.copy()
@@ -237,8 +244,12 @@ def _fold_path[dtype: DType, label_dtype: DType](
     var train_weights = select_rows(weights, split.train)
     var ranking = _is_ranking_scorer(scoring)
     var probability_loss = _is_probability_loss_scorer(scoring)
+    var regression = _is_regression_scorer(scoring)
+    var regression_targets = Optional[IndexArray](None)
+    if regression:
+        regression_targets = select_rows(codes, split.test)
     var test_weights = Optional[NDArray[DType.float64]](None)
-    if not _is_unweighted_scorer(scoring) and (weighted or not ranking):
+    if not _is_unweighted_scorer(scoring) and (weighted or not (ranking or regression)):
         test_weights = select_rows(weights, split.test)
     var score_labels = Optional[List[Int]](None)
     var score_targets = List[Int]()
@@ -280,7 +291,14 @@ def _fold_path[dtype: DType, label_dtype: DType](
                 max_squared_norm=max_squared_norm,
             )
             var score: Float64
-            if probability_loss:
+            if regression_targets:
+                ref encoded_targets = regression_targets.value()
+                var predicted = model.predict(X_test)
+                var codes_predicted = NDArray[DType.int64](encoded_targets.shape)
+                for i in range(codes_predicted.size):
+                    codes_predicted.unsafe_set(i, Int64(encoding.index(_label(predicted, i, 0))))
+                score = _regression_score(scoring, encoded_targets, codes_predicted, test_weights)
+            elif probability_loss:
                 score = _probability_loss_score(
                     scoring, score_targets, model.predict_proba(X_test),
                     test_weights, score_labels,
@@ -737,6 +755,22 @@ struct LogisticRegressionCV[dtype: DType = DType.float64, label_dtype: DType = D
                 scoring, _score_labels(y), self._decision_matrix(X), weights,
                 flip_margin=flip_margin,
             )
+        if _is_regression_scorer(scoring):
+            var predicted = self.predict(X)
+            comptime if (
+                Self.label_dtype.is_integral()
+                or Self.label_dtype == DType.float32 or Self.label_dtype == DType.float64
+            ):
+                return _regression_score(scoring, y, predicted, weights)
+            else:
+                # Regression metrics consume integral, Float32 and Float64 arrays.
+                var truth = NDArray[DType.int64](Shape(y.shape[0]))
+                var estimates = NDArray[DType.int64](Shape(predicted.shape[0]))
+                for i in range(truth.size):
+                    truth.unsafe_set(i, Int64(_label(y, i, 0)))
+                for i in range(estimates.size):
+                    estimates.unsafe_set(i, Int64(_label(predicted, i, 0)))
+                return _regression_score(scoring, truth, estimates, weights)
         return _label_score(scoring, y, self.predict(X), weights)
 
 
@@ -811,7 +845,51 @@ def _is_unweighted_scorer(scoring: String) -> Bool:
         "adjusted_rand_score", "rand_score", "fowlkes_mallows_score",
         "homogeneity_score", "completeness_score", "v_measure_score",
         "mutual_info_score", "adjusted_mutual_info_score", "normalized_mutual_info_score",
+        "neg_max_error",
     )
+
+
+def _is_regression_scorer(scoring: String) -> Bool:
+    return scoring in (
+        "d2_absolute_error_score", "explained_variance", "neg_max_error",
+        "neg_mean_absolute_error", "neg_mean_absolute_percentage_error",
+        "neg_mean_gamma_deviance", "neg_mean_poisson_deviance", "neg_mean_squared_error",
+        "neg_mean_squared_log_error", "neg_median_absolute_error",
+        "neg_root_mean_squared_error", "neg_root_mean_squared_log_error", "r2",
+    )
+
+
+def _regression_score[label_dtype: DType](
+    scoring: String, y: NDArray[label_dtype], predicted: NDArray[label_dtype],
+    weights: Optional[NDArray[DType.float64]],
+) raises -> Float64:
+    if scoring == "d2_absolute_error_score":
+        return d2_absolute_error_score(y, predicted, sample_weight=weights)
+    if scoring == "explained_variance":
+        return explained_variance_score(y, predicted, sample_weight=weights)
+    if scoring == "neg_max_error":
+        return -max_error(y, predicted)
+    if scoring == "neg_mean_absolute_error":
+        return -mean_absolute_error(y, predicted, sample_weight=weights)
+    if scoring == "neg_mean_absolute_percentage_error":
+        return -mean_absolute_percentage_error(y, predicted, sample_weight=weights)
+    if scoring == "neg_mean_gamma_deviance":
+        return -mean_gamma_deviance(y, predicted, sample_weight=weights)
+    if scoring == "neg_mean_poisson_deviance":
+        return -mean_poisson_deviance(y, predicted, sample_weight=weights)
+    if scoring == "neg_mean_squared_error":
+        return -mean_squared_error(y, predicted, sample_weight=weights)
+    if scoring == "neg_mean_squared_log_error":
+        return -mean_squared_log_error(y, predicted, sample_weight=weights)
+    if scoring == "neg_median_absolute_error":
+        return -median_absolute_error(y, predicted, sample_weight=weights)
+    if scoring == "neg_root_mean_squared_error":
+        return -root_mean_squared_error(y, predicted, sample_weight=weights)
+    if scoring == "neg_root_mean_squared_log_error":
+        return -root_mean_squared_log_error(y, predicted, sample_weight=weights)
+    if scoring == "r2":
+        return r2_score(y, predicted, sample_weight=weights)
+    raise Error(t"ValueError: unsupported LogisticRegressionCV scorer '{scoring}'")
 
 
 def _unweighted_label_score(scoring: String, truth: List[Int], estimates: List[Int]) raises -> Float64:

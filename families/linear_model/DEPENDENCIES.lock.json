@@ -171,6 +171,9 @@
         "moxie.metrics._ranking": {
           "file": "src/moxie/metrics/_ranking.mojo"
         },
+        "moxie.metrics._regression": {
+          "file": "src/moxie/metrics/_regression.mojo"
+        },
         "moxie.linear_model._ridge_labels": {
           "file": "src/moxie/linear_model/_ridge_labels.mojo"
         },

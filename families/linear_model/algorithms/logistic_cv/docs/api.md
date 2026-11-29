@@ -156,6 +156,30 @@ The likelihood-ratio and partition scorers raise if fit receives
 `sample_weight` or `class_weight`, since both produce validation weights in
 the reference. Public `score` also rejects `sample_weight`.
 
+Regression scorers take numeric predictions from `predict`. The supported
+names are `"r2"`, `"explained_variance"`, `"d2_absolute_error_score"`,
+`"neg_max_error"`, `"neg_mean_absolute_error"`,
+`"neg_median_absolute_error"`, `"neg_mean_absolute_percentage_error"`,
+`"neg_mean_squared_error"`, `"neg_root_mean_squared_error"`,
+`"neg_mean_squared_log_error"`, `"neg_root_mean_squared_log_error"`,
+`"neg_mean_poisson_deviance"`, and `"neg_mean_gamma_deviance"`.
+
+Folds score the sorted class indices starting at zero. Public `score` uses
+the original numeric labels, so label spacing can change the reported loss.
+Logarithmic errors require targets and predictions greater than -1. Poisson
+deviance requires positive predictions and nonnegative targets. Gamma
+deviance requires both to be positive, so any fold containing the lowest
+class as a target or prediction raises. These checks also apply to public
+scores on the original labels.
+
+`"neg_max_error"` raises if fit receives sample or class weights, or if
+public scoring receives sample weights. The other regression scorers use
+effective validation weights when fit receives them and explicit score
+weights in public scoring. They follow the
+[native regression metrics contract](../../../../../docs/metrics/regression.md),
+which rejects all-zero weights and accumulates in Float64. Fold scores use
+the feature dtype for storage. Fit rejects nonfinite validation scores.
+
 The default `refit=True` selects the first
 maximum of summed fold scores. Warm-start solvers average that candidate's
 parameters across folds to initialize the full-data refit. Ties follow the
@@ -204,7 +228,7 @@ selected value repeated for multiclass fits. An omitted grid gives
 selected ratio of `None` after a refit and `0.0` when averaging folds,
 matching the pinned legacy behavior.
 
-Regression-metric scorer names and custom scorers remain open.
+Custom scorers remain open.
 
 ## Validation
 
@@ -248,6 +272,13 @@ refit and fold averaging, and validation folds that omit fitted classes.
 Likelihood-ratio and partition comparisons cover signed labels, refit and
 fold averaging, and rejection of sample and class weights. Partition cases
 also include a test fold containing just one class.
+Regression cases exercise signed and shifted labels, encoded fold scores,
+original-label public scores, weighted and unweighted medians, and deviance
+domains. Float32 regression scores also allow a relative tolerance of 2e-6
+for differences from the reference's Float32 metric arithmetic. This matters
+for mean absolute percentage error on zero-valued class indices. With
+`refit=False`, the average of the selected strengths can differ by one
+Float32 rounding step.
 Score comparisons use absolute
 tolerances of 3e-7 for Float32 and 3e-12 for Float64. Probability-loss
 comparisons use 2e-6 for Float32 and 2e-8 for Float64 to account for differences

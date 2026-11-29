@@ -25,6 +25,7 @@ OPTIMIZE = "sklearn/utils/optimize.py"
 EXTMATH = "sklearn/utils/extmath.py"
 SPLIT = "sklearn/model_selection/_split.py"
 CLASSIFICATION = "sklearn/metrics/_classification.py"
+REGRESSION = "sklearn/metrics/_regression.py"
 PARTITION = "sklearn/metrics/cluster/_supervised.py"
 EXPECTED_MI = "sklearn/metrics/cluster/_expected_mutual_info_fast.pyx"
 RANKING = "sklearn/metrics/_ranking.py"
@@ -46,11 +47,26 @@ PARTITION_SCORERS = (
     "mutual_info_score", "adjusted_mutual_info_score", "normalized_mutual_info_score",
 )
 
+REGRESSION_SCORERS = {
+    "d2_absolute_error_score": "d2_absolute_error_score",
+    "explained_variance": "explained_variance_score",
+    "r2": "r2_score",
+    **{f"neg_{name}": name for name in (
+        "max_error", "mean_absolute_error", "mean_absolute_percentage_error",
+        "mean_gamma_deviance", "mean_poisson_deviance", "mean_squared_error",
+        "mean_squared_log_error", "median_absolute_error", "root_mean_squared_error",
+        "root_mean_squared_log_error",
+    )},
+}
+DEVIANCE_SCORERS = ("neg_mean_poisson_deviance", "neg_mean_gamma_deviance")
+LOG_ERROR_SCORERS = ("neg_mean_squared_log_error", "neg_root_mean_squared_log_error")
+UNWEIGHTED_SCORERS = (*LIKELIHOOD_SCORERS, *PARTITION_SCORERS, "neg_max_error")
+
 
 def oracle(sag_folder):
     hashes = verify_reference([
         LOGISTIC, LOSS, NEWTON, OPTIMIZE, EXTMATH, SPLIT, CLASSIFICATION, SCORER, RESPONSE,
-        RANKING, METRICS_BASE, ENCODE, PARTITION, EXPECTED_MI,
+        RANKING, METRICS_BASE, ENCODE, PARTITION, EXPECTED_MI, REGRESSION,
         *LIBLINEAR_SOURCES, *SAG_SOURCES,
         "sklearn/linear_model/_base.py", "sklearn/utils/_random.pxd",
         "sklearn/utils/_typedefs.pxd", "sklearn/_loss/_loss.pxd",
@@ -84,6 +100,11 @@ def oracle(sag_folder):
     ranking._average_binary_score = base._average_binary_score
     ranking._average_multiclass_ovo_score = base._average_multiclass_ovo_score
     scorer = load_pinned(SCORER)
+    regression = load_pinned(REGRESSION)
+    for name, function in REGRESSION_SCORERS.items():
+        metric = getattr(regression, function)
+        pinned_code(metric, REGRESSION)
+        scorer._SCORERS[name]._score_func = metric
     partition = load_pinned(PARTITION)
     for name in PARTITION_SCORERS:
         metric = getattr(partition, name)
@@ -166,6 +187,10 @@ def fixtures():
     rng = np.random.default_rng(812)
     for bits in (32, 64):
         dtype = np.float32 if bits == 32 else np.float64
+        scoring_grid = dict(
+            Cs=[.1, 1., 10.], cv=3, refit=True, fit_intercept=True,
+            max_iter=120, tol=1e-5 if bits == 32 else 1e-8, solver="newton-cholesky",
+        )
         for classes in (2, 3, 5):
             labels = np.array([-3, 8, 12, 40, 90])[:classes]
             indices = rng.permutation(np.arange(73) % classes)
@@ -173,14 +198,21 @@ def fixtures():
             X = (rng.normal(size=(y.size, 4)) + .35 * indices[:, None]).astype(dtype)
             Z = rng.normal(size=(22, X.shape[1])).astype(dtype)
             sw = rng.choice([0, .2, 1, 1.3, 2.5], y.size).astype(dtype)
-            scoring_grid = dict(
-                Cs=[.1, 1., 10.], cv=3, refit=True, fit_intercept=True,
-                max_iter=120, tol=1e-5 if bits == 32 else 1e-8, solver="newton-cholesky",
-            )
             for scoring in ("accuracy", "warn", "balanced_accuracy", "matthews_corrcoef",
                             *PROBABILITY_SCORERS):
                 yield (f"{bits}-{classes}-scoring-{scoring}", bits,
                        scoring_grid | {"scoring": scoring}, X, y, Z, None)
+            for scoring in REGRESSION_SCORERS:
+                if scoring in DEVIANCE_SCORERS:
+                    continue
+                target = y + 4 if scoring in LOG_ERROR_SCORERS else y
+                yield (f"{bits}-{classes}-scoring-{scoring}", bits,
+                       scoring_grid | {"scoring": scoring}, X, target, Z, None)
+                if scoring not in UNWEIGHTED_SCORERS:
+                    yield (f"{bits}-{classes}-scoring-weighted-{scoring}", bits,
+                           scoring_grid | {"scoring": scoring, "refit": False,
+                                           "class_weight": "balanced"},
+                           X, target[:, None], Z, sw)
             for scoring in (LIKELIHOOD_SCORERS if classes == 2 else ()):
                 yield (f"{bits}-{classes}-scoring-{scoring}", bits,
                        scoring_grid | {"scoring": scoring}, X, y, Z, None)
@@ -342,6 +374,25 @@ def fixtures():
                     ident = f"{bits}-{classes}-{solver}-penalty-{penalty}-{grid_name}-{int(refit)}"
                     yield ident, bits, params, X, y, Z, sw
 
+        # Deviance requires positive encoded predictions. Hold out only
+        # upper-class rows and keep the classes well separated in training.
+        coordinates = np.tile(np.array([-5., 0., 5.]), 8)
+        groups = np.arange(coordinates.size) % 3
+        deviance_X = coordinates[:, None].astype(dtype)
+        deviance_y = np.array([2, 7, 13])[groups]
+        deviance_y[4], deviance_y[5] = deviance_y[5], deviance_y[4]
+        full_rows = np.arange(groups.size)
+        deviance_splits = [
+            (np.setdiff1d(full_rows, test), test)
+            for test in (np.array([4, 5, 7, 8]), np.array([13, 14, 16, 17]))
+        ]
+        for scoring in DEVIANCE_SCORERS:
+            for weighted in (False, True):
+                yield (f"{bits}-3-scoring-{scoring}-{int(weighted)}", bits,
+                       scoring_grid | {"Cs": [1., 10., 100.], "cv": deviance_splits,
+                                       "scoring": scoring},
+                       deviance_X, deviance_y, deviance_X,
+                       (1 + full_rows % 4).astype(dtype) if weighted else None)
 
         rng_liblinear = np.random.default_rng(64)
         indices = rng_liblinear.permutation(np.arange(63) % 2)
@@ -455,6 +506,9 @@ def rejections(estimator, lines):
         ("class-weighted-adjusted-rand-score",
          {"scoring": "adjusted_rand_score", "class_weight": "balanced"}, {}),
         ("weighted-adjusted-rand-score", {"scoring": "adjusted_rand_score"}, {"sw": np.ones(12)}),
+        ("weighted-max-error", {"scoring": "neg_max_error"}, {"sw": np.ones(12)}),
+        ("class-weighted-max-error", {"scoring": "neg_max_error", "class_weight": "balanced"}, {}),
+        ("gamma-zero-encoded-target", {"scoring": "neg_mean_gamma_deviance"}, {}),
         ("multiclass-roc-auc", {"scoring": "roc_auc"}, {"y": np.arange(12) % 3}),
         ("average-precision-missing-fold-class", {"scoring": "average_precision", "cv": [
             (np.arange(3, 12), np.array([0, 1])),
@@ -477,7 +531,7 @@ def rejections(estimator, lines):
             )
         except (ValueError, TypeError) as error:
             weighted = "sw" in arrays or params.get("class_weight") is not None
-            if weighted and params.get("scoring") in (*LIKELIHOOD_SCORERS, *PARTITION_SCORERS):
+            if weighted and params.get("scoring") in UNWEIGHTED_SCORERS:
                 assert isinstance(error, TypeError) and "sample_weight" in str(error), error
                 rejected[ident] = "TypeError"
             else:
@@ -692,7 +746,14 @@ def main(binary):
                 if bits == 32 and "-scoring-" in ident and field != "path":
                     atol = {"coef": 6e-6, "intercept": 6e-6,
                             "decision": 2e-5, "probability": 3e-6}[field]
-            np.testing.assert_allclose(result[name], value, rtol=1e-12, atol=atol,
+            rtol = 1e-12
+            if bits == 32 and params.get("scoring") in REGRESSION_SCORERS:
+                if field in ("scores", "score"):
+                    rtol = 2e-6
+                elif field == "C" and not params["refit"]:
+                    # Averaging fold strengths can differ by a Float32 rounding step.
+                    rtol = 1e-7
+            np.testing.assert_allclose(result[name], value, rtol=rtol, atol=atol,
                                        err_msg=f"{ident} {name}")
             finite = np.isfinite(value)
             if np.any(finite):

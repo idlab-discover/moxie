@@ -138,9 +138,35 @@ containing the mean and standard deviation. Each result must be finite and
 rank one with one entry per query row. Deterministic regressors still need
 only their ordinary `predict(X)` method.
 
-Python metadata routing, warning objects and dataframe output are unavailable.
 Verbose diagnostics use Mojo console output. Import directly from
 `moxie.impute` without an experimental opt-in.
+
+## Regressor fit metadata
+
+Pass `metadata=Dict[String, R.SampleWeight]` to `fit`, `fit_named`, or
+`fit_transform` when the configured regressor implements
+`WeightedSupervisedEstimator` and exposes its fit request through
+`FitMetadataRequestProvider` or `FitScoreMetadataRequestProvider`.
+For example, with a regressor that requests `sample_weight` as
+`training_weights`, call `imputer.fit_transform(X, metadata={"training_weights": weights.view()})`.
+The regressor's weight type must be copyable. An empty dictionary uses the
+ordinary fit path. An unrequested key raises an error before fitting.
+
+`get_metadata_routing()` returns an owned optional snapshot of the configured
+regressor's fit request. A regressor without a request provider, including
+the current BayesianRidge, has no route. Routing is explicit at the imputer
+call and uses the child's configured request and alias.
+
+As in the pinned reference, the full value is forwarded unchanged for every
+feature and round, even when individual regressors train on fewer rows.
+Regressors that require one weight per training row therefore reject a
+full-length weight vector when the feature has missing cells. `transform`
+replays the fitted regressors without fit metadata.
+
+The `tests/integration/fit_metadata.mojo` driver exercises both request
+providers. Run `python tests/fit_metadata_parity.py <driver-binary>` with the locked
+Python environment to compare the fitted sequence and replay against the
+pinned reference.
 
 ## Numerical implementation and validation
 

@@ -1,0 +1,160 @@
+import numojo as nm
+from std.testing import assert_equal, assert_false, assert_raises, assert_true
+from moxie import clone
+from moxie.base import Predictor, WeightedSupervisedEstimator
+from moxie.impute import IterativeImputer
+from moxie.impute._plumbing import MissingValue
+from moxie.metadata_routing import (
+    FitMetadataRequestProvider, FitScoreMetadataRequest, FitScoreMetadataRequestProvider,
+    SampleWeightRequest, SampleWeightUpdate,
+)
+
+
+struct RecordingRegressor[dtype: DType, with_score_request: Bool](
+    Predictor, WeightedSupervisedEstimator, Copyable,
+    FitMetadataRequestProvider where not with_score_request,
+    FitScoreMetadataRequestProvider where with_score_request,
+):
+    comptime Input = nm.NDArray[Self.dtype]
+    comptime Target = Self.Input
+    comptime Prediction = Self.Input
+    comptime SampleWeight = Self.Input
+    comptime Params = SampleWeightRequest
+
+    var request: SampleWeightRequest
+    var seen_rows: Int
+    var weight_rows: Int
+    var prediction: Scalar[Self.dtype]
+
+    def __init__(out self, request: SampleWeightRequest = SampleWeightRequest()):
+        self.request = request.copy()
+        self.seen_rows = 0
+        self.weight_rows = 0
+        self.prediction = 0
+
+    def get_params(self, deep: Bool = True) raises -> Self.Params:
+        return self.request.copy()
+
+    def set_params[origin: MutOrigin, params_origin: ImmOrigin](
+        ref[origin] self, ref[params_origin] params: Self.Params,
+    ) raises -> ref[self] Self:
+        self.request = params.copy()
+        return self
+
+    def get_metadata_routing(self) -> SampleWeightRequest where not Self.with_score_request:
+        return self.request.copy()
+
+    def get_metadata_routing(self) -> FitScoreMetadataRequest where Self.with_score_request:
+        return FitScoreMetadataRequest(self.request.copy(), SampleWeightRequest())
+
+    def __sklearn_clone__(self) raises -> Self:
+        return Self(self.request)
+
+    def __sklearn_is_fitted__(self) -> Bool:
+        return self.seen_rows > 0
+
+    def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
+    ) raises -> ref[self] Self:
+        self.seen_rows = X.shape[0]
+        self.weight_rows = 0
+        self.prediction = -1
+        return self
+
+    def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin, weight_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
+        *, ref[weight_origin] sample_weight: Self.SampleWeight,
+    ) raises -> ref[self] Self:
+        if sample_weight.ndim != 1 or sample_weight.size != 4:
+            raise Error("ValueError: expected four original weights")
+        self.seen_rows = X.shape[0]
+        self.weight_rows = sample_weight.size
+        self.prediction = sample_weight.unsafe_get(0) + sample_weight.unsafe_get(
+            3 * sample_weight.strides[0],
+        )
+        return self
+
+    def predict(self, X: Self.Input) raises -> Self.Prediction:
+        var result = nm.zeros[Self.dtype](nm.Shape(X.shape[0]))
+        for i in range(result.size):
+            result.unsafe_set(i, self.prediction)
+        return result^
+
+
+def check[dtype: DType, with_score_request: Bool]() raises:
+    comptime Regressor = RecordingRegressor[dtype, with_score_request]
+    var X = nm.ones[dtype](nm.Shape(4, 2))
+    X.unsafe_set(3, Scalar[dtype](-99))
+    var weights = nm.ones[dtype](nm.Shape(4))
+    weights.unsafe_set(0, 5)
+    weights.unsafe_set(3, 8)
+    var request = SampleWeightRequest()
+    request.set(SampleWeightUpdate("training_weights"))
+    var model = IterativeImputer[dtype, Regressor](
+        Regressor(request), max_iter=2, tol=0, random_state=0,
+        missing_values=MissingValue[dtype](-99), add_indicator=True,
+    )
+    var snapshot = model.get_metadata_routing().value().copy()
+    snapshot.set(False)
+    assert_equal(model.get_metadata_routing().value().requested_name().value(), "training_weights")
+    var metadata = {"training_weights": weights.view()}
+    var fitted = model.fit_transform(X, metadata=metadata)
+    var replay = model.transform(X)
+    assert_equal(fitted.shape[1], 3)
+    assert_equal(replay.unsafe_get(4), Scalar[dtype](13))
+    print(model.n_iter_, len(model.imputation_sequence_))
+    for step in model.imputation_sequence_:
+        print(step.feat_idx, step.estimator.seen_rows, step.estimator.weight_rows)
+    for i in range(fitted.size):
+        print(Float64(fitted.unsafe_get(i)), Float64(replay.unsafe_get(i)))
+
+    var fresh = clone(model)
+    assert_false(fresh.__sklearn_is_fitted__())
+    assert_equal(fresh.fit(X, metadata=metadata).transform(X).unsafe_get(4), Scalar[dtype](13))
+    var names: List[String] = ["age", "size"]
+    fresh.fit_named(X, names, metadata=metadata)
+    assert_equal(fresh.get_feature_names_out()[2], "missingindicator_size")
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = model.fit(X, metadata={"sample_weight": weights.view()})
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = model.fit(X, metadata={"training_weights": weights.view(), "extra": weights.view()})
+    with assert_raises(contains="expected four original weights"):
+        _ = model.fit(X, metadata={"training_weights": nm.ones[dtype](nm.Shape(3))})
+    assert_equal(model.transform(X).unsafe_get(4), Scalar[dtype](13))
+    var empty = Dict[String, nm.NDArray[dtype]]()
+    assert_equal(model.fit_transform(X, metadata=empty).unsafe_get(4), Scalar[dtype](-1))
+
+    for state in [SampleWeightUpdate(), SampleWeightUpdate(False), SampleWeightUpdate(True)]:
+        var standard = SampleWeightRequest()
+        standard.set(state)
+        var direct = IterativeImputer[dtype, Regressor](
+            Regressor(standard), max_iter=1, missing_values=MissingValue[dtype](-99),
+        )
+        var canonical = {"sample_weight": weights.view()}
+        assert_true(Bool(direct.get_metadata_routing()))
+        var value = standard.value()
+        if value.isa[NoneType]():
+            with assert_raises(contains="UnsetMetadataPassedError"):
+                _ = direct.fit(X, metadata=canonical)
+        elif value[Bool]:
+            assert_equal(direct.fit_transform(X, metadata=canonical).unsafe_get(3), Scalar[dtype](13))
+        else:
+            with assert_raises(contains="unexpected metadata keys"):
+                _ = direct.fit(X, metadata=canonical)
+
+    comptime if dtype == DType.float64:
+        var integer = X.astype[DType.int32]()
+        assert_equal(fresh.fit_transform(integer, metadata=metadata).unsafe_get(4), Scalar[dtype](13))
+        fresh.fit_named(integer, names, metadata=metadata)
+        assert_equal(fresh.get_feature_names_out()[2], "missingindicator_size")
+        assert_equal(fresh.fit(integer, metadata=metadata).transform(integer).unsafe_get(4), Scalar[dtype](13))
+
+
+def main() raises:
+    check[DType.float32, False]()
+    check[DType.float64, True]()
+    var model = IterativeImputer(max_iter=0)
+    assert_false(Bool(model.get_metadata_routing()))
+    var X = nm.ones[DType.float64](nm.Shape(2, 2))
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = model.fit(X, metadata={"sample_weight": nm.ones[DType.float64](nm.Shape(2))})

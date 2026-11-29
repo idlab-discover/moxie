@@ -29,9 +29,11 @@ drivers; `pixi run test` exercises public imports, estimator contracts and two
 isolated consumer namespaces. `pixi run parity` compares the family namespace
 against the reference estimator bodies.
 
-Python reflection, metadata routing, serialization and pandas/Polars output
-integration are outside the native API. The documented in-place `fit` and typed
-parameter records follow the [shared interface contract](interfaces.md).
+Python reflection, serialization and pandas/Polars output integration are
+outside the native API. The documented in-place `fit` and typed parameter
+records follow the [shared interface contract](interfaces.md). IterativeImputer
+accepts explicit [fit metadata](../algorithms/iterative/docs/api.md#regressor-fit-metadata)
+for requesting weighted regressors.
 
 ## Coverage and migration boundaries
 

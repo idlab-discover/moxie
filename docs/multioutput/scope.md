@@ -44,10 +44,10 @@ original sample order.
   sample-weight request from a typed metadata map. Both independent wrappers
   accept direct incremental sample weights with a compatible component.
   Typed parents can discover these weight requests and forward the resolved
-  values. Both independent wrappers and `RegressorChain` also forward multiple
-  aliases to a nested fit router using Float64 NDArray weights. Classifier
-  updates can route per-output class declarations through a separate typed
-  map when the component exposes a classes request.
+  values. All four wrappers also forward multiple aliases to a nested fit
+  router using Float64 NDArray weights. Classifier updates can route per-output
+  class declarations through a separate typed map when the component exposes
+  a classes request.
   Arbitrary metadata and Python reflection remain unsupported.
 - Numeric `ColumnTable` input preserves fitted feature names at the wrapper.
   Components receive positional matrices in schema order, including when the

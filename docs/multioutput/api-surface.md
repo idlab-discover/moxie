@@ -171,9 +171,8 @@ contract for incremental weights through
 component supports weighted updates and exposes a request.
 The parent supplies classifier class declarations as a separate typed argument.
 
-When a component of `MultiOutputRegressor`, `MultiOutputClassifier`, or
-`RegressorChain` implements `FitWeightRouter` with Float64 NDArray weights,
-the wrapper accepts multiple fit aliases in the same `metadata=` dictionary.
+When a component implements `FitWeightRouter` with Float64 NDArray weights,
+all four wrappers accept multiple fit aliases in the same `metadata=` dictionary.
 For example, a classifier Pipeline can request `"scale_weights"` for its scaler
 and `"train_weights"` for its final classifier. Each full-data component
 receives the same sample-aligned metadata. Dense arrays and `ColumnTable`
@@ -181,9 +180,12 @@ inputs support this call. A parent Pipeline can discover the nested requests
 and supply its own fit weights alongside the component's aliases. The direct
 `sample_weight=` overload follows the component's direct weighted-fit capability.
 
-For `RegressorChain`, the dictionary is forwarded to each fitted full-data
-link, including with a configured splitter. Cross-validation clones used to
-generate preceding-link responses fit without metadata, as in scikit-learn.
+Both chains forward the dictionary to each fitted full-data link, including
+when a splitter is configured. Cross-validation clones used to generate
+preceding-link responses fit without metadata, as in scikit-learn.
+`ClassifierChain` also supports nested fit weights with `StringTarget`.
+A failed routed refit leaves the classifier chain's previous fitted links,
+classes, response method, order, and feature names available.
 
 Chain constructors accept `order=None`, `random_state=None`,
 `random_order=False`, `verbose=False`, and `cv=None`. `ClassifierChain` also

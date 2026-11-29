@@ -295,6 +295,37 @@ def invalid_archives() raises:
         _ = Schema.encode(model)
 
 
+def small_stick_breaking_weight[dtype: DType]() raises:
+    comptime Schema = BayesianGaussianMixtureSchema[dtype]
+    var x = zeros[dtype](Shape(8, 2))
+    var model = BayesianGaussianMixture[dtype](
+        n_components=2, covariance_type="spherical", init_params="kmeans",
+        max_iter=0, random_state=7, weight_concentration_prior=1e-16,
+    )
+    _ = model.fit(x)
+    var weight = model.weights_.unsafe_get(1)
+    assert_true(weight > 0)
+    comptime old_tolerance = 1e-6 if dtype == DType.float32 else 1e-12
+    assert_true(Float64(weight) < old_tolerance)
+    var archive = Schema.encode(model)
+    var path = "builds/mixture-bayesian-small-weight-" + String(dtype) + ".moxie"
+    save_model[Schema](model, path)
+    same_array(load_model[Schema](path).weights_, model.weights_)
+
+    var invalid_weights: List[Scalar[dtype]] = [0, weight * 2]
+    for invalid_weight in invalid_weights:
+        model.weights_.unsafe_set(1, invalid_weight)
+        with assert_raises(contains="weights differ from their concentration"):
+            save_model[Schema](model, path)
+        assert_equal(dumps(Schema.encode(load_model[Schema](path))), dumps(archive))
+
+        var malformed = archive.copy()
+        var weights: List[Scalar[dtype]] = [model.weights_.unsafe_get(0), invalid_weight]
+        replace_array(malformed, "weights_", [2], weights)
+        with assert_raises(contains="weights differ from their concentration"):
+            _ = Schema.decode(loads(dumps(malformed)))
+
+
 def matrix_covariance_priors() raises:
     comptime Schema = BayesianGaussianMixtureSchema[]
     var x = data[DType.float64]()
@@ -743,6 +774,8 @@ def main() raises:
     fitted_round_trips[DType.float64]()
     pending_layout_changes()
     invalid_archives()
+    small_stick_breaking_weight[DType.float32]()
+    small_stick_breaking_weight[DType.float64]()
     matrix_covariance_priors()
     invalid_stick_breaking_concentrations()
     posterior_weight_priors()

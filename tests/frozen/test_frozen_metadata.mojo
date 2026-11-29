@@ -338,6 +338,49 @@ def check_first_mutable_transform_view[dtype: DType](observation: String) raises
     print(observation, scores[0], scores[1])
 
 
+def check_pipeline_training_copy() raises:
+    var X = array[DType.float64]([1, 3, 5, 7], [4, 1])
+    var targets = array[DType.float64]([5, 11, 17, 23], [4])
+    var pls = PLSRegression[DType.float64](1, scale=False)
+    _ = pls.set_transform_request(copy="projection_copy").fit(X, targets)
+    var scaler = StandardScaler[DType.float64](with_std=False)
+    _ = scaler.set_transform_request(copy="fused_copy")
+    var pipe = Pipeline(
+        scaler^, Pipeline(FrozenEstimator(pls^), PLSRegression[DType.float64](1, scale=False)),
+    )
+    var queries = array[DType.float64]([3.5, 4.5], [2, 1])
+    var backing = array[DType.float64]([99, 7, 99, 5, 99, 3, 99, 1], [4, 2])
+    var training = backing.view_with_layout(Shape(4, 1), NDArrayStrides(-2, 1), 7)
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = pipe.fit(training, targets, metadata={"projection_copy": False, "fused_copy": False})
+    assert_false(pipe.transformer.__sklearn_is_fitted__())
+    assert_false(pipe.__sklearn_is_fitted__())
+
+    var unset_scaler = StandardScaler[DType.float64]()
+    _ = unset_scaler.fit(X)
+    var unset = Pipeline(FrozenEstimator(unset_scaler^), PLSRegression[DType.float64](1, scale=False))
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = unset.fit(training, targets, metadata={"copy": False})
+    assert_false(unset.__sklearn_is_fitted__())
+
+    var scores = pipe.fit(
+        training, targets, metadata={"projection_copy": False},
+    ).predict(queries).tolist()
+    _ = pipe.fit(training, targets, metadata={"projection_copy": True})
+    assert_equal(pipe.predict(queries).tolist(), scores)
+    _ = pipe.fit(training, targets, metadata=Dict[String, Bool]())
+    assert_equal(pipe.predict(queries).tolist(), scores)
+
+    # A mutable-only first step works with strided borrowed input as well.
+    _ = pipe.estimator.fit(training, targets, metadata={"projection_copy": False})
+    var direct_scores = pipe.estimator.predict(queries).tolist()
+    assert_equal(backing.tolist(), [99, 7, 99, 5, 99, 3, 99, 1])
+    print("nested_pipeline_training_copy_predictions", scores[0], scores[1])
+    print("first_pipeline_training_copy_predictions", direct_scores[0], direct_scores[1])
+    var input_values = training.tolist()
+    print("first_pipeline_training_copy_input", input_values[0], input_values[3])
+
+
 def check_feature_union_copy() raises:
     comptime dtype = DType.float64  # PLS always returns Float64 scores.
     var X = array[dtype]([1, 3, 5, 7], [4, 1])
@@ -363,11 +406,17 @@ def check_feature_union_copy() raises:
     var query_targets = array[dtype]([0, 0], [2])
     var trained = training_union.fit_transform(query, query_targets^, metadata=metadata).tolist()
     assert_equal(trained, result)
+    var training_pipe = Pipeline(clone(training_union), PLSRegression[dtype](1, scale=False))
+    var predictions = training_pipe.fit(X, y, metadata=metadata).predict(query).tolist()
+    _ = training_pipe.fit(X, y, metadata={"projection_copy": True, "scale_copy": True})
+    assert_equal(training_pipe.predict(query).tolist(), predictions)
+    assert_equal(X.tolist(), [1, 3, 5, 7])
     var pipe = make_pipeline(Passthrough[NDArray[dtype]](), training_union^)
     assert_equal(pipe.transform(query, metadata=metadata).tolist(), result)
     assert_equal(backing.tolist(), [99, 2, 99, 6])
     print("feature_union_float64_scores", result[0], result[1], result[2], result[3], result[4], result[5])
     print("feature_union_training_float64_scores", trained[0], trained[1], trained[2], trained[3], trained[4], trained[5])
+    print("pipeline_union_training_copy_predictions", predictions[0], predictions[1])
 
 
 def check_inverse_transform_request() raises:
@@ -632,6 +681,7 @@ def main() raises:
     check_first_mutable_transform_view[DType.float32]("first_mutable_view_float32_scores")
     check_first_mutable_transform_view[DType.float64]("first_mutable_view_float64_scores")
     check_feature_union_copy()
+    check_pipeline_training_copy()
     check_inverse_transform_request()
     check_predict_request()
     check_pipeline_predict_request()

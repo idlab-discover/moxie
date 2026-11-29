@@ -215,8 +215,6 @@ def test_whole_word_pattern_snapshots_and_validation() raises:
     assert_equal(snapshot(docs[0]), ["abc", "élan"])
     with assert_raises(contains="unsupported word token_pattern"):
         _ = CountVectorizer(token_pattern="\\w+??").build_tokenizer()
-    with assert_raises(contains="unsupported word token_pattern"):
-        _ = CountVectorizer(token_pattern="\\w{}").build_tokenizer()
     with assert_raises(contains="token_pattern must be a string"):
         _ = CountVectorizer(token_pattern=None).build_tokenizer()
     with assert_raises(contains="More than 1 capturing group in token pattern"):
@@ -559,6 +557,20 @@ def test_wildcard_and_line_modes() raises:
             _ = CountVectorizer(token_pattern=pattern).build_tokenizer()
 
 
+def test_literal_pattern_punctuation() raises:
+    var template = CountVectorizer(token_pattern="(\\w+{})").build_tokenizer()
+    assert_equal(template("a{} abc {2} élan{}"), ["a{}", "élan{}"])
+    var incomplete = CountVectorizer(token_pattern="a{4294967295").build_tokenizer()
+    assert_equal(incomplete("a{4294967295"), ["a{4294967295"])
+    var punctuation = CountVectorizer(token_pattern="[[][^[]*[}]").build_tokenizer()
+    assert_equal(punctuation("[a} [é}"), ["[a}", "[é}"])
+    var bracket_range = CountVectorizer(token_pattern="[Z-[]").build_tokenizer()
+    assert_equal(bracket_range("Z[ ]"), ["Z", "["])
+    for pattern in ["{2}", "a{2}{3}", "^a+{2}", "a\\b{2}"]:
+        with assert_raises(contains="repeat in token_pattern"):
+            _ = CountVectorizer(token_pattern=pattern).build_tokenizer()
+
+
 def test_literal_pattern_escapes() raises:
     var bytes: List[UInt8] = [0, 7, 8, 11, 12, 65]
     var document = CountVectorizer().decode(Span(bytes))
@@ -742,6 +754,7 @@ def main() raises:
     test_position_assertions()
     test_empty_token_pattern_matches()
     test_wildcard_and_line_modes()
+    test_literal_pattern_punctuation()
     test_literal_pattern_escapes()
     test_byte_documents()
     test_utf8_signature()

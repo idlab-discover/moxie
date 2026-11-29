@@ -704,6 +704,9 @@
         "moxie.ensemble._sampling": {
           "file": "src/moxie/ensemble/_sampling.mojo"
         },
+        "moxie.ensemble._voting": {
+          "file": "src/moxie/ensemble/_voting.mojo"
+        },
         "moxie.ensemble._forest": {
           "file": "src/moxie/ensemble/_forest.mojo"
         },
@@ -1217,7 +1220,8 @@
             "StackingClassifier": "moxie.ensemble._api",
             "StackingRegressor": "moxie.ensemble._api",
             "VotingClassifier": "moxie.ensemble._api",
-            "VotingRegressor": "moxie.ensemble._api"
+            "VotingRegressor": "moxie.ensemble._voting",
+            "VotingRegressorParams": "moxie.ensemble._voting"
           },
           "moxie.ensemble._hist_gradient_boosting": {}
         },

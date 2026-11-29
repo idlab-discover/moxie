@@ -23,7 +23,6 @@ from ._api import (
     StackingClassifier,
     StackingRegressor,
     VotingClassifier,
-    VotingRegressor,
 )
 
 from ._forest import RandomForestClassifier, RandomForestRegressor, ExtraTreesClassifier, ExtraTreesRegressor
@@ -42,3 +41,4 @@ from ._gb import (
     GradientBoostingStage,
 )
 from ._gb_classifier import GradientBoostingClassifier, GradientBoostingClassifierParams
+from ._voting import VotingRegressor, VotingRegressorParams

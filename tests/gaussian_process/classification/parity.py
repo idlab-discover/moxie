@@ -67,8 +67,12 @@ def reference(model, X, y, query, *, check_vote_tie=False):
         for (i, j), estimator in zip(pairs, model.base_estimator_.estimators_, strict=True):
             votes[np.arange(len(query)), np.where(estimator.predict(query), j, i)] += 1
         assert np.any(result["prediction"] != model.classes_[votes.argmax(axis=1)])
-    if binary or model.multi_class == "one_vs_rest":
+    try:
         result["probability"] = model.predict_proba(query)
+    except ValueError as error:
+        assert not binary and model.multi_class == "one_vs_one"
+        assert "one_vs_one multi-class mode" in str(error)
+    result["probability_available"] = int("probability" in result)
     if binary:
         result["mean"], result["variance"] = model.latent_mean_and_variance(query)
         theta = model.kernel_.theta + 0.1
@@ -129,6 +133,7 @@ def main():
         (case, one_vs_rest, X, y, query, f"binary/{case}")
         for case in ("default", "fixed", "optimized", "restart_baseline", "restarts", "warm", "cold")
     ]
+    cases.append(("fixed", one_vs_one, X, y, query, "binary/ovo"))
     multi_X = np.linspace(0, 10, 30)[:, None]
     multi_y = np.choose(np.digitize(np.sin(multi_X[:, 0]), [-0.35, 0.35]), [19, -7, 3])
     multi_query = np.linspace(0.17, 9.83, 73)[:, None]
@@ -145,7 +150,7 @@ def main():
     tie_y = tie_rng.permutation(np.repeat([-7, 3, 19], 10))
     tie_query = tie_rng.normal(size=(240, 2))[103:104]
     cases.append(("fixed", one_vs_one, tie_X, tie_y, tie_query, "one_vs_one/vote_tie"))
-    exact = {"classes", "prediction", "score", "warnings", "components"}
+    exact = {"classes", "prediction", "score", "warnings", "components", "probability_available"}
     maxima = {}
     baseline = {}
     count = 0

@@ -8,7 +8,7 @@ from std.sys import stderr
 
 from moxie._labels import encode_column
 from moxie._random import check_random_state
-from moxie.base import NumericClassifierClasses
+from moxie.base import NumericClassifierClasses, ProbabilityAvailability
 from moxie.metrics._classification import accuracy_score
 
 from ._base import GaussianProcessClassifierAPI
@@ -303,7 +303,7 @@ struct GaussianProcessClassifier[
     label: DType = DType.int64,
     K: KernelContract = Kernel,
     Sample: Copyable & Deinitable = String
-](Copyable, GaussianProcessClassifierAPI, NumericClassifierClasses):
+](Copyable, GaussianProcessClassifierAPI, NumericClassifierClasses, ProbabilityAvailability):
     """Binary, one-vs-rest and one-vs-one Gaussian process classification."""
 
     comptime Input = NDArray[Self.dtype] if Self.K == Kernel else Self.K.Input
@@ -627,14 +627,23 @@ struct GaussianProcessClassifier[
             prediction.unsafe_set(i, self._classes.unsafe_get(best))
         return prediction^
 
+    def has_predict_proba(self) -> Bool:
+        """Report whether probability prediction is available for composition."""
+        if self._posterior:
+            return not self._posterior.value().one_vs_one
+        # A generic consumer selecting a response before fit cannot know the
+        # class count. Only OvR guarantees probability support.
+        return self._params.multi_class == "one_vs_rest"
+
     def predict_proba(self, X: Self.Input) raises -> Self.Probabilities:
         """Return Float64 probabilities in sorted class order for binary and OvR fits."""
+        if self._posterior and not self.has_predict_proba():
+            raise Error(
+                "ValueError: one_vs_one multi-class mode does not support "
+                "predicting probability estimates. Use one_vs_rest mode instead."
+            )
         var query = self._query(X)
         ref posterior = self._posterior.value()
-        if posterior.one_vs_one:
-            raise Error(
-                "ValueError: one_vs_one multi-class mode does not support predicting probability estimates"
-            )
         var classes = self._classes.size
         if classes > 2:
             var probabilities = posterior.rest_probabilities(query)

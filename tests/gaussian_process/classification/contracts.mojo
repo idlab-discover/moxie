@@ -2,9 +2,13 @@ from numojo import NDArray, NDArrayStrides, Shape, zeros
 from std.math import abs, nan
 from std.testing import assert_equal, assert_false, assert_raises, assert_true, TestSuite
 
-from moxie.base import clone
+from moxie.base import ProbabilityAvailability, clone
 from moxie.gaussian_process import GaussianProcessClassifier
 from moxie.gaussian_process.kernels import CompoundKernel, Kernel, PairwiseKernel, RBF, WhiteKernel
+
+
+def supports_probabilities(model: Some[ProbabilityAvailability]) raises -> Bool:
+    return model.has_predict_proba()
 
 
 def test_fit_and_clone() raises:
@@ -137,7 +141,9 @@ def test_multiclass_fit_and_state() raises:
         y.unsafe_set(i, Int64(9 - 5 * (i % 4)))
 
     var model = GaussianProcessClassifier(RBF(0.8), optimizer=None, n_jobs=2)
+    assert_true(supports_probabilities(model))
     _ = model.fit(X, y)
+    assert_true(supports_probabilities(model))
     assert_equal(model.n_classes_(), 4)
     assert_equal(model.classes_().unsafe_get(0), -6)
     assert_equal(model.score(X, y), 1.0)
@@ -162,17 +168,28 @@ def test_multiclass_fit_and_state() raises:
 
     _ = model.set_params(multi_class="one_vs_one", n_jobs=Optional[Int](0))
     # Pending constructor configuration does not change the fitted strategy.
+    assert_true(supports_probabilities(model))
+    var unfitted = clone(model)
+    assert_false(supports_probabilities(unfitted))
+    with assert_raises(contains="NotFittedError"):
+        _ = unfitted.predict_proba(X)
     _ = model.predict_proba(X)
     with assert_raises(contains="n_jobs cannot be zero"):
         _ = model.fit(X, y)
     assert_equal(model.score(X, y), 1.0)
+    assert_true(supports_probabilities(model))
     _ = model.set_params(n_jobs=Optional[Int](2)).fit(X, y)
     assert_equal(model.score(X, y), 1.0)
     assert_equal(len(model.base_estimator_().estimators_), 6)
     assert_equal(len(model.kernel_().kernels()), 6)
     assert_equal(len(copy.kernel_().kernels()), 4)
+    assert_false(supports_probabilities(model))
+    assert_true(supports_probabilities(copy))
     with assert_raises(contains="one_vs_one multi-class mode"):
         _ = model.predict_proba(X)
+    with assert_raises(contains="Use one_vs_rest mode instead"):
+        _ = model.predict_proba(zeros[DType.float64](Shape(1, 2)))
+    assert_false(supports_probabilities(model.set_params(multi_class="one_vs_rest")))
 
     var shared = zeros[DType.float64](Shape(1))
     var per_pair = zeros[DType.float64](Shape(6))
@@ -186,8 +203,10 @@ def test_multiclass_fit_and_state() raises:
 
     for i in range(8):
         y.unsafe_set(i, Int64(i % 2))
+    _ = model.set_params(multi_class="one_vs_one")
     _ = model.fit(X, y)
     assert_equal(len(model.base_estimator_().estimators_), 1)
+    assert_true(supports_probabilities(model))
     assert_equal(model.predict_proba(X).shape[1], 2)
 
 

@@ -41,7 +41,7 @@ or “unsupported” gives the missing behavior and the follow-up.
 | GPR `random_state` | Adapted. Integer, shared default for `None`, or mutable borrowed `RandomState` on fit and sampling overloads. | R, A |
 | GPR `fit` | Covered for dense inputs. Fluent mutable borrow; successful refit replaces learned state; validates dimensions, values, and alpha. | R |
 | GPR `predict` | Adapted. Prior before fit and posterior after fit. Inference with uncertainty returns a `PredictionResult`; std and cov are mutually exclusive. Multi-target single-query prior mean squeezes to `(t,)`. Single-target prior deliberately keeps `(1,)` on a singleton query because native results use array axes. | R |
-| GPR `sample_y` | Adapted. Default integer zero, explicit `None` uses the shared stream. Samples retain query/target/sample axes. Slightly indefinite covariance emits a warning and draws. SVD sign differences can change individual draws; parity checks whitened norms. | R, `test_sample_y_warns_on_indefinite_posterior` |
+| GPR `sample_y` | Adapted. Default integer zero, explicit `None` uses the shared stream. Samples retain query/target/sample axes. The native singleton multi-target prior remains sampleable, while the pinned implementation passes a 3-D covariance to NumPy and raises. Slightly indefinite covariance emits a warning and draws. SVD sign differences can change individual draws; parity checks whitened norms. | R, `test_sample_y_warns_on_indefinite_posterior` |
 | GPR `log_marginal_likelihood` | Adapted. Cached value or evaluation at supplied theta with optional analytic gradient in `LikelihoodResult`. `clone_kernel=False` updates learned theta while keeping cached posterior quantities. | R |
 | GPR `score` | Covered. Uniform-average R² with optional weights. | R |
 | GPR `X_train_`, `y_train_`, `L_`, `alpha_` | Adapted. Public owned native arrays. Dense X retains its input dtype; widened target and derived arrays are Float64. | R, F |
@@ -51,7 +51,8 @@ or “unsupported” gives the missing behavior and the follow-up.
 | GPC `max_iter_predict`, `warm_start` | Covered for tested binary paths. Warm mode is reused within a fit and during likelihood evaluation; public refit builds fresh components. | C |
 | GPC `multi_class`, `n_jobs` | Adapted. Both strategies use one component for two classes, serial fitting for every `n_jobs` value, and reject zero for multiclass. Scheduling and joblib semantics have no native GP equivalent. | C |
 | GPC `fit`, `predict` | Covered for tested numeric labels. Binary uses posterior sign; OvR compares positive probabilities; OvO combines votes and confidence. Fit is fluent and inference requires a successful fit. | C, S |
-| GPC `predict_proba` | Partial. Binary and multiclass OvR produce Float64 probabilities. Multiclass OvO raises, as in sklearn. The fitted strategy remains active until refit. At zero latent variance Mojo takes the finite limit. At review baseline the estimator lacks the shared availability query, so generic consumers can mistake fitted OvO for a probability-capable model. | C, S |
+| GPC `predict_proba` | Partial. Binary and multiclass OvR produce Float64 probabilities. Multiclass OvO raises, as in sklearn. The fitted strategy remains active until refit. At zero latent variance Mojo takes the finite limit. The native availability query below reports the fitted strategy. | C, S |
+| GPC `has_predict_proba` | Native shared trait. False for fitted multiclass OvO, true for fitted binary and OvR. Before fit, the query returns true only for OvR because generic consumers can choose a response before the class count is known. A binary OvO fit enables the query. Pending parameter changes take effect after successful refit. | C |
 | GPC `score` | Covered. Accuracy and optional Float64 sample weights. | C |
 | GPC `log_marginal_likelihood` | Adapted. Cached value, analytic binary gradient, shared or per-component theta for multiclass, including per-pair blocks for OvO. This corrects the pinned reference's per-class block check for OvO with four or more classes. Multiclass gradients raise as in sklearn. | C, S |
 | GPC `latent_mean_and_variance` | Covered for binary, using `LatentMoments`; multiclass raises as in sklearn. | C, S |
@@ -95,7 +96,7 @@ or “unsupported” gives the missing behavior and the follow-up.
 
 | Public API | Coverage and limits | Evidence |
 | --- | --- | --- |
-| `GenericGaussianProcessRegressor`, `DenseGaussianProcessRegressor`, `StructuredGaussianProcessRegressor` | Typed posterior engine, dense custom vector kernels, and explicit structured inputs respectively. Custom typed models have no built-in schema or search adapter because each kernel/input and parameter record can differ. The structured alias fixes the optimizer to the native default type; a custom objective optimizer needs the generic engine interface. | R, S, V |
+| `GenericGaussianProcessRegressor`, `DenseGaussianProcessRegressor`, `StructuredGaussianProcessRegressor` | Typed posterior engine, dense custom vector kernels, and explicit structured inputs respectively. Custom typed models have no built-in schema or search adapter because each kernel/input and parameter record can differ. Typed custom kernels use the built-in optimizer because the public custom optimizer objective is specialized to the built-in kernel type. | R, S, V |
 | `StructuredGaussianProcessClassifier` | Native `List[Sample]` and explicit non-vector kernel. Supports binary, OvR, OvO. Kernel type and component order are preserved in fitted metadata. The OvO oracle carries row IDs through sklearn's numeric validation, then decodes inside the sequence kernel. | C, S |
 | `KernelContract`, `KernelEvaluation`, `Kernel.from_custom`, `KernelLike` | Native extension/leaf contracts. Dense custom snapshots accept Float64 input, compose in built-in trees, and require immutable evaluation. Structured batches use the typed estimators. | T, S, V |
 | `GaussianProcessRegressorAPI`, `GaussianProcessClassifierAPI`, `GaussianProcessPosterior`, `GaussianUncertainty` | Capability traits with associated input/output types; the plumbing probes validate signatures and negative conformance. | T |
@@ -160,5 +161,22 @@ Pixi installation. The compiler used `-O3 --fp-mode=contract=off`.
   tolerances. GPR and GPC use fixture-specific tolerances for optimization and
   propagated posterior variation. These are fixture results; they do not
   repeat the notebooks, isolated consumers, or all upstream estimator checks.
+- GP negative capability probes rejected missing kernel and predictor methods.
+  The native nested-pipeline probe passed. Its stock oracle requires an installed
+  sklearn build at the pinned revision and rejected the locked environment's
+  Pipeline source. Re-running the same fixture with the pinned Pipeline,
+  StandardScaler and array API source preloaded over the installed support
+  modules passed exact class/prediction checks and agreed to `1.08e-13` on
+  probabilities. No environment install was required.
 - Compiler output includes the existing recursive subtree-copy warning in
   `kernels.mojo`; kernel tree and serialization fixtures still pass.
+
+### Classifier probability availability
+
+The review added the native availability trait and made multiclass OvO raise
+the pinned unsupported-mode error before validating query features. Native
+contracts exercise trait dispatch, unfitted and cloned estimators, active
+and pending strategies, a failed refit, and an OvO-configured binary refit.
+The updated GPC driver checks availability against a real
+`predict_proba` call on the pinned classifier for both feature dtypes.
+It passed 644 comparisons and restart checks, including explicit binary OvO.

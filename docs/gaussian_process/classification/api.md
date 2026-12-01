@@ -78,6 +78,14 @@ OvO fit. Both strategies use a single binary component when there are exactly
 two classes. `n_jobs` is accepted and component fits run serially. A value
 of zero raises for multiclass fits.
 
+`has_predict_proba()` implements Moxie's shared `ProbabilityAvailability`
+trait. It reports false for a fitted multiclass OvO model and true for
+binary and OvR fits. Before fit it reports true only for OvR, which supports
+probabilities regardless of class count. This lets a generic consumer choose
+a response before classes are known. A binary OvO fit enables the query.
+Probability prediction requires a successful fit, and pending strategy changes
+on a fitted model take effect after successful refit.
+
 Multiclass `kernel_()` returns a `CompoundKernel` with the component kernels
 in fit order. The log marginal likelihood is the mean of the component
 values. Supply a shared log-theta vector or concatenate a vector per

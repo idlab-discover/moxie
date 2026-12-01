@@ -62,7 +62,9 @@ def run_case[dtype: DType](path: String, config: String, strategy: String) raise
     emit("classes", model.classes_())
     emit("prediction", model.predict(query))
     var binary = model.n_classes_() == 2
-    if binary or strategy == "one_vs_rest":
+    var available = model.has_predict_proba()
+    print("probability_available||", Int(available))
+    if available:
         emit("probability", model.predict_proba(query))
     if binary:
         var latent = model.latent_mean_and_variance(query)

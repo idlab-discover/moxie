@@ -1,14 +1,10 @@
 """Check sequential step access against pinned scikit-learn."""
 
-from inspect import getfile
 from pathlib import Path
 import subprocess
 import sys
 
 from sklearn.base import clone
-from sklearn.dummy import DummyRegressor
-from sklearn.pipeline import Pipeline, make_pipeline
-from sklearn.preprocessing import StandardScaler
 from sklearn.utils.validation import check_is_fitted
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -17,14 +13,18 @@ import compose_parity_io as io
 
 
 def main():
-    sources = {
-        Pipeline: "sklearn/pipeline.py",
-        StandardScaler: "sklearn/preprocessing/_data.py",
-        DummyRegressor: "sklearn/dummy.py",
-    }
-    io.verify_reference(sources.values())
-    for estimator, relative in sources.items():
-        assert Path(getfile(estimator)).read_bytes() == (io.REFERENCE / relative).read_bytes()
+    pipeline_source = "sklearn/pipeline.py"
+    scaler_source = "sklearn/preprocessing/_data.py"
+    dummy_source = "sklearn/dummy.py"
+    io.verify_reference([pipeline_source, scaler_source, dummy_source])
+    pipeline = io.load_pinned(pipeline_source)
+    StandardScaler = io.load_pinned(scaler_source).StandardScaler
+    DummyRegressor = io.load_pinned(dummy_source).DummyRegressor
+    make_pipeline = pipeline.make_pipeline
+    io.pinned_code(make_pipeline, pipeline_source)
+    io.pinned_code(pipeline.Pipeline.__getitem__, pipeline_source)
+    io.pinned_code(StandardScaler.fit, scaler_source)
+    io.pinned_code(DummyRegressor.fit, dummy_source)
 
     X = [[0.0], [2.0]]
     y = [0.0, 8.0]

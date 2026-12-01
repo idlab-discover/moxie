@@ -1,8 +1,9 @@
-from numojo import NDArray, Shape, NDArrayStrides, zeros
+from numojo import NDArray, Shape, NDArrayStrides, array, zeros
 from std.math import nan
 from moxie.base import clone
 from moxie.pipeline import FeatureUnion, UnionPair, UnionSentinel, union_step
 from moxie._pipeline import StepMode
+from moxie.preprocessing import StandardScaler
 from union_fixtures import TestTransformer
 
 
@@ -71,3 +72,23 @@ def check[dtype: DType]() raises:
 def main() raises:
     check[DType.float32]()
     check[DType.float64]()
+    check_weighted_fit[DType.float32]()
+    check_weighted_fit[DType.float64]()
+
+
+def check_weighted_fit[dtype: DType]() raises:
+    var X = array[dtype]([2, 6], [2, 1])
+    var first = StandardScaler[dtype](with_std=False)
+    var second = StandardScaler[dtype](with_std=False)
+    _ = first.set_fit_request(sample_weight="first_weight")
+    _ = second.set_fit_request(sample_weight="second_weight")
+    var inner = FeatureUnion(union_step[dtype]("second", second^))
+    var union = FeatureUnion(UnionPair(
+        union_step[dtype]("first", first^), union_step[dtype]("inner", inner^),
+    ))
+    var first_weight = array[dtype]([1, 3], [2])
+    var second_weight = array[dtype]([3, 1], [2])
+    _ = union.fit(X, metadata={"first_weight": first_weight.copy(), "second_weight": second_weight^})
+    emit("weighted-fit", union.transform(X))
+    _ = union.fit(X, metadata={"first_weight": first_weight^})
+    emit("weighted-refit", union.transform(X))

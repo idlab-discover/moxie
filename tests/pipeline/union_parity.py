@@ -9,14 +9,19 @@ import warnings
 
 import numpy as np
 import sklearn
+from sklearn import config_context
 from sklearn.base import BaseEstimator, clone
-from sklearn.exceptions import NotFittedError
+from sklearn.exceptions import NotFittedError, UnsetMetadataPassedError
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'tools'))
+from compose_parity_io import load_pinned, pinned_code
+
 SOURCE = ROOT.parent / 'scikit-learn'
 REVISION = '4358542a1bd39af2e7e1cbace8b9fed067473c5b'
 FILES = ['sklearn/pipeline.py', 'sklearn/base.py', 'sklearn/utils/metaestimators.py',
-         'sklearn/tests/test_pipeline.py', 'doc/modules/compose.rst']
+         'sklearn/tests/test_pipeline.py', 'doc/modules/compose.rst',
+         'sklearn/preprocessing/_data.py']
 assert subprocess.check_output(['git', '-C', SOURCE, 'rev-parse', 'HEAD'], text=True).strip() == REVISION
 assert not subprocess.check_output(['git', '-C', SOURCE, 'status', '--porcelain', '--', *FILES], text=True)
 spec = importlib.util.spec_from_file_location('sklearn._union_parity', SOURCE / 'sklearn/pipeline.py')
@@ -24,6 +29,8 @@ module = importlib.util.module_from_spec(spec)
 sys.modules[spec.name] = module
 spec.loader.exec_module(module)
 FeatureUnion = module.FeatureUnion
+StandardScaler = load_pinned('sklearn/preprocessing/_data.py').StandardScaler
+pinned_code(StandardScaler.fit, 'sklearn/preprocessing/_data.py')
 for name in ('fit', 'fit_transform', 'transform', '_hstack'):
     function = getattr(FeatureUnion, name)
     while hasattr(function, '__wrapped__'):
@@ -135,6 +142,26 @@ for bits, dtype in [(32, np.float32), (64, np.float64)]:
         expected[bits, 'nonfinite-weights'] = passes.transform(view)
     passes.fit(view)
     assert names[bits] == list(passes.get_feature_names_out())
+
+    X = np.array([[2], [6]], dtype=dtype)
+    with config_context(enable_metadata_routing=True):
+        second = StandardScaler(with_std=False)
+        weighted = FeatureUnion([
+            ('first', StandardScaler(with_std=False).set_fit_request(sample_weight='first_weight')),
+            ('inner', FeatureUnion([('second', second)])),
+        ])
+        first_weight = np.array([1, 3], dtype=dtype)
+        second_weight = np.array([3, 1], dtype=dtype)
+        with np.testing.assert_raises(TypeError):
+            weighted.fit(X, unknown=first_weight)
+        with np.testing.assert_raises(UnsetMetadataPassedError):
+            weighted.fit(X, sample_weight=second_weight)
+        assert not is_fitted(weighted)
+        second.set_fit_request(sample_weight='second_weight')
+        expected[bits, 'weighted-fit'] = weighted.fit(
+            X, first_weight=first_weight, second_weight=second_weight,
+        ).transform(X)
+        expected[bits, 'weighted-refit'] = weighted.fit(X, first_weight=first_weight).transform(X)
 
 assert actual.keys() == expected.keys()
 assert states == expected_states, (states, expected_states)

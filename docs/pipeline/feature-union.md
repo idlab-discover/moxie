@@ -160,7 +160,23 @@ backing buffer. In scikit-learn, a branch that mutates its input with
 `copy=False` can also change what the next branch sees when the union runs
 sequentially.
 
-## Route sample weights during training projections
+## Route sample weights during fitting
+
+Use `fit(X, metadata={"scale_weight": weights})` to fit a union without
+computing training projections. A direct branch can accept these weights if
+it implements `WeightedUnsupervisedEstimator` and `FitMetadataRequestProvider`
+and its fit weight has the union's array dtype. This also applies to branches
+inside nested FeatureUnions. The union validates all supplied keys before
+fitting. An omitted or declined request uses ordinary fit. A supplied
+`sample_weight` under an unset request raises. Use an alias to send distinct
+weights to different branches.
+
+The union discovers requests separately for `fit` and `fit_transform`.
+Ordinary fit never invokes a training transform. A branch that exposes
+weights only through a training-transform capability can receive them
+through `fit_transform`.
+
+### Route sample weights during training projections
 
 Set a branch's fit request before constructing the union. Pass its alias
 in `metadata` as a rank-one `NDArray` with the union's dtype. Use
@@ -255,8 +271,10 @@ the real DummyRegressor; numerical fixture transformers are explicitly test prob
 
 The parity driver executes FeatureUnion from local scikit-learn revision
 `4358542a1bd39af2e7e1cbace8b9fed067473c5b`, using the locked support wheel only
-for surrounding utilities/base classes. It compares 50 matrix cases, 10 dispatch
-and state cases, and output names. Float32 rtol/atol is `2e-6`, Float64 `1e-12`,
+for surrounding utilities/base classes. It compares 54 matrix cases, 10 dispatch
+and state cases, and output names. The weighted fit/refit cases also execute
+StandardScaler from the pinned checkout and check alias routing in a nested
+union. Float32 rtol/atol is `2e-6`, Float64 `1e-12`,
 allowing scalar-weight rounding and decimal output conversion on bounded fixtures;
 shapes and state are exact. NaN/Inf classifications must agree. The all-drop dtype
 adaptation is checked explicitly. Source hashes/results are recorded under
@@ -264,9 +282,9 @@ ignored `builds/union-parity.json`.
 
 Sparse inputs/outputs, mixed-dtype promotion, pandas/polars output, Python
 reflection, dynamic heterogeneous indexing, arbitrary metadata beyond
-the documented copy and training-weight requests, serialization, and parallel
+the documented copy and sample-weight requests, serialization, and parallel
 scheduling remain unsupported.
 Unsupported methods such as `set_output` and `get_metadata_routing` are absent;
-extra arguments fail at compile time. `make_union` accepts two or three
+extra arguments fail at compile time. `make_union` accepts one to three
 transformers (see [factories](sequential.md#factories)). `named_transformers`
 and `union[name]` lookup are absent; use the typed tree. This implementation does not claim complete sklearn parity.

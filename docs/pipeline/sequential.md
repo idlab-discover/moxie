@@ -640,7 +640,7 @@ fixtures, not implemented density or outlier algorithms.
 sklearn's automatic names. The factories lowercase reflected type names and
 append `-1`, `-2`, ... on collision. Estimators backed by a shared struct,
 such as `PLSRegression` and `CCA`, can supply their public class name through
-`EstimatorClassName`. `make_union(a, b)` and
+`EstimatorClassName`. `make_union(a)`, `make_union(a, b)`, and
 `make_union(a, b, c)` build a flat FeatureUnion the same way and accept
 `n_jobs`, `verbose` and `verbose_feature_names_out`; select Float32 branches
 with `make_union[DType.float32](...)`.

@@ -1,21 +1,17 @@
 """Compare typed identity steps with the pinned sklearn Pipeline."""
-from inspect import getfile
 from pathlib import Path
 import subprocess
 import sys
 
 import numpy as np
 from sklearn.base import clone
-from sklearn.dummy import DummyRegressor
-from sklearn.pipeline import Pipeline
-from sklearn.preprocessing import StandardScaler
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 import compose_parity_io as io
 
 
-def reference(dtype):
+def reference(dtype, Pipeline, DummyRegressor, StandardScaler):
     X = np.array([[0], [2]], dtype=dtype)
     y = np.array([0, 8], dtype=dtype)
     predictor = Pipeline([("passthrough", None), ("dummyregressor", DummyRegressor())])
@@ -46,14 +42,17 @@ def reference(dtype):
 
 
 def main():
-    sources = {
-        Pipeline: "sklearn/pipeline.py",
-        DummyRegressor: "sklearn/dummy.py",
-        StandardScaler: "sklearn/preprocessing/_data.py",
-    }
-    io.verify_reference(sources.values())
-    for estimator, relative in sources.items():
-        assert Path(getfile(estimator)).read_bytes() == (io.REFERENCE / relative).read_bytes()
+    pipeline_source = "sklearn/pipeline.py"
+    dummy_source = "sklearn/dummy.py"
+    scaler_source = "sklearn/preprocessing/_data.py"
+    io.verify_reference([pipeline_source, dummy_source, scaler_source])
+    Pipeline = io.load_pinned(pipeline_source).Pipeline
+    DummyRegressor = io.load_pinned(dummy_source).DummyRegressor
+    StandardScaler = io.load_pinned(scaler_source).StandardScaler
+    io.pinned_code(Pipeline.fit, pipeline_source)
+    io.pinned_code(Pipeline.inverse_transform, pipeline_source)
+    io.pinned_code(DummyRegressor.fit, dummy_source)
+    io.pinned_code(StandardScaler.fit, scaler_source)
 
     output = subprocess.check_output(
         [ROOT / "builds/tests/pipeline/test_pipeline_passthrough"], text=True, cwd=ROOT
@@ -65,7 +64,7 @@ def main():
         results[dtype] = (list(map(float, fields[:-2])), fields[-2:])
     assert set(results) == {"float32", "float64"}, results
     for dtype in [np.float32, np.float64]:
-        expected_values, expected_names = reference(dtype)
+        expected_values, expected_names = reference(dtype, Pipeline, DummyRegressor, StandardScaler)
         values, names = results[dtype.__name__]
         np.testing.assert_array_equal(values, expected_values)
         assert names == expected_names, (names, expected_names)

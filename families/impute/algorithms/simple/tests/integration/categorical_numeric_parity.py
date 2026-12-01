@@ -42,8 +42,8 @@ def main(binary):
         for strategy in ("most_frequent", "constant"):
             for keep in (False, True):
                 model = imputer(strategy=strategy, fill_value=extra, keep_empty_features=keep)
-                with warnings.catch_warnings():
-                    warnings.filterwarnings("ignore", message="Skipping features without any observed values")
+                with warnings.catch_warnings(record=True) as positional_warnings:
+                    warnings.simplefilter("always")
                     fitted = model.fit_transform(train)
                     transformed = model.transform(query)
                 for expected in model.statistics_:
@@ -58,14 +58,26 @@ def main(binary):
                 compare_matrix(records, transformed, parse)
                 named = imputer(strategy=strategy, fill_value=extra, keep_empty_features=keep)
                 named.set_output(transform="pandas")
-                with warnings.catch_warnings():
-                    warnings.filterwarnings("ignore", message="Skipping features without any observed values")
+                with warnings.catch_warnings(record=True) as named_warnings:
+                    warnings.simplefilter("always")
                     train_table = named.fit_transform(pd.DataFrame(train, columns=names))
                     query_table = named.transform(pd.DataFrame(query, columns=names))
                 for table in (train_table, query_table):
                     name_count = int(next(records))
                     assert [next(records) for _ in range(name_count)] == table.columns.tolist()
                     compare_matrix(records, table.to_numpy(), parse)
+                for recorded, label in ((positional_warnings, None), (named_warnings, "empty")):
+                    dropped = [
+                        warning for warning in recorded
+                        if str(warning.message).startswith("Skipping features without any observed values")
+                    ]
+                    assert len(dropped) == (0 if keep else 2)
+                    if dropped:
+                        assert all(warning.category is UserWarning for warning in dropped)
+                        message = str(dropped[0].message)
+                        if label is not None:
+                            message = message.replace(f"[{label!r}]", f"[{label}]")
+                        assert next(records) == message
 
     boolean_train = np.array([[False, np.nan], [True, np.nan], [np.nan, np.nan]], dtype=object)
     for strategy in ("most_frequent", "constant"):
@@ -118,7 +130,8 @@ def main(binary):
     assert next(records, None) is None
     print(
         "PASS: 14 categorical cases, 24 named categorical table comparisons, "
-        "16 named raw and categorical table comparisons, and exact ColumnTransformer pipeline parity"
+        "16 named raw and categorical table comparisons, 12 dropped-feature warning comparisons, "
+        "and exact ColumnTransformer pipeline parity"
     )
 
 

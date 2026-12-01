@@ -95,6 +95,13 @@ def compare[dtype: DType](lo: Scalar[dtype], hi: Scalar[dtype], extra: Scalar[dt
             emit_table[dtype](labeled_query)
             assert_equal(named.feature_names_in_.value(), names)
             assert_equal(named.get_feature_names_out(), out_names)
+            assert_equal(len(model.fit_warnings), Int(not keep))
+            assert_equal(len(named.fit_warnings), Int(not keep))
+            if not keep:
+                assert_equal(model.fit_warnings[0].category, "UserWarning")
+                assert_equal(named.fit_warnings[0].category, "UserWarning")
+                print(model.fit_warnings[0].message)
+                print(named.fit_warnings[0].message)
             assert_equal(named.transform(named_query)[0].domain().size(), replay[0].domain().size())
             with assert_raises(contains="input_features differ from fitted names"):
                 _ = named.transform(reordered)
@@ -103,8 +110,12 @@ def compare[dtype: DType](lo: Scalar[dtype], hi: Scalar[dtype], extra: Scalar[dt
             with assert_raises(contains="TypeError"):
                 _ = named.fit(wrong_kind)
             assert_equal(named.feature_names_in_.value(), names)
-            assert_false(Bool(clone(named).feature_names_in_))
+            assert_equal(len(named.fit_warnings), Int(not keep))
+            var fresh_named = clone(named)
+            assert_false(Bool(fresh_named.feature_names_in_))
+            assert_equal(len(fresh_named.fit_warnings), 0)
             _ = named.fit(named_query)
+            assert_equal(len(named.fit_warnings), 0)
             _ = named.fit(X)
             assert_false(Bool(named.feature_names_in_))
 
@@ -124,10 +135,9 @@ def compare[dtype: DType](lo: Scalar[dtype], hi: Scalar[dtype], extra: Scalar[dt
             assert_equal(snapshot.transform(Z)[0].get(1).value(), replay[0].get(1).value())
             _ = model.set_params(strategy="constant", keep_empty_features=True)
             assert_false(model.__sklearn_is_fitted__())
+            assert_equal(len(model.fit_warnings), 0)
             assert_equal(model.fit_transform(X)[1].get(1).value(), extra)
-            var params = model.get_params()
-            params.fill_value = None
-            _ = model.set_params(params)
+            _ = model.set_params(fill_value=None)
             assert_equal(model.fit_transform(X)[1].get(1).value(), Scalar[dtype](0))
 
     var invalid = Model(strategy="mean")

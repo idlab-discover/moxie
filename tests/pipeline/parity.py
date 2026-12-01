@@ -547,8 +547,11 @@ from sklearn.decomposition import PCA
 from sklearn.preprocessing import MinMaxScaler
 make_pipeline, make_union = pipeline_module.make_pipeline, pipeline_module.make_union
 reference_union = make_union(StandardScaler(), MinMaxScaler()).fit(X_prefix)
+reference_single = make_union(StandardScaler(), n_jobs=1, verbose_feature_names_out=False).fit(X_prefix)
 expected_factories = {
     'factory_pipeline': [name for name, _ in make_pipeline(StandardScaler(), SVC()).steps],
+    'factory_single': [name for name, _ in reference_single.transformer_list]
+                      + ['|'] + list(reference_single.get_feature_names_out()),
     'factory_union': [name for name, _ in reference_union.transformer_list]
                      + ['|'] + list(reference_union.get_feature_names_out()),
     'factory_duplicates': [name for name, _ in make_union(StandardScaler(), StandardScaler()).transformer_list],
@@ -571,4 +574,4 @@ report = {'reference': REVISION, 'support_sklearn': sklearn.__version__,
           'tolerance': 'exact: feature-name strings, small integer scalar cases and exactly representable dense means/medians'}
 out = ROOT / 'builds/pipeline-parity.json'
 out.write_text(json.dumps(report, indent=2) + '\n')
-print('PASS: 7 sequential cases, 7 feature-name cases, 6 input-feature cases, 6 score cases, 8 probability cases, 8 decision cases, 6 sample-score cases, StandardScaler+SVC target-type prefix, 4 factory naming cases and real DummyRegressor Float32/Float64 integration')
+print('PASS: 7 sequential cases, 7 feature-name cases, 6 input-feature cases, 6 score cases, 8 probability cases, 8 decision cases, 6 sample-score cases, StandardScaler+SVC target-type prefix, 5 factory naming cases and real DummyRegressor Float32/Float64 integration')

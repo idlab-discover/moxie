@@ -34,6 +34,19 @@ def main() raises:
     assert_equal(fresh.transformer_name, "standardscaler")
     print("factory_pipeline", pipe.transformer_name, pipe.estimator_name)
 
+    var single = make_union(StandardScaler(), n_jobs=1, verbose_feature_names_out=False)
+    assert_equal(single.n_jobs, Optional[Int](1))
+    assert_false(single.verbose_feature_names_out)
+    assert_false(single.__sklearn_is_fitted__())
+    var single_features = single.fit_transform(X)
+    var scaler = StandardScaler()
+    var scaled = scaler.fit_transform(X)
+    assert_equal(single_features.shape[1], 3)
+    for i in range(36):
+        assert_equal(Float64(single_features.item(i)), Float64(scaled.item(i)))
+    assert_false(clone(single).__sklearn_is_fitted__())
+    print("factory_single" + joined(single.transformer_list.names()) + " |" + joined(single.get_feature_names_out()))
+
     var union = make_union(StandardScaler(), MinMaxScaler())
     assert_equal(union.n_jobs, None)
     assert_false(union.verbose)

@@ -340,6 +340,40 @@ def check_weighted_training_copy[dtype: DType]() raises:
     print("FeatureUnion joint fit-weight and copy routing passed for", dtype)
 
 
+def check_weighted_fit[dtype: DType]() raises:
+    var X = array[dtype]([2, 6], [2, 1])
+    var y = array[dtype]([2, 4], [2])
+    var weights = array[dtype]([1, 3], [2])
+    var scaler = StandardScaler[dtype](with_std=False)
+    _ = scaler.set_fit_request(sample_weight="outer_weight")
+    var nested = FeatureUnion(UnionPair(
+        union_step[dtype]("inner", StandardScaler[dtype](with_std=False)),
+        union_step[dtype]("probe", TestTransformer[dtype, True]()),
+    ))
+    var union = FeatureUnion(UnionPair(
+        union_step[dtype]("outer", scaler^), union_step[dtype]("nested", nested^),
+    ))
+    with assert_raises(contains="TypeError: FeatureUnion.fit"):
+        _ = union.fit(X, metadata={"outer_weight": weights.copy(), "unknown": weights.copy()})
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = union.fit(X, metadata={"outer_weight": weights.copy(), "sample_weight": weights.copy()})
+    assert_false(union.transformer_list.first.estimator.__sklearn_is_fitted__())
+    ref inner = union.transformer_list.second.estimator.transformer_list
+    assert_equal(inner.second.estimator.fit_calls, 0)
+    _ = inner.first.estimator.set_fit_request(sample_weight="inner_weight")
+    var metadata = {"outer_weight": weights.copy(), "inner_weight": array[dtype]([3, 1], [2])}
+    var result = union.fit(X, y.copy(), metadata=metadata).transform(X)
+    assert_equal(result.tolist(), [-3, -1, 2, 1, 3, 6])
+    assert_equal(inner.second.estimator.fit_calls, 1)
+    assert_equal(inner.second.estimator.fused_calls, 0)
+    assert_equal(inner.second.estimator.target_sum, 6.0)
+    _ = union.fit(X, metadata={"outer_weight": weights.copy()})
+    assert_equal(union.transform(X).tolist(), [-3, -2, 2, 1, 2, 6])
+    _ = union.fit(X, metadata={})
+    assert_equal(union.transform(X).tolist(), [-2, -2, 2, 2, 2, 6])
+    print("FeatureUnion fit-only weight routing passed for", dtype)
+
+
 def main() raises:
     check[DType.float32]()
     check[DType.float64]()
@@ -350,4 +384,6 @@ def main() raises:
     check_training_copy[DType.float64]()
     check_weighted_training_copy[DType.float32]()
     check_weighted_training_copy[DType.float64]()
+    check_weighted_fit[DType.float32]()
+    check_weighted_fit[DType.float64]()
     print("FeatureUnion list-target contracts passed")

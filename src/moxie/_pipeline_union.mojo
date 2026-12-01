@@ -7,7 +7,7 @@ from std.iter import downcast
 from std.time import perf_counter_ns
 from moxie.base import (
     TransformerMixin, FitTransformer, SupervisedEstimator, UnsupervisedEstimator,
-    WeightedFitTransformer, clone,
+    WeightedFitTransformer, WeightedUnsupervisedEstimator, clone,
 )
 from moxie._feature_metadata import FeatureNamesOut as UnionFeatureNames, InputFeatureCount
 from moxie.frozen._base import FrozenEstimatorAPI
@@ -43,6 +43,14 @@ trait UnionBranches(CompositionStep):
         mut self, X: NDArray[Self.dtype], y: Optional[T], transform: Bool,
         weights: UnionWeights, verbose: Bool, mut outputs: List[NDArray[Self.dtype]],
     ) raises: ...
+    def _append_fit_only_weight_requests(self, mut requests: List[SampleWeightRequest]):
+        pass
+    def _fit_branches_with_weights[T: Copyable & Deinitable](
+        mut self, X: NDArray[Self.dtype], y: Optional[T], verbose: Bool,
+        metadata: Dict[String, NDArray[Self.dtype]],
+    ) raises:
+        var outputs = List[NDArray[Self.dtype]]()
+        self.fit_branches(X, y, False, None, verbose, outputs)
     def transform_branches(self, X: NDArray[Self.dtype], weights: UnionWeights,
                            mut outputs: List[NDArray[Self.dtype]]) raises: ...
     def _resolve_branch_copy(
@@ -83,6 +91,27 @@ trait _WeightedUnionBranches(UnionBranches):
     def _append_fit_weight_requests(self, mut requests: List[SampleWeightRequest]): ...
 
 
+trait _UnionFitWeightRouter(UnsupervisedEstimator):
+    """The fit-only request set can differ from the training-transform request set."""
+
+    comptime FitOnlyWeight: Copyable & Deinitable
+
+    def _append_fit_only_weight_requests(self, mut requests: List[SampleWeightRequest]): ...
+
+    def _fit_with_weights(
+        mut self, X: Self.Input, y: Optional[Self.Target],
+        metadata: Dict[String, Self.FitOnlyWeight],
+    ) raises: ...
+
+
+comptime _RoutesUnionDirectFitWeight[E: TransformerMixin, dtype: DType] = (
+    E.FitWeight == NDArray[dtype]
+    if conforms_to(E, WeightedUnsupervisedEstimator & FitMetadataRequestProvider)
+    and not conforms_to(E, SupervisedEstimator)
+    else False
+)
+
+
 comptime _RoutesUnionFitWeight[E: TransformerMixin, dtype: DType] = (
     (E.FitMetadataWeight == NDArray[dtype]) if conforms_to(E, FitTransformWeightRouter)
     else (
@@ -112,6 +141,21 @@ def _collect[dtype: DType](name: String, var output: NDArray[dtype],
         if name in weights.value():
             output = output * Scalar[dtype](weights.value()[name])
     outputs.append(output^)
+
+
+def _validate_union_fit_metadata[W: Copyable & Deinitable](
+    method: String, requests: List[SampleWeightRequest], metadata: Dict[String, W],
+) raises:
+    var used = Set[String]()
+    var keys = List[Optional[String]]()
+    var unset = False
+    for request in requests:
+        if _resolve_fit_weight(request, metadata, used, keys):
+            unset = True
+    if len(used) != len(metadata):
+        raise Error("TypeError: FeatureUnion." + method + " got unexpected metadata keys")
+    if unset:
+        raise Error("UnsetMetadataPassedError: sample_weight was not requested")
 
 
 def _fit_branch[dtype: DType, E: TransformerMixin, T: Copyable & Deinitable](
@@ -224,6 +268,44 @@ struct UnionStep[dtype_: DType, E: TransformerMixin & Deinitable](
     def _report_fit(self, verbose: Bool, start: Int):
         if verbose:
             print("[FeatureUnion] Processing", self.name, "total seconds:", Float64(perf_counter_ns() - start) / 1e9)
+
+    def _append_fit_only_weight_requests(self, mut requests: List[SampleWeightRequest]):
+        comptime if conforms_to(Self.E, _UnionFitWeightRouter):
+            self.estimator._append_fit_only_weight_requests(requests)
+        elif conforms_to(Self.E, FitMetadataRequestProvider) and _RoutesUnionDirectFitWeight[Self.E, Self.dtype]:
+            requests.append(self.estimator.get_metadata_routing())
+
+    def _fit_branches_with_weights[T: Copyable & Deinitable](
+        mut self, X: NDArray[Self.dtype], y: Optional[T], verbose: Bool,
+        metadata: Dict[String, NDArray[Self.dtype]],
+    ) raises:
+        var start = perf_counter_ns()
+        comptime if conforms_to(Self.E, _UnionFitWeightRouter):
+            comptime assert Self.E.FitOnlyWeight == NDArray[Self.dtype], "union fit weights must match the branch dtype"
+            comptime if Self.E.Target == T:
+                self.estimator._fit_with_weights(
+                    rebind[Self.E.Input](X), rebind[Optional[Self.E.Target]](y),
+                    rebind[Dict[String, Self.E.FitOnlyWeight]](metadata),
+                )
+            else:
+                var none = Optional[downcast[Self.E.Target, Movable & Deinitable]](None)
+                self.estimator._fit_with_weights(
+                    rebind[Self.E.Input](X), rebind[Optional[Self.E.Target]](none),
+                    rebind[Dict[String, Self.E.FitOnlyWeight]](metadata),
+                )
+        elif conforms_to(Self.E, WeightedUnsupervisedEstimator & FitMetadataRequestProvider) and _RoutesUnionDirectFitWeight[Self.E, Self.dtype]:
+            var key = self.estimator.get_metadata_routing().requested_name()
+            if key and key.value() in metadata:
+                _ = self.estimator.fit(
+                    rebind[Self.E.Input](X),
+                    sample_weight=rebind[Self.E.FitWeight](metadata[key.value()]),
+                )
+            else:
+                _fit_branch(self.estimator, X, y)
+        else:
+            _fit_branch(self.estimator, X, y)
+        self._report_fit(verbose, start)
+
     def transform_branches(self, X: NDArray[Self.dtype], weights: UnionWeights,
                            mut outputs: List[NDArray[Self.dtype]]) raises:
         var output = rebind_var[NDArray[Self.dtype]](self.estimator.transform(rebind[Self.E.Input](X)))
@@ -464,6 +546,18 @@ struct UnionPair[A: UnionBranches, B: UnionBranches](
             rebind[NDArray[Self.B.dtype]](X), y, transform, weights, verbose,
             rebind[List[NDArray[Self.B.dtype]]](outputs),
         )
+    def _append_fit_only_weight_requests(self, mut requests: List[SampleWeightRequest]):
+        self.first._append_fit_only_weight_requests(requests)
+        self.second._append_fit_only_weight_requests(requests)
+    def _fit_branches_with_weights[T: Copyable & Deinitable](
+        mut self, X: NDArray[Self.dtype], y: Optional[T], verbose: Bool,
+        metadata: Dict[String, NDArray[Self.dtype]],
+    ) raises:
+        self.first._fit_branches_with_weights(X, y, verbose, metadata)
+        self.second._fit_branches_with_weights(
+            rebind[NDArray[Self.B.dtype]](X), y, verbose,
+            rebind[Dict[String, NDArray[Self.B.dtype]]](metadata),
+        )
     def transform_branches(self, X: NDArray[Self.dtype], weights: UnionWeights,
                            mut outputs: List[NDArray[Self.dtype]]) raises:
         self.first.transform_branches(X, weights, outputs)
@@ -544,7 +638,7 @@ def _validate_union(names: List[String], n_jobs: Optional[Int], weights: UnionWe
 struct FeatureUnion[
     B: UnionBranches, target_type: Copyable & Deinitable = NDArray[B.dtype],
 ](
-    TransformerMixin, FitTransformer, UnsupervisedEstimator,
+    TransformerMixin, FitTransformer, _UnionFitWeightRouter,
     UnionFeatureNames, UnionInputFeatures, InputFeatureCount,
     _ProjectionCopyRoutingPipeline, _TrainingCopyRouter,
     FitTransformWeightRouter where conforms_to(B, _WeightedUnionBranches),
@@ -555,6 +649,7 @@ struct FeatureUnion[
     comptime Target = Self.target_type
     comptime Transformed = Self.Input
     comptime FitMetadataWeight = Self.Input
+    comptime FitOnlyWeight = Self.Input
     comptime Params = FeatureUnionParams[Self.B.Params]
     var transformer_list: Self.B
     var n_jobs: Optional[Int]
@@ -623,6 +718,29 @@ struct FeatureUnion[
         var outputs = List[Self.Input]()
         self.transformer_list.fit_branches(X, y, False, self.transformer_weights, self.verbose, outputs)
         return self
+    def fit[origin: MutOrigin, x_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input, y: Optional[Self.Target] = None,
+        *, metadata: Dict[String, Self.FitOnlyWeight],
+    ) raises -> ref[self] Self:
+        """Route requested sample weights without computing training projections."""
+        if len(metadata) == 0:
+            return self.fit(X, y)
+        var requests = List[SampleWeightRequest]()
+        self._append_fit_only_weight_requests(requests)
+        _validate_union_fit_metadata("fit", requests, metadata)
+        self._fit_with_weights(X, y, metadata)
+        return self
+
+    def _append_fit_only_weight_requests(self, mut requests: List[SampleWeightRequest]):
+        self.transformer_list._append_fit_only_weight_requests(requests)
+
+    def _fit_with_weights(
+        mut self, X: Self.Input, y: Optional[Self.Target],
+        metadata: Dict[String, Self.FitOnlyWeight],
+    ) raises:
+        self._validate(X)
+        self.transformer_list._fit_branches_with_weights(X, y, self.verbose, metadata)
+
     def fit_transform(mut self, X: Self.Input, y: Optional[Self.Target] = None) raises -> Self.Transformed:
         self._validate(X)
         var outputs = List[Self.Input]()
@@ -646,16 +764,7 @@ struct FeatureUnion[
         """Route fit weights and optional copy flags to training branches."""
         if len(metadata) == 0:
             return self.fit_transform(X, y, metadata=copy_metadata)
-        var used = Set[String]()
-        var keys = List[Optional[String]]()
-        var unset = False
-        for request in self.get_fit_weight_requests():
-            if _resolve_fit_weight(request, metadata, used, keys):
-                unset = True
-        if len(used) != len(metadata):
-            raise Error("TypeError: FeatureUnion.fit_transform got unexpected metadata keys")
-        if unset:
-            raise Error("UnsetMetadataPassedError: sample_weight was not requested")
+        _validate_union_fit_metadata("fit_transform", self.get_fit_weight_requests(), metadata)
         var requests = self._training_copy_requests(copy_metadata)
         var index = 0
         return self._fit_transform_metadata(X, y, requests, index, metadata)

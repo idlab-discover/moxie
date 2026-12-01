@@ -95,6 +95,21 @@ def make_pipeline[
 
 
 def make_union[
+    A: TransformerMixin & Deinitable, //,
+    dtype: DType = DType.float64, target_type: Copyable & Deinitable = NDArray[dtype],
+](
+    var transformer: A, *, n_jobs: Optional[Int] = None, verbose: Bool = False,
+    verbose_feature_names_out: Bool = True,
+) raises -> FeatureUnion[UnionStep[dtype, A], target_type]:
+    """Make a single-branch FeatureUnion with its inferred name."""
+    var names = _name_estimators([_type_name[A]()])
+    return FeatureUnion[target_type=target_type](
+        union_step[dtype](names[0], transformer^),
+        n_jobs=n_jobs, verbose=verbose, verbose_feature_names_out=verbose_feature_names_out,
+    )
+
+
+def make_union[
     A: TransformerMixin & Deinitable, B: TransformerMixin & Deinitable, //,
     dtype: DType = DType.float64, target_type: Copyable & Deinitable = NDArray[dtype],
 ](

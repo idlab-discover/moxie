@@ -107,6 +107,7 @@ def _references(count: Int) raises -> NDArray[DType.float64]:
 
 def _fit_quantiles[d: DType](
     X: NDArray[d], references: NDArray[DType.float64], rows: Optional[NDArray[DType.int64]], used: Int,
+    mut warnings: List[FitWarning],
 ) raises -> NDArray[DType.float64]:
     """np.nanpercentile(X[rows], references * 100, axis=0), one feature at a time.
 
@@ -125,8 +126,9 @@ def _fit_quantiles[d: DType](
             if not isnan(value):
                 column.unsafe_set(size, value)
                 size += 1
-        if j == 0 and size == 0:
-            first_empty = True
+        if size == 0:
+            warnings.append(FitWarning("RuntimeWarning", "All-NaN slice encountered"))
+            first_empty = j == 0 or first_empty
         sort_prefix(column, size)
         for r in range(nq):
             # nanpercentile divides the percentages back by 100.
@@ -214,7 +216,7 @@ struct QuantileTransformer[dtype: DType = DType.float64](
     as in sklearn. `random_state` is `Optional[Int]`: an integer reseeds a fresh
     NumPy-compatible RandomState on every fit; `None` draws from the process
     default stream. `fit(X, rng)` borrows and advances a caller's RandomState.
-    `fit_warnings` records scikit-learn's explicit dense-fit warnings.
+    `fit_warnings` records dense-fit warnings, including all-NaN percentile slices.
     """
     comptime Params = QuantileTransformerParams
     comptime Input = NDArray[Self.dtype]
@@ -329,7 +331,6 @@ struct QuantileTransformer[dtype: DType = DType.float64](
         var nq = max(1, min(self.n_quantiles, n))
         var refs = _references(nq)
         var used = self.subsample.value() if self._needs_subsample(n) else n
-        var quantiles = _fit_quantiles(X, refs, rows, used)
         var warnings = List[FitWarning]()
         if self.n_quantiles > n:
             warnings.append(FitWarning("UserWarning", String(
@@ -341,6 +342,7 @@ struct QuantileTransformer[dtype: DType = DType.float64](
                 "'ignore_implicit_zeros' takes effect only with",
                 " sparse matrix. This parameter has no effect.",
             )))
+        var quantiles = _fit_quantiles(X, refs, rows, used, warnings)
         self.n_quantiles_ = nq
         self.references_ = refs^
         self.quantiles_ = quantiles^

@@ -116,11 +116,13 @@ Box-Cox feature raises `Data must not be constant.`; a bracket failure raises
 * On `QuantileTransformer`, read `fit_warnings: List[FitWarning]` after fit.
   It records sklearn's `UserWarning` for `n_quantiles > n_samples`, followed by
   the warning for `ignore_implicit_zeros=True` on dense input when applicable.
+  A `RuntimeWarning` follows for each feature that has only NaNs in the rows
+  used to compute percentiles, including when subsampling omits its finite values.
   Each successful fit replaces the list, a failed fit preserves it, a fitted
   copy owns its list, and an unfitted clone starts with an empty list.
   The array-returning `quantile_transform` helper has no diagnostics result.
-  NumPy's all-NaN slice warning and PowerTransformer's numerical warnings
-  remain silent. Sparse input is unavailable by type.
+  PowerTransformer's numerical warnings remain silent. Sparse input is
+  unavailable by type.
   See the [shared warning contract](../../../../docs/interfaces.md#fit-warnings).
 * Quirk preserved: for Float32 input whose first feature is all-NaN, NumPy's
   `apply_along_axis` rounds every quantile to float32; the values are rounded

@@ -54,7 +54,7 @@ Numerical comparisons run original method bodies from local scikit-learn revisio
 `4358542a1bd39af2e7e1cbace8b9fed067473c5b`. They cover six RBM kernel workloads
 with complete RNG state, six public RBM lifecycle workloads, three Float64
 incremental workloads, 32 MLP initialization/packing cases, 40 MLP
-forward/gradient fixtures, 76 L-BFGS fixtures and 200 stochastic training
+forward/gradient fixtures, 76 L-BFGS fixtures and 206 stochastic training
 snapshots, plus 84 public estimator fits, 252 warm-start snapshots, 56
 validation-stopping fits and 200 incremental sequence snapshots. The validation
 fixtures use the pinned shuffle splitters and cover weighted and unweighted

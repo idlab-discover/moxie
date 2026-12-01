@@ -527,14 +527,14 @@ struct CountVectorizer[
         var vocabulary = self._configured_vocabulary()
         return self._transform[analyze](X, self.build_analyzer(), vocabulary)
 
-    def inverse_transform(self, X: Self.Transformed) raises -> List[List[String]]:
+    def inverse_transform[value_dtype: DType](self, X: NDArray[value_dtype]) raises -> List[List[String]]:
         if self._vocabulary:
             return self._inverse_transform(X, self._vocabulary.value().names)
         return self._inverse_transform(X, self._configured_vocabulary().names)
 
     def _inverse_transform[value_dtype: DType](self, X: NDArray[value_dtype], names: List[String]) raises -> List[List[String]]:
-        if X.ndim != 2 or X.shape[0] == 0 or X.shape[1] != len(names):
-            raise Error("ValueError: expected a nonempty matrix with fitted vocabulary width")
+        if X.ndim != 2 or X.shape[0] == 0 or X.shape[1] == 0:
+            raise Error("ValueError: inverse input must be rank two with samples and features")
         var result = List[List[String]](capacity=X.shape[0])
         var row_stride = Int(X.strides[0])
         var column_stride = Int(X.strides[1])
@@ -542,9 +542,12 @@ struct CountVectorizer[
             var terms = List[String]()
             for column in range(X.shape[1]):
                 var count = X.unsafe_get(row * row_stride + column * column_stride)
-                if not isfinite(count.cast[DType.float64]()):
-                    raise Error("ValueError: X contains nonfinite values")
+                comptime if value_dtype.is_floating_point():
+                    if not isfinite(count):
+                        raise Error("ValueError: X contains nonfinite values")
                 if count != 0:
+                    if column >= len(names):
+                        raise Error("IndexError: inverse feature index out of range")
                     terms.append(names[column])
             result.append(terms^)
         return result^

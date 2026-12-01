@@ -309,6 +309,53 @@ def ignore_case_vectorizer_cases(reference, start):
     ]
 
 
+def inverse_cases(count_reference, tfidf_reference):
+    matrices = [
+        ("float32", np.array([[0, -0.5], [2, 0]], dtype=np.float32)),
+        ("int32", np.array([[0, 0, -3, 0], [1, 0, 0, 0]], dtype=np.int32)),
+        ("bool", np.array([[False, True, False]], dtype=np.bool_)),
+        ("int32", np.array([[0, 0, 0, 1]], dtype=np.int32)),
+        ("float32", np.array([[np.inf]], dtype=np.float32)),
+        ("int32", np.zeros((1, 0), dtype=np.int32)),
+    ]
+    docs = ["tea cocoa coffee", "tea tea"]
+    cases = []
+    for estimator, reference in (
+        ("CountVectorizer", count_reference), ("TfidfVectorizer", tfidf_reference)
+    ):
+        model = reference().fit(docs)
+        name = f"inverse_{estimator}"
+        lines = [
+            f"def {name}() raises:",
+            f"    var documents: List[String] = {literal(docs)}",
+            f"    var model = {estimator}()",
+            "    _ = model.fit(documents)",
+        ]
+        for i, (dtype, matrix) in enumerate(matrices):
+            var = f"X_{i}"
+            rows, columns = matrix.shape
+            lines.append(f"    var {var} = zeros[DType.{dtype}](Shape({rows}, {columns}))")
+            for offset, value in enumerate(matrix.ravel().tolist()):
+                entry = "inf[DType.float32]()" if np.isinf(value) else literal(value)
+                lines.append(f"    {var}.unsafe_set({offset}, {entry})")
+            try:
+                terms = [row.tolist() for row in model.inverse_transform(matrix)]
+            except IndexError:
+                lines.extend([
+                    '    with assert_raises(contains="IndexError:"):',
+                    f"        _ = model.inverse_transform({var})",
+                ])
+            except ValueError:
+                lines.extend([
+                    '    with assert_raises(contains="ValueError:"):',
+                    f"        _ = model.inverse_transform({var})",
+                ])
+            else:
+                lines.append(f"    assert_equal(model.inverse_transform({var}), {literal(terms)})")
+        cases.append((name, "\n".join(lines)))
+    return cases
+
+
 def main():
     reference = reference_vectorizer()
     train = ["Tea tea steep; Café", "Café COFFEE and the tea", "coffee tea latte tea", "the and"]
@@ -432,15 +479,21 @@ def main():
     cases.extend(verbose_vectorizer_cases(reference, len(cases)))
     cases.extend(scoped_flag_vectorizer_cases(reference, len(cases)))
     cases.extend(ignore_case_vectorizer_cases(reference, len(cases)))
-    calls = "\n".join(f"    case_{i}()" for i in range(len(cases)))
+    inverse = inverse_cases(reference_text()["CountVectorizer"], reference)
+    calls = "\n".join([
+        *(f"    case_{i}()" for i in range(len(cases))),
+        *(f"    {name}()" for name, _ in inverse),
+    ])
     source = BUILD / "tfidf_vectorizer_parity.mojo"
     output = BUILD / "tfidf_vectorizer_parity"
-    header = MOJO.replace(
+    header = MOJO.replace("import assert_equal, assert_true", "import assert_equal, assert_raises, assert_true").replace(
         "from moxie.feature_extraction.text import TfidfTransformer",
-        "from moxie.base import clone\nfrom moxie.feature_extraction.text import TfidfVectorizer",
+        "from moxie.base import clone\n"
+        "from moxie.feature_extraction.text import CountVectorizer, TfidfVectorizer",
     )
     source.write_text("\n\n".join(
-        [FILE_HELPER, header, ACCENT_CALLBACK, *cases, f"def main() raises:\n{calls}\n"]
+        [FILE_HELPER, header, ACCENT_CALLBACK, *cases, *(source for _, source in inverse),
+         f"def main() raises:\n{calls}\n"]
     ), encoding="utf-8")
     subprocess.run(compiler_command([
         "mojo", "build", "-O3", "--fp-mode=contract=off", "-I", BUILD / "deps",
@@ -448,6 +501,7 @@ def main():
     ]), check=True, cwd=MOXIE)
     subprocess.run([output], check=True)
     print(f"PASS: {len(cases)} dense TfidfVectorizer differential cases against sklearn {REVISION}")
+    print(f"PASS: CountVectorizer and TfidfVectorizer dense inverse cases against sklearn {REVISION}")
 
 
 if __name__ == "__main__":

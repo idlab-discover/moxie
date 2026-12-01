@@ -7,6 +7,7 @@ exclusions. The source of truth is the assembled
 This audit starts at Moxie `2b4bfb19` and uses local scikit-learn
 `4358542a1bd39af2e7e1cbace8b9fed067473c5b` (1.10.dev0).
 The reference API files are `sklearn/feature_extraction/{__init__,_dict_vectorizer,_hash,image,text}.py`.
+The stop-word oracle is `sklearn/feature_extraction/_stop_words.py`.
 
 Paths in the table are relative to [the family directory](../families/feature_extraction/).
 `dict`, `image`, and `text` in the path column abbreviate
@@ -35,7 +36,7 @@ Paths in the table are relative to [the family directory](../families/feature_ex
 | `text.strip_accents_ascii` | Native Unicode 16.0 NFKD followed by ASCII filtering. Takes and returns a Mojo `String`. | `text/<module>/{_text_analysis,_unicode_data}.mojo`, `tests/test_count_vectorizer.mojo`, `text/tests/count_parity.py` |
 | `text.strip_accents_unicode` | Native Unicode 16.0 NFKD followed by removal of characters with nonzero combining class. | `text/<module>/{_text_analysis,_unicode_data}.mojo`, `tests/test_count_vectorizer.mojo`, `text/tests/count_parity.py` |
 | `text.strip_tags` | Native simple tag substitution for the reference `<([^>]+)>` pattern. Accepts a `String`. | `text/<module>/_text_analysis.mojo::strip_tags`, `tests/test_count_vectorizer.mojo` |
-| `text.ENGLISH_STOP_WORDS` | Immutable native tuple. Historical comparison found the same 318 terms as the reference frozenset. The current count comparator uses the list via the English stop-word option. | `<module>/_stop_words.mojo`, `text/tests/count_parity.py` |
+| `text.ENGLISH_STOP_WORDS` | Immutable native tuple. A current source comparison confirmed the same 318 terms as the reference frozenset. The count comparator uses the list via the English stop-word option. | `<module>/_stop_words.mojo`, `text/tests/count_parity.py` |
 
 ## Native ergonomics and known issues
 
@@ -56,17 +57,20 @@ Paths in the table are relative to [the family directory](../families/feature_ex
   is `List[String]` for content or filenames. Callbacks are capture-free typed
   Mojo functions. The finite native codec list and the regex grammar are in
   the [text API](../families/feature_extraction/algorithms/text/docs/api.md).
-  String patterns allow a single capture, so multiple-capture patterns and
-  broader CPython codec support (for example ISO-2022-JP) require dedicated
-  implementations or a typed tokenizer for alternate tokenization. Python
-  warning parity for unused options and inconsistent stop words remains open.
+  String patterns allow a single capture. Alternate tokenization rules can use a
+  typed tokenizer. An unsupported encoding such as ISO-2022-JP requires
+  decoded strings or a new native codec. Further output dtypes need their own
+  conversion contracts and overflow tests. Python warning parity for unused
+  options, inconsistent stop words and integer TF-IDF dtype remains open.
   Add fixtures and use native fit warning records where the warning happens at
   fit time. Default `get_stop_words()` returns an empty set instead of None.
 - A tied `max_features` cutoff uses lexical order, whereas the pinned code
   delegates to NumPy's unstable `argsort`. To pursue exact parity, first
   specify the locked NumPy tie behavior and test cutoffs across vocabulary sizes.
-  Dense Count/TF-IDF inverse currently insists on the fitted width, whereas
-  sklearn selects the vocabulary prefix when the matrix is narrower.
+  The dense document vectorizers accept inverse matrices with any supported
+  real or Boolean dtype. Narrower matrices use the vocabulary prefix. Extra
+  zero columns are ignored and a nonzero extra column raises with an
+  `IndexError` prefix.
 - A standalone `TfidfTransformer` refit with `use_idf=False` clears old
   IDF. The pinned implementation retains a previously learned `idf_` and
   `transform` consults its presence. The native reset follows Moxie's
@@ -78,19 +82,23 @@ Paths in the table are relative to [the family directory](../families/feature_ex
   `set_output`, dataframe output, and estimator persistence are unavailable.
   Output adapters, requested metadata and per-estimator schema support would
   each need their corresponding native contract and tests.
+- The [repository family index](../docs/families.md) still
+  lists TF-IDF vectorization and accent stripping as unfinished. Update it
+  when the coordinator publishes this coverage map. Both capabilities are
+  exported by the current text module.
 
 ## Tracker disposition
 
 | Part | Disposition and next action |
 | --- | --- |
-| 1. Text vectorizers and helpers | Dense implementation delivered in `2072d677`, `9d918e39`, `b8ddbe0a`, and `9ddb31c6`. The family chose native Unicode tokenization and typed callbacks, with additional native regex syntax and codecs through `2276d75e`. See the table and known issues for residual compatibility. Large gallery examples still depend on sparse document-term data, and downloading datasets and running all eight examples was outside this scoped audit. For follow-up, start with offline corpus excerpts and size realistic runs once sparse text output exists. |
-| 2. Sparse output | Deferred by the maintainer to the local sparsity backlog `../moxie-sparsity/sources/pr-30.md`. Dictionary and graph defaults fail explicitly. Add CSR text/dictionary and COO graph contracts and tests when the storage owner delivers a supported API. |
+| 1. Text vectorizers and helpers | Dense implementation delivered in `2072d677`, `9d918e39`, `b8ddbe0a`, and `9ddb31c6`. The family chose native Unicode tokenization and typed callbacks, with additional native regex syntax and codecs through `2276d75e`. `notebooks/feature_extraction/plot_hashing_vs_dict_vectorizer.ipynb` checks dense counts, TF-IDF weights, IDF and term order on an offline corpus. Larger gallery examples depend on sparse document-term data and datasets outside this audit. Extend offline corpus fixtures for the remaining examples, then exercise their full inputs when sparse text output exists. |
+| 2. Sparse output | Deferred by the maintainer to the local sparsity backlog `../moxie-sparsity/sources/pr-30.md`. Dictionary and graph defaults fail explicitly. Random projection has its own CSR representation in `src/moxie/_projection/matrix.mojo`. Feature extraction needs an accepted shared sparse contract for CSR text/dictionary and COO graphs, with default-output and interoperability tests. |
 | 3. Hashing | Deferred with part 2. Port the pinned `_hashing_fast.pyx`/MurmurHash behavior once CSR can represent the default 2²⁰ columns without a dense allocation. Assert the current raising behavior in `tests/test_deferred.mojo`. |
-| 4. Image gallery integration | Native image denoising landed in `bf698bee` in `notebooks/feature_extraction/plot_image_denoising.ipynb`. The former external blockers have moved. Dense spectral clustering is implemented and demonstrated by `notebooks/cluster/plot_segmentation_toy.ipynb` and `plot_coin_segmentation.ipynb`. MiniBatchDictionaryLearning and OMP/LARS SparseCoder are now exported and implemented by decomposition. Connectivity-constrained agglomeration remains in the sparse backlog. Update the older feature-extraction segmentation notebook's historical gaps when refreshing that notebook and retain the connectivity exclusion. See the [cluster](cluster.md) and [decomposition](decomposition.md) coverage maps. |
+| 4. Image gallery integration | `d70c5e22` runs dense spectral clustering in `notebooks/feature_extraction/plot_segmentation_toy.ipynb`. `bf698bee` runs native MiniBatchDictionaryLearning and patch reconstruction in `notebooks/feature_extraction/plot_image_denoising.ipynb`. OMP/LARS SparseCoder are implemented by decomposition. Connectivity-constrained agglomeration and sparse graph output still have expected-failure cells in the segmentation notebook and remain in the sparse backlog. Notebook execution was outside this audit. See the [cluster](cluster.md) and [decomposition](decomposition.md) coverage maps. |
 | 5. Dictionary dtype extensions | Open. NuMojo complex arrays use separate storage and the pinned DType has no extended-precision scalar. Define supported storage and trait contracts before adding complex64/128, longdouble or clongdouble fixtures. |
 | 6. Build | The original Snappy compiler incompatibility was repaired by `662c1dfe2` and related shared commits. The current root manifest consumes the locked codec artifact. Root production acceptance belongs to #20 and is outside this family-scoped audit. |
 | 7. Dead graph scaffolds | Resolved in `b783be78`. Both graph import paths resolve to the image implementation. The current `_api.mojo` only declares the deferred hasher. |
-| 8. Language adaptations and composition | Dense dictionary and text pipeline composition are covered under `tests/test_{composition,count_vectorizer,tfidf,tfidf_vectorizer}.mojo`. ColumnTransformer's array/named-table selectors have no FeatureBatch column representation. Model-selection now has typed CV adapters, but FeatureBatch row slicing, scorer integration and grid-search parameter updates were not exercised here. Add a dedicated integration fixture under the current model-selection adapter contract. |
+| 8. Language adaptations and composition | Dense dictionary and text pipeline composition are covered under `tests/test_{composition,count_vectorizer,tfidf,tfidf_vectorizer}.mojo`. ColumnTransformer supports raw string branches, demonstrated for CountVectorizer in `tests/compose/columns/mixed_text.mojo` and `mixed_text_parity.py` at the repository root. The delivery reports also exercised native filename input with TfidfVectorizer. Those compose comparators were outside this rerun. ColumnTransformer still has no FeatureBatch column representation. Model-selection now has typed CV adapters. Add an integration fixture for FeatureBatch row slicing, scorer integration and grid-search parameter updates under that contract. |
 
 ## Validation and PR disposition
 
@@ -114,6 +122,22 @@ Current revalidation uses the existing locked Mojo 1.0.0/MAX 26.5.0
 environment. The assembly manifest expects the Snappy binary inside this
 checkout's Pixi environment, so private builds use the same live sources with
 a private manifest pointing to a copy of the binary from the existing locked
-environment. The baseline rerun passed package precompilation, the deferred
-API contract, and 78 dense TF-IDF differential cases (`text/tests/parity.py`).
-Other results above refer to historical evidence unless identified as reruns.
+environment. The numerical and API comparators run through the assembled public
+imports.
+
+| Rerun | Outcome |
+| --- | --- |
+| Before the inverse fix | Package precompile, `tests/test_deferred.mojo`, and `tests/test_composition.mojo` passed. `text/tests/parity.py` passed 78 dense TF-IDF weighting cases. |
+| Backreferences and conditionals | `text/tests/backreference_parity.py` passed 6,018 backreference and 4,484 conditional tokenizer comparisons, 18 invalid patterns per suite, and six document cases per vectorizer per suite through content, filenames and handles. |
+| Literal pattern punctuation | `text/tests/literal_pattern_parity.py` passed 1,053 tokenizer comparisons, 10 invalid patterns and three document cases per vectorizer through content, filenames and handles. |
+| After the inverse fix | Fresh package precompile and `tests/test_{count_vectorizer,tfidf_vectorizer,tfidf}.mojo` passed. `text/tests/vectorizer_parity.py` passed 159 dense TF-IDF document cases and 12 new dense inverse cases split between both estimators. Inverse terms and error prefixes are exact. Weight comparisons use Float32 rtol 2e-6 and atol 2e-7, and Float64 rtol 3e-15 and atol 3e-16 for library rounding. |
+| Legacy codecs | `text/tests/legacy_codecs_parity.py` passed 42,240 byte mappings and eight cases per vectorizer across encoded content, filenames and handles. |
+| Dictionary and graph contracts | `dict/tests/test_dict.mojo` and `image/tests/test_graph.mojo` passed. The larger dictionary and image differential runs above are historical. |
+| Stop-word data | All 318 tuple entries matched the pinned sklearn set in a direct source comparison. |
+
+Some independent comparators are outside the aggregate parity task, including
+`literal_pattern_parity.py`, several East Asian codec checks and
+`named_escape_parity.py`. The latter needs Unicode 16.0 name files. Use the
+[text API validation commands](../families/feature_extraction/algorithms/text/docs/api.md#validation-1)
+for the additional coverage. The historical notebooks and consumer runs are
+delivery evidence.

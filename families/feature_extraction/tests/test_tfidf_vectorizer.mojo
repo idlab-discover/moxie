@@ -48,8 +48,14 @@ def test_fit_and_refit() raises:
         _ = model.fit(docs)
     assert_equal(model.get_feature_names_out(), ["cocoa", "tea"])
     assert_equal(model.transform(new_docs).unsafe_get(0), 1.0)
-    with assert_raises(contains="vocabulary width"):
-        _ = model.inverse_transform(zeros[DType.float64](Shape(2, 3)))
+    var prefix = zeros[DType.int32](Shape(1, 1))
+    prefix.unsafe_set(0, 1)
+    assert_equal(model.inverse_transform(prefix)[0], ["cocoa"])
+    var excess = zeros[DType.float64](Shape(2, 3))
+    assert_equal(len(model.inverse_transform(excess)[0]), 0)
+    excess.unsafe_set(5, 1)
+    with assert_raises(contains="IndexError: inverse feature index out of range"):
+        _ = model.inverse_transform(excess)
     assert_equal(model.build_analyzer()("Coffee and tea"), ["coffee", "tea"])
     assert_equal(model.decode("Tea"), "Tea")
 

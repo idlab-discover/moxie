@@ -76,8 +76,16 @@ def test_fixed_vocabulary_and_strided_inverse() raises:
     var terms = model.inverse_transform(view)
     assert_equal(terms[0], ["coffee"])
     assert_equal(terms[1], ["tea", "cocoa"])
-    with assert_raises(contains="vocabulary width"):
-        _ = model.inverse_transform(zeros[DType.int64](Shape(1, 4)))
+    var prefix = base.view_with_layout(Shape(2, 2), NDArrayStrides(4, -1), 3)
+    var prefix_terms = model.inverse_transform(prefix)
+    assert_equal(prefix_terms[0], ["coffee"])
+    assert_equal(prefix_terms[1], ["tea"])
+    var excess = zeros[DType.float32](Shape(1, 4))
+    excess.unsafe_set(2, -1)
+    assert_equal(model.inverse_transform(excess)[0], ["cocoa"])
+    excess.unsafe_set(3, 1)
+    with assert_raises(contains="IndexError: inverse feature index out of range"):
+        _ = model.inverse_transform(excess)
     var duplicates: List[String] = ["a", "a"]
     var invalid = CountVectorizer(vocabulary=duplicates^)
     with assert_raises(contains="duplicate term"):

@@ -541,8 +541,8 @@ def _check_w_h[dtype: DType](config: NMFConfig, X: NDArray[dtype], W: Optional[N
         if not H or not W:
             raise Error("ValueError: init='custom' requires both W and H")
         _check_init(H.value(), k, p, "NMF (input H)")
-        _check_init(W.value(), n, k, "NMF (input W)")
         if k < 0: k = H.value().shape[0]
+        _check_init(W.value(), n, k, "NMF (input W)")
         return (contiguous(W.value()), contiguous(H.value()))
     if not update_H:
         if not H:
@@ -721,6 +721,13 @@ struct NMF[dtype: DType = DType.float64](InvertibleDecomposition, UnsupervisedEs
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Self.Input, y: Optional[Self.Target] = None) raises -> ref[self] Self:
         _ = self.fit_transform(X)
+        return self
+
+    def fit[origin: MutOrigin, x_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input, y: Optional[Self.Target] = None,
+        *, W: Optional[Self.Input] = None, H: Optional[Self.Input] = None,
+    ) raises -> ref[self] Self:
+        _ = self.fit_transform(X, W, H)
         return self
 
     def fit_transform(mut self, X: Self.Input, y: Optional[Self.Target] = None) raises -> Self.Transformed:
@@ -1055,11 +1062,24 @@ struct MiniBatchNMF[dtype: DType = DType.float64](
         _ = self.fit_transform(X)
         return self
 
+    def fit[origin: MutOrigin, x_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input, y: Optional[Self.Target] = None,
+        *, W: Optional[Self.Input] = None, H: Optional[Self.Input] = None,
+    ) raises -> ref[self] Self:
+        _ = self.fit_transform(X, W, H)
+        return self
+
     def fit_transform(mut self, X: Self.Input, y: Optional[Self.Target] = None) raises -> Self.Transformed:
         return self.fit_transform(X, None, None)
 
     def fit_transform(mut self, X: Self.Input, W: Optional[Self.Input], H: Optional[Self.Input]) raises -> Self.Transformed:
         """Fit over max_iter passes of cycling batches; returns W for all samples."""
+        var fitted = self.__sklearn_clone__()
+        var code = fitted._fit_batches(X, W, H)
+        self = fitted^
+        return code^
+
+    def _fit_batches(mut self, X: Self.Input, W: Optional[Self.Input], H: Optional[Self.Input]) raises -> Self.Transformed:
         _validate_input(X, _beta_value(self.beta_loss), "MiniBatchNMF (input X)")
         var x = contiguous(X)
         var batch = self._check_params(x)

@@ -43,7 +43,7 @@ def check_warnings(got, diagnostics, label, prefix="warning"):
 
 def compare(x, kind="nmf", k="auto", init=None, solver="cd", beta="frobenius", tol=1e-4, max_iter=200, seed=0,
             alpha_W=0.0, alpha_H="same", l1_ratio=0.0, shuffle=False, batch_size=1024, forget=0.7, fresh=False,
-            update_H=True, W0=None, H0=None, rtol=None):
+            update_H=True, W0=None, H0=None, rtol=None, fit_only=False):
     global count
     common = dict(init=init, beta_loss=beta, tol=tol, max_iter=max_iter, random_state=seed, alpha_W=alpha_W,
                   alpha_H=alpha_H, l1_ratio=l1_ratio)
@@ -57,8 +57,12 @@ def compare(x, kind="nmf", k="auto", init=None, solver="cd", beta="frobenius", t
             expected = dict(W=W, H=H, n_iter=n_iter)
         elif kind == "nmf":
             ref = module.NMF(k, solver=solver, shuffle=shuffle, **common)
-            W = ref.fit_transform(x, W=Wr, H=Hr)
-            expected = dict(W=W, H=ref.components_, n_iter=ref.n_iter_, err=ref.reconstruction_err_, transform=transform(ref, x))
+            expected = {}
+            if fit_only:
+                ref.fit(x, W=Wr, H=Hr)
+            else:
+                expected["W"] = ref.fit_transform(x, W=Wr, H=Hr)
+            expected.update(H=ref.components_, n_iter=ref.n_iter_, err=ref.reconstruction_err_, transform=transform(ref, x))
         else:
             ref = module.MiniBatchNMF(k, batch_size=batch_size, forget_factor=forget, fresh_restarts=fresh, **common)
             if kind == "partial":
@@ -68,8 +72,12 @@ def compare(x, kind="nmf", k="auto", init=None, solver="cd", beta="frobenius", t
                 ref.partial_fit(x)
                 expected = dict(H=ref.components_, n_steps=ref.n_steps_, transform=transform(ref, x))
             else:
-                W = ref.fit_transform(x, W=Wr, H=Hr)
-                expected = dict(W=W, H=ref.components_, n_iter=ref.n_iter_, n_steps=ref.n_steps_,
+                expected = {}
+                if fit_only:
+                    ref.fit(x, W=Wr, H=Hr)
+                else:
+                    expected["W"] = ref.fit_transform(x, W=Wr, H=Hr)
+                expected.update(H=ref.components_, n_iter=ref.n_iter_, n_steps=ref.n_steps_,
                                 err=ref.reconstruction_err_, transform=transform(ref, x))
     if kind != "function":
         expected["inverse"] = ref.inverse_transform(expected["transform"])
@@ -80,8 +88,8 @@ def compare(x, kind="nmf", k="auto", init=None, solver="cd", beta="frobenius", t
     H0 = np.ones((1, 1)) if H0 is None else H0
     got = run_native(DRIVER, x.dtype, [x, W0, H0], kind, code(k), init or "none", solver, beta, tol, max_iter, seed,
                      alpha_W, -1 if alpha_H == "same" else alpha_H, l1_ratio, int(shuffle), batch_size, forget,
-                     int(fresh), int(update_H), int(Wr is not None), int(Hr is not None))
-    label = f"{x.dtype} {x.shape} {kind} {k=} {init} {solver} {beta} {tol=} {max_iter=} {alpha_W=} {alpha_H=} {l1_ratio=} {shuffle=} {batch_size=} {fresh=} {update_H=}"
+                     int(fresh), int(update_H), int(Wr is not None), int(Hr is not None), int(fit_only))
+    label = f"{x.dtype} {x.shape} {kind} {k=} {init} {solver} {beta} {tol=} {max_iter=} {alpha_W=} {alpha_H=} {l1_ratio=} {shuffle=} {batch_size=} {fresh=} {update_H=} {fit_only=}"
     check_warnings(got, diagnostics, label)
     if kind == "partial":
         check_warnings(got, first_diagnostics, label, "first_warning")
@@ -138,6 +146,9 @@ for dtype in (np.float64, np.float32):
     compare(x, "minibatch", k=1, init="random", max_iter=1, batch_size=1, tol=10, W0=w0)
     compare(x, "minibatch", k=1, init="nndsvd", max_iter=1, tol=0)
     compare(x, "partial", k=1, init="random", max_iter=1, W0=w0)
+    for kind in ("nmf", "minibatch"):
+        compare(x, kind, init="custom", max_iter=3, W0=w0, H0=h0, fit_only=True)
+        compare(x, kind, k=1, init="random", max_iter=3, H0=h0, fit_only=True)
     # Itakura-Saito needs strictly positive data.
     y = (np.abs(rng.normal(size=(20, 6))) + 0.1).astype(dtype)
     compare(y, k=3, solver="mu", beta="itakura-saito", init="nndsvda")

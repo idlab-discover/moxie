@@ -1,7 +1,7 @@
 """NMF/MiniBatchNMF lifecycle, ownership, invalid settings and dtype contracts."""
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
 from std.math import abs
-from numojo import NDArray, Shape, zeros, NDArrayStrides
+from numojo import NDArray, Shape, ones, zeros, NDArrayStrides
 from moxie.base import clone
 from moxie.decomposition import NMF, MiniBatchNMF, non_negative_factorization
 from moxie.decomposition._nmf import NMFComponents, BetaLoss, AlphaH
@@ -164,6 +164,55 @@ def check_minibatch_snapshot[dtype: DType]() raises:
     assert_false(clone(snapshot).__sklearn_is_fitted__())
 
 
+def check_rejected_minibatch_refit[dtype: DType]() raises:
+    var x = counts[dtype](12, 5)
+    var model = MiniBatchNMF[dtype](2, batch_size=5, max_iter=1, random_state=0)
+    _ = model.fit(x)
+    var projected = model.transform(x)
+    var expected = model.copy()
+    _ = model.set_params(n_components=NMFComponents(1), init=Optional(String("custom")))
+    with assert_raises(contains="requires both W and H"):
+        _ = model.fit(x)
+    var actual = model.transform(x)
+    assert_equal(actual.shape, projected.shape)
+    for i in range(projected.size):
+        assert_equal(actual.unsafe_get(i), projected.unsafe_get(i))
+    assert_equal(len(model.fit_warnings), 1)
+    assert_equal(model.n_components_, 2)
+    _ = expected.partial_fit(x)
+    _ = model.partial_fit(x)
+    assert_equal(model.n_steps_, expected.n_steps_)
+    for i in range(expected.components_.value().size):
+        assert_equal(model.components_.value().unsafe_get(i), expected.components_.value().unsafe_get(i))
+
+
+def check_custom_fit[dtype: DType]() raises:
+    var x = counts[dtype](12, 5)
+    var w = Optional(ones[dtype](Shape(12, 2)))
+    var h = Optional(ones[dtype](Shape(2, 5)))
+    var short_w = Optional(ones[dtype](Shape(12, 1)))
+    var model = NMF[dtype](init=String("custom"), max_iter=1)
+    var online = MiniBatchNMF[dtype](init=String("custom"), max_iter=1)
+    with assert_raises(contains="requires both W and H"):
+        _ = model.fit(x, H=h)
+    with assert_raises(contains="requires both W and H"):
+        _ = online.fit(x, W=w)
+    with assert_raises(contains="wrong second dimension passed to NMF (input W). Expected 2, but got 1"):
+        _ = model.fit(x, W=short_w, H=h)
+    with assert_raises(contains="wrong second dimension passed to NMF (input W). Expected 2, but got 1"):
+        _ = online.fit(x, W=short_w, H=h)
+    with assert_raises(contains="wrong second dimension passed to NMF (input W). Expected 2, but got 1"):
+        _ = online.partial_fit(x, short_w, h)
+    assert_false(model.__sklearn_is_fitted__())
+    assert_false(online.__sklearn_is_fitted__())
+    assert_equal(model.fit(x, W=w, H=h).transform(x).shape, Shape(12, 2))
+    assert_equal(online.fit(x, W=w, H=h).transform(x).shape, Shape(12, 2))
+    for i in range(w.value().size):
+        assert_equal(w.value().unsafe_get(i), Scalar[dtype](1))
+    for i in range(h.value().size):
+        assert_equal(h.value().unsafe_get(i), Scalar[dtype](1))
+
+
 def main() raises:
     check[DType.float32]()
     check[DType.float64]()
@@ -171,4 +220,8 @@ def main() raises:
     check_warning_lifecycle[DType.float64]()
     check_minibatch_snapshot[DType.float32]()
     check_minibatch_snapshot[DType.float64]()
+    check_rejected_minibatch_refit[DType.float32]()
+    check_rejected_minibatch_refit[DType.float64]()
+    check_custom_fit[DType.float32]()
+    check_custom_fit[DType.float64]()
     print("PASS: NMF contracts in Float32 and Float64")

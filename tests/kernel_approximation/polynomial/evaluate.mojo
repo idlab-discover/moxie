@@ -1,4 +1,7 @@
-"""Print hashes, map and next draw. Pass a second argument for Float32 output."""
+"""Print hashes, map and next draw. An optional trailing token changes the fitted degree.
+
+Pass a second argument for Float32 output.
+"""
 from std.sys import argv
 from numojo import NDArray, Shape
 from moxie.kernel_approximation import PolynomialCountSketch
@@ -16,6 +19,8 @@ def evaluate[dtype: DType, output_dtype: DType = DType.float64](t: List[String])
     )
     seed_global_random_state(Int(t[5]))
     _ = model.fit(x)
+    if len(t) > 8 + n * p:
+        _ = model.set_params(degree=Int(t[8 + n * p]))
     for k in range(model.indexHash_.size):
         print(model.indexHash_.unsafe_get(k))
     for k in range(model.bitHash_.size):

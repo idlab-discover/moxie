@@ -91,6 +91,16 @@ def contracts[dtype: DType]() raises:
     var params = model.get_params()
     params.degree = 3
     assert_equal(model.get_params().degree, 2)
+    _ = model.set_params(params)
+    with assert_raises(contains="degree"):
+        _ = model.transform(x)
+    assert_equal(model.indexHash_.shape[0], 2)
+    _ = model.fit_transform(x)
+    assert_equal(model.indexHash_.shape[0], 3)
+    _ = model.set_params(degree=0)
+    with assert_raises(contains="degree"):
+        _ = model.transform(x)
+    _ = model.set_params(degree=2)
     # Changing coef0 from nonzero to zero changes the column count: refit needed.
     model.set_params(coef0=0.0)
     var reset = model.get_params()

@@ -17,6 +17,14 @@ in-place fit, associated array types, and other Mojo-specific differences.
 | `MulticlassDecision` | `MulticlassClassifier, DecisionFunction` | Inherited only |
 | `MulticlassProbability` | `MulticlassClassifier, ProbabilityPredictor` | Inherited only |
 
+All three wrappers implement `ClassifierClasses` for their built-in numeric
+and string label domains. Use `get_classes()` to retrieve an owned, ordered
+snapshot after fit, including through a parent pipeline. Numeric wrappers also
+implement `NumericClassifierClasses` and preserve the label dtype. For
+multilabel OvR the snapshot contains the ordered indicator column indices.
+String wrappers expose `classes_` as `List[String]`, and the generic accessor
+returns those values as a rank-one `StringTarget`.
+
 <a id="binary-adapter-for-numeric-list-labels"></a>
 
 <a id="binary-adapter-for-list-labels"></a>

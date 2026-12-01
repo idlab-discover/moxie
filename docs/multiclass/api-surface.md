@@ -22,9 +22,10 @@ conforms to `IncrementalClassifier`; the OvO guide documents the string componen
 target adaptation. Select `kind=StringLabels` with shared `StringTarget` inputs
 for string labels.
 
-All three wrappers support sample-weight routing in batch fits.
-OvR and OvO also route sample weights in incremental fits.
-The guides document each method's typed metadata dictionary.
+All three wrappers support row-group and sample-weight routing in batch fits
+when the component exposes the corresponding request. OvR and OvO also route
+sample weights in incremental fits. The guides document each method's typed
+metadata dictionaries.
 
 Dense precomputed inputs use the family-local `PairwiseInput` capability.
 OvO slices each batch-training kernel by both pair axes and retains indices

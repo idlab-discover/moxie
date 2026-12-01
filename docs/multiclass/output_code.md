@@ -142,6 +142,44 @@ caller-owned stream. Invalid routing leaves the stream at its current position.
 If a component subsequently rejects the weights, the previous fitted model
 remains usable and the stream has advanced by the codebook draws.
 
+### Row groups
+
+A component with `FitGroupsRequestProvider` can request its typed row-group
+values through `fit(X, y, groups_metadata=...)`. For example, a calibrator with
+`GroupKFold` requests `"groups"` as a `SplitLabels` value.
+
+```mojo
+from moxie.calibration import CalibratedNumericClassifierCV
+from moxie.model_selection import GroupKFold, SplitLabels
+from moxie.multiclass import OutputCodeClassifier
+from moxie.naive_bayes import GaussianNB, NumericDomain
+
+var base = GaussianNB[NumericDomain[DType.int64]]()
+_ = base.set_fit_request(sample_weight="training_weight")
+var component = CalibratedNumericClassifierCV(base^, cv=GroupKFold(3))
+_ = component.set_fit_request(sample_weight="calibration_weight")
+var model = OutputCodeClassifier(component^, random_state=17)
+var groups = {"groups": SplitLabels(group_ids)}
+var weights = {
+    "training_weight": train_weights.copy(),
+    "calibration_weight": calibration_weights.copy(),
+}
+_ = model.fit(X, y, groups_metadata=groups, metadata=weights)
+```
+
+Every nonconstant code column receives the full groups in training-row order.
+A component with `FitGroupsWeightRouter` can receive both dictionaries in one
+call. Named `ColumnTable` inputs and parent pipelines use the same routes.
+Direct calls reject unexpected metadata keys before fitting. Failed component
+fits preserve the fitted model and its stored feature names. Grouped fits use
+the configured integer seed or default stream.
+
+Compile `tests/multiclass/test_output_code_grouped_fit.mojo` and pass its binary
+to `tests/multiclass/output_code_grouped_fit_parity.py`. The comparison checks
+exact class order, codebooks and predictions, and allows `1e-7` absolute error
+for fitted child probabilities because the calibration solvers can stop at
+slightly different parameter values.
+
 ## Named batch inputs
 
 Pass a numeric `moxie.compose.ColumnTable[dtype]` to `fit`, `predict` or
@@ -161,9 +199,9 @@ Cloning returns an unfitted wrapper with no names.
 
 ## Scope and numerical differences
 
-- Sparse inputs remain deferred. Fit metadata uses the typed sample-weight
-  dictionary described above. Unsupported types fail compilation and invalid
-  targets raise.
+- Sparse inputs remain deferred. Fit metadata uses the typed group and
+  sample-weight dictionaries described above. Unsupported types fail
+  compilation and invalid targets raise.
 - The input contract is a nonempty dense matrix, even if a component would
   accept another rank. Feature count is recorded from this matrix rather than
   conditionally delegated from the first component's attributes.

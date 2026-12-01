@@ -2,7 +2,7 @@
 import numojo as nm
 from numojo import NDArray, Shape
 from std.math import abs, inf, nan
-from std.testing import assert_equal, assert_true, assert_false
+from std.testing import assert_equal, assert_true, assert_false, assert_raises
 from moxie.base import clone
 from moxie._random import RandomState
 from moxie.covariance import MinCovDet, EllipticEnvelope, empirical_covariance, fast_mcd
@@ -125,6 +125,12 @@ def check[dtype: DType]() raises:
     var weights = nm.ones[DType.float64](Shape(60))
     weights.unsafe_set(0, 2.0)
     assert_true(close(detector.score(X, truth, weights.copy()), 59.0 / 61.0, 1e-12))
+    var truth_column = truth.view_with_layout(Shape(60, 1), nm.NDArrayStrides(1, 1), 0)
+    assert_equal(detector.score(X, truth_column, weights.copy()), detector.score(X, truth, weights.copy()))
+    with assert_raises(contains="ValueError: EllipticEnvelope.score: y shape"):
+        _ = detector.score(X, nm.zeros[DType.int64](Shape(60, 2)))
+    with assert_raises(contains="ValueError: EllipticEnvelope.score: y shape"):
+        _ = detector.score(X, nm.zeros[DType.int64](Shape(1, 60)))
     weights.unsafe_set(0, -1.0)
     assert_true(close(detector.score(X, truth, weights.copy()), 59.0 / 58.0, 1e-12))
     var backing = nm.ones[DType.float64](Shape(121))

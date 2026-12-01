@@ -171,10 +171,12 @@ struct EllipticEnvelope[dtype: DType = DType.float64](RobustCovarianceDetector, 
         return labels^
 
     def score(self, X: Self.Input, y: Self.Target, sample_weight: Optional[NDArray[DType.float64]] = None) raises -> Float64:
-        """(Weighted) accuracy of predict(X) against labels y (+1 / -1)."""
+        """(Weighted) accuracy against a label vector or single label column."""
         var labels = self.predict(X)
-        if y.ndim != 1 or y.size != labels.size:
-            raise Error(String("ValueError: EllipticEnvelope.score: y shape ", shape_text(y), " does not match ", labels.size, " samples"))
+        var single_column = y.ndim == 2 and y.shape[1] == 1
+        if (y.ndim != 1 and not single_column) or y.size != labels.size:
+            raise Error(String("ValueError: EllipticEnvelope.score: y shape ", shape_text(y),
+                               " must be a vector or single column with ", labels.size, " samples"))
         if sample_weight:
             if sample_weight.value().ndim != 1 or sample_weight.value().size != labels.size:
                 raise Error(String("ValueError: EllipticEnvelope.score: sample_weight shape ",

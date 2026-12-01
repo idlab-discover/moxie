@@ -5,6 +5,7 @@ import numojo as nm
 from std.builtin.sort import sort
 from std.math import abs, isfinite, isnan, max, min, sqrt
 from std.sys import num_logical_cores
+from moxie._dense import pow_float64
 from moxie._linalg import covariance_inverse
 from moxie.cluster._agglomerative import _root
 from moxie.cluster._centroid_selection import count_order
@@ -250,6 +251,28 @@ def _weighted_additive_distance[squared: Bool](
             if scale != 0:
                 total += weight * abs(delta) / scale
     return total
+
+
+def _weighted_minkowski_distance(
+    X: nm.NDArray[DType.float64], i: Int, j: Int,
+    weights: nm.NDArray[DType.float64], p: Float64,
+) raises -> Float64:
+    # SciPy applies weights after the power, so zero times infinity is NaN.
+    var total: Float64 = 0
+    var stride = Int(weights.strides[0])
+    for feature in range(X.shape[1]):
+        var delta = abs(at(X, i, feature) - at(X, j, feature))
+        var powered = delta
+        if p == 2:
+            powered = delta * delta
+        elif p != 1:
+            powered = pow_float64(delta, p)
+        total += weights.unsafe_get(feature * stride) * powered
+    if p == 1:
+        return total
+    if p == 2:
+        return sqrt(total)
+    return pow_float64(total, 1 / p)
 
 
 struct _WeightedCorrelation(Movable):
@@ -624,6 +647,10 @@ struct BruteFeatureMetric(Movable):
                 X, i, j, self._metric.name, self._metric.w.value(), self._weight_sum,
             )
         if self._metric.w:
+            if self._metric.name == "minkowski" and isfinite(self._metric.p):
+                return _weighted_minkowski_distance(
+                    X, i, j, self._metric.w.value(), self._metric.p,
+                )
             if self._metric.name == "canberra":
                 return _weighted_additive_distance[False](X, i, j, self._metric.w.value())
             if self._metric.name == "sqeuclidean":
@@ -692,9 +719,10 @@ def _feature_hierarchy(
         )
         # A Mahalanobis quadratic form can be negative for distinct rows
         # even when the diagonal is defined.
+        var weighted_minkowski = metric.name == "minkowski" and Bool(metric.w) and isfinite(metric.p)
         var allow_undefined_pair = may_have_undefined_diagonal or metric.name == "mahalanobis" or (
             nan_euclidean and not isnan(metric.missing_values)
-        )
+        ) or weighted_minkowski
         # Sliced pairwise queries evaluate self-distances that self-queries skip.
         var compute_diagonal = metric.name == "cosine" or nan_euclidean or may_have_undefined_diagonal or (
             Bool(metric.w) and _scipy_boolean_metric(metric.name)

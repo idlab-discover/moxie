@@ -45,9 +45,8 @@ NaN and infinite feature rows raise at this kernel boundary. The [estimator](api
   standardized Euclidean, and the other weighted Boolean metrics use the
   computed self-distance when the effective job count exceeds one. Unweighted
   Dice and Sokal–Sneath reuse the neighbors metric. For Bray–Curtis, Dice,
-  Sokal–Sneath, correlation, standardized Euclidean, and Mahalanobis, the core
-  pass skips undefined pairs. These include pairs with zero correlation norm,
-  zero variance, or a negative Mahalanobis quadratic form.
+  Sokal–Sneath, correlation, standardized Euclidean, Mahalanobis, and
+  weighted Minkowski, the core pass skips undefined pairs.
   The pass uses the existing row scratch and raises if too few distances
   are defined. Prim uses the larger core distance for an undefined pair
   and follows the precomputed brute path's edge convention.
@@ -79,6 +78,17 @@ weighted pair distances, and elementwise NuMojo operations would allocate
 per pair. Weighted Chebyshev reuses the neighbor metric's weighted Minkowski
 distance at infinite order. See the SciPy 1.18.1
 [pairwise formulas](https://github.com/scipy/scipy/blob/e4e854eaa8f18d807cd3496028e257e36caa93cc/scipy/spatial/src/distance_metrics.h).
+
+Brute weighted Minkowski uses those same pairwise formulas for linkage and
+medoids. At finite order, it applies each weight to the powered difference
+and uses the shared Float64 power for general exponents. This preserves
+undefined distances when an overflowing difference or power is multiplied by
+zero. The shared neighbor metric skips zero-weight coordinates before taking
+the power, which serves the tree backend. Numax has no weighted Minkowski
+operation, and composing NuMojo elementwise operations would materialize
+feature buffers for each pair. The brute path uses a scalar reduction.
+Infinite-order Minkowski uses the neighbor metric to select the maximum
+difference among positive-weight features.
 
 Brute Mahalanobis linkage and medoid selection reuse the neighbor metric's
 precision validation and inference. Each projected feature is summed in

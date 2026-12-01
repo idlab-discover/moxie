@@ -796,4 +796,16 @@ with np.errstate(all="ignore"):
          weights=np.array([-1., 1. - 1e-9, 1., 1.]), dtype="float64")
 
 
+# Negative vector minima leave the observed size in effect. Test both a full
+# feature vector and a singleton that broadcasts, through ordinary or incremental
+# fit on both concrete input paths.
+minima_X = np.array([[0, 1], [1, 0], [3, 0], [0, 1]])
+minima_y = np.array([0, 1, 0, 1])
+minima_query = np.array([[1, 1], [0, 0]])
+for minima in ([-7, 4], [-7]):
+    for dtype in (None, "int64"):
+        for chunks in (None, [slice(0, 2), slice(2, 4)]):
+            case("CategoricalNB", {"min_categories": minima}, minima_X, minima_y,
+                 minima_query, chunks=chunks, dtype=dtype)
+
 run_cases()

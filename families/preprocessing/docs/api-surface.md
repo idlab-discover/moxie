@@ -10,11 +10,11 @@ exceptions are listed in `tests/api_adaptations.json` and documented on each
 `pixi run test` compiles the package and checks:
 
 - `tests/api_surface.py`: the 29 export names and their signatures against the
-  pinned scikit-learn source;
+  pinned scikit-learn source, plus an explicit inventory of native extensions;
 - `tests/deferred_surface.py --require-complete`: no public entry point still
   raises the historical `NotImplementedError: ... is an API scaffold` error.
 
 These checks establish declaration coverage, not numerical parity. Parity is
-measured separately by `pixi run parity` (see [api.md](api.md)). Metadata
-routing, Python reflection and sparse matrices remain unsupported, as stated
-in [api.md](api.md) and [scope.md](scope.md).
+measured separately by `pixi run parity` (see [api.md](api.md)). The
+[family API](api.md) lists the supported typed metadata requests. Arbitrary
+Python metadata, Python reflection and sparse matrices remain unsupported.

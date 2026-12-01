@@ -163,8 +163,14 @@ def check_labels() raises:
         _ = prepare_batch(X, y)
     var fit = prepare_batch(X, y, classes=y.copy())
     assert_equal(fit.domain.n_classes(), 2)
-    with assert_raises(contains="1d"):
-        _ = prepare_batch(X, StringTarget(["a", "b", "a"], 3, 1), classes=strings(["a", "b"]))
+    var column = StringTarget(["a", "b", "a"], 3, 1)
+    var column_batch = prepare_batch(X, column, classes=column.copy())
+    var expected_codes: List[Int64] = [0, 1, 0]
+    assert_equal(column_batch.domain.n_classes(), 2)
+    assert_equal(column_batch.batch.targets.tolist(), expected_codes)
+    var multioutput = StringTarget(["a", "b", "b", "a", "a", "b"], 3, 2)
+    with assert_raises(contains="single-column"):
+        _ = prepare_batch(X, multioutput, classes=strings(["a", "b"]))
     # Integral floating targets are discrete; others are continuous.
     var integral = vector[DType.float64]([2.0, -1.0, 2.0])
     var floats = prepare_batch(X, integral, classes=integral.copy())

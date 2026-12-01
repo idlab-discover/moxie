@@ -1755,11 +1755,14 @@ struct MultiOutputClassifier[
             if Self._output_count(y, X.shape[0]) != predicted.columns():
                 raise Error("ValueError: score target shape differs from predictions")
             var matches = 0
+            # A flag, not for/else: Mojo 1.2 -O3 drops writes in a for/else body.
             for i in range(labels.rows()):
+                var row_matches = True
                 for j in range(labels.columns()):
                     if predicted.get(i, j) != labels.get(i, j):
+                        row_matches = False
                         break
-                else:
+                if row_matches:
                     matches += 1
             return Float64(matches) / Float64(labels.rows())
         else:
@@ -3029,11 +3032,14 @@ struct ClassifierChain[
             ref weights = weighted[0]
             var total = weighted[1]
             var correct = nm.zeros[DType.float64](Shape(rows))
+            # A flag, not for/else: Mojo 1.2 -O3 drops writes in a for/else body.
             for i in range(rows):
+                var row_matches = True
                 for j in range(labels.columns()):
                     if labels.get(i, j) != predicted.get(i, j):
+                        row_matches = False
                         break
-                else:
+                if row_matches:
                     correct.unsafe_set(i, weights.unsafe_get(i * Int(weights.strides[0])))
             return Float64(nm.sum(correct)) / total
         else:

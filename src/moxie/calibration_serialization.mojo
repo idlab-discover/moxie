@@ -20,7 +20,7 @@ from ._calibration_estimator import (
     validate_integral_labels,
 )
 from ._calibration_splits import CalibrationCV, CalibrationSplit, is_grouped_cv
-from ._classifier_targets import NumericListTarget
+from ._classifier_targets import NumericListTarget, numeric_list_dtype
 from ._discriminant_analysis._labels import ClassLabel
 from ._labels import StringTarget, encode_column
 from ._naive_bayes_dense import ClassDomain
@@ -1699,7 +1699,7 @@ comptime CalibratedNumericLinearSVCSchema[
     Label: Copyable & Comparable & Deinitable = Int,
 ] = _NumericCalibrationSchema[
     LinearSVC[Label],
-    NumericListTarget[List[Label]].dtype,
+    numeric_list_dtype[Label](),
     _LinearSVCCodec[Label, native_labels=True],
 ]
 
@@ -1707,7 +1707,7 @@ comptime CalibratedFrozenNumericLinearSVCSchema[
     Label: Copyable & Comparable & Deinitable = Int,
 ] = _NumericCalibrationSchema[
     FrozenEstimator[LinearSVC[Label]],
-    NumericListTarget[List[Label]].dtype,
+    numeric_list_dtype[Label](),
     _FrozenLinearSVCCodec[Label, native_labels=True],
 ]
 
@@ -1715,7 +1715,7 @@ comptime CalibratedNumericSVCSchema[
     Label: Copyable & Comparable & Deinitable = Float64,
 ] = _NumericCalibrationSchema[
     SVC[Label],
-    NumericListTarget[List[Label]].dtype,
+    numeric_list_dtype[Label](),
     _SVCCodec[Label, native_labels=True],
 ]
 
@@ -1723,7 +1723,7 @@ comptime CalibratedFrozenNumericSVCSchema[
     Label: Copyable & Comparable & Deinitable = Float64,
 ] = _NumericCalibrationSchema[
     FrozenEstimator[SVC[Label]],
-    NumericListTarget[List[Label]].dtype,
+    numeric_list_dtype[Label](),
     _FrozenSVCCodec[Label, native_labels=True],
 ]
 
@@ -1731,7 +1731,7 @@ comptime CalibratedNumericNuSVCSchema[
     Label: Copyable & Comparable & Deinitable = Float64,
 ] = _NumericCalibrationSchema[
     NuSVC[Label],
-    NumericListTarget[List[Label]].dtype,
+    numeric_list_dtype[Label](),
     _NuSVCCodec[Label],
 ]
 
@@ -1739,7 +1739,7 @@ comptime CalibratedFrozenNumericNuSVCSchema[
     Label: Copyable & Comparable & Deinitable = Float64,
 ] = _NumericCalibrationSchema[
     FrozenEstimator[NuSVC[Label]],
-    NumericListTarget[List[Label]].dtype,
+    numeric_list_dtype[Label](),
     _FrozenNuSVCCodec[Label],
 ]
 

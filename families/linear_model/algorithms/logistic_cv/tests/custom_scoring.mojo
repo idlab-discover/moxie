@@ -31,6 +31,7 @@ struct _ClassProbability[dtype: DType](LogisticRegressionCVScorer, Copyable):
         var correct: Float64 = 0
         for i in range(targets.size):
             var label = targets.unsafe_get(i)
+            var found = False
             for k in range(labels.size):
                 if label == labels.unsafe_get(k):
                     var weight = 1.0
@@ -38,8 +39,9 @@ struct _ClassProbability[dtype: DType](LogisticRegressionCVScorer, Copyable):
                         weight = sample_weight.value().unsafe_get(i)
                     total += weight
                     correct += weight * Float64(probabilities.unsafe_get(i * labels.size + k))
+                    found = True
                     break
-            else:
+            if not found:
                 raise Error("ValueError: target absent from fitted scorer classes")
         var unweighted_bonus = 0.0 if sample_weight else 0.02
         return correct / total + 0.01 * Float64(labels.unsafe_get(0)) + unweighted_bonus + self.offset

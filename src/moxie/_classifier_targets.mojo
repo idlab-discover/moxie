@@ -27,3 +27,14 @@ struct NumericListTarget[Target: Movable]:
             return Float64(rebind[Int](label))
         else:
             return rebind[Scalar[Self.dtype]](label).cast[DType.float64]()
+
+
+def numeric_list_dtype[Label: Movable]() -> DType:
+    """Return `NumericListTarget[List[Label]].dtype` for use in comptime aliases.
+
+    Mojo 1.2 folds a type comparison such as `List[L] == List[Float64]` to
+    False when it is reached through a parametric `comptime` alias, even for
+    `L = Float64`. The same comparison is correct inside a function, so aliases
+    call this instead of naming `NumericListTarget[List[Label]].dtype`.
+    """
+    return NumericListTarget[List[Label]].dtype

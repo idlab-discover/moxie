@@ -402,7 +402,7 @@ def compare_frozen_linear_svc[
             frozen.copy(), x, y, w.copy(), q, expected, fields, context,
         )
     compare_serialized[CalibratedFrozenLinearSVCSchema[Label]](
-        adapt_classifier(frozen^),
+        adapt_classifier[Label](frozen^),
         x, y, w, q, expected, fields, context,
     )
 
@@ -498,17 +498,22 @@ def main() raises:
             var model = _TemperatureScaling()
             _ = model.fit(x, y, w)
             compare(model.predict(q), expected, 5e-6, context)
-        elif kind == "curve":
+        elif kind == "curve" or kind == "curve_cube_root":
+            var bins: Variant[Int, String]
+            if kind == "curve_cube_root":
+                bins = String("cube_root")
+            else:
+                bins = Int(String(fields[6]))
             var result = calibration_curve(
                 y,
                 x,
-                n_bins=Int(String(fields[6])),
+                n_bins=bins,
                 strategy=String(fields[7]),
                 pos_label=Float64(String(fields[8])),
             )
             compare(result[0], expected, 2e-12, context)
             compare(result[1], q, 2e-12, context)
-        elif kind == "curve_float32":
+        elif kind == "curve_float32" or kind == "curve_column_float32":
             var y32 = y.astype[DType.float32]()
             var x32 = x.astype[DType.float32]()
             var result = calibration_curve(

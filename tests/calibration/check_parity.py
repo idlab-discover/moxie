@@ -212,6 +212,17 @@ def main():
             y = rng.choice([-3., 2.], size=37)
             a, b = ref.calibration_curve(y, p, n_bins=bins, strategy=strategy, pos_label=2)
             add('curve', p, y, None, b, a, bins, strategy, 2)
+    for size in (26, 27, 28, 215, 216, 217):
+        p = np.linspace(0, 1, size)
+        y = (np.arange(size) % 2).astype(float)
+        for strategy in ('uniform', 'quantile'):
+            a, b = ref.calibration_curve(y, p, n_bins='cube_root', strategy=strategy)
+            add('curve_cube_root', p, y, None, b, a, '', strategy, 1)
+    p = np.array([0., .25, .75, 1.], dtype=np.float32)[::-1, None]
+    y = np.array([0., 0., 1., 1.], dtype=np.float32)[::-1, None]
+    for strategy in ('uniform', 'quantile'):
+        a, b = ref.calibration_curve(y, p, n_bins=2, strategy=strategy)
+        add('curve_column_float32', p, y, None, b, a, 2, strategy)
     # Bin-edge arithmetic: numpy's linspace edges are j * (1 / n) and its
     # percentile lerp switches formula at t >= 0.5. Probabilities one ulp
     # around those edges and tied quantiles must land in the same bins.

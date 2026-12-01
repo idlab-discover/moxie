@@ -33,8 +33,8 @@ full run compiles about 750 programs (roughly an hour); a single family takes
 minutes cold and seconds warm. Logs are in `builds/logs`. Scikit-learn parity
 still runs through the per-family tasks (`pixi run <family>-parity`) or
 `pixi run parity` while those scripts move to the new runner.
-`pixi run start` runs the [Dummy example](examples/dummy.mojo). The locked environment uses Mojo 1.0.0 and
-MAX 26.5.0. Python and scikit-learn are validation/build tools only.
+`pixi run start` runs the [Dummy example](examples/dummy.mojo). The locked environment uses Mojo 1.2.0 and
+MAX 26.7.0. Python and scikit-learn are validation/build tools only.
 
 [Verification notebooks](notebooks/README.md) replay official scikit-learn
 examples next to the same scenario in Moxie: `pixi run -e notebooks notebooks`.
@@ -67,9 +67,8 @@ The Dummy estimator and schema types are also exported from `moxie`.
 Builds assemble one namespace from the sources declared in `DEPENDENCIES.json`
 (being retired). Dense linear algebra and optimization live in this repository
 as `moxie._linalg` and `moxie._optimize` (vendored mojo-linalg and
-mojo-optimize). NuMojo and the Snappy codec come from the locked conda
-environment. Numax and Balsa are still read from sibling checkouts
-(`../numax`, `../../../nvidiads/balsa`) until Mojo 1.0 packages exist.
+mojo-optimize). NuMojo, Numax, Balsa and the Snappy codec come from the locked
+pixi environment (`$CONDA_PREFIX/lib/mojo`); Numax is built from its git tag.
 
 After `pixi run build`, compile a consumer from this repository root:
 
@@ -110,8 +109,8 @@ Children consume current local sources; see [development policy](docs/family-dev
 
 `test` builds and runs shared contracts, container/codec checks and the migrated
 Dummy estimator, dtype and persistence tests, plus compose contracts and real
-Pipeline/Dummy and transformed-target consumers, plus preprocessing contracts,
-API signatures and isolated consumers. Frozen ownership, forwarding, and nine
+Pipeline/Dummy and transformed-target consumers, plus preprocessing contracts and
+API signatures. Frozen forwarding and nine
 negative compilation checks run in `test`; 61 Frozen reference comparisons run
 in `parity`. All nine preprocessing parity groups
 run as part of `parity`. Family engines, tests and standalone tooling live in

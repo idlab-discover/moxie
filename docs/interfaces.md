@@ -23,6 +23,7 @@ recorded revision when adding algorithms; upstream main may have changed.
 | Capability | Mojo trait | Required behavior |
 | --- | --- | --- |
 | Configuration and clone | `BaseEstimator` | Constructor parameters only; clone is unfitted |
+| Associated types | `InputEstimator`, `TargetEstimator`, `TransformEstimator`, `SampleWeightEstimator` | Declare `Input`, `Target`, `Transformed` and supervised `SampleWeight` once; training and transform traits inherit them, so a type conforming to several has one of each |
 | Supervised fit | `SupervisedEstimator` | `fit(X, y)` mutates learned state |
 | Unsupervised fit | `UnsupervisedEstimator` | `fit(X, y=None)` accepts ignored target |
 | Prediction | `Predictor` | `predict(X)` preserves row order |
@@ -121,8 +122,7 @@ process-wide warning filters and emission.
   must define how its typed configuration represents nested updates and honor
   deep traversal; the base trait alone does not supply it. `Params` is
   `Copyable & Deinitable`, so meta-estimators need no struct-level `where`
-  clause on their components' records; Mojo 1.0 cannot name a struct that
-  carries one outside its generic context (e.g. as a scorer's `Estimator`).
+  clause on their components' records.
 - Errors currently use Mojo `Error` with descriptive `NotFittedError` or
   `ValueError` prefixes, not Python exception classes.
 - Optional capabilities are compile-time traits. A concrete algorithm must
@@ -134,6 +134,19 @@ process-wide warning filters and emission.
   algorithms define the accepted weights and any extra fit arguments.
   Trait-generic callers can forward an explicit `Optional[E.Classes]` for
   later batches when using the locked compiler.
+- Mojo 1.2.0 compiler defects with workarounds in source (re-test on each
+  toolchain bump): a parametric `comptime` alias whose value is used as a
+  parameter evaluates `Generic[param] == T` (for example
+  `List[L] == List[Float64]`) as False, so `NumericListTarget[List[L]].dtype`
+  reached through an alias is wrong; aliases call the compile-time function
+  `numeric_list_dtype` instead. Do not apply that rewrite to aliases used in
+  `where` clauses: the constraint solver cannot evaluate function calls, and
+  the alias forms there behave correctly. At `-O3`, a write in a `for ... else:` block
+  indexed by the outer loop variable is dropped; use a flag instead of
+  `for`/`else`. `FrozenEstimator[A[D, dtype]]` and `FrozenEstimator[B[D,
+  dtype]]` overloads are rejected as identical signatures, so one generic
+  frozen `adapt_classifier` overload serves them. `Variant` is not usable with
+  `match`; dispatch on it with `isa`.
 - Python reflection, rich repr, pandas output, automatic metadata forwarding,
   full sklearn tags, and Python bindings are outside this scaffold. They must
   be designed and tested before claiming compatibility with those facilities.
@@ -330,8 +343,8 @@ Each family documents its estimator-specific shape exceptions.
 
 ## Fluent implementation convention
 
-On Mojo 1.0.0, use an explicit mutable origin for the receiver and immutable
-references for the mutation inputs in both the trait and its implementations:
+Use an explicit mutable origin for the receiver and immutable references for
+the mutation inputs in both the trait and its implementations:
 
 ```mojo
 def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
@@ -352,14 +365,17 @@ borrow adds no model copy or allocation; runtime cost has not been benchmarked.
 A raising mutation yields no result and preserves the estimator's existing
 failure-state rules; a chain is not a transaction and does not undo earlier calls.
 
-Explicit immutable input references avoid a Mojo 1.0.0 conversion-thunk failure
-when an associated type is register-passable (such as `Int`). The simpler
-`X: Self.Input` spelling works for some array estimators but is insufficient for
-all existing generic composition consumers. Preserve these input conventions
-when implementing shared traits. Named immutable origins allow generic
-composition to forward borrowed inputs. A fixed `ImmutAnyOrigin` is insufficient
-for some constrained associated types, and inferred references on omitted
-optional arguments can crash this compiler.
+Explicit immutable input references avoid a conversion-thunk failure
+("cannot implicitly convert 'T' value to 'ref[_] T' in synthesized conversion
+thunk call") when an associated type is register-passable (such as `Int`). This
+was re-tested on Mojo 1.2.0: by-value `X: Self.Input` with a `ref[self] Self`
+result still fails, the named-origin form compiles, and so does an optional
+`sample_weight: Optional[Self.SampleWeight] = None` with that receiver.
+Data-returning `mut self` methods (`fit_transform`) are unaffected. Preserve
+these input conventions when implementing shared traits. Named immutable
+origins allow generic composition to forward borrowed inputs. Never use an
+any-origin; inferred references on omitted optional arguments can crash the
+compiler.
 
 This is a source migration: a `None`-returning implementation no longer satisfies
 these traits. Families must migrate every matching overload together with their

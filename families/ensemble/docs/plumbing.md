@@ -10,9 +10,10 @@ and storage by `moxie/shared/numerics`. No child may replace those implementatio
 
 ## Implementation owners
 
-The table records the original implementation plan. Only the forest engine and
-four public forest estimators are implemented; other entries remain future work.
-All implemented modules are in Moxie core, under `src/moxie/ensemble`. All module names are relative to `moxie.ensemble`.
+The table records the original implementation streams and their dependencies.
+See the [public API status](api-surface.md) for current estimator support.
+Implemented modules live in `src/moxie/ensemble` and module names are relative
+to `moxie.ensemble`.
 
 | Task / path | Modules; exports | Dependencies beyond ensemble.scaffold |
 | --- | --- | --- |
@@ -26,7 +27,7 @@ All implemented modules are in Moxie core, under `src/moxie/ensemble`. All modul
 | forest_engine (implemented, src/moxie/ensemble) | `_forest_engine`, `_sampling`, `_aggregation`; BaseEnsemble | tree.decision_tree, tree.extra_tree |
 | random_forest (implemented) | `_forest`; RandomForestClassifier, RandomForestRegressor | ensemble.forest_engine |
 | extra_trees (implemented) | `_forest`; ExtraTreesClassifier, ExtraTreesRegressor | ensemble.forest_engine |
-| random_embedding / algorithms/random_embedding | `_random_embedding`; RandomTreesEmbedding | ensemble.forest_engine, preprocessing.categorical |
+| random_embedding | `_api`, `_api_types`; RandomTreesEmbedding | ensemble.forest_engine, preprocessing.OneHotEncoder |
 | bagging / algorithms/bagging | `_bagging_classifier`, `_bagging`; BaggingClassifier, BaggingRegressor | ensemble.forest_engine, dummy.estimators |
 | isolation / algorithms/isolation | `_iforest`; IsolationForest | ensemble.bagging |
 

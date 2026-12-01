@@ -13,8 +13,11 @@ for one to three transformers.
 All 29 preprocessing public names have dense implementations; see the
 [Preprocessing API](families/preprocessing/docs/api.md) for native scope and limitations.
 
-The [API coverage maps](api-coverage/) compare each family with pinned scikit-learn
-and record Mojo-specific interfaces, known gaps, and follow-up work.
+Open the [interactive coverage atlas](api-coverage/index.html) locally to explore all
+family maps offline, or browse the [original Markdown maps](api-coverage/) on GitHub.
+They compare each family with pinned scikit-learn and record Mojo-specific
+interfaces, known gaps, and follow-up work. After editing a map, rebuild the HTML
+with `npm ci && npm run build` from `tools/coverage-atlas`.
 
 ```sh
 pixi install --locked

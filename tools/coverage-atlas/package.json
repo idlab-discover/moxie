@@ -1,0 +1,16 @@
+{
+  "name": "moxie-coverage-atlas",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "@xyflow/react": "13.0.3",
+    "esbuild": "0.28.2",
+    "marked": "18.4.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "three": "0.187.0"
+  }
+}

@@ -3,16 +3,19 @@ from pathlib import Path
 import ast, functools, json, os, subprocess, warnings
 import numpy as np
 from scipy import linalg, sparse
+from sklearn.utils.validation import check_array, check_random_state
 ROOT=Path(__file__).resolve().parents[1]
 ORACLE=ROOT.parents[4]/'scikit-learn'
 REV='4358542a1bd39af2e7e1cbace8b9fed067473c5b'
 assert subprocess.check_output(['git','-C',str(ORACLE),'rev-parse','HEAD'],text=True).strip()==REV
 source=ORACLE/'sklearn/utils/extmath.py'
 assert not subprocess.check_output(['git','-C',str(ORACLE),'status','--porcelain','--',str(source)],text=True)
-names={'_randomized_svd','_randomized_range_finder','svd_flip'}
+names={'randomized_svd','_randomized_svd','_randomized_range_finder','svd_flip'}
 tree=ast.parse(source.read_text()); selected=[n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name in names]
 assert len(selected)==len(names)
-ns=dict(np=np,linalg=linalg,sparse=sparse,warnings=warnings,partial=functools.partial,get_namespace=lambda *a:(np,False),check_random_state=lambda s:s if isinstance(s,np.random.RandomState) else np.random.RandomState(s),array_device=lambda a:None)
+for node in selected:
+    node.decorator_list = []
+ns=dict(np=np,linalg=linalg,sparse=sparse,warnings=warnings,partial=functools.partial,get_namespace=lambda *a:(np,False),check_array=check_array,check_random_state=check_random_state,array_device=lambda a:None)
 exec(compile(ast.Module(body=selected,type_ignores=[]),str(source),'exec'),ns)
 assert ns['_randomized_svd'].__code__.co_filename==str(source)
 
@@ -124,6 +127,16 @@ for dtype,tol in [(np.float64,1e-10),(np.float32,2e-4)]:
         expected=ns['_randomized_svd'](a,2,n_oversamples=3,n_iter=2,random_state=42,svd_lapack_driver=driver)
         np.testing.assert_allclose(r['s'],expected[1],atol=tol,rtol=tol)
         count+=1
+        # Both public APIs advance their process default stream when the seed is omitted.
+        r = native(a, mode='random_default', driver=driver)
+        np.random.seed(42)
+        expected = ns['randomized_svd'](a, 2, n_oversamples=3, n_iter=2, svd_lapack_driver=driver)
+        np.testing.assert_allclose(r['s'], expected[1], atol=tol, rtol=tol)
+        np.testing.assert_allclose((r['u'] * r['s']) @ r['v'],
+                                   (expected[0] * expected[1]) @ expected[2],
+                                   atol=tol * 10, rtol=tol * 10)
+        np.testing.assert_allclose(r['draw'], np.random.standard_normal(), atol=2e-14, rtol=2e-14)
+        count += 1
     # Range bases have arbitrary signs; compare their orthogonal projectors.
     for normalizer in ['none','QR','LU','auto']:
         a=rng.normal(size=(9,7)).astype(dtype)

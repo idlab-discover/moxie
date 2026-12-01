@@ -197,7 +197,9 @@ and gives `offset_=-1.5`; a value in (0,0.5] uses the linear percentile.
 (default k is the `n_neighbors` parameter, not `n_neighbors_`) and returns `TopKResult`.
 `fit_predict` requires `novelty=False`; `score_samples`, `decision_function` and
 `predict` require `novelty=True`. Novelty queries include training matches when
-explicitly supplied, preserving the distinction from training factors. Scores
+explicitly supplied. Calling `predict()` or `predict(None)` uses the stored
+training factors and offset. With the same fitted configuration the result
+equals outlier-mode `fit_predict(X)`. Scores
 retain feature dtype; ±1 predictions are floating arrays, a native label-type
 adaptation. Read `fit_warnings: List[FitWarning]` after `fit` or `fit_predict`.
 It records scikit-learn's `UserWarning` for a requested neighbor count above

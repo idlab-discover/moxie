@@ -63,5 +63,15 @@ for dtype in ['f32','f64']:
      tuple(line.split(maxsplit=3)[1:]) for line in raw.splitlines() if line.startswith('W ')
  ]
  assert actual_warnings == expected_warnings, (dtype, actual_warnings, expected_warnings)
+ training_rows = np.array([[0], [1], [3], [10]], dtype=typ)
+ fitted = oracle.LocalOutlierFactor(
+     n_neighbors=1, contamination=0.25, novelty=True, algorithm='brute'
+ ).fit(training_rows)
+ fitted_labels, query_labels = fitted.predict(), fitted.predict(training_rows)
+ assert np.any(fitted_labels != query_labels)
+ np.testing.assert_array_equal(
+     [[float(v) for v in row[1:]] for row in lines if row[0] == 'P'],
+     np.column_stack((fitted_labels, query_labels)),
+ )
 print('PASS LOF: both dtypes, training factors, novelty inference, contamination percentile, '
-      'native lifecycle and exact pinned fit warnings')
+      'training prediction, native lifecycle and exact pinned fit warnings')

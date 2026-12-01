@@ -215,12 +215,24 @@ struct LocalOutlierFactor[
         for i in range(scores.shape[0]): scores.unsafe_set(i,Scalar[Self.dtype](-1) if scores.unsafe_get(i)<0 else Scalar[Self.dtype](1))
         return scores^
 
+    def predict(self, X: Optional[Self.Input] = None) raises -> Self.Prediction:
+        if X:
+            return self.predict(X.value())
+        if not self.novelty:
+            raise Error("AttributeError: predict requires novelty=True")
+        if not self.__sklearn_is_fitted__():
+            raise Error("NotFittedError: LOF has not been fitted")
+        return self._training_labels()
+
     def fit_predict(
         mut self, X: Self.Input, y: Optional[Self.Target] = None,
     ) raises -> Self.Labels:
         if self.novelty:
             raise Error("AttributeError: fit_predict requires novelty=False")
         _ = self.fit(X, y)
+        return self._training_labels()
+
+    def _training_labels(self) raises -> Self.Labels:
         var labels = nm.ones[Self.dtype](nm.Shape(self.n_samples_fit_))
         for i in range(self.n_samples_fit_):
             if Float64(self.negative_outlier_factor_.unsafe_get(i)) < self.offset_:

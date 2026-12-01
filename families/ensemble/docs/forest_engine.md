@@ -149,11 +149,12 @@ ulps. The structure, values and predictions are still identical, so only
 `feature_importances_` differs, in the last digits. That divergence belongs to
 the tree family's criterion and does not come from the forest engine.
 
+The engine prints `building tree i of n` for newly fitted members when
+`verbose > 1`. Its default is silent.
+
 ## Not included
 
-- Parallel member building: members are built serially, in order. The public
-  forests accept any nonzero `n_jobs` because it does not change the members.
-- `verbose` progress output.
+- Parallel member building. Members are built serially in seed order.
 - `decision_path` and sparse input.
 - Callable OOB scorers: the public estimators can score `oob_prediction_` or
   `oob_decision_function_` themselves.

@@ -179,7 +179,10 @@ struct ForestEngine[classifier: Bool, extra: Bool = False](Copyable, Movable, Si
             return None  # computed per member on its bootstrap draw
         return balanced_class_weight(y, sample_weight)
 
-    def fit(mut self, X: Features, y: Values, sample_weight: Optional[Values], mut rng: RandomState) raises:
+    def fit(
+        mut self, X: Features, y: Values, sample_weight: Optional[Values],
+        mut rng: RandomState, *, verbose: Int = 0,
+    ) raises:
         """Build `n_estimators` members (or add members under warm_start) from `rng`.
 
         `y` holds Float64 regression targets or class codes, `(samples,)` or
@@ -236,6 +239,8 @@ struct ForestEngine[classifier: Bool, extra: Bool = False](Copyable, Movable, Si
                 _ = set_tree_random_state(tree, rng)
                 trees.append(tree^)
             for i in range(more):
+                if verbose > 1:
+                    print(t"building tree {i + 1} of {more}")
                 if self.bootstrap:
                     var seed = trees[i].params.random_state.value()
                     var indices = generate_sample_indices(seed, n, n_bootstrap, combined)

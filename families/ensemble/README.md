@@ -18,9 +18,9 @@ and dense CART gradient boosting for
 [AdaBoostClassifier](docs/adaboost-classifier.md) and
 [AdaBoostRegressor](docs/adaboost-regressor.md),
 [BaggingClassifier](docs/bagging-classifier.md),
-[BaggingRegressor](docs/bagging-regressor.md), and
-[IsolationForest](docs/isolation-forest.md).
-Other estimator declarations raise explicitly.
+[BaggingRegressor](docs/bagging-regressor.md),
+[IsolationForest](docs/isolation-forest.md), and
+[RandomTreesEmbedding](docs/random-trees-embedding.md).
 See [forests](docs/forests.md), [scope](docs/scope.md), and
 [API status](docs/api-surface.md) for supported inputs and limitations. The private
 [histogram bin mapper](docs/hgb-binning.md),

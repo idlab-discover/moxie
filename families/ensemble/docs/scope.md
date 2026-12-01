@@ -22,14 +22,13 @@ boosting. [VotingClassifier](voting-classifier.md) and
 [BaggingClassifier](bagging-classifier.md) and [BaggingRegressor](bagging-regressor.md)
 support dense row and feature sampling.
 [IsolationForest](isolation-forest.md) supports dense anomaly detection.
-RandomTreesEmbedding remains a declaration that raises.
+[RandomTreesEmbedding](random-trees-embedding.md) supports dense one-hot leaf embeddings.
 
 Deferred sparse branches: all CSR/CSC/COO inputs, conversions, sparse passthrough,
 and tree/forest decision_path. Reference: sklearn/ensemble/_forest.py decision_path,
 _bagging.py input validation, _stacking.py concatenation. RandomTreesEmbedding's
-sparse_output=True default is unsupported in dense work: its future child must
-require sparse_output=False explicitly and test dense one-hot results. No sparse
-input is automatically densified. Histogram boosting already requires dense input.
+`sparse_output=True` default raises at fit. Use `sparse_output=False` for the
+dense implementation. No sparse input is automatically densified. Histogram boosting already requires dense input.
 Inherited ForestInspection remains a legacy signature, not a sparse implementation;
 new consumers use DenseForestInspection. Tree dependency has the same restriction.
 

@@ -12,7 +12,6 @@ from ._base import (
 from ._engine_api import DenseForestInspection
 from ._forest_engine import BaseEnsemble
 
-# Public scikit-learn API scaffold.
 from ._api import RandomTreesEmbedding
 from ._iforest import IsolationContamination, IsolationForest, IsolationForestParams, IsolationMaxSamples
 

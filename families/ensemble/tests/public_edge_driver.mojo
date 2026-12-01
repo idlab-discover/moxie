@@ -4,6 +4,7 @@ from moxie.ensemble import RandomForestClassifier, RandomForestRegressor, ExtraT
 from moxie.tree._classes import FeatureCount, ClassWeight, ClassWeightMap
 from moxie.ensemble._sampling import MaxSamples
 from moxie._labels import StringTarget
+from moxie._random import RandomState
 
 comptime F = nm.NDArray[DType.float32]
 comptime V = nm.NDArray[DType.float64]
@@ -190,3 +191,29 @@ def main() raises:
     for i in range(p19.size):
         labels += " " + String(p19.unsafe_get(i))
     print(labels)
+
+    var progress = ExtraTreesRegressor(2, random_state=2, verbose=1, warm_start=True)
+    _ = progress.fit(X, y)
+    _ = progress.set_params(n_estimators=5, verbose=2).fit(X, y)
+    print(line("verbose_predict", progress.predict(X)))
+    try:
+        _ = progress.set_params(verbose=-1).fit(X, y)
+        print("verbose_negative OK")
+    except e:
+        print("verbose_negative ERR", e)
+
+    var rng = RandomState(31)
+    var borrowed = RandomForestClassifier(3, random_state=9, warm_start=True)
+    var weights = nm.full[DType.float64](nm.Shape(30), 1)
+    weights.unsafe_set(0, 3)
+    _ = borrowed.fit_with_random_state(X, y, rng, sample_weight=weights)
+    print("borrowed_between", rng.randint(0, 2147483647))
+    _ = borrowed.set_params(n_estimators=5).fit_with_random_state(X, y, rng, sample_weight=weights)
+    print("borrowed_after", rng.randint(0, 2147483647))
+    print(line("borrowed_proba", borrowed.predict_proba(X)))
+    var seeds = String("borrowed_seeds")
+    for tree in borrowed.estimators_():
+        seeds += " " + String(tree.get_params().random_state.value())
+    print(seeds)
+    _ = borrowed.set_params(warm_start=False).fit(X, y)
+    print(line("borrowed_configured_refit", borrowed.predict_proba(X)))

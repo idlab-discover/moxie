@@ -1,7 +1,14 @@
-"""Focused synthetic delegation checks against the pinned local sklearn sources."""
+"""Compare incremental, pairwise and inspection behavior with pinned sklearn."""
 import argparse
 from pathlib import Path
 import subprocess
+
+import numpy as np
+import sklearn
+from sklearn.exceptions import NotFittedError
+from sklearn.svm import SVC
+from sklearn.tree import DecisionTreeClassifier
+from sklearn.utils import get_tags
 
 from compare_reference import load, REVISION
 
@@ -21,6 +28,11 @@ def main():
         raise RuntimeError(f'Expected {REVISION}, got {revision}')
     subprocess.run(['git', '-C', str(source), 'diff', '--exit-code', 'HEAD', '--',
                     'sklearn/frozen/_frozen.py', 'sklearn/base.py'], check=True)
+    for module in ('svm/_base.py', 'svm/_classes.py', 'tree/_classes.py', 'utils/_tags.py'):
+        pinned = subprocess.check_output(
+            ['git', '-C', str(source), 'show', f'{REVISION}:sklearn/{module}']
+        )
+        assert (Path(sklearn.__file__).parent / module).read_bytes() == pinned, module
     base = load('sklearn._moxie_updates_base', source / 'sklearn/base.py')
     Frozen = load('sklearn._moxie_updates_frozen', source / 'sklearn/frozen/_frozen.py').FrozenEstimator
 
@@ -34,10 +46,12 @@ def main():
         def fit(self, X, y):
             raise AssertionError('inner fit must not run')
 
-        def partial_fit(self, X, y):
+        def partial_fit(self, X, y, *, sample_weight=1):
+            if sample_weight < 0:
+                raise ValueError('invalid update weight')
             if y < 0:
                 raise ValueError('invalid target')
-            self.state += X + y
+            self.state += X + y * sample_weight
             return self
 
         def predict(self, X):
@@ -118,6 +132,33 @@ def main():
     expected['regression_old'] = restored.predict(0)
     regression.set_params(**params)
 
+    weighted = Frozen(RegressorProbe())
+    alias = base.clone(weighted)
+    assert not weighted.__sklearn_is_fitted__()
+    Frozen(alias).partial_fit(2, 3, sample_weight=4)
+    weighted.partial_fit(1, 2, sample_weight=3)
+    rejected(lambda: alias.partial_fit(1, 2, sample_weight=-1), 'invalid update weight')
+    expected['weighted_regression_state'] = alias.predict(0)
+
+    pairwise = Frozen(SVC(kernel='precomputed', probability=False))
+    assert not pairwise.__sklearn_is_fitted__()
+    expected['pairwise_before_fit'] = int(get_tags(pairwise).input_tags.pairwise)
+    nested_pairwise = Frozen(base.clone(pairwise))
+    expected['pairwise_nested'] = int(get_tags(nested_pairwise).input_tags.pairwise)
+    expected['probability_disabled'] = int(hasattr(nested_pairwise, 'predict_proba'))
+    pairwise.set_params(estimator=SVC(kernel='linear', probability=True))
+    expected['pairwise_replaced'] = int(get_tags(pairwise).input_tags.pairwise)
+    expected['probability_enabled'] = int(hasattr(pairwise, 'predict_proba'))
+
+    tree = DecisionTreeClassifier(max_depth=1, random_state=0)
+    with np.testing.assert_raises(NotFittedError):
+        _ = Frozen(tree).feature_importances_
+    rows = np.arange(6)
+    tree.fit(np.column_stack((rows, rows % 2)), np.where(rows < 3, 10, 20))
+    importances = Frozen(tree).feature_importances_
+    np.testing.assert_array_equal(importances, [1.0, 0.0])
+    expected['feature_importance_first'], expected['feature_importance_second'] = map(int, importances)
+
     classifier = Frozen(ClassifierProbe())
     rejected(lambda: classifier.partial_fit(1, 2), 'classes required')
     classifier.partial_fit(1, 2, classes=7)
@@ -161,7 +202,7 @@ def main():
         assert key not in actual, key
         actual[key] = int(value)
     assert actual == expected, (actual, expected)
-    print(f'Passed {len(expected)} incremental, identity, and tag comparisons at sklearn {REVISION}')
+    print(f'Passed {len(expected)} incremental, identity, tag and inspection comparisons at sklearn {REVISION}')
 
 
 if __name__ == '__main__':

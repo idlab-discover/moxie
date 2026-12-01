@@ -77,7 +77,9 @@ also rejected. This is deliberately stricter than Python's mutable
 | `OutlierMixin` | Corresponding trait identity and inference methods |
 | `FeatureNamesOut` (`moxie._feature_metadata`) | `get_feature_names_out(input_features=None)`, so `Pipeline.get_feature_names_out` works through a frozen step |
 | `InputFeatureCount` | `get_n_features_in()`, the native counterpart of delegated `n_features_in_` |
+| `FeatureImportancesProvider` | `get_feature_importances()` returns the child's owned importances in input feature order and raises if the child is unfitted |
 | `EstimatorTagsProvider` | `get_tags(frozen)` from `moxie.base` returns the child's native tags with `_skip_test=True` |
+| `PairwiseInput` | `pairwise_input(frozen)` from `moxie.multiclass` reports the child's current pairwise input configuration |
 | `FitMetadataRequestProvider` | `get_metadata_routing()` returns the child's fit-only sample-weight request |
 | `FitScoreMetadataRequestProvider` | `get_metadata_routing()` returns the child's fit and score sample-weight requests |
 | `ScoreMetadataRequestProvider` | `get_score_request()` returns the child's independent score sample-weight request |
@@ -180,9 +182,10 @@ across updates through another shared handle or perform concurrent reads and
 updates; reference counting does not synchronize estimator operations.
 
 These overloads return a mutable borrow of this wrapper, following the shared
-fluent contract. When the child implements `WeightedIncrementalClassifier`,
-`partial_fit(X, y, classes=..., sample_weight=...)` forwards both optional class
-declarations and the supplied weights to that child. Nonincremental estimators
+fluent contract. A child implementing `WeightedIncrementalRegressor` accepts
+`partial_fit(X, y, sample_weight=...)`. A child implementing
+`WeightedIncrementalClassifier` also accepts optional `classes`. The update
+weight uses the child's `PartialFitWeight` type. Nonincremental estimators
 reject `partial_fit` at compile time.
 
 ### Cluster identity
@@ -205,6 +208,12 @@ wrappers. The snapshot preserves the child's input-rank flags and sets
 `_skip_test=True` for the wrapper. Editing the snapshot leaves the child and
 subsequent queries unchanged. Wrapping an estimator without the optional tag
 trait leaves the tag query unavailable at compile time.
+
+Pairwise input is tracked by a separate trait. For example,
+`pairwise_input(FrozenEstimator(SVC(kernel="precomputed")))` is true even
+before fit. Replacing the child changes the query for that wrapper, and
+previous clones still reference the prior child. The consumer remains
+responsible for choosing the appropriate matrix slices from that query.
 
 ### Metadata requests
 
@@ -462,8 +471,12 @@ builds/examples/frozen/frozen
 ```
 
 To check only this family against the current Moxie sources, run
-`pixi run python tools/frozen_checks.py all` (or `build`, `test`, `parity`).
-It refreshes the assembly and rebuilds only the frozen tests and example.
+`pixi run python tools/frozen_checks.py all` or select `build`, `test`, or
+`parity`. The build step refreshes the assembly and builds the frozen tests
+and example. For `all` and `parity`, point `PYTHONPATH` at a source build of
+the pinned scikit-learn checkout so its compiled extensions and Python source
+match the reference. The parity step includes composition width and lookup,
+dense CV and search, and fixed-threshold comparisons.
 
 The native suite checks shared contracts, unfitted errors, repeated fitting,
 clone lifetime and shared allocation, parameter replacement and restoration,
@@ -493,10 +506,11 @@ fixtures are exactly representable and require exact equality; R2 allows
 dependencies execute only this comparison tooling. This evidence establishes the
 documented native scope, not full Python API parity.
 
-The focused incremental, identity, and tag comparison uses synthetic stateful
-probes. It loads both `_frozen.py` and `base.py` from the same pinned checkout
-and compares 16 observations exactly. Run it from this project with a reference
-Python environment.
+The focused incremental, identity, tag and inspection comparison checks
+synthetic stateful probes, SVC pairwise configuration and decision tree
+feature importances. It loads both `_frozen.py` and `base.py` from the pinned
+checkout, verifies the supporting Python sources and compares 24 observations
+exactly. Run it from this project with a reference Python environment.
 
 ```sh
 pixi run python tests/frozen/compare_frozen_updates.py --sklearn-root ../scikit-learn
@@ -524,7 +538,7 @@ the shared frozen GaussianNB. Moxie's parity task includes these comparisons.
 | Reference contract | Native evidence |
 | --- | --- |
 | `test_frozen_methods` | `test_frozen_capabilities.mojo` checks trait identity, inference dispatch and delegated errors; `compare_reference.py` compares learned predictions and scores |
-| `test_composite_fit` | Nine negative compilation checks include rejection of `fit_predict` and `fit_transform` |
+| `test_composite_fit` | Fourteen negative compilation checks include rejection of `fit_predict` and `fit_transform` |
 | `test_clone_frozen`, `test_check_is_fitted` | `test_frozen.mojo` covers shared allocation, clone lifetime, unfitted errors and repeated no-op fit |
 | `test_frozen_params` | Typed parameter records, restoration, same-type replacement, and compile-time rejection of nested updates |
 | `test_frozen_tags` | Native input tags and wrapper-only `_skip_test` in `test_frozen_updates.mojo`, plus trait identity in capability and cluster probes |

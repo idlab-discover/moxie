@@ -28,8 +28,8 @@ def test(run, executable):
         ('param_mutation', "operand mutability 'False' doesn't match expected mutability 'True'"),
         ('fit_predict', "has no attribute 'fit_predict'"),
         ('fit_transform', "has no attribute 'fit_transform'"),
-        ('proba', "invalid call to 'predict_proba': violated constraint"),
-        ('transform', "invalid call to 'transform': violated constraint"),
+        ('proba', "expected 'conforms_to(E, ProbabilityPredictor)'"),
+        ('transform', "expected 'conforms_to(E, TransformerMixin)'"),
         ('partial_fit', "no matching method in call to 'partial_fit'"),
         ('step_bounds', "pipeline step index out of range"),
         ('step_mutation', "operand mutability 'False' doesn't match expected mutability 'True'"),
@@ -54,6 +54,9 @@ def parity(run):
         '--sklearn-root', ROOT.parent / 'scikit-learn',
         '--native', ROOT / 'builds/tests/frozen/test_frozen_updates')
     run(sys.executable, TESTS / 'compare_metadata_routing.py')
+    run(sys.executable, TESTS / 'compare_composition_width.py')
+    run(sys.executable, TESTS / 'compare_cv_search.py')
+    run(sys.executable, TESTS / 'compare_fixed_threshold.py')
 
 
 def main(action):

@@ -231,7 +231,9 @@ struct BaseDecisionTree[classifier: Bool, extra: Bool = False, label_dtype: DTyp
     var _encoder: TreeInputEncoder
     var _fitted: Bool
 
-    def __init__(out self, *, criterion: String = "", splitter: String = "random" if Self.extra else "best",
+    def __init__(out self, *,
+        criterion: String = "gini" if Self.classifier else "squared_error",
+        splitter: String = "random" if Self.extra else "best",
         max_depth: Optional[Int] = None, min_samples_split: SampleCount = 2,
         min_samples_leaf: SampleCount = 1, min_weight_fraction_leaf: Float64 = 0,
         max_features: FeatureCount = FeatureCount("sqrt") if Self.extra and Self.classifier else (FeatureCount(Float64(1)) if Self.extra else FeatureCount(NoneType())), random_state: Optional[Int] = None,
@@ -242,9 +244,7 @@ struct BaseDecisionTree[classifier: Bool, extra: Bool = False, label_dtype: DTyp
         comptime assert Self.classifier or (Self.label_dtype == DType.float64 and not Self.string_labels), "regression targets use Float64"
         comptime assert Self.string_labels or Self.label_dtype in (DType.int64, DType.float32, DType.float64), "labels require Int64, Float32, Float64 or strings"
         var selected = criterion
-        if selected == "":
-            selected = "gini" if Self.classifier else "squared_error"
-        elif not Self.classifier and selected == "friedman_mse":
+        if not Self.classifier and selected == "friedman_mse":
             # sklearn's deprecated alias maps here; its FutureWarning is not emitted.
             selected = "squared_error"
         self.params = Self.Params(selected, splitter, max_depth, min_samples_split, min_samples_leaf,

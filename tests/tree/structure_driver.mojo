@@ -12,12 +12,13 @@ def print_structure(tree: TreeData, case_id: Int) raises:
     var counts = tree.n_node_samples()
     var weights = tree.weighted_n_node_samples()
     var missing = tree.missing_go_to_left()
+    var depths = tree.compute_node_depths()
     print("CASE", case_id, tree.node_count, tree.max_depth, tree.n_leaves())
     for i in range(tree.node_count):
         print(
             "NODE", case_id, left.item(i), right.item(i), feature.item(i),
             threshold.item(i), impurity.item(i), counts.item(i), weights.item(i),
-            missing.item(i),
+            missing.item(i), depths.item(i),
         )
 
 

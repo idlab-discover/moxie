@@ -131,6 +131,12 @@ struct TreeData(Copyable, Movable):
                 count += 1
         return count
 
+    def compute_node_depths(self) raises -> Indices:
+        """Return an owned Int64 vector in node ID order, with root depth 1."""
+        from ._tree import Tree
+
+        return Tree().compute_node_depths(self)
+
 @fieldwise_init
 struct TrainingData(Movable):
     """Explicit owned handles; callers borrow this record throughout a build."""

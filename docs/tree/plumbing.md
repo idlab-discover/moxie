@@ -144,8 +144,8 @@ the remaining words are zero. Random categories allow up to 2**24 distinct
 Float32-exact integer codes. Estimator-owned encoding preserves category order
 and maps unknown categories to NaN. No string is coerced into a numeric threshold.
 Categorical columns cannot carry nonzero monotonic signs. Monotonic constraints
-reject multioutput/multiclass and unsupported missing-value configurations;
-binary classification flips signs internally for the negative-class probability.
+support NaN features and reject multioutput and multiclass targets. Binary
+classification flips signs internally for the negative-class probability.
 Splitter and builder propagate bounds and clip leaf values consistently.
 
 ## Storage and builders

@@ -1348,7 +1348,10 @@ def main():
         print(result.stderr[-4000:], file=sys.stderr)
         raise SystemExit(f'parity failed ({out / "result.txt"})')
     composition = ROOT / 'builds/tests/discriminant_analysis/composition'
-    output = subprocess.check_output([str(composition), '--composition-parity'], text=True)
+    output = ''.join(
+        subprocess.check_output([str(driver), '--composition-parity'], text=True)
+        for driver in (composition, composition.with_name('composition_float32'))
+    )
     check_pipeline_projection(output)
     check_pipeline_projection(output, routed=True)
     check_pipeline_projection(output, routed=True, nested=True)

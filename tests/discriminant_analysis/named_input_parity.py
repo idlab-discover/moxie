@@ -8,6 +8,8 @@ from unittest.mock import patch
 import numpy as np
 import pandas as pd
 import sklearn.base
+import sklearn.metrics
+from sklearn.metrics import _classification
 from sklearn.exceptions import DataConversionWarning
 from sklearn.utils import validation
 
@@ -130,27 +132,44 @@ def check_numeric_array_targets(da, runner):
 
 
 def _check_float_target_validation(da):
-    path = 'sklearn/utils/multiclass.py'
-    subprocess.run(['git', '-C', str(SOURCE), 'diff', '--quiet', 'HEAD', '--', path], check=True)
-    multiclass = _module('sklearn.utils._da_pinned_multiclass', path)
+    multiclass_path = 'sklearn/utils/multiclass.py'
+    metrics_path = 'sklearn/metrics/_classification.py'
+    subprocess.run(
+        ['git', '-C', str(SOURCE), 'diff', '--quiet', 'HEAD', '--', multiclass_path, metrics_path],
+        check=True,
+    )
+    multiclass = _module('sklearn.utils._da_pinned_multiclass', multiclass_path)
+    metrics = dict(vars(_classification), type_of_target=multiclass.type_of_target)
+    _, accuracy_score = _function(metrics_path, ['_check_targets', 'accuracy_score'], metrics)
     X = np.array([2, 3, 5, -5, -3, -2], dtype=np.float64)[:, None]
-    with patch.multiple(
-        da, unique_labels=multiclass.unique_labels,
-        check_classification_targets=multiclass.check_classification_targets,
+    with (
+        patch.multiple(
+            da, unique_labels=multiclass.unique_labels,
+            check_classification_targets=multiclass.check_classification_targets,
+        ),
+        patch.object(sklearn.metrics, 'accuracy_score', accuracy_score),
     ):
         for cls in (da.LinearDiscriminantAnalysis, da.QuadraticDiscriminantAnalysis):
-            y = np.array([500.] * 3 + [-500.] * 3)
-            for value, message in [
-                (0.5, 'Unknown label type'), (np.nan, 'NaN'), (np.inf, 'infinity'),
-                (2.**63, 'Unknown label type'),
-            ]:
-                bad = y.copy()
-                bad[0] = value
-                with np.errstate(invalid='ignore'), np.testing.assert_raises_regex(ValueError, message):
-                    cls().fit(X, bad)
-            y[:3] = -(2.**63)
-            assert cls().fit(X, y).classes_[0] == -(2.**63)
-    print('Pinned float target validation PASS for fractional and non-finite values and int64 bounds')
+            for container in (np.asarray, list):
+                y = [500.] * 3 + [-500.] * 3
+                model = cls().fit(X, container(y))
+                assert model.predict(X).tolist() == y
+                assert model.score(X, container(y)) == 1
+                for value, fit_message, score_message in [
+                    (0.5, 'Unknown label type', 'continuous'),
+                    (np.nan, 'NaN', 'NaN'),
+                    (np.inf, 'infinity', 'infinity'),
+                    (2.**63, 'Unknown label type', 'continuous'),
+                ]:
+                    bad = container([value, *y[1:]])
+                    with np.errstate(invalid='ignore'):
+                        with np.testing.assert_raises_regex(ValueError, fit_message):
+                            cls().fit(X, bad)
+                        with np.testing.assert_raises_regex(ValueError, score_message):
+                            model.score(X, bad)
+                y[:3] = [-(2.**63)] * 3
+                assert cls().fit(X, container(y)).classes_[0] == -(2.**63)
+    print('Pinned float Lists and arrays PASS for fit/score and invalid target bounds')
 
 
 def _compare(da, routing, set_output, kind, dtype, names, values):

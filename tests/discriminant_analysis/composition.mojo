@@ -918,6 +918,28 @@ def cross_validation_and_search[dtype: DType](emit: Bool) raises:
             print("lda_predict", String(dtype), prediction[row])
 
 
+def check_composition[dtype: DType]() raises:
+    var args = argv()
+    var emit = len(args) == 2 and args[1] == "--composition-parity"
+    scaled_lda[dtype]()
+    routed_inference[dtype](LinearDiscriminantAnalysis[dtype](), "lda", emit)
+    routed_inference[dtype](QuadraticDiscriminantAnalysis[dtype](), "qda", emit)
+    nested_routed_inference[dtype](LinearDiscriminantAnalysis[dtype](), "lda", emit)
+    nested_routed_inference[dtype](QuadraticDiscriminantAnalysis[dtype](), "qda", emit)
+    scaled_lda_projection[dtype](emit)
+    runtime_output_projections[dtype](emit)
+    routed_projection[dtype](emit)
+    nested_routed_output_projection[dtype](emit)
+    nested_copy_projection[dtype](emit)
+    lda_then_qda[dtype]()
+    routed_fit_weights[dtype](LinearDiscriminantAnalysis[dtype](), "lda", emit)
+    routed_fit_weights[dtype](QuadraticDiscriminantAnalysis[dtype](), "qda", emit)
+    routed_scores[dtype](emit)
+    nested_routed_scores[dtype](emit)
+    cross_validation_and_search[dtype](emit)
+    print("PASS:", String(dtype), "discriminant analysis pipeline, cross-validation and grid search")
+
+
 def main() raises:
     comptime assert not conforms_to(
         Pipeline[StandardScaler[], QuadraticDiscriminantAnalysis[]], TransformingPipeline,
@@ -931,39 +953,5 @@ def main() raises:
     comptime assert not conforms_to(
         Pipeline[StandardScaler[], QuadraticDiscriminantAnalysis[]], ConfigurableTransformOutput,
     )
-    scaled_lda[DType.float64]()
-    scaled_lda[DType.float32]()
-    var args = argv()
-    var emit = len(args) == 2 and args[1] == "--composition-parity"
-    routed_inference[DType.float64](LinearDiscriminantAnalysis[DType.float64](), "lda", emit)
-    routed_inference[DType.float32](LinearDiscriminantAnalysis[DType.float32](), "lda", emit)
-    routed_inference[DType.float64](QuadraticDiscriminantAnalysis[DType.float64](), "qda", emit)
-    routed_inference[DType.float32](QuadraticDiscriminantAnalysis[DType.float32](), "qda", emit)
-    nested_routed_inference[DType.float64](LinearDiscriminantAnalysis[DType.float64](), "lda", emit)
-    nested_routed_inference[DType.float32](LinearDiscriminantAnalysis[DType.float32](), "lda", emit)
-    nested_routed_inference[DType.float64](QuadraticDiscriminantAnalysis[DType.float64](), "qda", emit)
-    nested_routed_inference[DType.float32](QuadraticDiscriminantAnalysis[DType.float32](), "qda", emit)
-    scaled_lda_projection[DType.float64](emit)
-    scaled_lda_projection[DType.float32](emit)
-    runtime_output_projections[DType.float64](emit)
-    runtime_output_projections[DType.float32](emit)
-    routed_projection[DType.float64](emit)
-    routed_projection[DType.float32](emit)
-    nested_routed_output_projection[DType.float64](emit)
-    nested_routed_output_projection[DType.float32](emit)
-    nested_copy_projection[DType.float64](emit)
-    nested_copy_projection[DType.float32](emit)
-    lda_then_qda[DType.float64]()
-    lda_then_qda[DType.float32]()
-    routed_fit_weights[DType.float64](LinearDiscriminantAnalysis[](), "lda", emit)
-    routed_fit_weights[DType.float32](LinearDiscriminantAnalysis[DType.float32](), "lda", emit)
-    routed_fit_weights[DType.float64](QuadraticDiscriminantAnalysis[](), "qda", emit)
-    routed_fit_weights[DType.float32](QuadraticDiscriminantAnalysis[DType.float32](), "qda", emit)
-    routed_scores[DType.float64](emit)
-    routed_scores[DType.float32](emit)
-    nested_routed_scores[DType.float64](emit)
-    nested_routed_scores[DType.float32](emit)
     cloned_pipeline()
-    cross_validation_and_search[DType.float64](emit)
-    cross_validation_and_search[DType.float32](emit)
-    print("PASS: discriminant analysis pipeline, clone, cross-validation and grid search")
+    check_composition[DType.float64]()

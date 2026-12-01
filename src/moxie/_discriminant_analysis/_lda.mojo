@@ -6,7 +6,8 @@ from std.math import sqrt, abs
 from numojo import NDArray, Shape, zeros
 from moxie.base import (
     ClassifierClasses, ConfigurableTransformOutput, LabeledTransformer,
-    NumericClassifierClasses,
+    EstimatorTags, EstimatorTagsProvider, InputTags, NumericClassifierClasses,
+    TargetTags,
 )
 from moxie.utils.validation import FittedState, check_is_fitted
 from moxie.compose._table import ColumnTable
@@ -26,6 +27,7 @@ from ._labels import (
     numeric_array_labels,
     sorted_unique,
     supports_numeric_array_labels,
+    validate_list_labels,
 )
 from ._work import (
     Work,
@@ -356,7 +358,7 @@ struct LinearDiscriminantAnalysis[
 ](
     LinearDiscriminantTransformer, LabeledTransformer, ConfigurableTransformOutput,
     FeatureNamesOut, InputFeatureCount, Copyable,
-    FitScoreMetadataRequestProvider, ClassifierClasses,
+    FitScoreMetadataRequestProvider, ClassifierClasses, EstimatorTagsProvider,
     NumericClassifierClasses where L == Int,
 ):
     """Linear Discriminant Analysis (sklearn.discriminant_analysis.LinearDiscriminantAnalysis).
@@ -553,6 +555,12 @@ struct LinearDiscriminantAnalysis[
     def __sklearn_is_fitted__(self) -> Bool:
         return self._state.is_fitted()
 
+    def __sklearn_tags__(self) -> EstimatorTags:
+        return EstimatorTags(
+            InputTags(one_d_array=False, two_d_array=True),
+            target_tags=TargetTags(required=True, single_output=True, multi_output=False),
+        )
+
     def get_classes(self) raises -> Self.Target:
         """Return an owned copy of the fitted class order."""
         check_is_fitted(self)
@@ -662,6 +670,7 @@ struct LinearDiscriminantAnalysis[
                 String("ValueError: Found input variables with inconsistent numbers of samples: [")
                 + String(n, ", ", len(y), "]")
             )
+        validate_list_labels(y)
         var classes = sorted_unique(y)
         var codes = encode_labels(y, classes)
         var counts = class_counts(codes, len(classes))

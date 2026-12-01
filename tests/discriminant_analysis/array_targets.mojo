@@ -208,6 +208,35 @@ def check_floating[dtype: DType, target_dtype: DType]() raises where (
     scoring[Item(0)] = Label(-9223372036854775808.0)
     assert_equal(default_lda.fit(X, scoring).classes_[0], -9223372036854775808)
 
+    assert_equal(lda.fit(X, expected).predict(X), expected)
+    assert_equal(qda.fit(table, expected).predict(table), expected)
+    assert_equal(lda.score(X, expected), 1.0)
+    assert_equal(qda.score(table, expected), 1.0)
+    var list_labels = expected.copy()
+    list_labels[0] = Label(0.5)
+    with assert_raises(contains="continuous y"):
+        _ = lda.score(X, list_labels)
+    with assert_raises(contains="continuous y"):
+        _ = qda.score(table, list_labels)
+    with assert_raises(contains="continuous y"):
+        _ = lda.fit_transform_table(table, list_labels.copy())
+    with assert_raises(contains="continuous y"):
+        _ = qda.fit(X, list_labels)
+    assert_false(lda.__sklearn_is_fitted__())
+    assert_false(qda.__sklearn_is_fitted__())
+
+    list_labels[0] = Label(nan[DType.float64]())
+    with assert_raises(contains="NaN or infinity"):
+        _ = lda.fit(X, list_labels)
+    list_labels[0] = Label(inf[DType.float64]())
+    with assert_raises(contains="NaN or infinity"):
+        _ = qda.fit(table, list_labels)
+    list_labels[0] = Label(9223372036854775808.0)
+    with assert_raises(contains="continuous y"):
+        _ = qda.fit(X, list_labels)
+    list_labels[0] = Label(-9223372036854775808.0)
+    assert_equal(lda.fit(X, list_labels).classes_[0], list_labels[0])
+
 
 def check_boolean[dtype: DType]() raises:
     comptime Logical = Scalar[DType.bool]

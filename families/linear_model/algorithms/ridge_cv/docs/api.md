@@ -141,11 +141,12 @@ Ranking scorers receive the Float64 decision matrix. Leave-one-out always
 passes the combined weight vector, so scorers that reject sample weights
 raise even when fit uses unit weights.
 
-Features use Float32 or Float64. Labels are integer-valued numeric arrays of
-`label_dtype` (Int64 by default). A rank-one or single-column target produces
-vector predictions with sorted fitted classes. A rank-two multilabel target
-uses one 0/1 indicator per column. Explicit class weight dictionaries use
-`Int` keys and multilabel weighting supports the balanced mode.
+Features use Float32 or Float64. A rank-one or single-column target produces
+vector predictions and sorted fitted classes in `label_dtype` (Int64 by
+default). Use `DType.bool` for Boolean labels with the same target shapes.
+Explicit class weight dictionaries use Int keys (0 for false, 1 for true).
+A multilabel matrix uses integer 0/1 indicators so the typed `classes_`
+array can hold the column indices. Multilabel weighting supports the balanced mode.
 
 Pass `cv=5` for unshuffled stratified folds with binary or multiclass labels
 and ordinary KFold with multilabel indicators. Use `cv=LinearCV(KFold(...))`,

@@ -756,7 +756,10 @@ struct RidgeClassifierCV[
         store_cv_results: Bool = False,
     ) raises:
         comptime assert Self.dtype == DType.float32 or Self.dtype == DType.float64
-        comptime assert Self.label_dtype.is_integral() or Self.label_dtype.is_floating_point()
+        comptime assert (
+            Self.label_dtype == DType.bool or Self.label_dtype.is_integral()
+            or Self.label_dtype.is_floating_point()
+        ), "labels must be Boolean or numeric"
         self.alphas = alphas^
         self.fit_intercept = fit_intercept
         self.scoring = scoring^

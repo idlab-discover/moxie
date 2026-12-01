@@ -663,16 +663,20 @@ struct Ridge[dtype: DType = DType.float64](Copyable, LinearRegressor, WeightedSu
         *,
         alpha: Optional[ScalarOrVector] = None,
         fit_intercept: Optional[Bool] = None,
+        copy_X: Optional[Bool] = None,
         max_iter: Optional[Int] = None,
         tol: Optional[Float64] = None,
         solver: Optional[String] = None,
         positive: Optional[Bool] = None,
+        random_state: Optional[Int] = None,
     ) raises -> ref[self] Self:
         """Update only the supplied parameters (use the Params record to reset Optionals to None)."""
         if alpha:
             self.alpha = alpha.value().copy()
         if fit_intercept:
             self.fit_intercept = fit_intercept.value()
+        if copy_X:
+            self.copy_X = copy_X.value()
         if max_iter:
             self.max_iter = max_iter
         if tol:
@@ -681,6 +685,8 @@ struct Ridge[dtype: DType = DType.float64](Copyable, LinearRegressor, WeightedSu
             self.solver = solver.value().copy()
         if positive:
             self.positive = positive.value()
+        if random_state:
+            self.random_state = random_state
         return self
 
     def __sklearn_clone__(self) raises -> Self:
@@ -757,6 +763,12 @@ def fit_classifier_targets[
         raise Error(String("ValueError: ", owner, ": X must be nonempty"))
     if y.shape[0] != X.shape[0]:
         raise Error(String("ValueError: ", owner, ": X has ", X.shape[0], " samples but y has ", y.shape[0]))
+    comptime if label_dtype == DType.bool:
+        if y.ndim == 2 and y.shape[1] > 1:
+            raise Error(String(
+                "ValueError: ", owner,
+                ": Boolean labels require a vector or single-column target; use an integer dtype for multilabel indicators",
+            ))
     var encoding = fit_labels(y, owner)
     var Y = binarize[dtype](encoding, y)
     var weights = zeros[weight_dtype](Shape(X.shape[0]))
@@ -780,7 +792,8 @@ struct RidgeClassifier[
 ](Copyable, LinearClassifier, NumericClassifierClasses, WeightedSupervisedEstimator):
     """Classifier using Ridge regression on {-1, 1} targets (sklearn RidgeClassifier).
 
-    Labels are integers (`label_dtype`); a rank-2 0/1 y is a multilabel indicator.
+    Labels are Boolean or integer-valued numeric (`label_dtype`).
+    Multilabel indicators require a numeric dtype for the label indices.
     Learned: `classes_`, `coef_` ((features,) for two classes, else
     (classes, features)), `intercept_` ((columns,)), `n_iter_`, `solver_`,
     `n_features_in_`. `decision_function` is (samples,) or (samples, classes).
@@ -825,7 +838,10 @@ struct RidgeClassifier[
         random_state: Optional[Int] = None,
     ) raises:
         comptime assert Self.dtype == DType.float32 or Self.dtype == DType.float64, "RidgeClassifier supports Float32 and Float64"
-        comptime assert Self.label_dtype.is_integral() or Self.label_dtype.is_floating_point(), "labels must be numeric"
+        comptime assert (
+            Self.label_dtype == DType.bool or Self.label_dtype.is_integral()
+            or Self.label_dtype.is_floating_point()
+        ), "labels must be Boolean or numeric"
         self.alpha = alpha^
         self.fit_intercept = fit_intercept
         self.copy_X = copy_X

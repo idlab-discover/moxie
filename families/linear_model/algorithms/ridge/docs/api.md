@@ -30,9 +30,9 @@ with one entry per target, including for a single target.
 
 `get_params()` returns the typed `RidgeParams`/`RidgeClassifierParams` record
 and `set_params(record)` replaces the configuration. Keyword `set_params`
-updates only the fields you supply: Ridge accepts alpha, fit_intercept,
-max_iter, tol, solver and positive; RidgeClassifier accepts every constructor
-parameter. A supplied value cannot reset an Optional to None, so use the
+updates the supplied constructor fields for either estimator. For example,
+`model.set_params(copy_X=False, random_state=0)` changes both settings
+in place. A supplied value cannot reset an Optional to None, so use the
 record for that. `clone` copies the configuration into an unfitted estimator.
 
 ## Solvers
@@ -49,9 +49,13 @@ record for that. `clone` copies the configuration into an unfitted estimator.
 
 ## Mojo adaptations
 
-- Labels are integers (`label_dtype`, default Int64); string labels are not
-  supported. Explicit `class_weight` dictionaries map `Int` labels; for
-  multilabel targets only `balanced` is supported. Rank-2 y must be 0/1.
+- Labels are integer-valued numeric arrays (`label_dtype` defaults to Int64).
+  Use the `DType.bool` label specialization for a Boolean vector or
+  single-column target. Classes sort false before true and predictions
+  retain the label dtype. Explicit `class_weight` dictionaries use Int keys
+  (0 for false, 1 for true). Multilabel indicators use an integer dtype
+  and support balanced class weighting. This lets the typed `classes_`
+  array hold all column indices. String labels are unsupported.
 - SAG and SAGA accept signed finite weights. Solvers that rescale by the square
   root of the weights require nonnegative weights. The estimators accept scalar
   or vector weights, and `ridge_regression` takes an optional weight vector.

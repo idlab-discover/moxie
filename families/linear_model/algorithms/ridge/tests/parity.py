@@ -57,10 +57,13 @@ def add(kind, name, X, y, Z=None, yz=None, *, alpha=1.0, fit_intercept=True, sol
         max_iter=None, positive=False, sw=None, class_weight=None, fitted_only=False, float64_only=False,
         return_intercept=False, random_state=17):
     for bits, dtype in ((64, np.float64),) + (() if float64_only else ((32, np.float32),)):
+        target_dtype = dtype
+        if kind == 'classifier':
+            target_dtype = np.bool_ if np.asarray(y).dtype == np.bool_ else np.int64
         cases.append(dict(id=f'{kind}-{name}-{bits}', kind=kind, bits=bits, dtype=dtype, X=np.asarray(X, dtype),
-                          y=np.asarray(y, dtype if kind != 'classifier' else np.int64),
+                          y=np.asarray(y, target_dtype),
                           Z=None if Z is None else np.asarray(Z, dtype),
-                          yz=None if yz is None else np.asarray(yz, dtype if kind != 'classifier' else np.int64),
+                          yz=None if yz is None else np.asarray(yz, target_dtype),
                           alpha=alpha, fit_intercept=fit_intercept, solver=solver, tol=tol, max_iter=max_iter,
                           positive=positive, sw=None if sw is None else np.asarray(sw, dtype), class_weight=class_weight,
                           fitted_only=fitted_only and bits == 32, return_intercept=return_intercept,
@@ -122,6 +125,10 @@ indicator = np.c_[X[:, 0] > 0, X[:, 2] > 0.3, X[:, 0] + X[:, 2] > 0].astype(int)
 indicator_z = np.c_[Z[:, 0] > 0, Z[:, 2] > 0.3, Z[:, 0] + Z[:, 2] > 0].astype(int)
 add('classifier', 'multilabel', X, indicator, Z, indicator_z)
 add('classifier', 'multilabel-balanced', X, indicator, Z, indicator_z, class_weight='balanced')
+add('classifier', 'boolean-vector', X, X[:, 0] > 0, Z, Z[:, 0] > 0,
+    class_weight={False: 0.75, True: 1.5})
+add('classifier', 'boolean-column', X, X[:, :1] > 0, Z, Z[:, :1] > 0,
+    sw=np.linspace(0.5, 1.5, len(X)), class_weight='balanced')
 
 for solver in ['auto', 'svd', 'lsqr', 'sparse_cg']:
     add('function', f'plain-{solver}', *regression(20, 5)[:2], solver=solver)
@@ -164,7 +171,8 @@ for case in cases:
                   max_iter=-1 if case['max_iter'] is None else case['max_iter'], positive=int(case['positive']),
                   scalar_alpha=int(np.isscalar(case['alpha'])), return_intercept=int(case['return_intercept']),
                   random_state=case['random_state'],
-                  class_weight='none' if cw is None else ('balanced' if cw == 'balanced' else ','.join(f'{k}:{v!r}' for k, v in cw.items())))
+                  boolean=int(case['y'].dtype == np.bool_),
+                  class_weight='none' if cw is None else ('balanced' if cw == 'balanced' else ','.join(f'{int(k)}:{v!r}' for k, v in cw.items())))
     lines.append(io.case_line(case['id'], case['bits'], params, arrays))
 (folder / 'fixtures.txt').write_text('\n'.join(lines) + '\n')
 output = subprocess.run([str(ROOT / 'builds/parity_driver'), str(folder / 'fixtures.txt')], text=True,
@@ -240,7 +248,11 @@ for case in cases:
                       max_iter=case['max_iter'], positive=case['positive'], random_state=case['random_state'])
         if case['kind'] == 'classifier':
             kwargs['class_weight'] = case['class_weight']
-        model = Model(**kwargs).fit(case['X'], case['y'], sample_weight=case['sw'])
+            model = Model(**kwargs)
+        else:
+            seed = kwargs.pop('random_state')
+            model = Model(**kwargs).set_params(copy_X=False, random_state=seed)
+        model.fit(case['X'].copy(), case['y'].copy(), sample_weight=case['sw'])
     assert SOLVERS[int(got['solver'])] == model.solver_, (case['id'], SOLVERS[int(got['solver'])], model.solver_)
     t = tolerance(case, model.solver_)
     scale = max(1.0, float(np.abs(case['y']).max()))

@@ -418,11 +418,17 @@ def compare_classifier(driver, ridge, split):
     add('fold-stored-results-incompatible', X, binary, folds=3, reject=True)
     add('fold-negative-alpha', X, binary, alphas=(0.1, -1.0), folds=3, store=False, reject=True)
     add('fold-invalid-count', X, binary, folds=1, store=False, reject=True)
+    bool_target = X[:, 0] > np.median(X[:, 0])
+    bool_weights = np.linspace(0.5, 1.5, len(X))
+    add('boolean-loo', X, bool_target, weights=bool_weights, class_weight='balanced')
+    add('boolean-folds', X, bool_target[:, None], folds=3, store=False, weights=bool_weights)
 
     fixture = driver.parent / 'classifier_cv.fixtures'
     lines = []
     for name, bits, X, y, weights, params, _ in cases:
         options = dict(classifier=1, intercept=int(params['fit_intercept']), store=int(params['store_cv_results']))
+        if y.dtype == np.bool_:
+            options['boolean'] = 1
         arrays = dict(x=X, y=y, alphas=params['alphas'])
         if params['cv'] is not None:
             options['folds'] = params['cv']

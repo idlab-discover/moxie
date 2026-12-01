@@ -1,9 +1,17 @@
 """Dense KernelRidge estimator and typed configuration."""
 from std.math import isfinite
 from std.utils import Variant
-from moxie.base import RegressorMixin, WeightedSupervisedEstimator
+from moxie.base import (
+    EstimatorTags,
+    EstimatorTagsProvider,
+    InputTags,
+    RegressorMixin,
+    TargetTags,
+    WeightedSupervisedEstimator,
+)
 from moxie._multiclass_contracts import PairwiseInput
 from moxie.utils.validation import check_is_fitted
+from moxie.warnings import FitWarning
 import numojo as nm
 from ._api import (
     KernelParameters,
@@ -84,7 +92,13 @@ def _weights(
 struct KernelRidge[
     dtype: DType = DType.float64,
     Metric: MatrixKernel & Copyable & Deinitable = NoKernel,
-](Copyable, KernelRidgeRegressor, WeightedSupervisedEstimator, PairwiseInput):
+](
+    Copyable,
+    KernelRidgeRegressor,
+    WeightedSupervisedEstimator,
+    PairwiseInput,
+    EstimatorTagsProvider,
+):
     """Dense mixed-dtype kernel ridge regression with shape-preserving outputs.
 
     Fit uses Cholesky, with minimum-norm least-squares fallback for shared alpha.
@@ -118,6 +132,7 @@ struct KernelRidge[
     var X_fit_: FittedArray
     var n_features_in_: Int
     var feature_names_in_: Optional[List[String]]
+    var fit_warnings: List[FitWarning]
     var _metadata: KernelRidgeMetadataRequest
     var _fitted: Bool
 
@@ -147,6 +162,7 @@ struct KernelRidge[
         self.n_features_in_ = 0
         self._fitted = False
         self.feature_names_in_ = None
+        self.fit_warnings = []
         self._metadata = KernelRidgeMetadataRequest(
             KernelRidgeMethodRequest(), KernelRidgeMethodRequest()
         )
@@ -322,12 +338,17 @@ struct KernelRidge[
                     Optional[KernelParameters]
                 ].copy()
             elif name == "native_kernel" and value.isa[Optional[Self.Metric]]():
-                updated.native_kernel = value[Optional[Self.Metric]].copy()
+                continue
             else:
                 raise Error(
                     "ValueError: unknown parameter or invalid parameter type: "
                     + name
                 )
+        # Match the named overload when both keys are present.
+        if "native_kernel" in params:
+            updated.native_kernel = params["native_kernel"][
+                Optional[Self.Metric]
+            ].copy()
         _ = self.set_params(updated)
         return self
 
@@ -424,6 +445,14 @@ struct KernelRidge[
 
     def __sklearn_is_fitted__(self) -> Bool:
         return self._fitted
+
+    def __sklearn_tags__(self) -> EstimatorTags:
+        return EstimatorTags(
+            InputTags(one_d_array=False, two_d_array=True),
+            target_tags=TargetTags(
+                required=True, single_output=True, multi_output=True
+            ),
+        )
 
     def pairwise_input(self) -> Bool:
         """Report whether the current configuration expects a precomputed Gram matrix."""
@@ -643,6 +672,7 @@ struct KernelRidge[
             if not has_weights:
                 has_weights = weights.value()[Float64] != 1.0
         var coefficients: FloatingArray
+        var used_least_squares = False
         if K.isa[nm.NDArray[DType.float32]]():
             coefficients = solve_promoted(
                 K[nm.NDArray[DType.float32]],
@@ -650,6 +680,7 @@ struct KernelRidge[
                 penalties,
                 sample_weights,
                 has_weights,
+                used_least_squares,
             )
         else:
             coefficients = solve_promoted(
@@ -658,10 +689,21 @@ struct KernelRidge[
                 penalties,
                 sample_weights,
                 has_weights,
+                used_least_squares,
+            )
+        var warnings = List[FitWarning]()
+        if used_least_squares:
+            warnings.append(
+                FitWarning(
+                    "UserWarning",
+                    "Singular matrix in solving dual problem. Using"
+                    " least-squares solution instead.",
+                )
             )
         var snapshot = X.copy()
         self.dual_coef_ = coefficients^
         self.X_fit_ = FittedArray(snapshot^)
+        self.fit_warnings = warnings^
         self.feature_names_in_ = None
         self.n_features_in_ = X.shape[1]
         self._fitted = True

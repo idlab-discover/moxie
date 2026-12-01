@@ -48,6 +48,8 @@ clones. In a CV adapter, use the query when configuring the adapter and return
 Model selection supplies the training indices on both fit and score calls.
 This produces train-by-train and test-by-train blocks from the full square
 Gram matrix. Ordinary feature input uses `select_rows(X, rows)`.
+`moxie.base.get_tags(model)` reports two-dimensional input and required
+targets, with both single- and multi-output regression supported.
 `X_fit_`, `dual_coef_` and `n_features_in_` become valid after fitting.
 Inference on an unfitted model raises a descriptive `NotFittedError` message.
 
@@ -63,10 +65,20 @@ constructor values. Call `get_params_record()` for the legacy field-based
 `KernelRidgeParams` record; `set_params(record)` replaces configuration.
 Named updates are available for constructor parameters, including native_kernel.
 Explicit `gamma=None`, `kernel_params=None`, and `native_kernel=None` reset
-optional values; omitted keywords retain them. Updating parameters retains learned
-state and prediction uses current configuration. `moxie.base.clone(model)` copies only
-configuration; `model.copy()` also copies learned arrays. Successful refits
-replace state; validation/solve failure preserves the prior fitted state.
+optional values. Omitted keywords retain them. If a map includes both
+`kernel` and `native_kernel`, the explicit `native_kernel` value is applied
+after `kernel`, including an explicit reset. To switch a callable to a named
+kernel, pass a partial map containing just `kernel` or clear `native_kernel`
+in the full map. Updating parameters retains learned
+state and prediction uses current configuration. `moxie.base.clone(model)`
+copies configuration. `model.copy()` also copies learned arrays. Successful
+refits replace state. Validation or solve failure preserves the prior state.
+
+When fit falls back to least squares, it records a `UserWarning` in
+`fit_warnings`. A successful refit replaces the list and a failed fit
+preserves it. Fitted copies own their records. Unfitted clones and loaded
+models start with an empty list because warnings describe a fit in the
+current process and are outside the persistence schema.
 
 Fit validates all constructor settings, including unused gamma, degree and
 coef0. Prediction filters settings by the current kernel: for example, a
@@ -278,12 +290,12 @@ its validator (including NumPy Float32 scalar zero). Native lists deliberately
 retain the inherited engine's all-zero behavior; parity uses Python scalar zero
 and compares its zero solution and reference-promoted dtype.
 
-Malformed alpha lengths/values are rejected rather than reproducing accidental
-private-solver broadcasting. Errors use Mojo `Error` with descriptive prefixes;
-Python warning categories are not emitted. Native parameter mappings use a finite value variant rather than unrestricted
-Python objects. Sparse input, Python callables, global sklearn metadata routing,
-Python pickle serialization and pandas adapters are excluded. Sparse input is
-deferred.
+Malformed alpha lengths/values raise. Errors use Mojo `Error` with descriptive
+prefixes. Singular-fit diagnostics use the native records above. Singleton
+score and one-sided feature names have no native warning. Native parameter
+mappings use a finite value variant. Sparse input, Python callables, global
+sklearn metadata routing, Python pickle serialization and pandas adapters are
+excluded. Sparse input is deferred.
 
 ## Build and reference validation
 

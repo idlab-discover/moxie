@@ -24,13 +24,18 @@ def solve_promoted[
     alpha: List[Float64],
     weights: List[Float64],
     has_weights: Bool,
+    mut used_least_squares: Bool,
 ) raises -> FloatingArray:
     # Weight multiplication allocates y but updates K in its existing dtype.
     if has_weights:
         var targets = dense_cast[DType.float64](y)
-        return _solve_weighted(K, targets, alpha, weights, True)
+        return _solve_weighted(
+            K, targets, alpha, weights, True, used_least_squares
+        )
     var targets = dense_cast[floating_dtype(ydtype)](y)
-    return _solve_weighted(K, targets, alpha, weights, False)
+    return _solve_weighted(
+        K, targets, alpha, weights, False, used_least_squares
+    )
 
 
 def _solve_weighted[
@@ -41,6 +46,7 @@ def _solve_weighted[
     alpha: List[Float64],
     weights: List[Float64],
     has_weights: Bool,
+    mut used_least_squares: Bool,
 ) raises -> FloatingArray:
     comptime solve_dtype = DType.float32 if kdtype == DType.float32 and ydtype == DType.float32 else DType.float64
     var A = matrix_copy(K)
@@ -88,6 +94,7 @@ def _solve_weighted[
             result = triangular_solve(factor.value(), rhs)
         else:
             result = least_squares(system, rhs)
+            used_least_squares = True
         if has_weights:
             for i in range(n):
                 for t in range(targets):

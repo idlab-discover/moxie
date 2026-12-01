@@ -49,6 +49,43 @@ def configuration_roundtrip[E: BaseEstimator](mut model: E, params: E.Params) ra
     _ = model.set_params(params)
 
 
+def check_kernel_map_order[dtype: DType]() raises:
+    comptime Model = KernelRidge[dtype, ParameterKernel]
+    var callable = Optional(ParameterKernel(2.0))
+    var model = Model()
+    for native_first in [True, False]:
+        var updates = Model.ParameterMap()
+        if native_first:
+            updates["native_kernel"] = Model.ParameterValue(callable.copy())
+            updates["kernel"] = Model.ParameterValue(String("linear"))
+        else:
+            updates["kernel"] = Model.ParameterValue(String("linear"))
+            updates["native_kernel"] = Model.ParameterValue(callable.copy())
+        _ = model.set_params(updates)
+        assert_equal(model.kernel, "linear")
+        assert_true(Bool(model.native_kernel))
+        assert_equal(model.native_kernel.value().offset, 2.0)
+
+    var params = model.get_params()
+    var restored = Model()
+    configuration_roundtrip(restored, params)
+    assert_true(Bool(restored.native_kernel))
+    assert_equal(restored.native_kernel.value().offset, 2.0)
+
+    var reset = Model.ParameterMap()
+    reset["native_kernel"] = Model.ParameterValue(Optional[ParameterKernel]())
+    reset["kernel"] = Model.ParameterValue(callable.copy())
+    _ = restored.set_params(reset)
+    assert_equal(restored.kernel, "linear")
+    assert_true(not restored.native_kernel)
+
+    var named = Model.ParameterMap()
+    named["kernel"] = Model.ParameterValue(String("rbf"))
+    _ = model.set_params(named)
+    assert_equal(model.kernel, "rbf")
+    assert_true(not model.native_kernel)
+
+
 def contracts[dtype: DType]() raises:
     var X = nm.arange[dtype](6).reshape(nm.Shape(3, 2))
     var y = nm.arange[dtype](3)
@@ -215,4 +252,6 @@ def contracts[dtype: DType]() raises:
 def main() raises:
     contracts[DType.float32]()
     contracts[DType.float64]()
+    check_kernel_map_order[DType.float32]()
+    check_kernel_map_order[DType.float64]()
     print("KernelRidge native API contracts passed")

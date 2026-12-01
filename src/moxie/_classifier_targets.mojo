@@ -7,6 +7,7 @@ struct NumericListTarget[Target: Movable]:
         DType.float64 if Self.Target == List[Float64] else
         DType.float32 if Self.Target == List[Float32] else
         DType.int32 if Self.Target == List[Int32] else
+        DType.uint64 if Self.Target == List[UInt64] else
         DType.bool if Self.Target == List[Scalar[DType.bool]] else DType.int64
     )
     comptime Label = Int if Self.Target == List[Int] else Scalar[Self.dtype]

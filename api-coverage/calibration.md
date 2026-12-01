@@ -33,7 +33,7 @@ coverage. See Validation for the checks rerun during finalization.
 | Public names | Contract and evidence |
 | --- | --- |
 | `CalibratedClassifier`, `CalibrationEstimator`, `CalibrationFitParams`, `CalibratedClassifierParams` | Capability, base-response trait, typed fit-record trait and configuration record. `src/moxie/_calibration_cv.mojo`, `src/moxie/_calibration_estimator.mojo`, `tests/calibration/test_capabilities.mojo`, `tests/calibration/test_fit_params.mojo`. |
-| `CalibratedNumericClassifierCV`, `make_numeric_calibrator` | Preserve typed numeric array or List targets, including adjacent Int64 classes beyond Float64 precision. The factory infers supported array/declared label dtypes. `src/moxie/_calibration_cv.mojo`, `tests/calibration/test_typed_labels.mojo`, `tests/calibration/test_numeric_classifier_adapter.mojo`, `tests/calibration/check_numeric_classifier_adapter.py`. |
+| `CalibratedNumericClassifierCV`, `make_numeric_calibrator` | Preserve typed numeric array or List targets, including adjacent Int64 and UInt64 classes beyond Float64 precision. The factory infers supported array/declared label dtypes. `src/moxie/_calibration_cv.mojo`, `tests/calibration/test_typed_labels.mojo`, `tests/calibration/test_numeric_classifier_adapter.mojo`, `tests/calibration/check_numeric_classifier_adapter.py`. |
 | `CalibratedStringClassifierCV` | Accepts `StringTarget`, uses the base's declared `StringTarget` or `List[String]` and returns strings in the native `StringTarget` container. `src/moxie/_calibration_cv.mojo`, `tests/calibration/test_string_list_labels.mojo`, `tests/calibration/check_string_list_labels.py`. |
 | `ClassifierCalibrationAdapter`, `adapt_classifier`, `FrozenCalibrationEstimator` | Adapt compatible production classifiers or use a custom class reader. The frozen bridge keeps a fitted handle. Generic frozen LinearSVC calls need an explicit `adapt_classifier[Label]` to select the overload. `src/moxie/_calibration_estimator.mojo`, `src/moxie/_calibration_adapter.mojo`, `src/moxie/_calibration_frozen.mojo`, `tests/calibration/test_public.mojo`, `tests/calibration/parity_runner.mojo`. |
 | `CalibrationCV`, `CalibrationSplit` | Typed CV configuration and owned indices with fold validation. `src/moxie/_calibration_splits.mojo`, `tests/calibration/test_splits.mojo`. |
@@ -126,5 +126,14 @@ been overtaken by the source and tests named above.
   `1.59e-8` and `9.74e-9` respectively. The native NuSVC archive contract
   passed.
 - The broader calibration contract build was stopped at
-  `tests/calibration/test_grouped_cv.mojo` after the scoped checks. The grouped
-  CV and grouped model-selection oracles remain existing coverage for follow-up.
+  `tests/calibration/test_grouped_cv.mojo` after the scoped checks. The inner
+  grouped CV oracle remains separate coverage. The
+  [cross-family audit](cross_family.md#current-reruns) reran native outer
+  grouped CV, search and curves for Int64, UInt64 and string GaussianNB
+  labels. The numeric split target uses the same class domain as fit, preserving the
+  adjacent wide UInt64 classes in default stratification and explicit splits.
+
+- The cross-family audit also checked SVC, NuSVC and LinearSVC native
+  `List[UInt64]` calibration, including archive round trips and exact class
+  identity. The Float64 bridge rejects classes outside its safe integral
+  range. See the [SVM calibration contract](../families/svm/docs/api-surface.md#class-labels).

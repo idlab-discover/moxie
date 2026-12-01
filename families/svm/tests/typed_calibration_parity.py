@@ -29,11 +29,13 @@ def main():
     )
     boolean = row % 2 == 1
     ints = -2_000_000_000 + boolean.astype(np.int32)
+    wide = np.uint64(2**63) + boolean.astype(np.uint64)
     row = np.arange(7)
     query = np.column_stack(((row - 3) / 2 + 0.125, (row % 3 - 1) / 4, row % 2 / 2))
     weights = row + 1
     boolean_truth = row >= 3
     int_truth = -2_000_000_000 + boolean_truth.astype(np.int32)
+    wide_truth = np.uint64(2**63) + boolean_truth.astype(np.uint64)
 
     output = subprocess.check_output([ROOT / "builds/test_typed_calibration"], text=True)
     actual = defaultdict(list)
@@ -46,6 +48,10 @@ def main():
         ("nu-svc-int32", svm.NuSVC(kernel="linear", tol=1e-9, random_state=0), ints, int_truth),
         ("linear-svc-bool", svm.LinearSVC(C=0.7, dual=False, tol=1e-9, random_state=0),
          boolean, boolean_truth),
+        ("svc-uint64", svm.SVC(kernel="linear", tol=1e-9, random_state=0), wide, wide_truth),
+        ("nu-svc-uint64", svm.NuSVC(kernel="linear", tol=1e-9, random_state=0), wide, wide_truth),
+        ("linear-svc-uint64", svm.LinearSVC(C=0.7, dual=False, tol=1e-9, random_state=0),
+         wide, wide_truth),
     )
     for name, child, target, truth in cases:
         model = calibration.CalibratedClassifierCV(child, cv=3, ensemble=True).fit(X, target)
@@ -66,7 +72,7 @@ def main():
             model.score(query, truth, sample_weight=weights), rtol=0, atol=1e-15, err_msg=name,
         )
     assert not actual, actual
-    print("PASS pinned sklearn typed SVC, NuSVC and LinearSVC calibration")
+    print("PASS pinned sklearn typed SVC, NuSVC and LinearSVC calibration, including adjacent UInt64 labels")
 
 
 if __name__ == "__main__":

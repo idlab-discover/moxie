@@ -63,6 +63,8 @@ def main():
 
     truth = np.array([0, 1, 2, 0, 2, 1])
     predicted = np.array([1, 1, 0, 0, 0, 1])
+    bool_truth = np.array([False, True, False, False, True, True])
+    bool_predicted = np.array([True, True, False, False, False, True])
     weights = np.array([1, 8, 3, 1, 2, 4], dtype=np.float32)
     seen = set()
     with warnings.catch_warnings():
@@ -73,14 +75,16 @@ def main():
             if target in ("strings", "string_target"):
                 labels = np.array(["a", "b", "c"])
                 y, estimates = labels[truth], labels[predicted]
-            elif target.endswith("_array"):
+            elif target in ("bool_list", "bool_array"):
+                y, estimates = bool_truth, bool_predicted
+            if target.endswith("_array"):
                 y = y.reshape(-1, 1)
             scorer = scorers[metric]
             expected = scorer._score_func(y, estimates, sample_weight=weights, **scorer._kwargs)
             np.testing.assert_allclose(float(value), expected, rtol=0, atol=1e-13, err_msg=line)
             seen.add((target, metric))
-    assert len(seen) == 36
-    print("PASS 36 weighted classification scorer values against the pinned metrics")
+    assert len(seen) == 44
+    print(f"PASS {len(seen)} weighted classification scorer values against the pinned metrics")
 
     rows = np.arange(30)
     X = np.column_stack([rows % 3 + rows / 10, (rows * 7) % 5])

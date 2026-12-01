@@ -93,10 +93,11 @@ For example, a pipeline ending in `LinearSVC[String]` exposes the ordered
 strings through `pipe.classes_()`.
 
 `make_numeric_calibrator` accepts `SVC`, `NuSVC`, and `LinearSVC`
-specialized with `Int32` or `Scalar[DType.bool]`. Pass a native List to
+specialized with `Int32`, `UInt64`, or `Scalar[DType.bool]`. Pass a native List to
 `fit` and `score`. The calibrator preserves the List element type in
 `get_classes()` and `predict()`, and returns Float64 probabilities in class
-order. It uses consecutive class codes internally.
+order. It uses consecutive class codes internally, so adjacent UInt64 labels
+above the Int64 range stay distinct.
 
 ```mojo
 from moxie.calibration import make_numeric_calibrator
@@ -109,15 +110,18 @@ _ = calibrated.fit(X, boolean_labels)  # List[Scalar[DType.bool]]
 ```
 
 Build `tests/test_typed_calibration.mojo` using the commands above and run
-`python families/svm/tests/typed_calibration_parity.py`. The test compares
-classes and predictions exactly, weighted accuracy within `1e-15`, and sigmoid
-probabilities with `rtol=2e-6` and `atol=2e-7` for solver stopping differences.
+`python families/svm/tests/typed_calibration_parity.py`. The test checks
+unfitted and fitted [native archive round trips](../../../docs/calibration/family.md#native-model-files).
+After loading, classes and predictions match scikit-learn exactly. The
+frozen LinearSVC case checks its fitted archive, outer CV split codes and
+rejection of wide labels by the Float64 adapter. The test allows `1e-15` for weighted accuracy and uses `rtol=2e-6` and `atol=2e-7` for
+sigmoid probabilities to account for solver stopping differences.
 
 All three classifiers expose `NumericClassifierClasses` with `Float64`,
-`Float32`, `Int32`, `Int64`, `Int`, and `Scalar[DType.bool]` labels.
-`Int` labels use Int64 for
-selecting a positive class. `FixedThresholdClassifier` accepts these estimators
-with their native `List` targets and returns predictions in the same label type.
+`Float32`, `Int32`, `Int64`, `Int`, `UInt64` and `Scalar[DType.bool]` labels.
+`FixedThresholdClassifier` accepts native List targets with Float64, Float32,
+Int32, Int64, Int or scalar Boolean labels and predicts the same label type.
+Use Int64 to select the positive class for an Int label.
 
 Direct `fit(X, y)` and `score(X, y, sample_weight=...)` on `SVC`, `NuSVC`,
 and `LinearSVC` accept a rank-one numeric or Boolean `NDArray` target with

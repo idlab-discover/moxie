@@ -5,6 +5,7 @@ from std.collections import Set
 from std.utils import Variant
 from numojo import Item, NDArray
 from ._labels import StringTarget, encode_column
+from ._naive_bayes_dense import NumericDomain
 from .base import ClassifierClasses, SupervisedScorer
 from .metadata_routing import (
     FitGroupsWeightRouter,
@@ -586,11 +587,13 @@ struct CalibratedNumericCVAdapter[
     def split_target(self, y: Self.Target) raises -> IndexArray:
         """Encode list, vector or single-column labels for an explicit stratified splitter."""
         comptime if Self._Domain.supported:
-            return encode_column(self._list_array(y)).index.inverse.copy()
+            var labels = self._list_array(y)
+            var domain = NumericDomain[Self.label_dtype].from_classes(labels)
+            return domain.encoding.index.inverse.copy()
         else:
             ref labels = rebind[Self._LabelArray](y)
-            _ = _label_rows(labels)
-            return encode_column(labels).index.inverse.copy()
+            var domain = NumericDomain[Self.label_dtype].from_classes(labels)
+            return domain.encoding.index.inverse.copy()
 
     def default_cv(self, X: Self.Input, y: Self.Target) raises -> List[IndexSplit]:
         return _stratified_folds(self.n_samples(X, y), self.split_target(y))

@@ -211,7 +211,11 @@ also applies through nested and frozen pipelines. Scikit-learn accepts the
 three-class one-vs-one case, where three pairwise columns coincide with the
 expected number of class columns. Moxie raises before calibrating those scores.
 Binary SVC and NuSVC accept either decision shape because both yield one score
-per sample.
+per sample. Use `make_numeric_calibrator` with `SVC[UInt64]`, `NuSVC[UInt64]`,
+or `LinearSVC[UInt64]` and pass `List[UInt64]` to the resulting calibrator's
+`fit` and `score` methods. Class metadata and predictions keep the UInt64
+labels, including values above the Int64 range. The Float64 adapter retains
+its integral label range of `[-(2**53 - 1), 2**53 - 1]`.
 
 Use `make_numeric_calibrator(FrozenEstimator(fitted_nu_svc), cv=3)` to
 preserve the base classifier's supported native label list. The
@@ -812,6 +816,11 @@ accept a vector or a single-column target of shape `(n_samples, 1)` for
 prediction, scoring, curves and search. The native numeric adapter also
 accepts its estimator's List target type.
 
+Default stratification and `split_target(y)` for native numeric calibration
+use the same label domain as the calibrator's fit. The resulting Int64
+codes preserve class identity for all supported label dtypes, including
+adjacent UInt64 labels above the signed Int64 range.
+
 For Float32 feature arrays, pass the array alongside the calibrator when
 constructing the adapter, for example `CalibratedCVAdapter(model, X)`. The
 second argument supplies the feature dtype. Model selection
@@ -966,7 +975,9 @@ Int64 IDs above the exact Float64 integer range. The
 [nested CV comparison](../../tests/calibration/check_grouped_model_selection.py)
 checks outer splits, held-out class predictions and probabilities, and
 weighted accuracy against pinned scikit-learn. It covers Float64 labels,
-Int64 labels above the exact Float64 integer range, and string labels.
+Int64 labels above the exact Float64 integer range, UInt64 labels above the
+signed Int64 range, and string labels. The integer cases also check the
+default stratified splitter on single-column targets.
 The string case uses Float32 features. The adapter widens these before
 calibration, so the comparison checks the widened Float64 reference at
 `1e-7` absolute and relative tolerance and also checks the Float32 reference
@@ -1164,9 +1175,10 @@ allows an absolute probability difference of `1e-4` for LDA and `5e-6` for
 QDA against the Float32 reference, and `5e-7` for both against the Float64
 reference. [Discriminant comparison](../../tests/calibration/check_discriminant_adapter.py)
 
-The native List schemas for LinearSVC and SVC accept `Int`, `Int64`,
-`Float32` and `Float64` labels.
-LinearSVC's List schemas default to `Int`, and SVC's default to `Float64`.
+The native List schemas for LinearSVC, SVC and NuSVC accept `Int`, `Int32`,
+`Int64`, `UInt64`, `Float32`, `Float64` and `Scalar[DType.bool]` labels.
+LinearSVC's List schemas default to `Int`. The SVC and NuSVC schemas default
+to `Float64`.
 Pass the label type to the schema when it differs from the default. For
 example, load a Float32-label calibrator backed by LinearSVC with
 `load_model[CalibratedNumericLinearSVCSchema[Float32]](path)`.
@@ -1177,8 +1189,7 @@ dtype from `Label`. Use a built-in feature kernel and one-vs-rest scores for
 multiclass calibration.
 
 The NuSVC schemas use the same `Model` construction with `NuSVC[Label]()`
-or a frozen fitted NuSVC. The label type defaults to `Float64` and can also be
-`Float32`, `Int`, `Int32`, `Int64` or `Scalar[DType.bool]`. The
+or a frozen fitted NuSVC. The
 [NuSVC comparison](../../tests/calibration/check_nu_svc_adapter.py)
 checks restored multiclass and frozen binary calibrators, including adjacent
 Int64 labels above `2**53`.

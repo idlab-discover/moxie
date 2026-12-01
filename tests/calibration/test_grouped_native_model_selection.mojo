@@ -6,7 +6,7 @@ from numojo import Item, NDArray, Shape
 from std.sys import argv
 from std.testing import assert_equal, assert_false, assert_raises
 from moxie.calibration import (
-    CalibratedNumericClassifierCV, CalibratedStringClassifierCV,
+    CalibratedNumericClassifierCV, CalibratedNumericCVAdapter, CalibratedStringClassifierCV,
     GroupedCalibratedNumericCVAdapter, GroupedCalibratedStringCVAdapter,
     GroupedCalibrationMetadata,
 )
@@ -20,6 +20,7 @@ from moxie.naive_bayes import GaussianNB, NumericDomain, StringDomain
 comptime Array = NDArray[DType.float64]
 comptime Indices = NDArray[DType.int64]
 comptime Upper = Int64(9007199254740992)
+comptime UnsignedUpper = UInt64(9223372036854779904)
 
 
 def evaluate[A: DefaultCVAdapter](
@@ -44,38 +45,47 @@ def evaluate[A: DefaultCVAdapter](
     return result^
 
 
-def check_numeric(
+def check_numeric[dtype: DType](
     X: Array, outer: Indices, fit: GroupedCalibrationMetadata, score: GroupedCalibrationMetadata,
+    first_label: Scalar[dtype],
 ) raises:
-    var y = Indices(Shape(X.shape[0], 1))
+    var y = NDArray[dtype](Shape(X.shape[0], 1))
     for row in range(X.shape[0]):
-        y[Item(row, 0)] = Upper + Int64(row % 2)
-    var base = GaussianNB[NumericDomain[DType.int64]]()
+        y[Item(row, 0)] = first_label + Scalar[dtype](row % 2)
+    var base = GaussianNB[NumericDomain[dtype]]()
     _ = base.set_fit_request(sample_weight="train_weight")
-    var model = CalibratedNumericClassifierCV(base^, cv=GroupKFold(2))
+    var model = CalibratedNumericClassifierCV[type_of(base), dtype](base^, cv=GroupKFold(2))
     _ = model.set_fit_request(sample_weight="calibration_weight")
     _ = model.set_score_request(sample_weight="score_weight")
     var adapter = GroupedCalibratedNumericCVAdapter(model, X)
     comptime Adapter = type_of(adapter)
-    assert_equal(adapter.split_target(y).item(1), 1)
+    var codes = adapter.split_target(y)
+    assert_equal(codes.shape, Shape(X.shape[0]))
+    for row in range(X.shape[0]):
+        assert_equal(codes.item(row), Int64(row % 2))
+    var ordinary = CalibratedNumericCVAdapter(model, X)
+    var stratified = ordinary.default_cv(X, y)
+    for fold in range(len(stratified)):
+        for row in range(stratified[fold].test.size):
+            print("stratified", fold, stratified[fold].test.item(row))
     with assert_raises(contains="groups are required"):
         _ = cross_val_predict[Adapter](model, X, y, adapter)
-    var result = evaluate[Adapter](model, X, y, adapter, outer, fit, score, adapter.split_target(y))
+    var result = evaluate[Adapter](model, X, y, adapter, outer, fit, score, codes.copy())
     var predicted = cross_val_predict[Adapter](
         model, X, y, adapter, cv=GroupKFold(3), groups=outer.copy(), fit_metadata=fit,
-        split_target=adapter.split_target(y),
+        split_target=codes.copy(),
     )
     assert_equal(predicted.shape, Shape(X.shape[0]))
     check_search[Adapter, type_of(model)](
-        model, X, y, adapter, outer, fit, score, adapter.split_target(y), X,
+        model, X, y, adapter, outer, fit, score, codes, X,
     )
     assert_false(model.__sklearn_is_fitted__())
     for fold in range(3):
         ref test = result.indices.value()[fold].test
         ref fitted = result.estimators.value()[fold]
         var classes = fitted.get_classes()
-        assert_equal(classes.item(0), Upper)
-        assert_equal(classes.item(1), Upper + 1)
+        assert_equal(classes.item(0), first_label)
+        assert_equal(classes.item(1), first_label + Scalar[dtype](1))
         var p = fitted.predict_proba(select_rows(X, test))
         assert_equal(p.shape, Shape(test.size, 2))
         for i in range(test.size):
@@ -147,10 +157,13 @@ def main() raises:
     var score = GroupedCalibrationMetadata(groups=None, weights={"score_weight": scoring_weights^})
     var arguments = argv()
     if len(arguments) == 1:
-        check_numeric(X, outer, fit, score)
+        check_numeric(X, outer, fit, score, Upper)
+        check_numeric(X, outer, fit, score, UnsignedUpper)
         check_string(X.astype[DType.float32](), outer, fit, score)
     elif arguments[1] == "numeric":
-        check_numeric(X, outer, fit, score)
+        check_numeric(X, outer, fit, score, Upper)
+    elif arguments[1] == "uint64":
+        check_numeric(X, outer, fit, score, UnsignedUpper)
     else:
         assert_equal(arguments[1], "string")
         check_string(X.astype[DType.float32](), outer, fit, score)

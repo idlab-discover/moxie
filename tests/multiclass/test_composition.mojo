@@ -226,6 +226,7 @@ def main() raises:
     var manual = OvR(RidgeClassifier())
     _ = manual.fit(Xs, y)
     assert_same(pipe.decision_function(X), manual.decision_function(Xs))
+    assert_equal(pipe.classes_().tolist(), manual.classes_.tolist())
     assert_equal(pipe.score(X, y), manual.score(Xs, y))
 
     # cross_val_score clones OvO per stratified fold; scores equal manual fits.

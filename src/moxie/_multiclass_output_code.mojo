@@ -2,11 +2,13 @@
 """Random output-code classification over numeric or string class labels."""
 from numojo import NDArray, Shape, Item
 import numojo as nm
-from moxie._multiclass_labels import MulticlassLabels, NumericLabels, _column_target_warnings
+from moxie._labels import StringTarget
+from moxie._multiclass_labels import MulticlassLabels, NumericLabels, StringLabels, _column_target_warnings
 from std.iter import downcast
 from std.math import isfinite, inf
 from moxie.base import (
-    ClassifierMixin, DecisionFunction, Predictor, ProbabilityPredictor,
+    ClassifierClasses, ClassifierMixin, DecisionFunction, NumericClassifierClasses,
+    Predictor, ProbabilityPredictor,
     RegressorMixin, SupervisedEstimator, clone,
 )
 from moxie.compose._table import ColumnTable
@@ -43,6 +45,8 @@ struct OutputCodeClassifier[
     Domain: Copyable & Deinitable = kind.Encoding,
 ](
     MulticlassClassifier,
+    ClassifierClasses where ClassValues == kind.Target or kind == StringLabels,
+    NumericClassifierClasses where (ClassValues == kind.Target or kind == StringLabels) and kind == NumericLabels[label],
     FitWeightRouter where (
         conforms_to(E, FitWeightRouter) or _RoutesLeafFitWeight[E]
     ) and conforms_to(_FitMetadataWeight[E], Copyable & Deinitable),
@@ -57,6 +61,7 @@ struct OutputCodeClassifier[
     comptime Params = OutputCodeParams[Self.E.Params]
     comptime Input = NDArray[Self.dtype]
     comptime Target = Self.kind.Target
+    comptime ClassLabelDType = Self.label
     comptime Prediction = Self.kind.Target
     comptime SampleWeight = NDArray[DType.float64]
     comptime FitMetadataWeight = downcast[_FitMetadataWeight[Self.E], Copyable & Deinitable]
@@ -129,6 +134,19 @@ struct OutputCodeClassifier[
 
     def __sklearn_is_fitted__(self) -> Bool:
         return Bool(self._encoding)
+
+    def get_classes(self) raises -> Self.Target where (
+        Self.ClassValues == Self.Target or Self.kind == StringLabels
+    ):
+        """Return an independent snapshot in fitted class order."""
+        if not self.__sklearn_is_fitted__():
+            raise Error(_NOT_FITTED)
+        comptime if Self.kind == StringLabels:
+            return rebind_var[Self.Target](
+                StringTarget(rebind[List[String]](self.classes_))
+            )
+        else:
+            return rebind_var[Self.Target](self.classes_.copy())
 
     def _flat_target(self, y: Self.Target) raises -> Self.Target:
         return Self.kind.flat(y, 2)

@@ -578,7 +578,7 @@ def emit(name: String, y: StringTarget) raises:
         if not c.get("borrow_stream"):
             body.append(f"    print('{{\"case\": {i},')")
         body += [
-            "    emit('classes', m.classes_)",
+            "    emit('classes', m.get_classes())",
             "    print('\"n_estimators\":', len(m.estimators_), ',')",
             "    emit('predict', m.predict(Xt))",
             "    print('\"score\":', m.score(X, y), ',')",

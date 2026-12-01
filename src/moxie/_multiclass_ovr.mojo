@@ -2,6 +2,7 @@
 """One-vs-the-rest classification over dense labels or multilabel indicators."""
 from numojo import NDArray, Shape, Item
 import numojo as nm
+from moxie._labels import StringTarget
 from std.collections import Set
 from std.iter import downcast
 from moxie._multiclass_labels import MulticlassLabels, NumericLabels, StringLabels
@@ -15,9 +16,11 @@ from std.sys import stderr
 from std.time import perf_counter_ns
 from moxie.base import (
     BaseEstimator,
+    ClassifierClasses,
     ClassifierMixin,
     DecisionFunction,
     IncrementalClassifier,
+    NumericClassifierClasses,
     Predictor,
     ProbabilityAvailability,
     ProbabilityPredictor,
@@ -191,6 +194,8 @@ struct OneVsRestClassifier[
 ](
     MulticlassClassifier,
     PairwiseInput,
+    ClassifierClasses where ClassValues == kind.Target or kind == StringLabels,
+    NumericClassifierClasses where (ClassValues == kind.Target or kind == StringLabels) and kind == NumericLabels[label],
     IncrementalClassifier where conforms_to(E, IncrementalClassifier),
     FitWeightRouter where _RoutesFitWeight[E],
     FitGroupsRequestProvider where conforms_to(E, FitGroupsRequestProvider),
@@ -225,6 +230,7 @@ struct OneVsRestClassifier[
     comptime Input = NDArray[Self.dtype]
     comptime Classes = Self.kind.Target
     comptime Target = Self.kind.Target
+    comptime ClassLabelDType = Self.label
     comptime Prediction = Self.kind.Target
     comptime SampleWeight = NDArray[DType.float64]
     comptime FitMetadataWeight = downcast[_FitMetadataWeight[Self.E], Copyable & Deinitable]
@@ -336,6 +342,19 @@ struct OneVsRestClassifier[
         return self._multilabel or Bool(self._encoding)
 
     # ----- learned state ---------------------------------------------------
+
+    def get_classes(self) raises -> Self.Target where (
+        Self.ClassValues == Self.Target or Self.kind == StringLabels
+    ):
+        """Return an independent snapshot in fitted class order."""
+        if not self.__sklearn_is_fitted__():
+            raise Error(_NOT_FITTED)
+        comptime if Self.kind == StringLabels:
+            return rebind_var[Self.Target](
+                StringTarget(rebind[List[String]](self.classes_))
+            )
+        else:
+            return rebind_var[Self.Target](self.classes_.copy())
 
     def n_classes_(self) raises -> Int:
         if not self.__sklearn_is_fitted__():

@@ -116,7 +116,7 @@ def emit(name: String, y: StringTarget):
         else:
             body += ['    m.fit(X, y)']
         body += [f'    var w = vec[DType.float64]([{", ".join(str(j) for j in range(1, len(c["y"])+1))}])',
-                 f'    print(\'{{"case": {i},\')', '    emit("classes", m.classes_)',
+                 f'    print(\'{{"case": {i},\')', '    emit("classes", m.get_classes())',
                  '    emit("predict", m.predict(Xt))',
                  '    print(\'"n_estimators":\', len(m.estimators_), ",")',
                  '    print(\'"score":\', m.score(X, y), ",")',

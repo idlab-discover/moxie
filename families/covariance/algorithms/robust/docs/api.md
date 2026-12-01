@@ -36,7 +36,9 @@ the factor for alpha = 0.975. `raw_covariance_` stays unscaled.
 strided vectors. Weights must be finite and contain at least one nonzero value.
 Negative weights are accepted, as in scikit-learn. All-zero weights raise an
 error with a `ValueError` prefix; nonzero weights that sum to zero raise an
-error with a `ZeroDivisionError` prefix. Labels remain a 1D Int64 array.
+error with a `ZeroDivisionError` prefix. Labels may be an Int64 vector or a
+single-column Int64 matrix, including strided views. Both shapes yield the
+same accuracy.
 
 ## Explicit Mojo differences
 

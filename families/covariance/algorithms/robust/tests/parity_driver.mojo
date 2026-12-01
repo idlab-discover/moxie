@@ -98,6 +98,15 @@ def run[dtype: DType](mut tokens: Tokens) raises:
         emit("ee_decision", detector.decision_function(X_test))
         emit("ee_score_samples", detector.score_samples(X_test))
         emit_scalar("ee_score", detector.score(X_test, y))
+        var label_storage = nm.zeros[DType.int64](Shape(2 * y.size))
+        var column_weights = nm.zeros[DType.float64](Shape(y.size))
+        for k in range(y.size):
+            label_storage.unsafe_set(2 * (y.size - 1 - k) + 1, y.unsafe_get(k))
+            column_weights.unsafe_set(k, Float64(k + 1))
+        var label_column = label_storage.view_with_layout(
+            Shape(y.size, 1), nm.NDArrayStrides(-2, 1), 2 * y.size - 1
+        )
+        emit_scalar("ee_weighted_label_column", detector.score(X_test, label_column, column_weights^))
         emit("ee_covariance", detector.covariance_())
         var p = X.shape[1]
         var comparison = nm.zeros[dtype](Shape(p, p))

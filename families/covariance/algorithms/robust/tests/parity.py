@@ -186,6 +186,11 @@ def reference(X, X_test, y, fraction, seed, assume, contamination):
         nonfinite[0, 0] = value
         ref[f'ee_error_nonfinite_{kind}'] = detector.error_norm(nonfinite)
     n = len(y)
+    label_storage = np.zeros(2 * n, dtype=y.dtype)
+    label_column = label_storage[::-2, None]
+    label_column[:, 0] = y
+    ref['ee_weighted_label_column'] = detector.score(
+        X_test, label_column, sample_weight=np.arange(1, n + 1, dtype=float))
     signed = np.arange(1, n + 1, dtype=float)
     signed[0] = -2
     cancelling = np.zeros(n)

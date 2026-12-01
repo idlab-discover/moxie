@@ -346,6 +346,10 @@ struct GraphicalLassoCV[dtype: DType = DType.float64](CovarianceEstimator, Copya
             splits[fold].validate(X.shape[0])
             if splits[fold].train.size == 0 or splits[fold].test.size == 0:
                 raise Error("ValueError: cross-validation train and test sets must be nonempty")
+        if self.alphas.values:
+            for alpha in self.alphas.values.value():
+                if not (alpha > 0):
+                    raise Error("ValueError: alpha must be > 0")
         var location = zeros[Self.dtype](Shape(X.shape[1])) if self.assume_centered else to_array[Self.dtype](column_means(X))
         self._model.update_location(location)
         var empirical = empirical_covariance_float64(X, self.assume_centered)
@@ -353,9 +357,6 @@ struct GraphicalLassoCV[dtype: DType = DType.float64](CovarianceEstimator, Copya
         var refinements = self.n_refinements
         if self.alphas.values:
             grid = self.alphas.values.value().copy()
-            for alpha in grid:
-                if not (alpha > 0):
-                    raise Error("ValueError: alpha must be > 0")
             refinements = 1
         else:
             var maximum = alpha_max(empirical)

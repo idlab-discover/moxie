@@ -106,6 +106,9 @@ chained updates and fitting.
 Numerical failures can leave a new location with the old covariance/precision.
 CV also publishes alpha and CV results before its final solve, following sklearn.
 Invalid-input/constructor-parameter rejection preserves previous estimates. See the [failure-state audit](../../../docs/parity.md).
+In particular, an invalid explicit alpha is rejected before GraphicalLassoCV
+publishes location or feature count. Scikit-learn publishes those two
+attributes before validating the entries of an explicit grid.
 
 `GraphicalLasso` accepts `covariance=None`; `GraphicalLassoCV` accepts `cv=None`
 and `n_jobs=None`. Typed `Optional` values work too. Alpha updates accept integer grid sizes, `List[Float64]` values, or the same

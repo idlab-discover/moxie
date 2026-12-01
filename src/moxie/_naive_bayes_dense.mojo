@@ -638,7 +638,7 @@ struct FeatureAlpha(Copyable, Movable):
 
 @fieldwise_init
 struct CategoryMinimum(Copyable, Movable):
-    """Zero means infer from observed values; per-feature values override scalar."""
+    """Signed vector values override the scalar and bound observed sizes below."""
     var scalar: Int
     var values: Optional[List[Int]]
 
@@ -646,9 +646,6 @@ struct CategoryMinimum(Copyable, Movable):
         if self.values:
             if len(self.values.value()) != n_features and len(self.values.value()) != 1:
                 raise Error("ValueError: min_categories must have one or n_features entries")
-            for value in self.values.value():
-                if value < 0:
-                    raise Error("ValueError: min_categories must be nonnegative")
         elif self.scalar < 0:
             raise Error("ValueError: min_categories must be nonnegative")
 

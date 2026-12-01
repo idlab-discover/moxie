@@ -717,9 +717,8 @@ model can predict a category absent from training if its slot was allocated.
 
 The separate `min_categories_values` keyword is the typed Mojo equivalent of
 passing an integer vector to scikit-learn's `min_categories`. It accepts one
-nonnegative integer per feature or a singleton that broadcasts across all features;
-zero infers the observed size.
-Negative vector entries are rejected, even though the reference may accept them.
+signed integer per feature or a singleton that broadcasts across all features.
+Zero and negative vector entries use the observed size, as in scikit-learn.
 The preserved scalar `min_categories` argument requires a positive integer.
 
 Vectors take precedence when both forms are supplied. A named scalar update
@@ -772,7 +771,7 @@ A retained deviation is not strict reference parity.
 | Negative sample weights | Reference-compatible signed fit, incremental fit and weighted accuracy | `tests/naive_bayes/check_sklearn.py` covers signed class counts, zero totals, scalar weights, learned statistics and probabilities. `tests/naive_bayes/test_serialization.mojo` covers signed archive round trips and continued training |
 | All-zero-weight batches | Reference-compatible rejection for all five estimators; the pinned `_check_sample_weight` rejects them | Same differential rejection cases; `tests/naive_bayes/test_input_compat.mojo` covers scalar zero and rollback |
 | Categorical fractional features | Reference-compatible truncation toward zero in fit, partial_fit and prediction, including values between -1 and 0 | Differential fractional List/Float32/Float64 cases and `test_categorical_arrays.mojo` |
-| Singleton `min_categories_values` | Reference-compatible broadcasting | Differential weighted/category-growth cases and native categorical contracts |
+| Signed and singleton `min_categories_values` | Reference-compatible elementwise maximum with observed sizes, with singleton broadcasting | Differential fit and incremental cases and native CategoricalNB archive round trip |
 | Bernoulli vector alpha | Retained native deviation: smooth each feature with its own alpha; do not reproduce the pinned denominator broadcasting bug | Differential square/rectangular bug probes and independent scalar-sklearn fits, checked after each update |
 | Negative finite discrete `class_prior` entries | Reference-compatible learned log priors and predictions, with no NumPy runtime warning in Mojo | `tests/naive_bayes/check_sklearn.py` and `tests/naive_bayes/test_serialization.mojo` |
 | Unknown labels in discrete `partial_fit` | Reference-compatible on the first and subsequent calls. For one fitted class, these rows count toward that class. For two fitted classes and at most two distinct labels in the batch, they count toward the first sorted class. Otherwise they contribute no counts. CategoricalNB still uses their features to determine category dimensions. GaussianNB rejects unseen training labels. | `tests/naive_bayes/check_sklearn.py` and `tests/naive_bayes/test_reference_edges.mojo` |

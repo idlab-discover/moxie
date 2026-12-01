@@ -228,7 +228,9 @@ def _r2_score[dtype: DType](
     lengths.append(n)
     lengths.append(y_pred.shape[0])
     if sample_weight:
-        lengths.append(sample_weight.value().shape[0] if sample_weight.value().ndim > 0 else 1)
+        if sample_weight.value().ndim == 0:
+            raise Error("TypeError: sample_weight must be a one-dimensional array, got a scalar array.")
+        lengths.append(sample_weight.value().shape[0])
     for length in lengths:
         if length != n:
             var text = String("ValueError: Found input variables with inconsistent numbers of samples: [")
@@ -237,32 +239,41 @@ def _r2_score[dtype: DType](
             raise Error(text)
     _check_finite(y_true, "y_true")
     _check_finite(y_pred, "y_pred")
+    var weights = List[Float64]()
+    var weight_sum = Float64(n)
+    if sample_weight:
+        ref w = sample_weight.value()
+        _check_finite(w, "sample_weight")
+        if w.ndim != 1:
+            raise Error(String("ValueError: Sample weights must be 1D array or scalar, got ", w.ndim,
+                               "D array. Expected either a scalar value or a 1D array of length ", n, "."))
+        var any_nonzero = False
+        weight_sum = 0.0
+        for i in range(n):
+            var weight = Float64(_value(w, i))
+            weights.append(weight)
+            any_nonzero = any_nonzero or weight != 0.0
+            weight_sum += weight
+        if not any_nonzero:
+            raise Error("ValueError: Sample weights must contain at least one non-zero number.")
+    else:
+        for _ in range(n):
+            weights.append(1.0)
     var outputs = y_true.shape[1] if y_true.ndim == 2 else 1
     var predicted = y_pred.shape[1] if y_pred.ndim == 2 else 1
     if outputs != predicted:
         raise Error(String("ValueError: y_true and y_pred have different number of output (",
                            outputs, "!=", predicted, ")"))
-    var weights = List[Float64]()
-    if sample_weight:
-        var w = sample_weight.value().copy()
-        if w.ndim != 1:
-            raise Error("ValueError: Sample weights must be 1D array or scalar")
-        _check_finite(w, "sample_weight")
-        for i in range(n):
-            weights.append(Float64(w.unsafe_get(i * Int(w.strides[0]))))
-    else:
-        for _ in range(n):
-            weights.append(1.0)
     if n < 2:
         _warn(log, "UndefinedMetricWarning: R^2 score is not well-defined with less than two samples.")
         return nan[DType.float64]()
+    if weight_sum == 0.0:
+        raise Error("ZeroDivisionError: Weights sum to zero, can't be normalized")
     var mean_score = 0.0
     for k in range(outputs):
-        var weight_sum = 0.0
         var weighted = 0.0
         for i in range(n):
             var flat = i * outputs + k
-            weight_sum += weights[i]
             weighted += weights[i] * Float64(_value(y_true, flat))
         var average = weighted / weight_sum
         var numerator = 0.0

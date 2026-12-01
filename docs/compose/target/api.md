@@ -70,7 +70,11 @@ fit), `n_features_in_`, optional `feature_names_in_`, `warnings_`. Methods: `fit
   capability lets dense meta-estimators such as `GridSearchCV` expose the
   fitted width. The Mojo getter raises `NotFittedError` before fit. Pandas
   and Polars integration is excluded. Sparse `X` remains unavailable.
-- `score` accumulates R² in Float64 (sklearn uses the input floating dtype).
+- `score` takes a rank-one array of weights and accumulates R² in Float64
+  (sklearn uses the input floating dtype). All-zero weights raise
+  `ValueError`. Nonzero signed weights that sum to zero raise
+  `ZeroDivisionError` when R² requires normalization. With one sample,
+  valid weights still produce the usual undefined-score warning and NaN.
 - A failed fit leaves the previous learned state untouched (sklearn may leave
   a new `transformer_` behind).
 
@@ -113,9 +117,9 @@ complete adapter, grid and refitted prediction calls.
 
 `pixi run test` runs `tests/compose/target/contracts.mojo` (lifecycle, shapes, functions,
 warnings, configuration and target errors, cloning, parameters, custom
-components, weights, Float32) and the example. `pixi run parity` compares 38
-Float32/Float64 cases with the pinned `_target.py`, `_function_transformer.py`
-and `linear_model/_base.py`; tolerances and the documented warning/message
+components, weights, Float32) and the example. `pixi run parity` compares
+Float32/Float64 cases with the pinned target regressor, function transformer,
+linear regression and R² scoring code. Tolerances and the documented warning/message
 exemptions are stated in `tests/compose/target/parity.py`.
 The [Ridge search comparison](../../../tests/compose/target/ridge_search_parity.py)
 checks fold scores, grid selection and refitted predictions against the same

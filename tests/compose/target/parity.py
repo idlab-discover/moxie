@@ -28,12 +28,14 @@ ulp accuracy, not the library. sqrt/square are correctly rounded on both sides
 and stay compared. Numerical results are compared for every case.
 """
 from pathlib import Path
+from unittest.mock import patch
 import json
 import subprocess
 import sys
 import warnings
 
 import numpy as np
+import sklearn.metrics
 
 ROOT = Path(__file__).resolve().parents[3]
 BUILD = ROOT / "builds/tests/compose/target"
@@ -41,8 +43,12 @@ sys.path.insert(0, str(ROOT / 'tools'))
 import compose_parity_io as io
 from compose_parity_io import environment
 
+BASE = 'sklearn/base.py'
+REGRESSION = 'sklearn/metrics/_regression.py'
+ARRAY_API = 'sklearn/utils/_array_api.py'
+VALIDATION = 'sklearn/utils/validation.py'
 SOURCES = ['sklearn/compose/_target.py', 'sklearn/preprocessing/_function_transformer.py',
-           'sklearn/linear_model/_base.py', 'sklearn/base.py']
+           'sklearn/linear_model/_base.py', BASE, REGRESSION, ARRAY_API, VALIDATION]
 hashes = io.verify_reference(SOURCES)
 
 # Bind the pinned FunctionTransformer and LinearRegression under the package
@@ -63,6 +69,15 @@ assert target_module.LinearRegression is linear_module.LinearRegression
 io.pinned_code(function_module.FunctionTransformer.fit, SOURCES[1])
 io.pinned_code(linear_module.LinearRegression.fit, SOURCES[2])
 
+array_api = io.load_pinned(ARRAY_API, register=True)
+validation = io.load_pinned(VALIDATION, register=True)
+regression = io.load_pinned(REGRESSION)
+reference_score = io.load_pinned(BASE).RegressorMixin.score
+io.pinned_code(reference_score, BASE)
+io.pinned_code(regression.r2_score, REGRESSION)
+assert regression._average is array_api._average
+assert regression._check_sample_weight is validation._check_sample_weight
+
 FUNCTIONS = {
     'identity': (None, None),
     'log': (np.log, np.exp),
@@ -80,12 +95,14 @@ rng = np.random.default_rng(20261001)
 cases = []
 
 
-def add(name, X, y, Z, yz, func='identity', sw=None, check_inverse=True, bits=(64, 32)):
+def add(name, X, y, Z, yz, func='identity', sw=None, check_inverse=True, bits=(64, 32),
+        score_weight=None):
     for b in bits:
         dtype = np.float64 if b == 64 else np.float32
         cases.append(dict(id=f'{name}-{b}', bits=b, dtype=dtype, func=func, check_inverse=check_inverse,
                           X=np.asarray(X, dtype), y=np.asarray(y, dtype), Z=np.asarray(Z, dtype),
-                          yz=np.asarray(yz, dtype), sw=None if sw is None else np.asarray(sw, dtype)))
+                          yz=np.asarray(yz, dtype), sw=None if sw is None else np.asarray(sw, dtype),
+                          score_weight=None if score_weight is None else np.asarray(score_weight, dtype)))
 
 
 def dataset(n, p, k=None, positive=False):
@@ -132,6 +149,12 @@ add('error-inf', X, bad, Z, yz)
 add('error-empty', X, np.zeros(0), Z, yz)
 add('error-length', X, y[:7], Z, yz)
 
+add('score-signed-weights', X, y, Z, yz, score_weight=[-1.0, 3.0, 1.0, 0.0, 2.0, 1.0, 1.0, 1.0, 1.0])
+add('score-zero-weights', X, y, Z, yz, score_weight=np.zeros(len(yz)))
+add('score-cancelled-weights', X, y, Z, yz, score_weight=[1.0, -1.0] + [0.0] * (len(yz) - 2))
+add('score-column-weights', X, y, Z, yz, score_weight=np.ones((len(yz), 1)))
+add('score-single-zero-weight', X, y, Z[:1], yz[:1], score_weight=[0.0])
+
 folder = BUILD / 'parity'
 folder.mkdir(parents=True, exist_ok=True)
 lines = []
@@ -139,6 +162,8 @@ for case in cases:
     arrays = dict(X=case['X'], y=case['y'], Z=case['Z'], yz=case['yz'])
     if case['sw'] is not None:
         arrays['sw'] = case['sw']
+    if case['score_weight'] is not None:
+        arrays['score_weight'] = case['score_weight']
     params = dict(func=case['func'], check_inverse=int(case['check_inverse']))
     lines.append(io.case_line(case['id'], case['bits'], params, arrays))
 (folder / 'fixtures.txt').write_text('\n'.join(lines) + '\n')
@@ -174,15 +199,22 @@ for case in cases:
             report.append(dict(case=case['id'], error=got['error']))
             continue
         fit_warnings = [f'{w.category.__name__}: {w.message}' for w in caught]
-    assert 'error' not in got, (case['id'], got)
     if case['id'] not in WARNING_EXEMPT:
         assert native_warnings.get(case['id'], []) == fit_warnings, \
             (case['id'], native_warnings.get(case['id']), fit_warnings)
-    with warnings.catch_warnings():
+    with warnings.catch_warnings(), patch.object(sklearn.metrics, 'r2_score', regression.r2_score):
         warnings.simplefilter('ignore')
         pred = model.predict(case['Z'])
-        score = model.score(case['Z'], case['yz'])
-        train_score = model.score(case['X'], case['y'], sample_weight=case['sw']) if case['sw'] is not None else None
+        try:
+            score = reference_score(model, case['Z'], case['yz'], sample_weight=case['score_weight'])
+        except (ValueError, ZeroDivisionError) as error:
+            expected = f'{type(error).__name__}: {error}'
+            assert got.get('error') == expected, (case['id'], got, expected)
+            report.append(dict(case=case['id'], error=expected))
+            continue
+        train_score = (reference_score(model, case['X'], case['y'], sample_weight=case['sw'])
+                       if case['sw'] is not None else None)
+    assert 'error' not in got, (case['id'], got)
     assert pred.dtype == case['dtype'], (case['id'], pred.dtype)
     f32 = case['bits'] == 32
     tol = 3e-4 if f32 else 1e-8

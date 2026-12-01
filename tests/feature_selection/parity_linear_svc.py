@@ -34,7 +34,7 @@ import numojo as nm
 from moxie.base import clone
 from moxie.compose import ColumnTable
 from moxie.feature_selection import DenseSupervisedCV, FeatureCount, LinearSVCImportance, RFE, RFECV, SelectFromModel, SequentialCV
-from moxie.pipeline import Pipeline
+from moxie.pipeline import Passthrough, Pipeline, TransformerPipeline
 from moxie.svm import LinearSVC
 from std.testing import assert_equal, assert_false, assert_raises
 
@@ -176,6 +176,10 @@ def fixture(selector_name, dtype, label, penalty, SVC, SelectFromModel, rfe, *, 
             routed = SelectFromModel(model, importance_getter=getter)
             transformed = routed.fit_transform(X, y, selector_weights=weights)
             if dtype == 'float64':
+                projection = make_pipeline('passthrough', SelectFromModel(model, importance_getter=getter))
+                projected = projection.fit_transform(X, y, selector_weights=weights)
+                projected_names = projection.get_feature_names_out()
+                projected_coef = projection[-1].estimator_.coef_
                 final_weights = weights[::-1].copy()
                 terminal = SVC(dual=False, tol=1e-9, max_iter=5000)
                 terminal.set_fit_request(sample_weight='classifier_weights')
@@ -209,6 +213,24 @@ def fixture(selector_name, dtype, label, penalty, SVC, SelectFromModel, rfe, *, 
         add('assert_equal(prefit.get_fit_weight_requests()[0].requested_name().value(), "selector_weights")')
         dump('prefit.fit_transform(X, y.copy(), metadata=metadata)', transformed)
         if dtype == 'float64':
+            add(f'var projection = TransformerPipeline(Passthrough[nm.NDArray[DType.float64], List[{label}]](), clone(routed))')
+            add('with assert_raises(contains="unexpected metadata keys"):')
+            add('    _ = projection.fit_transform_table(X, y.copy(), metadata={"unknown": weights.copy()})')
+            add('assert_false(projection.estimator.__sklearn_is_fitted__())')
+            add('_ = projection.fit(X, y.copy(), metadata=metadata)')
+            dump('projection.transform(X)', projected)
+            dump('projection.estimator.estimator_().selection_importances("coef_")', projected_coef)
+            dump('projection.fit_transform_output(X, y.copy(), metadata=metadata)[nm.NDArray[DType.float64]]', projected)
+            add('var projection_table = projection.fit_transform_table(X, y.copy(), metadata=metadata)')
+            dump('projection_table.values()', projected)
+            add('var names = projection_table.schema().names.copy()')
+            exact_list('names', projected_names.tolist())
+            add('_ = projection.set_output(transform="table")')
+            add('var configured = projection.fit_transform_output(X, y.copy(), metadata=metadata)')
+            dump('configured[ColumnTable[DType.float64]].values()', projected)
+            add('var configured_names = configured[ColumnTable[DType.float64]].schema().names.copy()')
+            exact_list('configured_names', projected_names.tolist())
+            dump('projection.estimator.estimator_().selection_importances("coef_")', projected_coef)
             add(f'var terminal = LinearSVC[{label}](dual=False, tol=1e-9, max_iter=5000)')
             add('_ = terminal.set_fit_request(sample_weight="classifier_weights")')
             add('var pipe = Pipeline(clone(routed), terminal^)')

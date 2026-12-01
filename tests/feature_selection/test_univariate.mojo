@@ -96,6 +96,19 @@ def check_warnings[dtype: DType]() raises:
     assert_equal(len(generic.fit_warnings), 2)
     for warning in generic.fit_warnings:
         print("generic", String(dtype), warning.category, warning.message)
+
+    _ = selector.set_params(k=SelectionParameter(Int.MAX))
+    assert_equal(selector.fit_transform(X, y.copy()).shape[1], 3)
+    assert_equal(selector.get_support()[List[Bool]], [True, True, True])
+    for warning in selector.fit_warnings:
+        print("warning-max", String(dtype), warning.category, warning.message)
+
+    _ = generic.set_params(param=SelectionParameter(Int.MAX))
+    assert_equal(generic.fit_transform(X, y.copy()).shape[1], 3)
+    assert_equal(generic.get_support()[List[Bool]], [True, True, True])
+    for warning in generic.fit_warnings:
+        print("generic-max", String(dtype), warning.category, warning.message)
+
     var fpr = SelectFpr(BuiltinScorer[dtype]())
     _ = fpr.fit(X, y.copy())
     assert_equal(len(fpr.fit_warnings), 1)

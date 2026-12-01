@@ -126,6 +126,29 @@
       }
     },
     {
+      "id": "svm-nu-svm",
+      "path": "../../../../families/svm/algorithms/nu_svm",
+      "modules": {
+        "moxie.svm._nu_svm": {
+          "file": "src/moxie/svm/_nu_svm.mojo"
+        }
+      },
+      "assets": {
+        "licenses/svm-nu_svm/scikit-learn.txt": "SCIKIT_LEARN_LICENSE"
+      },
+      "exports": {
+        "schema": 1,
+        "packages": {
+          "moxie.svm": {
+            "NuSVC": "moxie.svm._nu_svm",
+            "NuSVR": "moxie.svm._nu_svm",
+            "NuSVCParams": "moxie.svm._nu_svm",
+            "NuSVRParams": "moxie.svm._nu_svm"
+          }
+        }
+      }
+    },
+    {
       "assets": {
         "licenses/feature-selection-scikit-learn.txt": "LICENSES/feature-selection-scikit-learn.txt"
       },

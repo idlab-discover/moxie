@@ -161,6 +161,13 @@ metadata. A supervised Pipeline can pass a shared dictionary to this selector
 as a training step and route a different alias to its final estimator.
 `get_fit_weight_requests()` exposes the child request as an owned snapshot.
 
+When SelectFromModel is the final step of a `TransformerPipeline`, pass
+the fit-weight dictionary to `fit`, `fit_transform`, `fit_transform_table`
+or `fit_transform_output`. The pipeline validates the keys and the selector
+consumes its own request. Training projections use the result of that fit.
+The configured output method can return a dense array or a native
+`ColumnTable`, depending on `set_output`.
+
 Run `python tests/feature_selection/parity_linear_svc.py --select-from-model-only`
 against the pinned scikit-learn build after assembling `builds/deps`. The
 fixtures check direct and composed routing, Float32 and Float64 fit,

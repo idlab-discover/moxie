@@ -8,13 +8,17 @@ from moxie.base import ConfigurableTransformOutput, FitTransformer, IncrementalT
 from moxie.compose._table import ColumnTable
 from moxie.metadata_routing import (
     FitMetadataRequestProvider, FitScoreMetadataRequestProvider,
-    FitTransformWeightRouter, SampleWeightRequest,
+    FitTransformProjectionWeightRouter, SampleWeightRequest, UnsupervisedFitWeightRouter,
 )
 from ._base import UnsupervisedSelector
 from ._selection import SelectionState, SupportResult
 from ._model_importance import SelectionEstimator, IncrementalSelectionEstimator, aggregate_importances
 
 comptime ModelThreshold = Variant[Float64, String]
+
+comptime _RoutesModelSelectionWeights[E: SelectionEstimator] = (
+    conforms_to(E, FitMetadataRequestProvider) or conforms_to(E, FitScoreMetadataRequestProvider)
+)
 
 trait FeatureLimitPolicy(Copyable, Movable, Deinitable):
     """Typed replacement for None, integer or callable max_features."""
@@ -118,9 +122,8 @@ struct SelectFromModelParams[E: SelectionEstimator, L: FeatureLimitPolicy](Copya
 struct SelectFromModel[E: SelectionEstimator, L: FeatureLimitPolicy = MaxFeatures](
     UnsupervisedSelector, FitTransformer, Copyable, FeatureNamesOut,
     LabeledTransformer, ConfigurableTransformOutput,
-    FitTransformWeightRouter where (
-        conforms_to(E, FitMetadataRequestProvider) or conforms_to(E, FitScoreMetadataRequestProvider)
-    ),
+    FitTransformProjectionWeightRouter where _RoutesModelSelectionWeights[E],
+    UnsupervisedFitWeightRouter where _RoutesModelSelectionWeights[E],
     IncrementalTransformer where conforms_to(E, IncrementalSelectionEstimator),
 ):
     comptime Input = nm.NDArray[Self.E.dtype]
@@ -203,18 +206,14 @@ struct SelectFromModel[E: SelectionEstimator, L: FeatureLimitPolicy = MaxFeature
     def fit[origin: MutOrigin](
         ref[origin] self, X: Self.Input, y: Optional[Self.Target] = None,
         *, metadata: Dict[String, Self.Input],
-    ) raises -> ref[self] Self where (
-        conforms_to(Self.E, FitMetadataRequestProvider) or conforms_to(Self.E, FitScoreMetadataRequestProvider)
-    ):
+    ) raises -> ref[self] Self where _RoutesModelSelectionWeights[Self.E]:
         self.fit_named(X, y, List[String](), self._direct_fit_weight(metadata))
         return self
 
     def fit[origin: MutOrigin](
         ref[origin] self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
         *, metadata: Dict[String, Self.Input],
-    ) raises -> ref[self] Self where (
-        conforms_to(Self.E, FitMetadataRequestProvider) or conforms_to(Self.E, FitScoreMetadataRequestProvider)
-    ):
+    ) raises -> ref[self] Self where _RoutesModelSelectionWeights[Self.E]:
         self.fit_named(X.values(), y, X.schema().names, self._direct_fit_weight(metadata))
         return self
 
@@ -339,21 +338,36 @@ struct SelectFromModel[E: SelectionEstimator, L: FeatureLimitPolicy = MaxFeature
     def fit_transform(
         mut self, X: Self.Input, y: Optional[Self.Target] = None,
         *, metadata: Dict[String, Self.Input],
-    ) raises -> Self.Transformed where (
-        conforms_to(Self.E, FitMetadataRequestProvider) or conforms_to(Self.E, FitScoreMetadataRequestProvider)
-    ):
+    ) raises -> Self.Transformed where _RoutesModelSelectionWeights[Self.E]:
         _ = self.fit(X, y, metadata=metadata)
         return self.transform(X)
+
+    def fit_with_routed_weights[W: Copyable & Deinitable](
+        mut self, X: Self.Input, y: Optional[Self.Target], metadata: Dict[String, W],
+    ) raises:
+        comptime assert W == Self.Input, "SelectFromModel metadata weights must match its input dtype"
+        var weights: Optional[Self.Input] = None
+        if not self.prefit:
+            weights = self._fit_weight_request().route(rebind[Dict[String, Self.Input]](metadata))
+        self.fit_named(X, y, List[String](), weights)
 
     def fit_transform_with_routed_weights[W: Copyable & Deinitable](
         mut self, X: Self.Input, y: Optional[Self.Target], metadata: Dict[String, W],
     ) raises -> Self.Transformed:
-        comptime assert W == Self.Input, "SelectFromModel metadata weights must match its input dtype"
-        if self.prefit:
-            return self.fit_transform(X, y)
-        var weights = self._fit_weight_request().route(rebind[Dict[String, Self.Input]](metadata))
-        self.fit_named(X, y, List[String](), weights)
+        self.fit_with_routed_weights(X, y, metadata)
         return self.transform(X)
+
+    def fit_transform_table_with_routed_weights[W: Copyable & Deinitable](
+        mut self, X: Self.Input, y: Optional[Self.Target], metadata: Dict[String, W],
+    ) raises -> Self.LabeledOutput where _RoutesModelSelectionWeights[Self.E]:
+        self.fit_with_routed_weights(X, y, metadata)
+        return self.transform_table(X)
+
+    def fit_transform_output_with_routed_weights[W: Copyable & Deinitable](
+        mut self, X: Self.Input, y: Optional[Self.Target], metadata: Dict[String, W],
+    ) raises -> Self.TransformOutput where _RoutesModelSelectionWeights[Self.E]:
+        self.fit_with_routed_weights(X, y, metadata)
+        return self.transform_output(X)
 
     def set_output[origin: MutOrigin](
         ref[origin] self, *, transform: Optional[String] = None,

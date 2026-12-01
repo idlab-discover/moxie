@@ -29,6 +29,8 @@ Native adaptations:
   pass an explicit owned `.copy()`, or construct and reuse an `Optional` target.
 - `SelectKBest.k` and generic `param` use `SelectionParameter`, a tagged integer,
   Float64 or String value. `SelectionParameter("all")` is valid for K-best.
+  Oversized native integer counts, including `Int.MAX`, retain all features
+  and record the original count in the fit warning.
 - Learned attributes are owned accessors: `scores_()`, `pvalues_()`,
   `n_features_in_()` and `feature_names_in_()`. They reject unfitted access and
   prevent callers from mutating the estimator through returned buffers.

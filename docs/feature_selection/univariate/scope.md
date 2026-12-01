@@ -31,10 +31,10 @@ LabelBinarizer intermediate. References: sklearn `_univariate_selection.py`
 The pinned family SelectionState and numerics owner expose only dense arrays.
 Sparse capability import has a negative compile test.
 
-Python reflection, metadata routing, pandas output, warning transport and
-serialization remain binding work. Warnings about constants, empty selections
-and k exceeding feature count are not emitted; native results retain the
-corresponding mask/statistic behavior.
+Python reflection, metadata routing, dataframe output, warning transport and
+serialization remain binding work. Native table output uses `ColumnTable`.
+Univariate fits record supported constant-feature and oversized-count warnings
+in `fit_warnings`. An empty selection returns a zero-width result.
 
 ## In-scope limitations
 
@@ -52,8 +52,9 @@ Float32 input requires a typed scorer.
 
 ## Checks
 
-Commands: `pixi run build`, `pixi run test`, `pixi run parity`. Build compiles owned
-modules, example and two isolated consumer assemblies. Test runs score, policy,
+Commands are `pixi run feature-selection-build`, `pixi run feature-selection-test`
+and `pixi run feature-selection-parity`. Build compiles owned modules, the example
+and two isolated consumer assemblies. Test runs score, policy,
 selector lifecycle and inherited shared-selection contracts, both consumers,
 and negative sparse/mixed-score-dtype compile checks. The mixed-dtype negative
 check rejects a scorer whose return type contradicts its declared score dtype;
@@ -65,10 +66,11 @@ independent target dtypes and Float64 class labels that would merge in Float32.
 It covers all four built-in scorers; `r_regression` is exercised only with score-based
 selectors. Masks compare exactly; transformed values compare exactly in their
 input dtype. It does not substitute wheel algorithms.
-The small bounded fixture matrix uses rtol 5e-5 and atol 2e-12 to accommodate
-Float32 accumulation differences. That tolerance does not certify ill-conditioned
-inputs or tiny relative-tail error. Final executed results are recorded in the
-attempt handoff under ignored docs/private/handoffs/.
+The bounded fixture matrix uses rtol 5e-5 and atol 2e-12 to accommodate
+Float32 accumulation differences. A separate F and chi-square survival-function
+sweep uses rtol 1e-12 and atol 1e-300. See
+[current validation](../../../api-coverage/feature_selection.md#validation)
+for the scope of the latest reruns.
 
 Root `tests/feature_selection/parity_labels.py` checks string and exact Int64 classification labels
 for all six selectors, chi2, f_classif and discrete mutual information, including

@@ -63,8 +63,10 @@ project scope.
 The existing parity harness compares extracted local sklearn scoring function
 bodies and support-mask policies, with validation/label helpers supplied by the
 harness. It does not execute sklearn's full estimator validation pipeline or
-prove end-to-end wrapper compatibility. Its tolerance is rtol=5e-5, atol=2e-12;
-passing bounded fixtures does not establish extreme-tail or cancellation accuracy.
+prove end-to-end wrapper compatibility. Most univariate comparisons use
+rtol=5e-5 and atol=2e-12. The separate F and chi-square survival-function sweep
+uses rtol=1e-12 and atol=1e-300. Those fixtures sample tail and reduction
+behavior over a bounded range.
 
 Root `pixi run build` and `pixi run test` compile and exercise the univariate
 contracts alongside variance, including a Float32/Float64 pipeline, public score

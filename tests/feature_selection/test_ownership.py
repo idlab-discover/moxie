@@ -25,6 +25,7 @@ for consumer in [ROOT, *(ROOT / 'tests/feature_selection/consumers' / name for n
     assert {'MultiTaskElasticNetCV', 'MultiTaskLassoCV'} <= owner['exports']['packages']['moxie.linear_model'].keys()
     report = json.loads((consumer / 'builds/deps/ASSEMBLY.json').read_text())
     assert report['modules']['moxie.svm._c_svm'] == ['svm-c-svm']
+    assert report['modules']['moxie.svm._nu_svm'] == ['svm-nu-svm']
     assert report['modules']['moxie.svm._libsvm'] == ['svm-libsvm']
     for project in manifest['projects']:
         assert 'moxie-feature_selection' not in project['path']

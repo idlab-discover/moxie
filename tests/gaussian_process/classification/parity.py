@@ -134,6 +134,7 @@ def main():
         for case in ("default", "fixed", "optimized", "restart_baseline", "restarts", "warm", "cold")
     ]
     cases.append(("fixed", one_vs_one, X, y, query, "binary/ovo"))
+    cases.append(("fixed", one_vs_rest, X, y == 12, query, "binary/boolean"))
     multi_X = np.linspace(0, 10, 30)[:, None]
     multi_y = np.choose(np.digitize(np.sin(multi_X[:, 0]), [-0.35, 0.35]), [19, -7, 3])
     multi_query = np.linspace(0.17, 9.83, 73)[:, None]
@@ -145,6 +146,12 @@ def main():
             for case in ("default", "fixed", "warm", "cold", "restarts")
         )
         cases.append(("optimized", strategy, iris_X, iris_y, iris_X[::3], f"{strategy}/iris"))
+    int32_limits = np.iinfo(np.int32)
+    int32_y = np.choose(
+        np.digitize(np.sin(multi_X[:, 0]), [-0.35, 0.35]),
+        np.array([int32_limits.max, int32_limits.min, -3], dtype=np.int32),
+    )
+    cases.append(("fixed", one_vs_rest, multi_X, int32_y, multi_query, "one_vs_rest/int32"))
     tie_rng = np.random.RandomState(1)
     tie_X = tie_rng.normal(size=(30, 2))
     tie_y = tie_rng.permutation(np.repeat([-7, 3, 19], 10))
@@ -155,7 +162,12 @@ def main():
     baseline = {}
     count = 0
     for case, strategy, X, y, query, label in cases:
-        for kind, dtype in (("f64", np.float64), ("f32", np.float32)):
+        kinds = (("f64", np.float64), ("f32", np.float32))
+        if y.dtype == np.bool_:
+            kinds = (("bool", np.float64),)
+        elif y.dtype == np.int32:
+            kinds = (("i32", np.float64),)
+        for kind, dtype in kinds:
             actual = native(case, kind, X, y, query, strategy)
             expected = reference(
                 configure(gpc, kernels, case, strategy), X.astype(dtype), y, query.astype(dtype),

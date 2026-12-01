@@ -26,11 +26,16 @@ def emit[dtype: DType](key: String, array: NDArray[dtype]) raises:
     for i in range(array.size):
         if i != 0:
             line += " "
-        line += String(array.unsafe_get(i))
+        comptime if dtype == DType.bool:
+            line += String(Int(array.unsafe_get(i)))
+        else:
+            line += String(array.unsafe_get(i))
     print(line)
 
 
-def run_case[dtype: DType](path: String, config: String, strategy: String) raises:
+def run_case[dtype: DType, label: DType = DType.int64](
+    path: String, config: String, strategy: String
+) raises:
     var tokens = List[String]()
     var contents = open(path, "r").read()
     for token in contents.split():
@@ -40,10 +45,10 @@ def run_case[dtype: DType](path: String, config: String, strategy: String) raise
     var features = Int(tokens[1])
     var queries = Int(tokens[2])
     var X = read_array[dtype](tokens, pos, Shape(rows, features))
-    var y = read_array[DType.int64](tokens, pos, Shape(rows))
+    var y = read_array[label](tokens, pos, Shape(rows))
     var query = read_array[dtype](tokens, pos, Shape(queries, features))
 
-    var model = GaussianProcessClassifier[dtype]()
+    var model = GaussianProcessClassifier[dtype, label]()
     _ = model.set_params(multi_class=strategy)
     if config != "default":
         var length_scale = 0.01 if config.startswith("restart") else 0.8
@@ -59,8 +64,10 @@ def run_case[dtype: DType](path: String, config: String, strategy: String) raise
         _ = model.set_params(n_restarts_optimizer=3, random_state=Optional[Int](21))
 
     _ = model.fit(X, y)
-    emit("classes", model.classes_())
-    emit("prediction", model.predict(query))
+    var classes: NDArray[label] = model.classes_()
+    var prediction: NDArray[label] = model.predict(query)
+    emit("classes", classes)
+    emit("prediction", prediction)
     var binary = model.n_classes_() == 2
     var available = model.has_predict_proba()
     print("probability_available||", Int(available))
@@ -97,5 +104,9 @@ def main() raises:
     var args = argv()
     if args[2] == "f32":
         run_case[DType.float32](String(args[1]), String(args[3]), String(args[4]))
+    elif args[2] == "bool":
+        run_case[DType.float64, DType.bool](String(args[1]), String(args[3]), String(args[4]))
+    elif args[2] == "i32":
+        run_case[DType.float64, DType.int32](String(args[1]), String(args[3]), String(args[4]))
     else:
         run_case[DType.float64](String(args[1]), String(args[3]), String(args[4]))

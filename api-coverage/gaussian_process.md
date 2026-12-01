@@ -33,7 +33,7 @@ or “unsupported” gives the missing behavior and the follow-up.
 
 | Public API | Coverage and Mojo differences | Evidence |
 | --- | --- | --- |
-| `GaussianProcessRegressor` | Adapted. Dense Float32/Float64, Float64 arithmetic, vector/column/multi-target responses. With no kernel, the prior uses fixed unit Constant × RBF and fit uses that composition with optimizable bounds. Python array-like ingestion is outside the native dense array contract. | R, A |
+| `GaussianProcessRegressor` | Adapted. Dense Float64 through `GaussianProcessRegressor` and Float32 through `GenericGaussianProcessRegressor[DType.float32]`, with Float64 arithmetic and vector/column/multi-target responses. With no kernel, the prior uses fixed unit Constant × RBF and fit uses that composition with optimizable bounds. Python array-like ingestion is outside the native dense array contract. | R, A |
 | GPR `alpha` | Covered. Scalar or typed Float64 list; one element broadcasts, otherwise length must match training rows. | R |
 | GPR `optimizer`, `n_restarts_optimizer` | Adapted. `FminLBFGSB` by default, `None` skips optimization; native `GPROptimizer` replaces Python callables. Restarts require finite bounds. | R, A |
 | GPR `normalize_y`, `n_targets` | Covered. Population scaling with zero-scale guard. Target count controls prior replication and must agree with training shape. | R |
@@ -41,17 +41,17 @@ or “unsupported” gives the missing behavior and the follow-up.
 | GPR `random_state` | Adapted. Integer, shared default for `None`, or mutable borrowed `RandomState` on fit and sampling overloads. | R, A |
 | GPR `fit` | Covered for dense inputs. Fluent mutable borrow; successful refit replaces learned state; validates dimensions, values, and alpha. | R |
 | GPR `predict` | Adapted. Prior before fit and posterior after fit. Inference with uncertainty returns a `PredictionResult`; std and cov are mutually exclusive. Multi-target single-query prior mean squeezes to `(t,)`. Single-target prior deliberately keeps `(1,)` on a singleton query because native results use array axes. | R |
-| GPR `sample_y` | Adapted. Default integer zero, explicit `None` uses the shared stream. Samples retain query/target/sample axes. The native singleton multi-target prior remains sampleable, while the pinned implementation passes a 3-D covariance to NumPy and raises. Slightly indefinite covariance emits a warning and draws. SVD sign differences can change individual draws; parity checks whitened norms. | R, `test_sample_y_warns_on_indefinite_posterior` |
+| GPR `sample_y` | Adapted. Default integer zero, explicit `None` uses the shared stream. Samples retain query/target/sample axes. The native singleton prior remains sampleable. The pinned implementation raises on one query because the squeezed mean is scalar for one target and the covariance passed to NumPy is 3-D for multiple targets. Slightly indefinite covariance emits a warning and draws. SVD sign differences can change individual draws; parity checks whitened norms. | R, `test_sample_y_warns_on_indefinite_posterior` |
 | GPR `log_marginal_likelihood` | Adapted. Cached value or evaluation at supplied theta with optional analytic gradient in `LikelihoodResult`. `clone_kernel=False` updates learned theta while keeping cached posterior quantities. | R |
 | GPR `score` | Covered. Uniform-average R² with optional weights. | R |
 | GPR `X_train_`, `y_train_`, `L_`, `alpha_` | Adapted. Public owned native arrays. Dense X retains its input dtype; widened target and derived arrays are Float64. | R, F |
 | GPR `kernel_`, `log_marginal_likelihood_value_`, `n_features_in_` | Covered for dense models. The typed structured path uses zero for the feature count. | R, S, F |
-| `GaussianProcessClassifier` | Partial. Dense binary Laplace GP with OvR and OvO via family-owned fitted components, fixed default kernel, Float64 posterior. Typed Int64 or integral-valued Float32/Float64 labels preserve sorted class order. Arbitrary string/object labels require a categorical target representation and round-trip tests. | C |
+| `GaussianProcessClassifier` | Partial. Dense binary Laplace GP with OvR and OvO via family-owned fitted components, fixed default kernel, Float64 posterior. Typed Boolean, Int32, Int64, or integral-valued Float32/Float64 labels preserve sorted class order. String labels need a classifier target adapter over the shared `StringTarget`, with output and class-order tests. Python object labels need binding-level support. | C |
 | GPC `optimizer`, `n_restarts_optimizer`, `random_state` | Partial. Built-in L-BFGS-B or `None`; integer seed or shared default stream. No classifier optimizer trait or borrowed RNG overload. Add those with pinned restart and warm-mode fixtures if needed. | C, A |
 | GPC `max_iter_predict`, `warm_start` | Covered for tested binary paths. Warm mode is reused within a fit and during likelihood evaluation; public refit builds fresh components. | C |
 | GPC `multi_class`, `n_jobs` | Adapted. Both strategies use one component for two classes, serial fitting for every `n_jobs` value, and reject zero for multiclass. Scheduling and joblib semantics have no native GP equivalent. | C |
 | GPC `fit`, `predict` | Covered for tested numeric labels. Binary uses posterior sign; OvR compares positive probabilities; OvO combines votes and confidence. Fit is fluent and inference requires a successful fit. | C, S |
-| GPC `predict_proba` | Partial. Binary and multiclass OvR produce Float64 probabilities. Multiclass OvO raises, as in sklearn. The fitted strategy remains active until refit. At zero latent variance Mojo takes the finite limit. The native availability query below reports the fitted strategy. | C, S |
+| GPC `predict_proba` | Adapted. Binary and multiclass OvR produce Float64 probabilities. Multiclass OvO raises, as in sklearn. The fitted strategy remains active until refit. At zero latent variance Mojo takes the finite limit. The native availability query below reports the fitted strategy. | C, S |
 | GPC `has_predict_proba` | Native shared trait. False for fitted multiclass OvO, true for fitted binary and OvR. Before fit, the query returns true only for OvR because generic consumers can choose a response before the class count is known. A binary OvO fit enables the query. Pending parameter changes take effect after successful refit. | C |
 | GPC `score` | Covered. Accuracy and optional Float64 sample weights. | C |
 | GPC `log_marginal_likelihood` | Adapted. Cached value, analytic binary gradient, shared or per-component theta for multiclass, including per-pair blocks for OvO. This corrects the pinned reference's per-class block check for OvO with four or more classes. Multiclass gradients raise as in sklearn. | C, S |
@@ -109,7 +109,7 @@ or “unsupported” gives the missing behavior and the follow-up.
 
 | Part | Disposition on current main |
 | --- | --- |
-| 1. Classifier | Integrated in `eeeefce9` and `d27295df`. Dense/structured Laplace classifiers, multiclass components and parity are above. XOR and Iris notebooks landed in `ee5b4444`. `plot_gpc.py`, `plot_gpc_isoprobability.py` and the two cross-family classification gallery panels were outside the requested XOR/Iris notebook slice and remain unported as dedicated examples. |
+| 1. Classifier | Integrated in `eeeefce9` and `d27295df`. Dense/structured Laplace classifiers, multiclass components and parity are above. XOR and Iris notebooks landed in `ee5b4444`. `plot_gpc.py`, `plot_gpc_isoprobability.py` and the two cross-family classification gallery panels were outside the requested XOR/Iris notebook slice. A follow-up can add these replays with pinned probability-grid and classification checks. |
 | 2. User-defined and structured kernels | Integrated through `ad411868`, `231bb70e`, `8a8f5a3c`, `320620e1`, `1dc229a7`. Typed structured GPR/GPC, custom vector leaves and the KernelRidge adapter cover native extension. Python subclassing and the three mixins remain outside the native inheritance model. See [KernelRidge coverage](kernel_ridge.md) for its remaining kernel scope. |
 | 3. Nested search and cross-family composition | GP slice integrated in `8252d2b4`: scoped numeric nested search has a public adapter and parity fixture. Shared `BaseEstimator.Params` now requires `Copyable & Deinitable` and GP search carries no redundant conformance restriction. General heterogeneous/shared nested routing follows [model selection coverage](model_selection.md). |
 | 4. Ill-posed optimization | Informational. Historical notebook investigation found cancellation with RQ alpha bounds up to `1e15` and poor conditioning for squared DotProduct with tiny diagonal noise. At common theta historical checks compare posterior algebra; optimized endpoints can diverge. Retain the notebook diagnostics; investigate only a reproducible issue on a well-conditioned input. |
@@ -180,3 +180,18 @@ and pending strategies, a failed refit, and an OvO-configured binary refit.
 The updated GPC driver checks availability against a real
 `predict_proba` call on the pinned classifier for both feature dtypes.
 It passed 644 comparisons and restart checks, including explicit binary OvO.
+
+### Boolean and Int32 classifier labels
+
+GPC now accepts the full numeric label set of the shared encoder.
+The pinned classifier parity fixtures include a Boolean binary fit and an
+Int32 OvR fit with both signed Int32 extremes. The Mojo driver requires
+`classes_()` and `predict()` to return the configured label dtype.
+Both fixtures check labels, probability columns, score, and fitted quantities
+against the pinned source. Maximum absolute differences were `4.55e-13`
+for Boolean and `2.89e-13` for Int32.
+
+After both fixes, the classification contracts, structured probe, and custom
+vector probe were rebuilt and passed. The assembled family
+`python tools/gaussian_process_checks.py parity-only` entry point passed all
+seven suites, including 675 dense GPC comparisons and restart checks.

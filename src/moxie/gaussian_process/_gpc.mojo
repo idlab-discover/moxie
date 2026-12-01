@@ -336,8 +336,10 @@ struct GaussianProcessClassifier[
         comptime assert Self.dtype == DType.float32 or Self.dtype == DType.float64, (
             "GaussianProcessClassifier input must be Float32 or Float64"
         )
-        comptime assert Self.label in [DType.int64, DType.float32, DType.float64], (
-            "GaussianProcessClassifier targets must be Int64, Float32 or Float64"
+        comptime assert Self.label in (
+            DType.bool, DType.int32, DType.int64, DType.float32, DType.float64,
+        ), (
+            "GaussianProcessClassifier targets must be Boolean, Int32, Int64, Float32 or Float64"
         )
         comptime assert Self.K == Kernel or Self.K.Input == List[Self.Sample], (
             "StructuredGaussianProcessClassifier kernel input must be List[Sample]"

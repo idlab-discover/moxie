@@ -86,8 +86,25 @@ def check[dtype: DType]() raises:
     assert_equal(model.alpha_(), prior)
     var invalid: List[Float64] = [0.0, 0.1]
     var bad = GraphicalLassoCV[dtype](alphas=invalid)
-    with assert_raises():
+    with assert_raises(contains="ValueError: alpha must be > 0"):
         bad.fit(X)
+    assert_false(bad.__sklearn_is_fitted__())
+    with assert_raises(contains="NotFittedError"):
+        _ = bad.location_()
+    var prior_score = model.score(X)
+    var prior_location = model.location_()
+    _ = model.set_params(alphas=invalid)
+    with assert_raises(contains="ValueError: alpha must be > 0"):
+        _ = model.fit(strided)
+    assert_equal(model.n_features_in_(), X.shape[1])
+    assert_equal(model.alpha_(), prior)
+    assert_equal(model.score(X), prior_score)
+    var location = model.location_()
+    for j in range(location.size):
+        assert_equal(location.unsafe_get(j), prior_location.unsafe_get(j))
+    assert_false(clone(model).__sklearn_is_fitted__())
+    _ = model.set_params(alphas=explicit).fit(strided)
+    assert_equal(model.n_features_in_(), strided.shape[1])
     var lars = GraphicalLassoCV[dtype](mode="lars", alphas=explicit, cv=3)
     lars.fit(X)
     var fixed_lars = GraphicalLasso[dtype](lars.alpha_(), mode="lars")

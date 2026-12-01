@@ -49,6 +49,7 @@ def main(mode="cd"):
         ('one_alpha', 63, 4, [0.1], 4, 3, 100, False),
         ('ties', 47, 3, [10., 100., 20.], 1, 3, 100, False),
         ('singleton_test', 6, 5, 5, 2, 5, 100, False),
+        ('invalid_alpha', 20, 3, [0.1, 0.0], 1, 3, 100, False),
     ]
     for dtype in (np.float64, np.float32):
         for index, (name, n, p, alphas, refinements, folds, iterations, custom) in enumerate(cases):
@@ -66,6 +67,17 @@ def main(mode="cd"):
                                  str(refinements), str(folds), str(iterations), str(int(custom)), mode])
                 driver = ROOT / 'builds/cv_parity_driver'
                 fixture = f'{mode}-{name}-{dtype.__name__}-{seed}'
+                if name == 'invalid_alpha':
+                    native = io.run(driver, OUT / f'{fixture}.txt', text)
+                    for centered in (False, True):
+                        with np.testing.assert_raises_regex(ValueError, 'alpha'):
+                            GL.GraphicalLassoCV(mode=mode, alphas=alphas, cv=folds,
+                                               assume_centered=centered).fit(X)
+                        error = native.get(f'cv{int(centered)}')
+                        assert isinstance(error, Exception), (fixture, centered, error)
+                        assert str(error).startswith('ValueError: alpha'), error
+                        summary['checks'] += 1
+                    continue
                 serial = io.run(driver, OUT / f'{fixture}.txt', text)
                 native = io.run(driver, OUT / f'{fixture}-parallel.txt', text + ' 2')
                 assert native.keys() == serial.keys(), fixture

@@ -1,0 +1,108 @@
+# Multiclass API coverage
+
+Reviewed Moxie main at `19b19e5c` against the pinned local scikit-learn
+`4358542a1bd39af2e7e1cbace8b9fed067473c5b` (1.10.dev0).
+The oracle is `../scikit-learn/sklearn/multiclass.py` and
+`sklearn/tests/test_multiclass.py` in that checkout. Inherited methods and
+request setters also come from `sklearn/base.py` and
+`sklearn/utils/_metadata_requests.py`.
+
+[Public exports](../src/moxie/multiclass.mojo) are backed by
+[OvR](../src/moxie/_multiclass_ovr.mojo),
+[OvO](../src/moxie/_multiclass_ovo.mojo), and
+[OutputCode](../src/moxie/_multiclass_output_code.mojo).
+Implementation status refers to the current source. Test paths in the tables
+identify coverage in the tree. See the run record for fresh evidence.
+
+## Public API
+
+**OvR** = `OneVsRestClassifier`, **OvO** = `OneVsOneClassifier`,
+**OC** = `OutputCodeClassifier`. Test filenames below are under
+[`tests/multiclass/`](../tests/multiclass/).
+
+| Public API | Wrappers | Status and behavior | Test evidence |
+| --- | --- | --- | --- |
+| Constructor and `estimator` | All | Native. Component type and feature dtype are static. Dense Float32/64 features, and outer Int64, integral Float32/64 or `StringTarget` labels. Explicit component adapters are required where native types differ. | `test_public.mojo`, `test_binary_adapter.mojo`, `production_parity.py`, `string_labels_parity.py` |
+| `n_jobs=None` | All | Adapted. Job counts use shared-memory threads over independent components. CPU detection uses logical cores, so affinity/cgroup limits and joblib contexts can yield different worker counts. | `test_parallel.mojo`, `test_output_code.mojo` |
+| `verbose=0` | OvR | Adapted. Native batch progress is emitted for nonzero verbosity. Text, cadence and worker backend differ from joblib's per-task logging. | `test_parallel.mojo`, `ovr_metadata_parity.py` |
+| `code_size=1.5` | OC | Native finite positive width multiplier. Zero-width and overflowing codebooks raise `ValueError` before allocation, including tiny positive sizes where the oracle reaches an indexing error. | `test_output_code.mojo`, `output_code_parity.py` |
+| `random_state=None` | OC | Adapted. Integer seeds reproduce legacy NumPy draws and `None` uses Moxie's shared stream. Borrow a caller-owned mutable native stream via `fit(..., random_state=...)`; configuration stores a seed, so cloning and persistence never capture stream identity. | `test_output_code.mojo`, `output_code_parity.py`, `production_parity.py --group logistic` |
+| `fit(X,y)` | All | Native dense batch fits with fluent mutable borrow and transactional learned state. OvR also fits dense 0/1 multilabel indicators. OvO fits on pair rows and slices dense precomputed kernels by both axes. OvR/OC pass the complete matrix to each nonconstant child. | `test_ovr.mojo`, `test_ovo.mojo`, `test_output_code.mojo`, `test_pairwise.mojo`, corresponding parity runners |
+| `fit(X,y,**fit_params)`, `get_metadata_routing()` | All | Partial. Typed weight dictionaries and router traits cover alias, unset, nested and parent routing for eligible components. OvR/OvO route batch groups, and OvO subsets row-aligned metadata per pair. OC currently has weight routing only. The shared typed contract exposes method-specific requests, with no arbitrary Python metadata values or equivalent `MetadataRouter` introspection tree. | `test_family.mojo`, `test_ovo_metadata.mojo`, `test_output_code_metadata.mojo`, `test_{ovr,ovo}_grouped_fit.mojo`, corresponding metadata/group parity runners |
+| `partial_fit(X,y,classes=None,**partial_fit_params)` | OvR, OvO | Adapted for single-label incremental components. First call requires full classes. OvO may leave untouched pairs unfitted and rejects pairwise updates. Native string OvO updates encode sorted classes where pinned sklearn fails on string input. Routed weights require a weighted incremental child with a request; arbitrary metadata and a public wrapper `set_partial_fit_request(classes=...)` are missing. | `test_ovr_partial_fit.mojo`, `test_ovo_partial_fit.mojo`, `{ovr,ovo}_partial_fit_parity.py`, weighted NB groups in `production_parity.py` |
+| `predict` | All | Native. Preserves outer label domain, and OvR returns dense indicators for multilabel. OC has a documented exact-distance tie boundary. | `{ovr,ovo,output_code,string_labels,production}_parity.py` |
+| `decision_function` | OvR, OvO | Adapted Float64 values. OvR exposes it for decision-capable components and uses a vector for one component. OvO returns a vector for two classes, a vote/confidence matrix otherwise. A constant first child cannot dynamically install a method on a static type as it can in Python. | `test_capabilities.mojo`, `test_ovr.mojo`, `test_ovo.mojo`, `{ovr,ovo}_parity.py` |
+| `predict_proba` | OvR | Adapted Float64. Binary uses two columns, multiclass nonzero rows normalize, multilabel returns marginals. `has_predict_proba()` tracks runtime availability for components such as SVC. A constant child is usable through the probability trait but cannot dynamically add it. | `test_capabilities.mojo`, `test_ovr.mojo`, `ovr_parity.py`, `production_parity.py --group svc` |
+| `score(X,y,sample_weight=None)`, `set_score_request` | All | Accuracy or OvR subset accuracy with optional Float64 array weights. The inherited Python score-request setter is missing because the wrappers do not expose the shared score request provider. For now pass weights directly. | `test_ovr.mojo`, `test_ovo.mojo`, `test_output_code.mojo`, `ovr_parity.py` |
+| `get_params(deep=True)`, `set_params`, clone | All | Adapted. Owned typed records and keyword overloads preserve component configuration. Nested parameters are typed fields instead of heterogeneous `estimator__param` strings. Clone discards learned state. | `test_composition.mojo`, `test_concrete_adapters.mojo`, `test_tree_component.mojo`, `test_knn_component.mojo` |
+| `classes_` | All | Native sorted class arrays or `StringTarget`; OvR indicator columns use ordered indices. The family has no generic `ClassifierClasses` accessor at this baseline. | `test_string_labels.mojo`, `test_ovr.mojo`, `production_parity.py` |
+| `estimators_` | All | Native fitted lists. OvO stores `List[E]`; OvR/OC use `BinaryComponent[E]` for fitted estimators and constant bits or labels. | `test_ovr.mojo`, `test_ovo.mojo`, `test_output_code.mojo` |
+| `n_classes_` | OvR, OvO | Adapted fitted query method. | `test_ovr.mojo`, `test_ovo.mojo`, `test_string_labels.mojo` |
+| `multilabel_`, `label_binarizer_` | OvR | Adapted fitted query methods. Binarizer is an independent native snapshot with dense output and native string collections. Its return type is defined for the built-in label domains. | `test_ovr.mojo`, `test_ovr_partial_fit.mojo`, `test_string_labels.mojo` |
+| `n_features_in_`, `feature_names_in_` | All | Adapted optional fields. Names are ordered strings from a numeric `ColumnTable`. Named inference rejects a changed schema. Raw arrays lack names and remain valid positional inputs. No pandas column types or dataframe interchange layer. | `test_ovr.mojo`, `test_ovo.mojo`, `test_output_code.mojo` |
+| `pairwise_indices_` | OvO | Native optional list of fitted training indices for each pair. Absent for feature matrices and updates. | `test_pairwise.mojo`, `pairwise_parity.py`, `test_knn_component.mojo` |
+| `code_book_` | OC | Native Float64 `(K, int(K * code_size))` codebook. Decision components use −1/+1; others use 0/1. | `test_output_code.mojo`, `output_code_parity.py`, `production_parity.py` |
+| sklearn tags, missing values and sparse inputs | All | Partial. Typed `PairwiseInput` preserves the pairwise distinction (OvR/OvO propagate it; OC does not). Missing-feature acceptance depends on the component; no general cross-component NaN conformance gate was rerun. Sparse X, sparse indicator storage and Python tag reflection remain outside the dense contract. | `test_pairwise.mojo`, `pairwise_parity.py`, `production_parity.py --group svc` |
+
+OC has no incremental, probability or decision API. OvO has no probability API.
+Transform, fit-predict, feature-name output, log-probabilities and sample
+scores are absent from all three pinned estimators.
+
+## Native extensions
+
+| Export or extension | Contract and evidence |
+| --- | --- |
+| `OneVsRestParams`, `OneVsOneParams`, `OutputCodeParams` | Constructor records with owned child configuration. See the three implementation modules and `test_composition.mojo`. |
+| `PairwiseInput`, `pairwise_input`, `MulticlassClassifier`, `MulticlassDecision`, `MulticlassProbability` | Typed capabilities in [`_multiclass_contracts.mojo`](../src/moxie/_multiclass_contracts.mojo). See `test_contracts.mojo`, `test_capabilities.mojo` and `test_pairwise.mojo`. |
+| `BinaryAdapter`, `BinaryComponent`, `StringLabels`, `StringTarget` | Shared [binary adapter](../src/moxie/_classifier_binary_adapter.mojo), OvR/OC fitted-child variant, string domain marker and shared target container. See `test_binary_adapter.mojo`, `test_string_labels.mojo` and `production_parity.py`. |
+| `fit_warnings` | Per-estimator snapshots replace Python warning emission. Successful calls replace them, failed calls preserve them, and clones and loaded models start empty. See `test_ovr_target_warnings.mojo`, `test_ovo_target_warnings.mojo` and `test_output_code.mojo`. |
+| Native model files | [`multiclass_serialization.mojo`](../src/moxie/multiclass_serialization.mojo) exports opt-in OvR, OvO, OC and binary-adapter schemas. Child schema required. No pickle interoperability or automatic schema registry. Round trips and invalid archives in `test_ovo_serialization.mojo`, `test_output_code_serialization.mojo` and `test_discrete_nb_component.mojo serialized`. |
+
+## Tracker #12 disposition
+
+| Part | Disposition against current main | Remaining work |
+| --- | --- | --- |
+| 1. Production components | Addressed for the requested dense examples. The shared `BinaryAdapter` bridges supported native scalar/string domains for SVC, NuSVC, LinearSVC, LDA/QDA, GaussianNB and Dummy. RidgeClassifier, LogisticRegression, the Float32 tree and Int64-target KNN compose directly. Discrete NB uses its native Int64 array domain. OvR/OvO accept KernelRidge's floating targets and prediction variant. See [component contracts](../docs/multiclass/family.md) and `production_parity.py`. The [overview](../notebooks/multiclass/plot_multiclass_overview.ipynb) uses the direct tree, `precision_recall_parity.py` exercises the LinearSVC gallery composition, the [multilabel notebook](../notebooks/cross_decomposition/plot_multilabel.ipynb) uses an SVC adapter, and the [chain notebook](../notebooks/multioutput/plot_classifier_chain_yeast.ipynb) uses direct logistic OvR. | Arbitrary classifier compatibility still requires a typed feature/target/response contract and copyable fitted child. Plain KernelRidge is ineligible for OC because the pinned wrapper also requires a decision or probability method. Extend production fixtures alongside new component domains. Gallery ports use local data or seeded synthetic data and exercise supported dense paths. |
+| 2. Search as component | Addressed for typed refitting GridSearchCV. The [overview notebook](../notebooks/multiclass/plot_multiclass_overview.ipynb) compares all three wrappers around a depth search, including outer fold scores. `test_nested_randomized_search.mojo` and `nested_randomized_search_parity.py` also cover randomized search inside OvR. | Supported adapters must expose matching dense types, per-fit folds and a refitted response. Generic Python parameter dictionaries and arbitrary custom refit forms remain model-selection extensions. |
+| 3. Concrete adapter compiler crash | Resolved in the current API. `BaseEstimator.Params` is copyable and deinitializable, and the three wrappers omit the old struct-level constraints on it. `test_concrete_adapters.mojo` names concrete types for CV/search. | Retain concrete and generic composition contracts with compiler upgrades. |
+| 4. LogisticRegression | Resolved for dense OvR. Current [linear-model owner](../families/linear_model/) ships native LogisticRegression. `production_parity.py --group logistic` covers all three wrappers plus native caller RNG; the chain notebook checks dense multilabel logistic OvR. | The original sparse text gallery still depends on the deferred sparse stack. |
+| 5. OutputCode ties | Documented numerical boundary. `a28e9891` uses the oracle's expanded distance formula. Production parity only permits divergent predictions at exact rational ties, since BLAS accumulation can round an exact tie differently. | Retain the tie allowance and fixtures. A bitwise BLAS guarantee would need a separate reproducibility contract. |
+| 6. Deferrals | Sparse remains an explicit maintainer deferral. Named columns, OvR binarizer, caller RNG via fit, native persistence and OvR verbose reporting landed. Typed weight routing is available for all three and group routing for OvR/OvO. See API rows and family guides for differences. | Extend OC through the existing groups router. Request providers for score and incremental classes, broader typed metadata, and generic class access are separate dense follow-ups. Runtime Python reflection and joblib behavior remain platform differences. |
+
+## Open implementation PR #159
+
+[PR 159](https://github.com/idlab-discover/moxie/pull/159) is open. Its live
+head `47f5346c` is the KNN patch. The PR body describes a later tree patch
+and rebased KNN commit. The live PR diff, the Git merge-base diff against
+main, and the tree commit named in the body were checked independently.
+
+- `git range-diff e0df661..47f5346c 863c0b18^..863c0b18` identifies the same
+  KNN patch on main. The three neighbors types have fitted copy support,
+  [`positive_probability`](../src/moxie/_multiclass_binary.mojo) accepts one
+  Float64 binary probability matrix in a list, and `test_knn_component.mojo`
+  and `production_parity.py --group knn` exercise it. Main also has the
+  later pairwise KNN capability and regression test. Preserve them.
+- `git range-diff 0b5587f^..0b5587f 9b9eb910^..9b9eb910` identifies the
+  same tree patch on main. `src/moxie/tree/_classes.mojo` and
+  `src/moxie/tree/_records.mojo` support fitted copying and direct tree
+  composition. `test_tree_component.mojo`, `production_parity.py --group tree`
+  and the overview notebook use the native tree.
+- Both patches have concrete equivalents. There is no unique change to
+  salvage from the PR, and it can be closed administratively after publication
+  of this record. The ticket worktree was clean at `38f67223`, which is
+  already an ancestor of main and provides OvO grouped fit and parity.
+
+## Validation record
+
+- Current checkout inspected against the pinned local source and tests.
+  Live dependency assembly with Mojo 1.0.0 succeeded. The existing locked
+  environment supplied the compiler and a private copy of its locked Snappy
+  artifact, which the assembly manifest resolves relative to this worktree.
+- Native tree, KNN, concrete adapters and grouped routing contracts and pinned
+  production parity are being rerun for finalization. Their results will be
+  recorded here before handoff.
+- The October family verification and November ticket delivery reports are
+  historical evidence. Their broad native suite, compile-fail probes, isolated
+  consumer, additional production groups and gallery notebooks have not been
+  rerun for this initial map. Next validation for any affected capability
+  should use its test path above and the pinned oracle, with fresh assembly.

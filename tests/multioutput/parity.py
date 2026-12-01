@@ -15,7 +15,7 @@ def oracle(named=False, persistence=False, string_labels=False, chain_string_lab
            nested_fit_metadata=False, fit_params=False, partial_fit_params=False,
            probability_availability=False, boolean_targets=False, strided_responses=False,
            strided_fit_weights=False, int32_chain_cv=False, chain_cv_warnings=False,
-           shuffled_chain_cv=False):
+           shuffled_chain_cv=False, configuration=False):
     import numpy as np
     import sklearn.multioutput
     from sklearn import config_context
@@ -61,6 +61,51 @@ def oracle(named=False, persistence=False, string_labels=False, chain_string_lab
     spec = importlib.util.spec_from_file_location('sklearn.multioutput', path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    if configuration:
+        X = np.arange(6, dtype=float).reshape(-1, 1)
+        labels = (np.arange(6)[:, None] + np.arange(2)) % 2
+        y = labels.astype(float)
+        independent = [
+            (module.MultiOutputRegressor(KNeighborsRegressor(n_neighbors=1)), y),
+            (module.MultiOutputClassifier(KNeighborsClassifier(n_neighbors=1)), labels),
+        ]
+        for estimator, target in independent:
+            estimator.fit(X, target).set_params(n_jobs=0)
+            for operation, args in [(estimator.predict, (X,)), (estimator.score, (X, target))]:
+                try:
+                    operation(*args)
+                except ValueError as error:
+                    assert 'n_jobs == 0' in str(error), error
+                else:
+                    raise AssertionError('Expected n_jobs=0 to raise')
+        assert len(independent[1][0].predict_proba(X)) == 2
+        from sklearn.base import clone
+
+        regressor = module.RegressorChain(KNeighborsRegressor(n_neighbors=1)).fit(X, y)
+        regressor.set_params(
+            estimator=KNeighborsRegressor(n_neighbors=1), order=[1, 0],
+            random_state=7, cv=KFold(2),
+        )
+        assert regressor.order_.tolist() == [0, 1]
+        assert regressor.get_params()['random_state'] == 7
+        assert regressor.get_params()['cv'].n_splits == 2
+        fresh = clone(regressor).fit(X, y)
+        regression_order = list(fresh.order_)
+        fresh.set_params(order=None, random_state=None, cv=None).fit(X, y)
+        classifier = module.ClassifierChain(KNeighborsClassifier(n_neighbors=1), verbose=True)
+        classifier.set_params(verbose=False).fit(X, labels)
+        classifier.set_params(order=[1, 0], chain_method='predict_proba', cv=KFold(2))
+        assert classifier.order_.tolist() == [0, 1]
+        assert classifier.chain_method_ == 'predict'
+        classifier.fit(X, labels)
+        print(json.dumps([
+            'jobs_zero predict_and_score_reject_probabilities_available',
+            f'regression_order {regression_order[0]} {regression_order[1]}',
+            f'reset_order {fresh.order_[0]} {fresh.order_[1]}',
+            f'classification_order {classifier.order_[0]} {classifier.order_[1]}',
+            f'classification_method {classifier.chain_method_}',
+        ]))
+        return
     if shuffled_chain_cv:
         rows = np.arange(12)
         links = np.arange(1, 4)
@@ -1305,12 +1350,23 @@ if __name__ == '__main__':
             int32_chain_cv='--int32-chain-cv' in sys.argv,
             chain_cv_warnings='--chain-cv-warnings' in sys.argv,
             shuffled_chain_cv='--shuffled-chain-cv' in sys.argv,
+            configuration='--configuration' in sys.argv,
         )
     else:
         # The oracle runtime is validation-only and can be supplied explicitly.
         python = os.environ.get('MOXIE_REFERENCE_PYTHON', sys.executable)
         env = dict(os.environ, PYTHONDONTWRITEBYTECODE='1', OMP_NUM_THREADS='1', OPENBLAS_NUM_THREADS='1')
         command = [python, __file__, '--oracle']
+        if '--configuration' in sys.argv:
+            expected = json.loads(subprocess.check_output(
+                command + ['--configuration'], env=env, text=True,
+            ))
+            actual = subprocess.check_output(
+                [str(ROOT / 'builds/tests/multioutput/test_configuration')], env=env, text=True,
+            ).splitlines()
+            assert actual == expected, (actual, expected)
+            print(f'PASS: {len(expected)} exact sklearn configuration comparisons')
+            sys.exit(0)
         if '--chain-cv-warnings' in sys.argv:
             reference = json.loads(subprocess.check_output(
                 command + ['--chain-cv-warnings'], env=env, text=True,

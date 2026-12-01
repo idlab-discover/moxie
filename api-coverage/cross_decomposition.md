@@ -1,6 +1,7 @@
 # Cross-decomposition API coverage
 
-Reviewed against Moxie main `19b19e5c` and the clean local scikit-learn
+The baseline is Moxie main `19b19e5c`. Coverage includes the follow-up in
+this worktree and uses the clean local scikit-learn
 `4358542a1bd39af2e7e1cbace8b9fed067473c5b` checkout. The reference exports
 `PLSRegression`, `PLSCanonical`, `CCA`, and `PLSSVD` from
 `sklearn/cross_decomposition/__init__.py`. Estimator behavior comes from
@@ -59,23 +60,34 @@ The concrete test entry points are
 
 ### Representation and remaining gaps
 
-- X uses the estimator's declared dtype. Dense array y can use its own
-  Float32/64 dtype in fitting and paired projection, and either representation
-  can use its own target dtype in direct PLS scoring. Named fitting and
-  projection generally use the estimator's declared target dtype. The
-  concrete named overloads currently bind the dtype to that associated type.
-  Generalize concrete overloads to carry the target dtype independently and
-  check both input orders, labeled results, and caller-visible mutation. Generic
-  compositions have a single associated target type.
+- X uses the estimator's declared dtype. Direct fit and paired projection
+  accept Float32/64 y independently, with arrays or numeric tables for
+  either input. X-only training with a named target and direct PLS scoring
+  also accept both target dtypes. See the
+  [mixed-dtype contracts](../tests/cross_decomposition/mixed_dtypes.mojo)
+  and [pinned comparisons](../tests/cross_decomposition/mixed_dtypes_parity.py)
+  for both dtype orders, labeled results, and caller-visible mutation.
+  The optional-array X-only methods use the estimator's declared target
+  dtype, which is the associated type required by the composition traits.
+  For mixed-array X-only training, use `fit(X, y).transform(X)` or take the
+  X member of the paired result. A future overload can take an explicitly
+  typed optional target on the concrete estimator.
 - `ColumnTable` supports unique string names and numeric gathering. Added
   columns use workspaces, so their storage and values are preserved on mutable
   operations. Writable matrix-backed columns can reflect mutations. Test
   coverage is in the [named-target oracle](../tests/cross_decomposition/named_target_parity.py)
   and the named-input oracle. Sparse input is outside the native dense scope
   and is also rejected by the reference estimators.
+- Python array-like coercion requires bindings. Native callers convert lists
+  and integer arrays to a Float32 or Float64 NuMojo array before fitting.
+  Numeric native tables gather into their declared floating dtype and
+  retain named columns, with rows represented by position.
 - Failed native fits preserve fitted state, names, and warning records. Mutation
   of writable arrays on successful fit and on some failing projections is
   tested separately. Paired mutable inputs require nonoverlapping storage.
+- Pipeline factories expose scikit-learn's step names. Named child access
+  uses `pipe.named_steps().get[StepType](name)` with a concrete Mojo type
+  for the borrowed result. See the [Pipeline access contract](../docs/pipeline/sequential.md).
 - Numerical suites use conditioning-aware tolerances. PLS sign ties and
   perturbation-sensitive directions use per-component objectives. PLSSVD
   checks null-space completion by orthonormality. Exact signed results for
@@ -86,9 +98,20 @@ The concrete test entry points are
   separate shared contract. Native errors carry descriptive prefixes.
 - For native output and metadata behavior, see the
   [family guide](../docs/cross_decomposition/README.md) and
-  [shared interface](../docs/interfaces.md). Shared work remaining is
-  pandas/polars binding, Python warning integration, and forwarding across
-  parents without the applicable typed provider contract.
+  [shared interface](../docs/interfaces.md). The existing
+  [shared owner requests](../COMMON-FAMILY-REQUIREMENTS.md) cover the pandas
+  binding and composition forwarding. Python warning integration belongs
+  with the shared warning and binding contracts.
+
+### Native exports
+
+| API | Coverage and evidence |
+| --- | --- |
+| `CrossDecompositionTransformer`, `PLSPredictor` | Typed capabilities in [the family traits](../src/moxie/cross_decomposition/_base.mojo), exercised in the public and composition contracts. |
+| `TableProjection`, `PairedTableScores` | Labeled X-only adapter and paired native result record. [Named-output parity](../tests/cross_decomposition/named_output_parity.py) and the [archive contracts](../tests/cross_decomposition/serialization.mojo) cover labels, paired values and routing. |
+| `PLSEngine` | Shared numerical engine in [PLS](../src/moxie/cross_decomposition/_pls.mojo), with [engine contracts](../tests/cross_decomposition/pls/engine.mojo) and both estimator oracles. |
+| `PLSParams`, `PLSSVDParams`, `PLSMetadataRequest` | Typed configuration and score-only request snapshot. Parameter and request lifecycle are exercised by the family and archive contracts. |
+| `PLSRegressionSchema`, `PLSCanonicalSchema`, `CCASchema`, `PLSSVDSchema` | Opt-in archives linked under tracker part 3. |
 
 ## Tracker #23 disposition
 
@@ -101,7 +124,7 @@ The concrete test entry points are
 | 5. Benchmark evidence | Historical delivery only. `a3820a52` adds [native driver](../tests/cross_decomposition/benchmark.mojo), [pyperf harness](../tools/cross_decomposition_benchmark.py), and the [reproduction guide](../docs/cross_decomposition/README.md#dense-fit-benchmark). The archived `23-005/result.json` reports a run and variability. Fresh performance evidence is outside this assignment. Use the existing harness and retain raw results if a later maintainer needs current measurements. |
 | 6. Shared facilities | Partial. Typed fit warning records, native feature names and outputs, score and copy requests, parent routes, and explicit in-place operations are present. Python binding work and remaining interoperability follow-ups are described above. |
 
-## Open implementation PRs
+## Implementation PR reconciliation
 
 - [#140](https://github.com/idlab-discover/moxie/pull/140), head
   `aba58c77`. Its complete diff adds the notebook and guide entry. The
@@ -113,15 +136,24 @@ The concrete test entry points are
   `3ae52235`. Its title and body describe Compose naming, while both the
   GitHub diff and local merge-base diff contain the benchmark driver, harness,
   guide/scope edits, and deletion of the older per-estimator benchmark probes.
-  Main's `a3820a52` carries the same changes. Driver and harness match byte
-  for byte, the old probes are absent, and the guide retains the benchmark
-  usage. The naming change described by the PR is independently on main as
+  Main's `a3820a52` carries the same added and removed lines across all
+  seven files. Driver and harness match byte for byte, the old probes are
+  absent, and the guide retains the benchmark usage. The naming change
+  described by the PR is independently on main as
   `523ee54b`, with the pinned column-name regression. No unique patch
   content remains. Benchmark evidence remains historical as recorded under
   tracker part 5.
 
-Both PRs are ready for administrative closure based on their changed content
-and the current equivalents. The coordinator handles remote state.
+The comparison uses each PR's merge base with the initial main snapshot.
+During the assignment GitHub reported both PRs merged, #140 as `331dd278`
+and #175 as `758bba5b`. Both reconciliation merges have empty first-parent
+diffs. The newer main introduced no family source or test differences against
+the initial snapshot. The finalization worktree made no remote changes.
+
+The interrupted worktree was clean at `5af90a67`. Main already contains its
+Float32 direct-score weights change via `0f885180`, with byte-identical
+family code, documentation and tests. The generic Float64 weight contract
+remains deliberate.
 
 ## Validation record
 
@@ -135,5 +167,50 @@ out source over the locked environment's compiled sklearn support.
 The initial audit rebuilt and ran `tests/cross_decomposition/column_names.mojo`
 with `mojo build -O3 --fp-mode=contract=off -I builds/deps`. All five factory
 names matched a separate `make_column_transformer` call with the pinned
-estimator classes. The remaining scoped runs were in progress at the initial
-coverage commit.
+estimator classes.
+
+The follow-up compiled the public entry points and focused tests with Mojo
+1.0.0, `-O1 --fp-mode=contract=off`, and a private assembly of the current
+working sources. The assembly reused the existing environment's locked
+Snappy asset. Fresh results:
+
+- The [mixed-dtype oracle](../tests/cross_decomposition/mixed_dtypes_parity.py)
+  matched 88 cases, including 24 cases for mixed-dtype named fit and projection.
+  It checks rank, dtype, values, names and the writable input state. Float64
+  comparisons use `1e-10`; Float32 normalization allows `2e-7` for the
+  affected block and its projection or prediction.
+- The PLS and PLSSVD estimator contracts passed 15/15 and 5/5, respectively.
+  The shared engine passed 6/6. Public estimator imports, fluent trait
+  dispatch, Frozen composition, assembly ownership and all four
+  compile-failure probes passed.
+- The pinned PLS/CCA and PLSSVD oracles passed 133/133 and 101/101. They
+  checked 13 rounding-sensitive PLS cases by component objectives and five
+  PLSSVD cases by score spectra.
+- The weighted R² oracle matched 165 cases, including `5af90a67`'s 42
+  Float32 weight cases. The paired-width oracle matched 24 transform
+  failures and caller-visible input states. Mixed-dtype inverse score
+  blocks passed for all three PLS estimators.
+- The [named-output oracle](../tests/cross_decomposition/named_output_parity.py)
+  passed all ten checks, including routed ColumnTransformer projections and
+  direct PLSSVD Pipeline use. The [X-only oracle](../tests/cross_decomposition/x_only_inplace_parity.py)
+  passed 24 cases.
+- A focused runner reused `aliased_pipeline_names` and
+  `cross_validation_and_search` from `tests/cross_decomposition/composition.mojo`.
+  The search section of its pinned oracle matched two fixtures, 30 fold
+  scores, winner selection and refit predictions.
+- A focused archive runner reused `pls_round_trip`, `plssvd_round_trip` and
+  `invalid_state` from `tests/cross_decomposition/serialization.mojo`. It
+  passed fitted and unfitted round trips and malformed-state rejection.
+- The comparison, multilabel, and PCR notebooks reran from scratch and
+  passed 60/60, 67/67, and 13/13, respectively. Their notebook Python kernel
+  used the existing notebooks environment and native cells used the locked
+  Mojo toolchain. Executed copies were saved under private builds.
+
+The full `named_target.mojo` driver exceeded the compiler watchdog and the
+retry exhausted compiler address space. The full `serialization.mojo` and
+`composition.mojo` drivers also exhausted compiler address space. As a result,
+`named_input_parity.py` and the full `composition_parity.py` output and routing
+sections retain historical evidence. The focused archive, search, named-output,
+X-only and mixed-dtype runs above provide fresh evidence for their stated cases.
+Split the larger drivers into independent entry points to rerun the remaining
+combinations under the repository's compiler limits.

@@ -5,6 +5,7 @@ import subprocess
 import sys
 
 import numpy as np
+import pandas as pd
 
 from pls.parity import load_reference, verify_reference
 
@@ -30,6 +31,19 @@ def references(estimators):
                     if mode != "projection" and name != "PLSSVD":
                         blocks["prediction"] = model.predict(X)
                     yield key, blocks
+                    if y.ndim == 2 and mode != "inplace_copy":
+                        if mode == "borrowed":
+                            features = pd.DataFrame(X, columns=["first", "second"])
+                            targets = pd.DataFrame(y, columns=["target_b", "target_a"])
+                            model = estimator(n_components=1, copy=True)
+                            xs, ys = model.fit_transform(features, targets)
+                            blocks = {"X": X, "y": y, "xs": xs, "ys": ys}
+                            assert model.feature_names_in_.tolist() == ["first", "second"]
+                            if name != "PLSSVD":
+                                blocks["prediction"] = model.predict(features)
+                        # The writable table modes use the same matrix
+                        # buffers as the corresponding dense reference calls.
+                        yield (*key[:-1], f"named_{mode}"), blocks
 
 
 def main(runner):
@@ -49,6 +63,7 @@ def main(runner):
             assert dtype == expected.dtype.name, (record, dtype, expected.dtype)
             assert shape == expected.shape, (record, shape, expected.shape)
             name, x_dtype, _, mode = key
+            mode = mode.removeprefix("named_")
             y_dtype = "float64" if x_dtype == "float32" else "float32"
             # Allow Float32 rounding only for the block that was normalized
             # at Float32 precision and for its derived Float64 scores.

@@ -99,15 +99,15 @@ version 3 for PLSSVD. Earlier versions restore the default dense output.
 
 ## Mixed dense array dtypes
 
-For direct calls with dense arrays, the estimator's dtype parameter is the X
-dtype. The target of `fit`, `fit_inplace`, paired `fit_transform` and paired
-`transform` can independently be Float32 or Float64. This includes the paired
-table and runtime-selected output methods. Direct `score` on PLSRegression,
-PLSCanonical and CCA also accepts either target dtype, with arrays or numeric
-tables for either input. Direct score weights can be Float32 or Float64.
-Score arithmetic and generic composition score weights use Float64. Generic
-composition traits and named fit and projection overloads use the estimator's
-declared target dtype.
+The estimator's dtype parameter is the X dtype. Direct `fit`, `fit_inplace`,
+paired `fit_transform` and paired `transform` accept Float32 or Float64 y
+independently, with an array or numeric `ColumnTable` for either block. The
+same rule applies to labeled and runtime-selected results, and to the named
+target methods for X-only training projections. The optional-array target
+overloads and generic composition traits use the estimator's declared target
+dtype. Direct `score` on PLSRegression, PLSCanonical and CCA accepts either
+target dtype and one-dimensional Float32 or Float64 score weights. Score
+arithmetic and generic composition score weights use Float64.
 
 ```mojo
 # X is NDArray[DType.float32] and y is NDArray[DType.float64].
@@ -124,8 +124,9 @@ write both normalized blocks back with `transform(X, y, copy=False)`.
 PLSSVD projects in Float64 and borrows both inputs during inference.
 
 The mixed-dtype parity check covers both dtype orders, rank-one and rank-two
-targets, copy settings, output modes and failed fit preservation. The oracle
-uses scikit-learn's copying fit for Mojo's borrowing fit path.
+targets, copy settings, labeled results and failed fit preservation. The
+oracle uses scikit-learn's copying fit for Mojo's borrowing fit path and
+writable NumPy arrays for the matrix-backed in-place table path.
 
 ```sh
 mojo build -O1 --fp-mode=contract=off -I builds/deps tests/cross_decomposition/mixed_dtypes.mojo -o builds/cross_decomposition_mixed_dtypes
@@ -171,13 +172,13 @@ compositions use the estimator's NDArray-associated traits.
 
 All four estimators accept a mutable table and target in `fit_inplace`,
 `fit_transform_inplace`, and `fit_transform_table_inplace`. These calls learn
-the table's feature names. With `copy=False` and Float64 inputs, fitting writes
-back to the table's backing matrix and the target. If the table has added
-columns, fitting gathers X and preserves its columns and storage dtypes, while
-still updating the Float64 target. Float32 inputs undergo Float64 conversion
-during fit and retain their original values. With `copy=True`, both inputs
-retain their values. Both fit-transform methods project the caller-visible
-table and target after fitting.
+the table's feature names. With `copy=False`, fitting writes back to a
+Float64 backing matrix and to a writable Float64 target independently. If
+the feature table has added columns, fitting gathers X and preserves its
+columns and storage dtypes. Float32 inputs undergo Float64 conversion during
+fit and retain their values. With `copy=True`, both inputs retain their
+values. Both fit-transform methods project the caller-visible table and
+target after fitting.
 
 PLSRegression, PLSCanonical and CCA accept `copy=` on named `transform`,
 `transform_table` and `predict` calls. The keyword overloads require a mutable
@@ -189,12 +190,11 @@ in place. `True` and `None` preserve both inputs. The table keeps its column nam
 
 ### Named targets
 
-Pass a numeric `ColumnTable` with the estimator's input dtype as `y` to
+Pass a Float32 or Float64 numeric `ColumnTable` as `y` to
 `fit(X, y)`, paired `fit_transform(X, y)`, or paired `transform(X, y)`.
 PLSRegression, PLSCanonical and CCA also accept a target table in
-`score(X, y, sample_weight=...)`, where the target table can be Float32 or
-Float64. These overloads accept either a dense array or a table for X and
-borrow both inputs.
+`score(X, y, sample_weight=...)`. These overloads accept either a dense array
+or a table for X and borrow both inputs.
 
 Targets are read in table column order, and their names serve as labels for
 the caller. Only X contributes to `feature_names_in_`. A one-column target

@@ -1,11 +1,11 @@
 """Execute pinned sklearn bodies, with dense-only host validation plumbing."""
 from pathlib import Path
-import ast, contextlib, hashlib, math, subprocess, warnings
+import ast, contextlib, hashlib, math, numbers, subprocess, warnings
 import numpy as np
 ROOT=Path(__file__).resolve().parents[1]
 SOURCE=ROOT.parents[4]/'scikit-learn'
 REV='4358542a1bd39af2e7e1cbace8b9fed067473c5b'
-FILES=['sklearn/cluster/_affinity_propagation.py','sklearn/metrics/pairwise.py','sklearn/base.py']
+FILES=['sklearn/cluster/_affinity_propagation.py','sklearn/metrics/pairwise.py','sklearn/base.py','sklearn/utils/validation.py']
 
 def verify():
     assert subprocess.check_output(['git','-C',str(SOURCE),'rev-parse','HEAD'],text=True).strip()==REV
@@ -28,7 +28,7 @@ class ConvergenceWarning(UserWarning): pass
 
 def load():
     verify()
-    env={'np':np,'warnings':warnings,'ConvergenceWarning':ConvergenceWarning,'math':math,
+    env={'np':np,'warnings':warnings,'numbers':numbers,'ConvergenceWarning':ConvergenceWarning,'math':math,
          'get_namespace_and_device':lambda *a:(np,False,None),'issparse':lambda x:False,
          'safe_sparse_dot':lambda a,b,**kw: a@b,
          'row_norms':lambda a,squared=True: np.einsum('ij,ij->i',a,a),
@@ -38,7 +38,7 @@ def load():
          '_fill_diagonal':lambda a,v,**kw:np.fill_diagonal(a,v)}
     extract(FILES[1],['_euclidean_distances','_euclidean_distances_upcast'],env)
     env['euclidean_distances']=lambda x,squared=True:env['_euclidean_distances'](x,x,squared=squared)
-    env['check_random_state']=lambda s: s if isinstance(s,np.random.RandomState) else np.random.RandomState(s)
+    extract(FILES[3],['check_random_state'],env)
     extract(FILES[0],['_equal_similarities_and_preferences','_affinity_propagation','affinity_propagation'],env)
     tree=ast.parse((SOURCE/FILES[0]).read_text())
     original=next(n for n in tree.body if isinstance(n,ast.ClassDef) and n.name=='AffinityPropagation')

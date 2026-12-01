@@ -543,6 +543,22 @@ def main():
     checked = []
     for dtype in float32_and_float64:
         offset = 2. ** (19 if dtype == np.float32 else 49)
+        minkowski_scales = [(16., 1e20)]
+        if dtype == np.float64:
+            minkowski_scales.extend([(1., 1e308), (2., 1e200), (3., 1e200), (np.inf, 1e308)])
+        # The signed coordinate has zero weight. A finite-order distance can
+        # still be undefined across signs when subtraction or powering overflows.
+        minkowski_cases = [
+            ("weighted_minkowski_overflow", np.column_stack((
+                [0., 1., 3., 9., 11., 12., 20., 21.], [scale, -scale] * 4,
+            )), {
+                "metric": "minkowski", "metric_params": {"p": p, "w": [1., 0.]},
+                "algorithm": "brute", "n_jobs": jobs, "min_samples": 2,
+                "min_cluster_size": 2, "store_centers": "medoid", "copy": True,
+                "allow_single_cluster": single, "cluster_selection_epsilon": 100. if single else 0.,
+            })
+            for (p, scale), jobs, single in itertools.product(minkowski_scales, (1, 2), (False, True))
+        ]
         mahalanobis_cases = [
             (name, np.column_stack((common, common + separation)), {
                 "metric": "mahalanobis", "metric_params": {"VI": matrix},
@@ -578,7 +594,7 @@ def main():
             for (width, rows), jobs in itertools.product(wide_profiles, (1, 2))
         )
         for (name, data, options), layout in itertools.product(
-            cases + mahalanobis_cases + correlation_cases, layouts
+            cases + mahalanobis_cases + correlation_cases + minkowski_cases, layouts
         ):
             try:
                 check_case(oracle, data.astype(dtype), layout, options, cuts)
@@ -780,6 +796,8 @@ def main():
         ("nan_euclidean", all_missing, {"missing_values": marker}, (1, 1)),
         ("correlation", constant_correlation, {}, (2, 1)),
         ("mahalanobis", indefinite_rows, indefinite_precision, (5, 5)),
+        ("minkowski", np.column_stack(([0., 1., 3., 4.], [1e20, -1e20] * 2)),
+         {"p": 16., "w": [1., 0.]}, (3, 3)),
         ("seuclidean", constant_feature, {}, (2, 1)),
         ("seuclidean", constant_feature, {"V": [0., 1.]}, (2, 1)),
         # One positive weight gives every centered row zero variance.

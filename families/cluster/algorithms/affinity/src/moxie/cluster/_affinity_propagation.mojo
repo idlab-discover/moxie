@@ -1,7 +1,7 @@
 """Dense affinity propagation. Adapted from sklearn; see LICENSES/scikit-learn.txt."""
 import numojo as nm
 from std.math import isfinite, isnan
-from moxie._random import RandomState
+from moxie._random import RandomState, check_random_state
 from moxie.utils.validation import FittedState
 from moxie._dense import sum_axis2d, row_squared_norms
 from moxie.cluster._contracts import Labels, validate_matrix, validate_labels
@@ -317,10 +317,8 @@ struct AffinityPropagation[dtype: DType = DType.float64](PredictiveClusterer, Co
         return self._state.is_fitted()
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Self.Input, y: Optional[Self.Target] = None) raises -> ref[self] Self:
-        if not self.params.random_state:
-            raise Error("ValueError: random_state=None requires fit(X, mutable_application_random_state)")
-        var rng = RandomState(self.params.random_state.value())
-        _ = self.fit(X, rng, y)
+        with check_random_state(self.params.random_state) as rng:
+            _ = self.fit(X, rng[], y)
         return self
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Self.Input, mut random_state: RandomState, y: Optional[Self.Target] = None) raises -> ref[self] Self:
@@ -349,10 +347,8 @@ struct AffinityPropagation[dtype: DType = DType.float64](PredictiveClusterer, Co
             raise Error("ValueError: The matrix of similarities must be a square array")
 
     def fit_inplace(mut self, mut X: Self.Input) raises:
-        if not self.params.random_state:
-            raise Error("ValueError: random_state=None requires mutable application context")
-        var rng = RandomState(self.params.random_state.value())
-        self.fit_inplace(X, rng)
+        with check_random_state(self.params.random_state) as rng:
+            self.fit_inplace(X, rng[])
 
     def fit_inplace(mut self, mut X: Self.Input, mut random_state: RandomState) raises:
         self._validate_fit(X)

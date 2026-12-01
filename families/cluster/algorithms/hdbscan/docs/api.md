@@ -58,6 +58,12 @@ var cut_labels = model.dbscan_clustering(0.5, min_cluster_size=5)
   `metric="minkowski"` and
   `metric_params=Metric[DType.float64]("minkowski", p=3, w=weights)`.
   This configuration supports `algorithm="brute"` or `"ball_tree"`.
+  Brute linkage and medoid selection apply the weight after taking the
+  power for finite `p`. At extreme magnitudes, a zero weight times an
+  overflowing powered difference yields an undefined pair distance, as
+  in SciPy. Core selection skips undefined pairs and raises `ValueError`
+  if any row has fewer than `min_samples` defined distances. For
+  `p=inf`, the distance is the maximum over positive-weight features.
   All HDBSCAN backends reject the legacy name `"wminkowski"`,
   matching the pinned reference.
 - `metric="matching"` counts the fraction of unequal feature values. It

@@ -39,7 +39,7 @@ DBSCAN consumes live neighbor radius indices. Dense SVD and eigenvalue
 requirements remain in scope.
 
 AffinityPropagation supports its default Euclidean mode. An integer seed is
-self-contained; `random_state=None` requires an explicit mutable application RNG.
+self-contained. `random_state=None` uses the shared native process RNG.
 Agglomerative clustering requires connectivity=None. Spectral clustering
 uses the affinity and solver subset described in its API guide.
 

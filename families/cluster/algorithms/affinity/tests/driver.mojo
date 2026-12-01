@@ -3,7 +3,7 @@ import numojo as nm
 from std.sys import argv
 from moxie.cluster import AffinityPropagation, affinity_propagation
 from moxie.cluster._affinity_propagation import Preference
-from moxie._random import RandomState
+from moxie._random import check_random_state, seed_global_random_state
 
 
 def run[dtype: DType]() raises:
@@ -11,7 +11,11 @@ def run[dtype: DType]() raises:
     var rows = Int(args[2])
     var cols = Int(args[3])
     var mode = args[4]
-    var seed = Int(args[5])
+    var seed: Optional[Int] = None
+    if args[5] == "None":
+        seed_global_random_state(17)
+    else:
+        seed = Int(args[5])
     var damping = Float64(args[6])
     var iterations = Int(args[7])
     var window = Int(args[8])
@@ -34,6 +38,9 @@ def run[dtype: DType]() raises:
         x = input.view_with_layout(nm.Shape(rows, cols), nm.NDArrayStrides(-cols, -1), rows * cols - 1)
     var model = AffinityPropagation[dtype](damping=damping, max_iter=iterations, convergence_iter=window, copy=copy_input, preference=pref^, affinity=mode, random_state=seed)
     model.fit_inplace(x)
+    if not seed:
+        with check_random_state() as rng:
+            print("NEXT", rng[].next_uint32())
     print("META", model.n_iter_, model.cluster_centers_indices_.size, model.converged_, model.equal_similarities_)
     for i in range(model.labels_.size): print("LABEL", model.labels_.item(i))
     for i in range(model.cluster_centers_indices_.size): print("CENTER", model.cluster_centers_indices_.item(i))

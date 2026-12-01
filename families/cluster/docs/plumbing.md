@@ -89,8 +89,8 @@ traits contain no fallback engine. Raising test doubles establish signatures onl
 
 RNG is the shared `moxie._random.RandomState`, not a cluster wrapper. Integer
 configuration creates a fresh stream at the reference reset point. Explicit
-mutable streams are borrowed and advanced; None is the foundation's retained
-application context. Preserve draw order and compile with contraction disabled.
+mutable streams are borrowed and advanced. None uses the shared native process
+stream. Preserve draw order and compile with contraction disabled.
 The foundation RNG docs define accepted sampling operations and exact limitations.
 
 ## Owners and deferred implementation sessions

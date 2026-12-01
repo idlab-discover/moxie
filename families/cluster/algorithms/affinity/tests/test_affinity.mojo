@@ -2,7 +2,7 @@ import numojo as nm
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
 from moxie.cluster import AffinityPropagation, affinity_propagation
 from moxie.cluster._affinity_propagation import Preference
-from moxie._random import RandomState
+from moxie._random import RandomState, check_random_state, seed_global_random_state
 from moxie.base import clone
 
 
@@ -92,8 +92,6 @@ def exercise[dtype: DType]() raises:
     var bad_pref = nm.zeros[DType.float64](nm.Shape(2))
     _ = seeded.set_params(preference=Preference(bad_pref))
     with assert_raises(): _ = seeded.fit(saved, rng)
-    var no_seed = AffinityPropagation[dtype]()
-    with assert_raises(): _ = no_seed.fit(saved)
     var layout = saved.view_with_layout(nm.Shape(3,3), nm.NDArrayStrides(-3,-1), 8)
     _ = seeded.set_params(preference=Preference())
     _ = seeded.fit(layout, rng)
@@ -128,6 +126,43 @@ def exercise[dtype: DType]() raises:
     print("PASS native affinity dtype", dtype)
 
 
+def exercise_default_rng[dtype: DType]() raises:
+    var similarities = nm.zeros[dtype](nm.Shape(3, 3))
+    for i in range(3):
+        for j in range(3):
+            similarities[nm.Item(i, j)] = SIMD[dtype, 1](-(i-j)*(i-j))
+    var original = similarities.copy()
+    seed_global_random_state(42)
+    var model = AffinityPropagation[dtype](affinity="precomputed")
+    var control = RandomState(42)
+    var explicit = clone(model)
+    var labels = model.fit_predict(similarities)
+    var expected = explicit.fit_predict(similarities, control)
+    for i in range(3):
+        assert_equal(labels.item(i), expected.item(i))
+    labels[nm.Item(0)] = Int64(-8)
+    assert_equal(model.labels_.item(0), expected.item(0))
+    assert_false(Bool(model.get_params().random_state))
+
+    var missing = nm.zeros[dtype](nm.Shape(0, 3))
+    with assert_raises():
+        _ = model.fit(missing)
+    assert_equal(model.labels_.item(0), expected.item(0))
+
+    var expected_matrix = original.copy()
+    var result = affinity_propagation(similarities, copy=False)
+    var expected_result = affinity_propagation(expected_matrix, control, copy=False)
+    for i in range(3):
+        assert_equal(result.labels.item(i), expected_result.labels.item(i))
+        for j in range(3):
+            assert_equal(similarities.item(i, j), expected_matrix.item(i, j))
+    assert_true(similarities.item(0, 0) != original.item(0, 0))
+    with check_random_state() as rng:
+        assert_equal(rng[].next_uint32(), control.next_uint32())
+
+
 def main() raises:
     exercise[DType.float64]()
+    exercise_default_rng[DType.float64]()
     exercise[DType.float32]()
+    exercise_default_rng[DType.float32]()

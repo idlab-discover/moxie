@@ -3,7 +3,7 @@
 Assigned exports: `moxie.cluster.AffinityPropagation` and
 `moxie.cluster.affinity_propagation`. Supported modes are dense Float32/Float64
 Euclidean features and precomputed similarities, scalar/vector/median
-preferences, damping, convergence/max-iteration limits, seeded or explicitly
+preferences, damping, convergence/max-iteration limits, integer, process-wide or explicitly
 borrowed RNGs, both copy modes, `fit`, `fit_predict`, Euclidean `predict`, typed
 parameter updates and unfitted cloning. [api.md](api.md) specifies language
 adaptations and diagnostics. No statistical score is defined by this estimator.
@@ -17,10 +17,9 @@ There are no deferred public exports. The cluster and numerical owners
 have the same dense-only restriction.
 
 The default Euclidean mode is supported without a dense-mode override.
-`random_state=None` requires an explicit retained application RNG argument;
-use `random_state=0` for a self-contained deterministic call. Precomputed
-`copy=False` requires the mutable `fit_inplace` method. These are language
-adaptations, not excluded numerical branches. Python bindings/reflection and
+`random_state=None` uses the native process-wide RNG. Use `random_state=0`
+for a self-contained deterministic call. Precomputed `copy=False` requires
+the mutable `fit_inplace` method on the estimator. Python bindings/reflection and
 arbitrary array-like conversion are separate interface work.
 
 Required commands (consumer-local cache):

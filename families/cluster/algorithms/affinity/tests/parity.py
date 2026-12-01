@@ -8,6 +8,9 @@ from oracle import load, verify, ROOT, REV
 def cases():
     demo=np.array([[1,2],[1,4],[1,0],[4,2],[4,4],[4,0]],dtype='d')
     yield 'demo',demo,'euclidean',None,5,.5,200,15,True,0
+    yield 'default-rng',demo,'euclidean',None,None,.5,200,15,True,0
+    yield 'default-rng-precomputed',-((demo[:,None]-demo[None,:])**2).sum(axis=2),'precomputed',None,None,.5,200,15,False,0
+    yield 'default-rng-no-draws',np.zeros((3,3)),'precomputed',None,None,.5,200,15,True,0
     for n in [1,2,3,8]:
         for p in [None,-1.,0.,1.,np.arange(n,dtype='d')]:
             yield f'equal-{n}-{str(p)}',np.zeros((n,n)),'precomputed',p,42,.5,200,15,True,0
@@ -44,6 +47,8 @@ def main():
             x=raw.astype(dtype)
             reference_x=x[::-1,::-1].copy() if layout else x.copy()
             model=env['AffinityPropagation'](affinity=mode,preference=p,random_state=seed,damping=damping,max_iter=maximum,convergence_iter=window,copy=copy)
+            if seed is None:
+                np.random.seed(17)
             with warnings.catch_warnings(record=True) as caught:
                 warnings.simplefilter('always');model.fit(reference_x)
             preferences=[] if p is None else np.atleast_1d(p).tolist()
@@ -55,6 +60,8 @@ def main():
             def arr(k,dt=float):return np.asarray(out[k],dtype=dt)
             context=f'{name} / {dtype.__name__}'
             try:
+                if seed is None:
+                    assert int(out['NEXT'][0]) == np.random.randint(2**32, dtype=np.uint32)
                 assert int(out['META'][0])==model.n_iter_,(out['META'],model.n_iter_)
                 assert (out['META'][3]=='True') == (model.n_iter_==0)
                 expected_converged=not any(isinstance(w.message,env['ConvergenceWarning']) for w in caught)
@@ -92,6 +99,8 @@ def main():
                 if mode=='precomputed':
                     with warnings.catch_warnings():
                         warnings.simplefilter('ignore')
+                        if seed is None:
+                            np.random.seed(17)
                         helper=env['affinity_propagation'](x[::-1,::-1].copy() if layout else x.copy(),preference=p,random_state=seed,damping=damping,max_iter=maximum,convergence_iter=window,return_n_iter=True)
                     np.testing.assert_array_equal(helper[0],model.cluster_centers_indices_)
                     np.testing.assert_array_equal(helper[1],model.labels_)

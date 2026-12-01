@@ -176,8 +176,9 @@ callback. Assign a name directly, as in `params.scoring = "accuracy"`.
 Clone copies configuration into an unfitted tuner. A successful fit replaces
 the learned cutoff, classifier and stored curve. A failed fit preserves them.
 
-The implementation runs serially. Score weights and splitter groups use
-dedicated typed arguments. Routing aliases for those arguments remain open.
+The implementation runs serially. Score weights can use the typed
+`score_weights` argument or the named request above. Splitter groups use
+`groups=`; the splitter interface has no named group request.
 
 From the repository root, after dependency assembly, compile and run the
 focused parity fixture with the locked Mojo toolchain and the pinned sklearn

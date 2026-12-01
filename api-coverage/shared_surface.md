@@ -15,20 +15,21 @@ coverage. See [validation](#validation) for what was executed in this checkout.
 
 | Part | Disposition | Remaining acceptance work |
 | --- | --- | --- |
-| 1. Metrics | **Partial, substantial delivery.** The current assembly has classification, regression, ranking, clustering, pairwise, scorer and SVG display APIs. See the metric tables for source and probes. | Complete bounded pairwise argmin/chunking, further distance options, and display options with typed native equivalents. Keep sparse and external array backends in their own backlog. |
+| 1. Metrics | **Partial, substantial delivery.** The current assembly covers 82 of 86 pinned root exports within the stated native scope, including the cluster namespace. The two Euclidean aliases are now exported at the pinned root path. | Complete bounded pairwise argmin/chunking, further distance options, and display options with typed native equivalents. Keep sparse and external array backends in their own backlog. |
 | 2. Datasets | **Open.** There is no native datasets module. | Decide how to ship licensed assets and a typed result. Port bundled loaders and dense generators against the pinned fixtures and RNG. Network/cache and SVMlight are separate work. |
 | 3. Inspection | **Open.** There is no native inspection module. A typed scorer contract now exists. | Start with seeded dense permutation importance using `TypedScorer`, then response and grid adapters for brute partial dependence. Estimator-specific recursion and SVG displays need separate work. |
-| 4. Predicates and pipeline | **Partial at audit baseline.** `is_clusterer` already uses `ClusterIdentity`. Supervised Pipeline already declares conditional classifier and regressor mixins in [its owner](../src/moxie/_pipeline_sequential.mojo), with classifier composition in [calibration](../tests/calibration/test_nu_svc_adapter.mojo) and cluster identity in [pipeline contracts](../tests/pipeline/test_pipeline_cluster.mojo). | Add the three missing public predicates. Test direct and nested wrappers. Track identity for wrappers with weaker capabilities and optional-target pipelines at their owners. |
+| 4. Predicates and pipeline | **Delivered for declared native capabilities.** The three missing predicates are public. Supervised Pipeline already declares conditional classifier and regressor mixins in [its owner](../src/moxie/_pipeline_sequential.mojo). `is_clusterer` uses `ClusterIdentity`. [Pinned predicate parity](../tests/shared_surface/parity.py) exercises these paths. | Wrappers with weaker capabilities still differ, including optional-target outlier Pipeline. Define identity independently of inference and score requirements with the wrapper owners. |
 | 5. SelfTrainingClassifier | **Partial, delivered within #28 scope.** `95421e2b` adds conditional conformance for predicting and scoring adapters in [the estimator](../families/semi_supervised/src/moxie/semi_supervised/_self_training.mojo). | [The semi-supervised map](semi_supervised.md) covers adapter-specific contracts and follow-ups. Predict-only adapters still lack `ClassifierMixin`, whose shared contract requires scoring. Decouple identity from capability if the owner needs to classify those wrappers before scoring support. |
-| 6. Public utilities | **Partial.** RNG and target-kind engines exist privately. Fitted-state validation is public. | Export RNG normalization. Add typed aligned-array resampling and weighted sampling tests, reusable dense validation with explicit shape/dtype policies, then class/sample weighting with pinned parity. |
-| 7. Errors and warnings | **Partial.** Generic fitted-state check uses a fixed message. Warnings have per-estimator records where supported. | Add custom fitted-state messages. Dynamic arbitrary attribute tests need a separate explicit typed capability. Typed error values and a warning delivery policy need a shared decision. |
+| 6. Public utilities | **Partial.** The assembled `moxie.utils` now exports RNG normalization. Fitted-state validation is public and the target-kind engine is private. | Add typed aligned-array resampling and weighted sampling tests, reusable dense validation with explicit shape/dtype policies, then class/sample weighting with pinned parity. |
+| 7. Errors and warnings | **Partial.** The public fitted-state check now accepts custom messages and uses the native estimator name. Warnings have per-estimator records where supported. | Dynamic arbitrary attribute tests need a separate explicit typed capability. Typed error values and a warning delivery policy need a shared decision. |
 | Cross-family #20 part 1 | **Owner follow-up.** Root acceptance is tracked by #20. | Run root build/test at that owner. This audit uses scoped binaries. |
 
 The historical report's 208-row totals and blanket metrics absence describe the
 October verification. Delivery reports `output/ticket-run-20261125/31-*/result.json`
 locate later probes, including the final Int32 scoring slice. The earlier
 `moxie-ticket-31` checkout was clean at `276ee400`, an ancestor of this audit
-baseline. Its shared-surface paths match before this audit. No interrupted
+baseline. A path-limited Git diff for metrics, base, utils and their tests
+showed no difference at the audit baseline. No interrupted
 changes remained to recover. The requested implementation PR list was empty.
 The October local predicate patch is historical evidence. Its Pipeline
 conformances are already present, and its proposed clusterer predicate would
@@ -59,16 +60,16 @@ discard the current `ClusterIdentity` contract.
 | `MetaEstimatorMixin` | Open | Python marker has no generic typed equivalent. A native composition identity contract would need consumers. |
 | `MultiOutputMixin` | Partial | [base.mojo](../src/moxie/base.mojo). Optional `TargetTags.multi_output` covers the flag where implemented. No shared mixin sets it automatically. |
 | `is_clusterer` | Adapted | [base.mojo](../src/moxie/base.mojo), [pipeline parity](../tests/pipeline/unsupervised_parity.py). Compile-time ClusterIdentity query, including frozen clusterers and optional-target clusterer pipelines. |
-| `is_classifier` | Partial | Use `conforms_to(E, ClassifierMixin)` at baseline. [base.mojo](../src/moxie/base.mojo), [kind contracts](../tests/test_estimator_kinds.mojo). Stronger than Python identity because the trait requires prediction and scoring. |
-| `is_regressor` | Partial | Use `conforms_to(E, RegressorMixin)` at baseline. [base.mojo](../src/moxie/base.mojo), [kind contracts](../tests/test_estimator_kinds.mojo). Stronger than Python identity because the trait requires prediction and scoring. |
-| `is_outlier_detector` | Partial | Use `conforms_to(E, OutlierMixin)` at baseline. [base.mojo](../src/moxie/base.mojo), [kind contracts](../tests/test_estimator_kinds.mojo). Stronger than Python identity because the trait requires prediction and decision_function. |
+| `is_classifier` | Adapted | [base.mojo](../src/moxie/base.mojo), [public predicate probe](../tests/shared_surface/public_api.mojo). Queries ClassifierMixin of a typed BaseEstimator instance. Broader Python identity remains partial because its trait also requires prediction and scoring. |
+| `is_regressor` | Adapted | [base.mojo](../src/moxie/base.mojo), [public predicate probe](../tests/shared_surface/public_api.mojo). Queries RegressorMixin of a typed BaseEstimator instance. Broader Python identity remains partial because its trait also requires prediction and scoring. |
+| `is_outlier_detector` | Adapted | [base.mojo](../src/moxie/base.mojo), [public predicate probe](../tests/shared_surface/public_api.mojo). Queries OutlierMixin of a typed BaseEstimator instance. Broader Python identity remains partial because its trait also requires prediction and decision_function. |
 
 ## Metrics
 
 | `sklearn.metrics` name | Status | Native source and test | Native boundary |
 | --- | --- | --- | --- |
 | `ConfusionMatrixDisplay` | Partial | [_confusion_display.mojo](../src/moxie/metrics/_confusion_display.mojo), [confusion_matrix_display_parity.py](../tests/metrics/confusion_matrix_display_parity.py) | Native SVG with typed figure and native styling subset. No matplotlib axes or artist options. |
-| `DetCurveDisplay` | Partial | [_det_display.mojo](../src/moxie/metrics/_det_display.mojo), [det_curve_display_parity.py](../tests/metrics/det_curve_display_parity.py) | Native binary SVG. No cross-validation constructor or multi-curve plotting. |
+| `DetCurveDisplay` | Partial | [_det_display.mojo](../src/moxie/metrics/_det_display.mojo), [det_curve_display_parity.py](../tests/metrics/det_curve_display_parity.py) | Native binary SVG with styling restrictions, including one curve and no matplotlib axes. |
 | `DistanceMetric` | Open | — | Neighbor engine has typed row metrics but no public factory/object with the pinned distance catalog and pairwise interface. Coordinate a facade with that owner. |
 | `PrecisionRecallDisplay` | Partial | [_precision_recall_display.mojo](../src/moxie/metrics/_precision_recall_display.mojo), [precision_recall_display_parity.py](../tests/metrics/precision_recall_display_parity.py) | Native binary SVG. No cross-validation constructor or multi-curve plotting. |
 | `PredictionErrorDisplay` | Partial | [_prediction_error_display.mojo](../src/moxie/metrics/_prediction_error_display.mojo), [prediction_error_display_parity.py](../tests/metrics/prediction_error_display_parity.py) | Native single-output SVG for actual/predicted or residual plots. No matplotlib artist options. |
@@ -118,7 +119,7 @@ discard the current `ClusterIdentity` contract.
 | `davies_bouldin_score` | Adapted | [_clustering_centroids.mojo](../src/moxie/metrics/_clustering_centroids.mojo), [clustering_centroids_parity.py](../tests/metrics/clustering_centroids_parity.py) | Finite dense features and rank-one labels. Accumulation widens to Float64. |
 | `dcg_score` | Adapted | [_discounted_gain.mojo](../src/moxie/metrics/_discounted_gain.mojo), [discounted_gain_parity.py](../tests/metrics/discounted_gain_parity.py) | Dense Float32/64 score arrays and typed weights. Only native ranking options are exposed. |
 | `det_curve` | Adapted | [_ranking.mojo](../src/moxie/metrics/_ranking.mojo), [ranking_parity.py](../tests/metrics/ranking_parity.py) | Dense Float32/64 scores and typed labels/weights. Curves use named Float64 arrays and stderr warning text. |
-| `euclidean_distances` | Partial | [pairwise.mojo](../src/moxie/metrics/pairwise.mojo), [pairwise_distances_parity.py](../tests/metrics/pairwise_distances_parity.py) | Missing the root metrics export. Import from moxie.metrics.pairwise. Dense named path preserves Float32 for two Float32 inputs. No cached X/Y norms. |
+| `euclidean_distances` | Partial | [pairwise.mojo](../src/moxie/metrics/pairwise.mojo), [pairwise_distances_parity.py](../tests/metrics/pairwise_distances_parity.py) | Available at both moxie.metrics and moxie.metrics.pairwise. Dense named path preserves Float32 for two Float32 inputs. No cached X/Y norms. |
 | `explained_variance_score` | Adapted | [_regression.mojo](../src/moxie/metrics/_regression.mojo), [regression_parity.py](../tests/metrics/regression_parity.py) | Finite dense inputs are widened to Float64. Use output_weight or a separate `*_raw` call where supported. |
 | `f1_score` | Adapted | [_precision_recall.mojo](../src/moxie/metrics/_precision_recall.mojo), [parity.py](../tests/metrics/parity.py) | Dense labels/indicators and Float64 weights. Per-label values use a typed record or a separate raw entry point. |
 | `fbeta_score` | Adapted | [_precision_recall.mojo](../src/moxie/metrics/_precision_recall.mojo), [parity.py](../tests/metrics/parity.py) | Dense labels/indicators and Float64 weights. Per-label values use a typed record or a separate raw entry point. |
@@ -148,7 +149,7 @@ discard the current `ClusterIdentity` contract.
 | `metric_at_thresholds` | Adapted | [_ranking.mojo](../src/moxie/metrics/_ranking.mojo), [threshold_metric_parity.py](../tests/metrics/threshold_metric_parity.py) | Typed callback result and named threshold record. Capture metric options in a closure. Empty/all-zero input raises ValueError. |
 | `multilabel_confusion_matrix` | Adapted | [_precision_recall.mojo](../src/moxie/metrics/_precision_recall.mojo), [multilabel_confusion_parity.py](../tests/metrics/multilabel_confusion_parity.py) | Typed dense result. Supports classwise and samplewise indicators; no sparse inputs. |
 | `mutual_info_score` | Adapted | [_clustering_information.mojo](../src/moxie/metrics/_clustering_information.mojo), [clustering_information_parity.py](../tests/metrics/clustering_information_parity.py) | Dense rank-one partitions or explicit Int64 contingency overload where supported. |
-| `nan_euclidean_distances` | Partial | [pairwise.mojo](../src/moxie/metrics/pairwise.mojo), [pairwise_distances_parity.py](../tests/metrics/pairwise_distances_parity.py) | Missing the root metrics export. Import from moxie.metrics.pairwise. Dense named path preserves Float32 for two Float32 inputs. Borrows inputs and has no copy flag. |
+| `nan_euclidean_distances` | Partial | [pairwise.mojo](../src/moxie/metrics/pairwise.mojo), [pairwise_distances_parity.py](../tests/metrics/pairwise_distances_parity.py) | Available at both moxie.metrics and moxie.metrics.pairwise. Dense named path preserves Float32 for two Float32 inputs. Borrows inputs and has no copy flag. |
 | `ndcg_score` | Adapted | [_discounted_gain.mojo](../src/moxie/metrics/_discounted_gain.mojo), [discounted_gain_parity.py](../tests/metrics/discounted_gain_parity.py) | Dense Float32/64 score arrays and typed weights. Only native ranking options are exposed. |
 | `normalized_mutual_info_score` | Adapted | [_clustering_information.mojo](../src/moxie/metrics/_clustering_information.mojo), [clustering_information_parity.py](../tests/metrics/clustering_information_parity.py) | Dense rank-one partitions or explicit Int64 contingency overload where supported. |
 | `pair_confusion_matrix` | Adapted | [_clustering.mojo](../src/moxie/metrics/_clustering.mojo), [clustering_parity.py](../tests/metrics/clustering_parity.py) | Dense rank-one numeric or string partitions. No sparse contingency output. |
@@ -217,8 +218,9 @@ avoids a zero denominator caused by rounding. See the
 Display tests compare computed coordinates/labels against the pinned oracle
 and inspect SVG output. Matplotlib artist parity requires a graphics interface
 that the native SVG figures do not expose. For ROC, precision-recall, and DET,
-current rendering handles a single binary curve. The pinned cross-validation
-factories and styling inputs would need multi-curve records and a CV adapter.
+current rendering handles a single binary curve. The pinned ROC and
+precision-recall cross-validation factories would need multi-curve records
+and a CV adapter.
 
 ## Datasets
 
@@ -301,7 +303,7 @@ factories and styling inputs would need multi-curve records and a CV adapter.
 | `check_X_y` | Open | Validation is estimator-local. Need typed dtype coercion, target rank and paired cardinality rules. |
 | `check_array` | Open | No shared dense validation composition for dtype, rank, shape, finiteness and ownership. |
 | `check_consistent_length` | Open | FittedState can compare sample counts. General heterogeneous variadic input cardinality needs a typed adapter. |
-| `check_random_state` | Partial | [_random.mojo](../shared/random/src/moxie/_random.mojo), [normalization parity](../shared/random/tests/normalization_parity.py). Baseline import is private. Int creates a seed stream, mutable state borrows it, None leases a process-global stream. Return type is a scoped handle. |
+| `check_random_state` | Adapted | Exported by [root assembly](../DEPENDENCIES.json) from [_random.mojo](../shared/random/src/moxie/_random.mojo). [Public API parity](../tests/shared_surface/parity.py). Int creates a fresh stream, mutable state borrows it, and None leases a process stream. Returns a scoped handle. |
 | `check_scalar` | Open | Typed signatures and caller validation replace dynamic type tests. No shared range and error formatting contract. |
 | `check_symmetric` | Open | No public typed symmetry validation and repair API. Define tolerance, ownership and warning behavior. |
 | `column_or_1d` | Open | No shared shape coercion plus device/warning rules. Design dense vector and one-column overloads. |
@@ -355,7 +357,7 @@ factories and styling inputs would need multi-curve records and a CV adapter.
 | `sparsefuncs.mean_variance_axis` | Open | Public sparse operation deferred to the maintainer's sparse storage backlog. |
 | `sparsefuncs_fast.inplace_csr_row_normalize_l1` | Open | Public sparse operation deferred to the maintainer's sparse storage backlog. |
 | `sparsefuncs_fast.inplace_csr_row_normalize_l2` | Open | Public sparse operation deferred to the maintainer's sparse storage backlog. |
-| `validation.check_is_fitted` | Partial | [validation.mojo](../src/moxie/utils/validation.mojo), [core contracts](../tests/test_contracts.mojo). Typed fitted-state hook and Mojo error prefix. No arbitrary attribute lookup, custom message or all/any callback at baseline. |
+| `validation.check_is_fitted` | Partial | [validation.mojo](../src/moxie/utils/validation.mojo), [public API parity](../tests/shared_surface/parity.py). Hook-based validation with reflected struct name and optional message. Every literal `%(name)s` is substituted. Dynamic attribute lookup, `all_or_any`, and Python percent-formatting are absent. |
 | `validation.check_memory` | Open | Python joblib.Memory has no native cache protocol. |
 | `validation.has_fit_parameter` | Partial | [base.mojo](../src/moxie/base.mojo). Traits express specific fit capabilities. Native runtime discovery of arbitrary keyword names is absent. |
 | `validation.validate_data` | Open | [validation.mojo](../src/moxie/utils/validation.mojo) records fit dimensions. No public validation/feature-name reset utility that works on all estimator representations. |
@@ -410,14 +412,46 @@ ignored `.pixi/envs/default/lib/mojo`. Builds and generated receipts are ignored
   values in 59 arrays and 24 error cases. The comparator checks the installed
   oracle source against local Git. The Float32/Float64 tolerances are recorded
   in the [pairwise guide](../docs/metrics/pairwise.md#validation).
-- Reproduction from the repository root with the locked tools on `PATH` and
-  `MODULAR_HOME` pointing to their `share/max` directory:
+- Compiled [Int32 metric and CV cases](../tests/metrics/int32_classification.mojo)
+  at the audit baseline and [matched all 20](../tests/metrics/int32_classification_parity.py).
+  Integral labels, predictions and confusion counts match exactly. Scores
+  involving independent LBFGS fits allow a tolerance of `1e-7`.
+- Compiled [public shared API contracts](../tests/shared_surface/public_api.mojo)
+  and [matched 27 records exactly](../tests/shared_surface/parity.py).
+  Cases cover concrete, composed, frozen and self-training estimator kinds,
+  fitted/unfitted/cloned state, default and custom messages, and seeded,
+  borrowed and default RNG streams. Native assertions also verify rejection
+  of invalid seeds and overlapping default-stream leases.
+- [Core contracts](../tests/test_contracts.mojo) and [concrete mixin
+  contracts](../tests/test_estimator_kinds.mojo) passed. The latter needed
+  `RandomForestRegressor[]` to instantiate the current parameterized type.
+  The older fixture used the bare name, which now denotes a type generator.
+- [Fluent contracts](../tests/test_fluent.mojo) passed for concrete, generic,
+  incremental and composition callers. The [negative compile
+  probes](../tests/check_compile_fail.sh) rejected missing prediction,
+  immutable mutation and escaping local borrows.
+
+Reproduce from the repository root with the locked tools on `PATH` and
+`MODULAR_HOME` pointing to their `share/max` directory.
 
 ```bash
 python shared/assembly/tools/assemble_family.py --consumer . --lock DEPENDENCIES.json --output builds/deps
 mkdir -p builds/shared-surface-final
 mojo build -O1 --fp-mode=contract=off -I builds/deps tests/metrics/pairwise_distances.mojo -o builds/shared-surface-final/pairwise_distances
-OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 ../moxie/builds/reference-env/bin/python tests/metrics/pairwise_distances_parity.py builds/shared-surface-final/pairwise_distances
+mojo build -O1 --fp-mode=contract=off -I builds/deps tests/shared_surface/public_api.mojo -o builds/shared-surface-final/public_api
+mojo build -O1 --fp-mode=contract=off -I builds/deps tests/metrics/int32_classification.mojo -o builds/shared-surface-final/int32_classification
+mojo build -O1 --fp-mode=contract=off -I builds/deps -I examples tests/test_contracts.mojo -o builds/shared-surface-final/core_contracts
+mojo build -O1 --fp-mode=contract=off -I builds/deps -I tests/frozen tests/test_fluent.mojo -o builds/shared-surface-final/fluent_contracts
+mojo build -O1 --fp-mode=contract=off -I builds/deps tests/test_estimator_kinds.mojo -o builds/shared-surface-final/estimator_kinds
+builds/shared-surface-final/core_contracts
+builds/shared-surface-final/fluent_contracts
+builds/shared-surface-final/estimator_kinds
+bash tests/check_compile_fail.sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+ref=../moxie/builds/reference-env/bin/python
+"$ref" tests/metrics/pairwise_distances_parity.py builds/shared-surface-final/pairwise_distances
+"$ref" tests/shared_surface/parity.py builds/shared-surface-final/public_api
+"$ref" tests/metrics/int32_classification_parity.py builds/shared-surface-final/int32_classification
 ```
 
 Historical evidence includes the October

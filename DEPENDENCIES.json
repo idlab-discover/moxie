@@ -871,6 +871,7 @@
             "coverage_error": "moxie.metrics._multilabel_ranking",
             "dcg_score": "moxie.metrics._discounted_gain",
             "det_curve": "moxie.metrics._ranking",
+            "euclidean_distances": "moxie.metrics.pairwise",
             "explained_variance_score": "moxie.metrics._regression",
             "explained_variance_score_raw": "moxie.metrics._regression",
             "f1_score": "moxie.metrics._precision_recall",
@@ -906,6 +907,7 @@
             "metric_at_thresholds": "moxie.metrics._ranking",
             "multilabel_confusion_matrix": "moxie.metrics._precision_recall",
             "mutual_info_score": "moxie.metrics._clustering_information",
+            "nan_euclidean_distances": "moxie.metrics.pairwise",
             "ndcg_score": "moxie.metrics._discounted_gain",
             "normalized_mutual_info_score": "moxie.metrics._clustering_information",
             "pair_confusion_matrix": "moxie.metrics._clustering",
@@ -1420,7 +1422,10 @@
       },
       "exports": {
         "packages": {
-          "moxie": {}
+          "moxie": {},
+          "moxie.utils": {
+            "check_random_state": "moxie._random"
+          }
         },
         "schema": 1
       },

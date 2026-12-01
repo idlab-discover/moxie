@@ -450,7 +450,11 @@ ignored. A learned vocabulary uses lexical term order.
 `vocabulary_()` and `get_feature_names_out()` return independent snapshots.
 `fixed_vocabulary_()` reports the active vocabulary's source.
 `inverse_transform()` reads nonzero positions in column order and returns
-`List[List[String]]`. It accepts strided matrices with the fitted width.
+`List[List[String]]`. It accepts strided dense matrices of any supported real
+or Boolean dtype, independently of the estimator dtype. Narrower matrices use
+the vocabulary prefix. Extra columns are accepted when all their entries are
+zero. A nonzero value beyond the vocabulary raises an `IndexError`-prefixed
+Mojo error.
 To change configuration, update the `CountVectorizerParams` record from
 `get_params()` and pass it to `set_params`. Refitting replaces the vocabulary
 after success. Clone copies configuration into an unfitted estimator.

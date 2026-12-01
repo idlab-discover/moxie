@@ -237,5 +237,5 @@ struct TfidfVectorizer[
         self._check_fitted()
         return self._weighting.transform(self._counter.transform(X))
 
-    def inverse_transform(self, X: Self.Transformed) raises -> List[List[String]]:
-        return self._counter._inverse_transform(X, self.get_feature_names_out())
+    def inverse_transform[value_dtype: DType](self, X: NDArray[value_dtype]) raises -> List[List[String]]:
+        return self._counter.inverse_transform(X)

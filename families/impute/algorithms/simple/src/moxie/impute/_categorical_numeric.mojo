@@ -5,7 +5,9 @@ from moxie._categorical import CategoricalColumn, NumericCategories
 from moxie._feature_metadata import EstimatorClassName, FeatureNamesOut
 from moxie.compose._table import ColumnTable
 from moxie.impute._base import Imputer
+from moxie.impute._simple import _dropped_feature_warnings
 from moxie.utils.validation import FittedState
+from moxie.warnings import FitWarning
 
 
 @fieldwise_init
@@ -32,6 +34,7 @@ struct CategoricalNumericImputer[dtype: DType = DType.int64](
     var statistics_: List[Optional[Self.Value]]
     var n_features_in_: Int
     var feature_names_in_: Optional[List[String]]
+    var fit_warnings: List[FitWarning]
 
     def __init__(
         out self, *, strategy: String = "most_frequent",
@@ -43,6 +46,7 @@ struct CategoricalNumericImputer[dtype: DType = DType.int64](
         self.statistics_ = []
         self.n_features_in_ = 0
         self.feature_names_in_ = None
+        self.fit_warnings = []
 
     @staticmethod
     def name() -> String:
@@ -62,13 +66,21 @@ struct CategoricalNumericImputer[dtype: DType = DType.int64](
 
     def set_params[origin: MutOrigin](
         ref[origin] self, *, strategy: Optional[String] = None,
-        fill_value: Optional[Self.Value] = None,
+        keep_empty_features: Optional[Bool] = None,
+    ) raises -> ref[self] Self:
+        var fill_value = self._params.fill_value
+        return self.set_params(
+            fill_value=fill_value, strategy=strategy, keep_empty_features=keep_empty_features,
+        )
+
+    def set_params[origin: MutOrigin](
+        ref[origin] self, *, fill_value: Optional[Self.Value],
+        strategy: Optional[String] = None,
         keep_empty_features: Optional[Bool] = None,
     ) raises -> ref[self] Self:
         var params = self.get_params()
         params.strategy = strategy.or_else(params.strategy)
-        if fill_value:
-            params.fill_value = fill_value
+        params.fill_value = fill_value
         params.keep_empty_features = keep_empty_features.or_else(params.keep_empty_features)
         return self.set_params(params)
 
@@ -160,12 +172,18 @@ struct CategoricalNumericImputer[dtype: DType = DType.int64](
                 raise Error("ValueError: categorical fill_value must be finite")
         var rows = Self._rows(X)
         var statistics = List[Optional[Self.Value]](capacity=len(X))
-        for column in X:
-            statistics.append(self._statistic(column))
+        var retained = List[Int]()
+        for j in range(len(X)):
+            var value = self._statistic(X[j])
+            if value:
+                retained.append(j)
+            statistics.append(value)
+        var warnings = _dropped_feature_warnings(retained, len(X), names, self._params.strategy)
         self._state.record_fit(rows, len(X))
         self.statistics_ = statistics^
         self.n_features_in_ = len(X)
         self.feature_names_in_ = names^
+        self.fit_warnings = warnings^
 
     @staticmethod
     def _fill(column: Self.Column, value: Self.Value) raises -> Self.Column:

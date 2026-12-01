@@ -139,12 +139,20 @@ def check_integer_promotion() raises:
     with assert_raises():
         _ = refit.transform(X)
     assert_equal(refit.fit(X).transform(X).unsafe_get(6), Float64(5.5))
+    var names: List[String] = ["first", "second", "third"]
+    refit.fit_named(X, names)
+    assert_equal(refit.feature_names_in_.value(), names)
+    assert_equal(refit.transform_table(X).schema().names, names)
+    with assert_raises(contains="feature_names length mismatch"):
+        refit.fit_named(X, ["wrong"])
+    assert_equal(refit.feature_names_in_.value(), names)
     var empty = nm.zeros[DType.int32](nm.Shape(4, 0))
     with assert_raises():
         _ = refit.fit(empty)
     assert_equal(refit.transform(X).unsafe_get(6), Float64(5.5))
     var complete = nm.ones[DType.uint16](nm.Shape(2, 2))
     assert_equal(refit.fit(complete).transform(complete).shape[1], 2)
+    assert_false(Bool(refit.feature_names_in_))
     print("PASS: KNN integer input promotes to Float64")
 
 

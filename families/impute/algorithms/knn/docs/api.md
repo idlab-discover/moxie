@@ -21,7 +21,7 @@ example. `pixi run test` runs native contracts and isolated consumer probes;
 `KNNImputer[dtype=DType.float64]` accepts nonempty rank-two NuMojo NDArrays of
 its selected dtype, Float32 or Float64, including strided views. Outputs have
 the same dtype and row order. `KNNImputer[DType.float64]` also accepts integer
-and Boolean NDArrays through the concrete `fit`, `transform` and
+and Boolean NDArrays through the concrete `fit`, `fit_named`, `transform` and
 `fit_transform` methods. They promote values to Float64 before masking, as
 scikit-learn's `FLOAT_DTYPES` validation does. Boolean values become 0 and 1,
 so use a Float64 marker of 0 to treat false as missing or 1 to treat true
@@ -44,7 +44,8 @@ input values, matching scikit-learn validation.
 
 `fit`, `fit_transform`, `transform`, `get_params`, `set_params`,
 `get_feature_names_out`, `__sklearn_clone__` and `__sklearn_is_fitted__` are
-implemented. `fit_named(X, names)` supplies native feature-name metadata.
+implemented. `fit_named(X, names)` supplies native feature-name metadata,
+including for integer and Boolean arrays accepted by the Float64 specialization.
 `fit`, `fit_transform` and `transform` also accept a numeric
 `ColumnTable[dtype]` with the estimator's selected floating dtype. The table
 can store columns separately as Float32, Float64, Int64 or Boolean. KNNImputer

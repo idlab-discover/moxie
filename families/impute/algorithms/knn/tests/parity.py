@@ -382,8 +382,18 @@ with warnings.catch_warnings():
         expected[name] = (out, list(fitted.get_feature_names_out()), 'float64')
         lines.append(f'    var model = KNNImputer(missing_values=MissingValue[DType.float64]({scalar(marker)}), n_neighbors=2, add_indicator={indicator})')
         lines.extend(['    _ = model.fit(X)', f'    emit("{name}", model.transform(T), model.get_feature_names_out())'])
+        names = ["left", "middle", "right"]
+        fitted.set_output(transform="pandas")
+        fitted.fit(pd.DataFrame(oracle_inputs[0], columns=names))
+        named = fitted.transform(pd.DataFrame(oracle_inputs[1], columns=names))
+        assert named.values.dtype == np.float64
+        expected[f"{name}_named"] = (named.values, named.columns.tolist(), 'float64')
+        lines.extend([
+            '    model.fit_named(X, ["left", "middle", "right"])',
+            '    var named = model.transform_table(T)',
+            f'    emit("{name}_named", named.values(), named.schema().names)',
+        ])
         if dtype == 'bool':
-            fitted.set_output(transform="pandas")
             training = fitted.fit_transform(oracle_inputs[0])
             replay = fitted.transform(oracle_inputs[1])
             for suffix, frame in (

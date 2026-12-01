@@ -554,9 +554,14 @@ from the training dictionary. `get_feature_names_out(input_features)` selects
 the retained names in order. It defaults to the fitted names, then to
 `x0`, `x1`, etc., if the fit was positional. Supplied names must agree
 with fitted names when present.
-Named `set_params` updates supplied values; set `fill_value=None` on the typed
-parameter record to restore the default. Changing parameters resets fitted
-state.
+Named `set_params` updates supplied values. Omit `fill_value` to keep it or
+pass `fill_value=None` to restore the default. Changing parameters resets
+fitted state.
+
+Read `fit_warnings` after fit or fit-transform for a `UserWarning` record if
+features were dropped. The record uses fitted names for tables and original
+indices for positional input. The reference emits the corresponding warning
+on each transform. A successful refit replaces the record.
 
 The [integration parity runner](../tests/integration/categorical_numeric_parity.py)
 compares values, statistics, output shape, names and an ordinal encoder

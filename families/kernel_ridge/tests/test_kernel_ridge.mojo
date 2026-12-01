@@ -2,13 +2,14 @@ from moxie.kernel_ridge import KernelParameters
 import numojo as nm
 from std.testing import assert_equal, assert_true, assert_raises
 from std.math import isnan
-from moxie.base import clone
+from moxie.base import clone, get_tags
 from moxie.kernel_ridge import (
     KernelRidge,
     ScalarOrVector,
     RowKernel,
     FloatingArray,
 )
+from moxie.kernel_ridge_serialization import KernelRidgeSchema
 
 
 @fieldwise_init
@@ -212,6 +213,52 @@ def main() raises:
     prediction_params[DType.float64]()
     singleton_score_weights[DType.float32]()
     singleton_score_weights[DType.float64]()
+    fit_diagnostics_and_tags[DType.float32]()
+    fit_diagnostics_and_tags[DType.float64]()
+
+
+def fit_diagnostics_and_tags[dtype: DType]() raises:
+    var model = KernelRidge[dtype](alpha=0.0, kernel="precomputed")
+    var tags = get_tags(model)
+    assert_true(not tags.input_tags.one_d_array)
+    assert_true(tags.input_tags.two_d_array)
+    assert_true(not tags._skip_test)
+    assert_true(Bool(tags.target_tags))
+    var target = tags.target_tags.value()
+    assert_true(target.required)
+    assert_true(target.single_output)
+    assert_true(target.multi_output)
+
+    var gram = nm.zeros[dtype](nm.Shape(2, 2))
+    var y = nm.ones[dtype](nm.Shape(2, 2))
+    assert_equal(len(model.fit_warnings), 0)
+    _ = model.fit(gram, y)
+    assert_equal(len(model.fit_warnings), 1)
+    assert_equal(model.fit_warnings[0].category, "UserWarning")
+    assert_equal(
+        model.fit_warnings[0].message,
+        "Singular matrix in solving dual problem. Using"
+        " least-squares solution instead.",
+    )
+    var copied = model.copy()
+    copied.fit_warnings[0].message = "copy"
+    assert_true(model.fit_warnings[0].message != "copy")
+    assert_equal(len(clone(model).fit_warnings), 0)
+
+    var restored = KernelRidgeSchema[dtype].decode(
+        KernelRidgeSchema[dtype].encode(model)
+    )
+    assert_true(restored.__sklearn_is_fitted__())
+    assert_equal(len(restored.fit_warnings), 0)
+
+    # Unequal penalties fail on the singular target and preserve fit diagnostics.
+    _ = model.set_params(alpha=ScalarOrVector(List[Float64]([1.0, 0.0])))
+    with assert_raises():
+        _ = model.fit(gram, y)
+    assert_equal(len(model.fit_warnings), 1)
+    _ = model.set_params(alpha=ScalarOrVector(1.0))
+    _ = model.fit(gram, y)
+    assert_equal(len(model.fit_warnings), 0)
 
 
 def prediction_params[dtype: DType]() raises:

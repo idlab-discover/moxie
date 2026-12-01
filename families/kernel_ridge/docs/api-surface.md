@@ -18,6 +18,8 @@ numerical tolerances.
 | Weights | Scalar/vector fit and score weights; target-specific alpha |
 | Sparse feature inputs | Not implemented; reference accepts CSR and CSC |
 | Feature names | Explicit `feature_names` keyword on fit/predict/score; exact ordered validation |
+| Estimator capabilities | Dense rank and target tags through `get_tags`; current precomputed mode through `pairwise_input` |
+| Fit diagnostics | `fit_warnings` records least-squares fallback on a successful fit |
 | Metadata requests | `get_metadata_routing`, `set_fit_request`, `set_score_request`; native sample-weight selection/rejection and aliases |
 | Parameters | `get_params`/mapping updates plus optional typed records; direct optional resets |
 | Composition | `clone`, final step of `moxie.pipeline` pipelines, and `cross_val_score`/`learning_curve`/`GridSearchCV` through typed model_selection adapters. Grid search can tune the KernelRidge step and refit the entire pipeline. |

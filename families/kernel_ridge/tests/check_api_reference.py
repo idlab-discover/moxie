@@ -7,6 +7,7 @@ import ast
 import builtins
 from types import SimpleNamespace
 import sklearn.utils._metadata_requests as routing_support
+from sklearn.utils import get_tags
 from reference import *
 
 validation = {'np': np, 'warnings': warnings,
@@ -54,4 +55,19 @@ except namespace['UnsetMetadataPassedError']:
     pass
 else:
     raise AssertionError('reference accepted unset metadata')
-print('Pinned feature-name and metadata request reference checks passed')
+
+model = KR(alpha=0.0, kernel='precomputed')
+tags = get_tags(model)
+assert not tags.input_tags.one_d_array
+assert tags.input_tags.two_d_array
+assert tags.input_tags.sparse and tags.input_tags.pairwise
+assert not tags._skip_test
+assert tags.target_tags.required
+assert tags.target_tags.single_output and tags.target_tags.multi_output
+with warnings.catch_warnings(record=True) as captured:
+    warnings.simplefilter('always')
+    model.fit(np.zeros((2, 2)), np.ones((2, 2)))
+assert [(item.category, str(item.message)) for item in captured] == [
+    (UserWarning, 'Singular matrix in solving dual problem. Using least-squares solution instead.')
+]
+print('Pinned feature-name, metadata, tag and singular-fit reference checks passed')

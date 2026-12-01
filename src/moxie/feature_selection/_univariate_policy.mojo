@@ -1,6 +1,6 @@
 """Threshold policies, independent of score computation (sklearn BSD-3-Clause)."""
 import numojo as nm
-from std.math import isnan, isfinite, inf
+from std.math import floor, inf, isfinite, isnan
 from moxie.feature_selection._contracts import ScoreResult, SelectionPolicy
 
 struct UnivariatePolicy[dt: DType](SelectionPolicy, Copyable, Movable):
@@ -24,7 +24,9 @@ struct UnivariatePolicy[dt: DType](SelectionPolicy, Copyable, Movable):
         if not isfinite(self.param) or self.param < 0:
             raise Error("ValueError: invalid selection parameter")
         if self.mode == "k_best":
-            if self.param > Float64(Int.MAX) or self.param != Float64(Int(self.param)):
+            # Int.MAX rounds up as Float64. Only convert counts below the
+            # feature width, after the all-features shortcut in select().
+            if self.param > Float64(Int.MAX) or self.param != floor(self.param):
                 raise Error("ValueError: k must be an integer")
         elif self.mode == "percentile":
             if self.param > 100:

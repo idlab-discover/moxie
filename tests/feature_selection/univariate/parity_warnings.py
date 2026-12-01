@@ -4,6 +4,7 @@ import argparse
 import importlib.util
 from pathlib import Path
 import subprocess
+import sys
 import warnings
 
 import numpy as np
@@ -35,11 +36,15 @@ def main():
         selectors = {
             "warning": reference.SelectKBest(k=4),
             "generic": reference.GenericUnivariateSelect(mode="k_best", param=4),
+            "warning-max": reference.SelectKBest(k=sys.maxsize),
+            "generic-max": reference.GenericUnivariateSelect(mode="k_best", param=sys.maxsize),
         }
         for name, selector in selectors.items():
             with warnings.catch_warnings(record=True) as caught:
                 warnings.simplefilter("always")
-                selector.fit(X, y)
+                transformed = selector.fit_transform(X, y)
+            np.testing.assert_array_equal(transformed, X)
+            np.testing.assert_array_equal(selector.get_support(), [True, True, True])
             expected.extend(
                 f"{name} {dtype} {warning.category.__name__} {warning.message}"
                 for warning in caught if warning.category is UserWarning
@@ -48,7 +53,7 @@ def main():
     output = subprocess.check_output([args.contracts.resolve()], text=True)
     actual = [
         line for line in output.splitlines()
-        if line.startswith(("warning ", "generic "))
+        if line.startswith(("warning ", "generic ", "warning-max ", "generic-max "))
     ]
     assert actual == expected, (actual, expected)
     print(f"PASS {len(expected)} exact warning comparisons against {REV}")

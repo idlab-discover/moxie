@@ -60,14 +60,12 @@ continues to use the existing NuMojo rank-two matrix product and shared
 
 ## Known issues and follow-ups
 
-- Native numeric calibration and threshold wrappers depend on SVMs exposing
-  `NumericClassifierClasses` for their exact label type. The current native
-  capability covers Float64, Float32, Int32, Int64, Int and scalar Boolean.
-  UInt64 predictions and standalone archives already preserve adjacent labels
-  above Int64's range. The shared numeric target adapter has no UInt64 branch.
-  Finish the SVM conformance and parent-owned support together, checking
-  fitted/unfitted calibrator archives and weighted parity on adjacent large
-  values.
+- Native numeric calibration accepts UInt64 labels through
+  `make_numeric_calibrator`, including adjacent classes above the Int64 range.
+  The Float64 calibration adapter keeps its safe integral-label bound. The
+  fixed and tuned threshold wrappers still constrain supported label dtypes
+  independently. Extend their target encoding and scorer contracts and add
+  wide-label parity before offering UInt64 threshold composition.
 - The coefficient selector uses an explicit LinearSVC adapter or a typed
   accessor for a kernel-linear model. Broader automatic coefficient discovery
   depends on a shared feature-selection contract. Cover kernel validity and
@@ -82,20 +80,13 @@ continues to use the existing NuMojo rank-two matrix product and shared
 The supplied open implementation PR list is empty. Tracking PR #16 is the
 administrative closure candidate. No remote action was taken.
 
-The interrupted `moxie-ticket-16` checkout at `19b19e5c` contains an
-uncommitted UInt64 numeric-class capability change for SVC, NuSVC and
-LinearSVC, parent adapter changes in `src/moxie/_calibration_adapter.mojo`
-and `src/moxie/_classifier_targets.mojo`, plus calibrated archive and
-large-label comparison fixtures in
-`families/svm/tests/test_typed_calibration.mojo` and
-`families/svm/tests/typed_calibration_parity.py`. Main contains the prior
-Int32/Boolean calibration landing (`33b7cf03`) and typed standalone archives
-(`22148f61`, `cb4c6757`). The UInt64 composition and round-trip work
-remains outstanding because it crosses the family scope. Preserve the
-worktree diff for a coordinated follow-up. Delivery 16-057 has an empty
-result JSON. Its session log records a passing pinned calibration comparison
-on the interrupted checkout. That result is historical and applies to its
-uncommitted sources.
+The cross-family audit recovered the interrupted `moxie-ticket-16` patch for
+SVC, NuSVC and LinearSVC, including the shared numeric List adapter and
+calibrated archive checks. Main already contained the Int32/Boolean calibration
+landing (`33b7cf03`) and typed standalone archives (`22148f61`, `cb4c6757`).
+The current native and pinned oracle evidence is in the
+[cross-family map](cross_family.md#current-reruns). Delivery 16-057 has an empty
+result JSON. Its session log applies to the earlier uncommitted sources.
 
 ## Validation
 

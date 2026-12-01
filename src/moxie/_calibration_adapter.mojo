@@ -78,6 +78,7 @@ def adapt_classifier[E: ClassifierClasses & Deinitable](
     and E != SVC[]
     and E != LinearSVC[Int] and E != LinearSVC[Int64]
     and E != LinearSVC[Int32] and E != LinearSVC[Scalar[DType.bool]]
+    and E != LinearSVC[UInt64]
     and E != LinearSVC[Float32] and E != LinearSVC[Float64]
     and E != LinearDiscriminantAnalysis[DType.float32] and E != LinearDiscriminantAnalysis[]
     and E != QuadraticDiscriminantAnalysis[DType.float32] and E != QuadraticDiscriminantAnalysis[]

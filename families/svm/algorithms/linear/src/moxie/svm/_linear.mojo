@@ -228,7 +228,8 @@ struct LinearSVC[Label: Copyable & Comparable & Deinitable = Float64](
     InputFeatureCount,
     FitScoreMetadataRequestProvider, WeightedSupervisedEstimator,
     NumericClassifierClasses where Label == Float64 or Label == Float32
-        or Label == Int32 or Label == Int64 or Label == Int or Label == Scalar[DType.bool],
+        or Label == Int32 or Label == Int64 or Label == Int or Label == UInt64
+        or Label == Scalar[DType.bool],
 ):
     comptime Params = LinearSVCParams[Self.Label]
     comptime Input = Dense
@@ -240,6 +241,7 @@ struct LinearSVC[Label: Copyable & Comparable & Deinitable = Float64](
         DType.float64 if Self.Label == Float64
         else DType.float32 if Self.Label == Float32
         else DType.int32 if Self.Label == Int32
+        else DType.uint64 if Self.Label == UInt64
         else DType.bool if Self.Label == Scalar[DType.bool]
         else DType.int64
     )

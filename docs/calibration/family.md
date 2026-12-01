@@ -211,7 +211,11 @@ also applies through nested and frozen pipelines. Scikit-learn accepts the
 three-class one-vs-one case, where three pairwise columns coincide with the
 expected number of class columns. Moxie raises before calibrating those scores.
 Binary SVC and NuSVC accept either decision shape because both yield one score
-per sample.
+per sample. Use `make_numeric_calibrator` with `SVC[UInt64]`, `NuSVC[UInt64]`,
+or `LinearSVC[UInt64]` and pass `List[UInt64]` to the resulting calibrator's
+`fit` and `score` methods. Class metadata and predictions keep the UInt64
+labels, including values above the Int64 range. The Float64 adapter retains
+its integral label range of `[-(2**53 - 1), 2**53 - 1]`.
 
 Use `make_numeric_calibrator(FrozenEstimator(fitted_nu_svc), cv=3)` to
 preserve the base classifier's supported native label list. The
@@ -1171,9 +1175,10 @@ allows an absolute probability difference of `1e-4` for LDA and `5e-6` for
 QDA against the Float32 reference, and `5e-7` for both against the Float64
 reference. [Discriminant comparison](../../tests/calibration/check_discriminant_adapter.py)
 
-The native List schemas for LinearSVC and SVC accept `Int`, `Int64`,
-`Float32` and `Float64` labels.
-LinearSVC's List schemas default to `Int`, and SVC's default to `Float64`.
+The native List schemas for LinearSVC, SVC and NuSVC accept `Int`, `Int32`,
+`Int64`, `UInt64`, `Float32`, `Float64` and `Scalar[DType.bool]` labels.
+LinearSVC's List schemas default to `Int`. The SVC and NuSVC schemas default
+to `Float64`.
 Pass the label type to the schema when it differs from the default. For
 example, load a Float32-label calibrator backed by LinearSVC with
 `load_model[CalibratedNumericLinearSVCSchema[Float32]](path)`.
@@ -1184,8 +1189,7 @@ dtype from `Label`. Use a built-in feature kernel and one-vs-rest scores for
 multiclass calibration.
 
 The NuSVC schemas use the same `Model` construction with `NuSVC[Label]()`
-or a frozen fitted NuSVC. The label type defaults to `Float64` and can also be
-`Float32`, `Int`, `Int32`, `Int64` or `Scalar[DType.bool]`. The
+or a frozen fitted NuSVC. The
 [NuSVC comparison](../../tests/calibration/check_nu_svc_adapter.py)
 checks restored multiclass and frozen binary calibrators, including adjacent
 Int64 labels above `2**53`.

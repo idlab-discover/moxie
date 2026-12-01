@@ -55,7 +55,10 @@ linear-model-parity = "python tools/linear_model_checks.py parity"
 linear-model-start = "python tools/linear_model_checks.py start"
 model-selection = "python tools/model_selection_checks.py all"
 build = "python tools/check.py build"
-test = { cmd = "python tools/check.py test", depends-on = ["build"] }
+# Native tests: `pixi run test [targets...]`, e.g. `pixi run test linear_model`.
+test = "python tools/run_tests.py"
+test-fail = "python tools/run_tests.py --negative"
+legacy-test = { cmd = "python tools/check.py test", depends-on = ["build"] }
 parity = { cmd = "python tools/check.py parity", depends-on = ["build"], env = { OMP_NUM_THREADS = "1", OPENBLAS_NUM_THREADS = "1", PYTHONDONTWRITEBYTECODE = "1" } }
 start = { cmd = "builds/examples/dummy", depends-on = ["build"] }
 scaffold-start = { cmd = "builds/examples/estimator", depends-on = ["build"] }

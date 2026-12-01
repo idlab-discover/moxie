@@ -21,14 +21,19 @@ with `npm ci && npm run build` from `tools/coverage-atlas`.
 
 ```sh
 pixi install --locked
-pixi run build
-pixi run test
-pixi run parity
-pixi run start
+pixi run test --list               # test targets (families/modules) and counts
+pixi run test naive_bayes metrics  # compile and run only these targets
+pixi run test                      # every native test
+pixi run test-fail                 # compile-fail cases
 ```
 
-`start` runs the [Dummy example](examples/dummy.mojo). `scaffold-start` runs the
-original contract demonstration. The locked environment uses Mojo 1.0.0 and
+`test` assembles the namespace once, compiles the selected tests in parallel and
+caches binaries under `builds/bin`; unchanged tests are not recompiled. A first
+full run compiles about 750 programs (roughly an hour); a single family takes
+minutes cold and seconds warm. Logs are in `builds/logs`. Scikit-learn parity
+still runs through the per-family tasks (`pixi run <family>-parity`) or
+`pixi run parity` while those scripts move to the new runner.
+`pixi run start` runs the [Dummy example](examples/dummy.mojo). The locked environment uses Mojo 1.0.0 and
 MAX 26.5.0. Python and scikit-learn are validation/build tools only.
 
 [Verification notebooks](notebooks/README.md) replay official scikit-learn
@@ -58,22 +63,13 @@ from moxie.kernel_ridge import KernelRidge
 from moxie.covariance import EmpiricalCovariance, MinCovDet, GraphicalLassoCV
 ```
 
-The Dummy estimator and schema types are also exported from `moxie`. Implementation
-sources live in `src/moxie`; shared random state stays in `shared/random`.
-Builds assemble one namespace with the current local sources declared in
-`DEPENDENCIES.json`, including NuMojo, mojo-linalg (used by NuMojo), and the
-optional Snappy codec. Keep those checkouts at the declared paths. Missing
-sources and module ownership conflicts fail explicitly. The `moxie-dummy`,
-`moxie-compose`, `moxie-pipeline`, `moxie-frozen`, and `moxie-preprocessing`
-checkouts, as well as `moxie-kernel_ridge` and `moxie-covariance`, are not required to build or use Moxie.
-Linear models are owned by Moxie under `src/moxie/linear_model`, including
-LinearRegression, Ridge/RidgeClassifier, ElasticNet/Lasso and BayesianRidge.
-See [supported scope and commands](families/linear_model/README.md).
-Their existing external linalg and optimizer worktrees remain declared live
-numerical dependencies; the standalone family checkout is not required.
-
-Covariance uses the tested `../.worktrees/mojo-linalg-covariance` numerical checkout
-and the integrated `families/model_selection` subset for graphical cross-validation.
+The Dummy estimator and schema types are also exported from `moxie`.
+Builds assemble one namespace from the sources declared in `DEPENDENCIES.json`
+(being retired). Dense linear algebra and optimization live in this repository
+as `moxie._linalg` and `moxie._optimize` (vendored mojo-linalg and
+mojo-optimize). NuMojo and the Snappy codec come from the locked conda
+environment. Numax and Balsa are still read from sibling checkouts
+(`../numax`, `../../../nvidiads/balsa`) until Mojo 1.0 packages exist.
 
 After `pixi run build`, compile a consumer from this repository root:
 

@@ -27,8 +27,9 @@ Boolean image subtraction raises, consistent with NumPy.
 Sparse graph output, including scikit-learn's default `return_as=coo_array`,
 is deferred. The native preserved default `return_as="sparse"` raises;
 callers must select `return_as="dense"`. Construction is directly dense and
-never densifies sparse input. CSR/CSC/COO types, sparse conversions and the
-family's deferred text, TF-IDF and FeatureHasher implementations are unavailable.
+never densifies sparse input. CSR/CSC/COO types, sparse conversions and hashing
+remain deferred. The family ships separate
+[dense text and TF-IDF estimators](../../text/docs/api.md).
 Source: `sklearn/feature_extraction/image.py` and family exports at reference
 revision `4358542a1bd39af2e7e1cbace8b9fed067473c5b`.
 

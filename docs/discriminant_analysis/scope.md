@@ -11,8 +11,9 @@
 - `QuadraticDiscriminantAnalysis`: solvers `svd` (with `reg_param`) and `eigen` (with
   `shrinkage` or `covariance_estimator`); `priors`; `store_covariance`; `tol` rank check;
   all prediction/decision/score methods.
-- Input: dense `numojo.NDArray[DType.float32 | DType.float64]` of shape (n, p), any strides.
-  Labels: any `ClassLabel` type (tested with `Int`, `String`, and `Int32`).
+- Input: dense `numojo.NDArray[DType.float32 | DType.float64]` of shape (n, p), any strides,
+  or a native numeric table. Both estimators expose dense, required single-output tags.
+  Labels use the [typed List and array contracts](api.md#numeric-target-arrays).
 - Native model archives support built-in covariance and `Int` or `String`
   labels. Supply codecs to archive a custom covariance configuration or other
   native label types.
@@ -22,8 +23,8 @@
   scaled by 1..1e4, wide data (p > n), duplicated collinear features, saturated binary
   probabilities, multiclass QDA probabilities on a grid extending beyond the training data
   for both solvers, every shrinkage/solver combination, covariance estimators,
-  priors, LDA prior-renormalization diagnostics, `n_components`, `tol` and all
-  fit-time error branches, in Float64 and Float32.
+  priors, LDA prior-renormalization diagnostics, `n_components`, `tol`, and
+  invalid parameter and rank cases in Float64 and Float32.
 
 ## 2. Deferred exports/branches
 
@@ -59,14 +60,13 @@
 None. All sklearn defaults (`solver='svd'`, `shrinkage=None`, ...) are supported.
 Differences in behavior are listed in api.md ("Mojo adaptations").
 
-## 4. Executed checks
+## 4. Scoped checks
 
-```sh
-pixi run build    # verified assembly + compile of all modules, tests, example
-pixi run test     # contracts (13), numerics (12), lifecycle (10), composition, example,
-                  # 4 compile-time negative capability checks
-pixi run parity   # 638 differential cases vs pinned sklearn (60 expected-error cases)
-```
+For local commands and current execution results, see the
+[coverage map](../../api-coverage/discriminant_analysis.md#validation).
+The main estimator parity runner compares 644 cases against pinned sklearn,
+including 60 expected errors. The same parity entry point checks composition,
+numeric targets, named inputs, and projection outputs with separate drivers.
 
 Negative capability checks: a covariance estimator type without `fit`/`covariance` is
 rejected at compile time; `QuadraticDiscriminantAnalysis.transform` does not exist;

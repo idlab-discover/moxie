@@ -67,6 +67,7 @@ and call `pipe.fit_transform(X, y.copy())` for training data or
 | `get_params` | yes | yes | typed params record |
 | `set_params` | yes | yes | mutable borrow of self |
 | `__sklearn_clone__`, `__sklearn_is_fitted__` | yes | yes | unfitted copy, fitted-state Boolean |
+| `__sklearn_tags__` | yes | yes | native dense input and target capabilities |
 
 LDA conforms to the family trait `LinearDiscriminantTransformer`; QDA to
 `DiscriminantClassifier` (both re-exported from this module). Both also declare the
@@ -86,6 +87,10 @@ With the default `List[Int]` labels, both estimators implement
 capability for [calibration](../calibration/family.md).
 The default label type also works with the multiclass
 [`BinaryAdapter`](../multiclass/family.md#binary-adapter-for-numeric-list-labels).
+
+Use `moxie.base.get_tags(model)` before or after fitting. Both classifiers
+report two-dimensional feature input and a required, single-output target.
+These are the capabilities exposed by Moxie's shared native tag record.
 
 Weighted scoring rejects NaN, infinity, all-zero weights and weights whose sum
 is zero, as in scikit-learn. Signed weights with a nonzero sum are accepted.
@@ -107,7 +112,9 @@ targets and raise an error. The default `Int` label type converts these values
 exactly. Select a matching label type, such as
 `LinearDiscriminantAnalysis[DType.float64, Float32]()`, to preserve the
 target's floating dtype in `classes_` and predictions. The target dtype is
-independent of the feature dtype.
+independent of the feature dtype. `List[Float32]` and `List[Float64]` targets
+follow the same finite, whole-number and signed 64-bit bounds during fit and
+score. Custom ordered label types keep their own categorical domain.
 
 Boolean target arrays also work with these methods and shapes. The default
 `Int` label type maps `False` to 0 and `True` to 1. Set `L` to `Bool`

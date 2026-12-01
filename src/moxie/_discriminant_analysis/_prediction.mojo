@@ -9,7 +9,7 @@ DiscriminantAnalysisPredictionMixin and ClassifierMixin.score (accuracy).
 from std.math import isfinite, isnan
 from numojo import NDArray, Shape, zeros
 from ._work import Work, get, put, matrix, vector, exp, log
-from ._labels import ClassLabel
+from ._labels import ClassLabel, validate_list_labels
 
 
 def row_argmax(scores: Work) raises -> List[Int]:
@@ -135,6 +135,7 @@ def accuracy[
             String("ValueError: Found input variables with inconsistent numbers of samples: [")
             + String(len(predicted), ", ", n, "] in ", estimator, ".score")
         )
+    validate_list_labels(y)
     if not sample_weight:
         var hits = 0
         for i in range(n):

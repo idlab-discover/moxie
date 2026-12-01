@@ -31,6 +31,28 @@ comptime supports_numeric_array_labels[L: ClassLabel, dtype: DType] = (
 )
 
 
+def _validate_float_label(value: Float64) raises:
+    if not isfinite(value):
+        raise Error("ValueError: Input y contains NaN or infinity")
+    # The reference classifies floats through an int64 round trip.
+    if (
+        value < -9223372036854775808.0
+        or value >= 9223372036854775808.0
+        or floor(value) != value
+    ):
+        raise Error("ValueError: continuous y is not a classification target")
+
+
+def validate_list_labels[L: ClassLabel](y: List[L]) raises:
+    """Apply the floating target contract to native scalar Lists as well."""
+    comptime if L == Float32:
+        for label in y:
+            _validate_float_label(Float64(rebind[Float32](label)))
+    elif L == Float64:
+        for label in y:
+            _validate_float_label(rebind[Float64](label))
+
+
 def numeric_array_labels[L: ClassLabel, dtype: DType](
     y: NDArray[dtype],
 ) raises -> List[L] where supports_numeric_array_labels[L, dtype]:
@@ -41,12 +63,7 @@ def numeric_array_labels[L: ClassLabel, dtype: DType](
     for row in range(y.shape[0]):
         var label = y[Item(row)] if y.ndim == 1 else y[Item(row, 0)]
         comptime if _floating_array_labels[dtype]:
-            var value = Float64(label)
-            if not isfinite(value):
-                raise Error("ValueError: Input y contains NaN or infinity")
-            # The reference classifies floats through an int64 round trip.
-            if value < -9223372036854775808.0 or value >= 9223372036854775808.0 or floor(value) != value:
-                raise Error("ValueError: continuous y is not a classification target")
+            _validate_float_label(Float64(label))
         comptime if L == Bool and dtype == DType.bool:
             labels.append(rebind_var[L](Bool(label)))
         elif L == Int:

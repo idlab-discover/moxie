@@ -24,13 +24,13 @@ Source inspection is against Moxie `38526b58`. The current root
 | Public API | Coverage and difference | Source and checks |
 | --- | --- | --- |
 | `n_components=256` | Dense implementation. | R, RC, RP |
-| `learning_rate=0.1` | Positive finite value. Pinned validation can accept positive infinity, which can generate nonfinite weights. | R, RC, RP |
+| `learning_rate=0.1` | Positive finite value, matching the pinned open interval. | R, RC, RP |
 | `batch_size=10` | Dense minibatches and persistent particles. | R, RC, RP |
 | `n_iter=10` | Zero iterations initializes fitted arrays. | R, RC, RP |
 | `verbose=0` | Reference text format, with native wall-clock value. | R, RP |
 | `random_state=None` | Integer seed or explicit mutable `RandomState` per call. None without a context raises. | R, RC, RP |
 | `fit(X, y=None)` | Dense Float32/64 NuMojo matrices, optional ignored target or explicit RNG overload. | R, RC, RP |
-| `partial_fit(X, y=None)` | Float64 model accepts both batch dtypes. Float32 model accepts Float32 after ordinary fit. A fresh Float32 model cannot represent the pinned first call's Float64 state. Use the Float64 model to start incrementally. At the audited revision, returns void (sklearn returns self). | R, RC, RP |
+| `partial_fit(X, y=None)` | Float64 model accepts both batch dtypes. Float32 model accepts Float32 after ordinary fit. A fresh Float32 model cannot represent the pinned first call's Float64 state. Use the Float64 model to start incrementally. All overloads return a mutable borrow of the same model, including calls with a mutable RNG or promoted batches. | R, RC, RP |
 | `transform(X)` | Dense hidden probabilities in model dtype. | R, RC, RP |
 | `fit_transform(X, y=None)` | Dense results, explicit RNG overload. Works in Pipeline and FeatureUnion. | R, RC, RP |
 | `gibbs(v)` | Dense Boolean samples via owned advancing stream or mutable RNG argument. | R, RC, RP |
@@ -75,7 +75,7 @@ Each row applies to both estimators unless marked classifier or regressor.
 | `warm_start=False` | Reuse compatible fitted topology, activation of the output and target domain. Native state independently owns early-stopping checkpoints and can initialize history across solver/mode switches where Python may raise. | M, E, MC, MP |
 | `momentum=0.9` | SGD momentum. | M, E, MP |
 | `nesterovs_momentum=True` | SGD Nesterov. | M, E, MP |
-| `early_stopping=False` | Stochastic held-out scoring and best-parameter restoration. At least two validation rows required, and incremental use raises. L-BFGS ignores it. The pinned behavior on singleton validation and mixed stopping modes is not a general compatibility claim. | M, E, MC, MP |
+| `early_stopping=False` | Stochastic held-out scoring and best-parameter restoration. At least two validation rows required in both implementations. Incremental use raises and L-BFGS ignores the flag. See the warm-start row for native behavior when switching stopping modes. | M, E, MC, MP |
 | `validation_fraction=0.1` | Pinned splitter semantics in bounded stratified/unstratified fixtures. | M, E, MC, MP |
 | `beta_1=0.9` | Adam decay. | M, E, MP |
 | `beta_2=0.999` | Adam decay. | M, E, MP |
@@ -138,7 +138,7 @@ Each row applies to both estimators unless marked classifier or regressor.
 
 | Part | Disposition and next action |
 | --- | --- |
-| 1. Dense MLP | Implemented by M and E, including all three solvers, multilabel, warm start, validation stopping and stochastic increments. MC/MP cover public methods and composition. The [training-curves gallery](../notebooks/neural_network/plot_mlp_training_curves.ipynb) has historical pinned evidence for 28 stochastic fits. The [alpha gallery](../notebooks/neural_network/plot_mlp_alpha.ipynb) has five independent full-budget endpoint checks out of 15, with checkpoint and fixed-parameter comparisons on all 15. Delivery 29-056 records ten remaining full-budget endpoint differences, including a Circles label difference at alpha 0.1 and test/mesh probability gaps up to 0.243/0.46. Replay the first diverging line search at fixed parameters against the pinned objective/gradient before tightening endpoint claims. Wider gallery ports are unverified here and some require independent inspection/data infrastructure. |
+| 1. Dense MLP | Implemented by M and E, including all three solvers, multilabel, warm start, validation stopping and stochastic increments. MC/MP cover public methods and composition. The [training-curves gallery](../notebooks/neural_network/plot_mlp_training_curves.ipynb) has historical pinned evidence for 28 stochastic fits. The [alpha gallery](../notebooks/neural_network/plot_mlp_alpha.ipynb) has five independent full-budget endpoint checks out of 15, with checkpoint and fixed-parameter comparisons on all 15. The current numerical rerun reproduces the ten remaining full-budget endpoint differences recorded by delivery 29-056. Circles at alpha 0.1 differs by one test label, with maximum absolute gaps of 0.243 on test probabilities and 0.460 on the mesh. Replay the first diverging line search at fixed parameters against the pinned objective/gradient before tightening endpoint claims. The other gallery examples in #29 are unverified here. Rerun the classifier comparison with MLP enabled, provide local MNIST for the filter example, and validate the inspection, cyclical-feature and release-highlight examples when their additional dependencies are available. |
 | 2. Float32 RBM incremental | Delivered in `0df3ea5a`. Fresh Float32 batches use Float64 model storage; post-Float32-fit updates use Float64 positive-phase/update arithmetic and preserve Float32 state. RP exercises both paths. Fixed dtype is the reason a fresh Float32 model rejects incremental fit. |
 | 3. Sparse RBM | Maintainer-deferred. Follow the local sparsity backlog `../moxie-sparsity/sources/pr-29.md`. [Negative compile probe](../families/neural_network/algorithms/rbm/tests/compile_no_sparse.mojo) records the exclusion. |
 | 4. Literal RBM gallery | Delivered in `66cc8dfb`; the [digits notebook](../notebooks/neural_network/plot_rbm_logistic_classification.ipynb) uses the linear-model owner's Newton-CG LogisticRegression with original settings. Delivery 29-014 records 27 checks. The loose tolerance stops both classifiers at initialization; the notebook also checks learned RBM features separately. |
@@ -149,7 +149,7 @@ Each row applies to both estimators unless marked classifier or regressor.
 
 ## Review and validation provenance
 
-The original tracker and October verification predate dense MLP training, mixed
+The original tracker and October verification report predate dense MLP training, mixed
 RBM increments, RBM named settings and persistence. November delivery JSONs were
 used to locate the changes and distinguish bounded oracle checks from gallery
 diagnostics. The interrupted `moxie-ticket-29` checkout was clean at
@@ -158,6 +158,45 @@ byte by Git diff, including the stochastic epoch-loss precision fix. There was
 no unique family patch to recover. The assigned open implementation PR list was
 empty. No administrative or remote operations were made.
 
-The initial map is a source audit. Its test and notebook references describe
-existing fixtures and historical evidence, with newly executed checks recorded
-below after validation.
+## Current scoped validation
+
+The audit used the existing locked Mojo 1.0.0 environment. The comparison
+scripts executed pinned method bodies with wheel infrastructure from
+scikit-learn 1.9.1, NumPy 2.5.3 and SciPy 1.18.1. OpenMP and OpenBLAS each
+used one thread. In this checkout the root manifest's codec path pointed to
+a local environment that had not been created. A private copy of the manifest
+resolved current sources from their original owners and substituted the
+existing locked environment's `mojo_snappy.mojoc` with its current license
+assets. The checks used the scoped build and parity functions in
+[the family driver](../families/neural_network/tools/integration.py).
+
+- The RBM scoped build ran the kernel, estimator, Pipeline/FeatureUnion and
+  archive contracts. Native tests verify chaining through both promoted
+  overloads and through `RBMSampling`, and confirm mutation through the
+  returned borrow reaches the original model. Against the pinned reference,
+  all six kernel cases, six public fit/refit cases, three Float64 incremental
+  cases and both-dtype lifecycle sequences passed. The lifecycle comparison
+  includes mixed-dtype batches, strided inputs, exact Bernoulli samples and
+  continuation after restore. Its maximum absolute errors were
+  `1.87e-14` for Float64 and `9.06e-6` for Float32. The plumbing contract
+  compiled and ran, and a fresh isolated consumer produced byte-identical
+  lifecycle output.
+- The public MLP build and native fit and composition contracts passed.
+  Pinned comparisons passed for 84 ordinary fits, 252 warm-start snapshots
+  and 56 validation-stopping fits, plus weighted routing, mixed-precision
+  warm start, Poisson overflow and Float32 probability and log-probability
+  cases. Incremental contracts and pinned comparisons passed for 200
+  sequence snapshots, 16 routed component snapshots, 26 Boolean-target snapshots and
+  26 integral floating-label snapshots. The engine comparisons passed 32
+  initialization/packing cases, 40 forward/gradient fixtures, 76 L-BFGS
+  fixtures and 206 stochastic snapshots, plus the objective edge cases.
+- The alpha gallery's numerical cells reran using that assembly with rendering
+  omitted. They passed 102 checks with one tracked gap and zero failures.
+  The five asserted full-budget endpoints and the fixed-parameter comparisons
+  passed. Iteration counts matched at every checkpoint through 96 iterations.
+  All-panel test probabilities differed by at most `1.96e-10` at 48 iterations
+  and `6.94e-5` at 96, where the notebook reports probabilities without
+  asserting agreement. The ten other full-budget panels remain open as
+  described in part 1.
+- The RBM digits and MLP training-curves gallery results above are historical.
+  Root-wide acceptance remains unverified here.

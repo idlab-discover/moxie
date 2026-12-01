@@ -21,9 +21,8 @@ storage and Moxie RNG. Both MLPs expose a sample-weight request for routed
 incremental updates, and MLPClassifier also exposes a classes request.
 Sparse inputs, implicit densification, Python reflection,
 and pandas are unsupported. Persistence is available only for
-BernoulliRBM. RBM's typed and
-named `set_params` overloads and `fit` return mutable self. The family-specific
-`RBMSampling.partial_fit` contract returns None.
+BernoulliRBM. RBM's typed and named `set_params` overloads, `fit`, and
+`partial_fit` return a mutable borrow of the model.
 
 `pixi run neural-network-check` validates native lifecycle/error/ownership
 contracts, six private RBM kernel cases with full RNG state, six public RBM
@@ -36,9 +35,10 @@ cases, 40 dense MLP forward/gradient fixtures, and L-BFGS and stochastic
 training fixtures, and 84 public MLP fits with native state, clone, pipeline
 and weighted CV contracts. The same check compares 252 warm-start snapshots
 and 56 validation-stopping fits against the pinned reference. Incremental
-checks compare 200 direct sequence snapshots and eight routed
+checks compare 200 direct sequence snapshots and sixteen routed
 `MultiOutputClassifier` component snapshots against the same reference.
-They also exercise the native incremental traits and request lifecycle.
+They also compare 26 Boolean-label and 26 integral floating-label snapshots
+and exercise the native incremental traits and request lifecycle.
 It also checks core ownership,
 licenses and an isolated public consumer. Tolerances are Float32 3e-5 and Float64 2e-12 for RBM;
 MLP parameters use relative 1e-14 and absolute 1e-15. These account for scalar

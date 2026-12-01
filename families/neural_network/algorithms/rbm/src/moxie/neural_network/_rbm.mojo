@@ -448,7 +448,9 @@ struct BernoulliRBM[dtype: DType = DType.float64](
         self._check(X)
         return self._score_samples(X, rng)
 
-    def partial_fit(mut self, X: Self.Input, y: Optional[Self.Input] = None) raises:
+    def partial_fit[origin: MutOrigin, x_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input, y: Optional[Self.Input] = None,
+    ) raises -> ref[self] Self:
         self._check_partial_fit(X)
         # Work on a local stream so failed validation cannot establish a new
         # owned seed and the estimator can mutate while draws are in progress.
@@ -456,20 +458,25 @@ struct BernoulliRBM[dtype: DType = DType.float64](
         self._partial_fit(X, rng)
         self._rng = rng^
         self._has_rng = True
+        return self
 
-    def partial_fit(mut self, X: Self.Input, mut rng: RandomState) raises:
+    def partial_fit[origin: MutOrigin, x_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input, mut rng: RandomState,
+    ) raises -> ref[self] Self:
         self._check_partial_fit(X)
         self._partial_fit(X, rng)
+        return self
 
-    def partial_fit[input_dtype: DType](
-        mut self, X: NDArray[input_dtype], y: Optional[NDArray[input_dtype]] = None
-    ) raises where input_dtype == DType.float32 and Self.dtype == DType.float64:
-        self.partial_fit(_cast_matrix[Self.dtype](X))
+    def partial_fit[input_dtype: DType, origin: MutOrigin, x_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: NDArray[input_dtype],
+        y: Optional[NDArray[input_dtype]] = None,
+    ) raises -> ref[self] Self where input_dtype == DType.float32 and Self.dtype == DType.float64:
+        return self.partial_fit(_cast_matrix[Self.dtype](X))
 
-    def partial_fit[input_dtype: DType](
-        mut self, X: NDArray[input_dtype], mut rng: RandomState
-    ) raises where input_dtype == DType.float32 and Self.dtype == DType.float64:
-        self.partial_fit(_cast_matrix[Self.dtype](X), rng)
+    def partial_fit[input_dtype: DType, origin: MutOrigin, x_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: NDArray[input_dtype], mut rng: RandomState,
+    ) raises -> ref[self] Self where input_dtype == DType.float32 and Self.dtype == DType.float64:
+        return self.partial_fit(_cast_matrix[Self.dtype](X), rng)
 
     def _check_partial_fit(self, X: Self.Input) raises:
         self._validate_params()

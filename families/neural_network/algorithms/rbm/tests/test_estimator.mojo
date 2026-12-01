@@ -3,6 +3,13 @@ from std.testing import assert_equal, assert_raises
 from moxie.base import clone
 from moxie._random import RandomState
 from moxie.neural_network import BernoulliRBM
+from moxie.neural_network._contracts import RBMSampling
+
+
+def update_and_sample[E: RBMSampling](
+    mut model: E, X: E.Input,
+) raises -> E.Samples where conforms_to(E.Input, Deinitable):
+    return model.partial_fit(X).gibbs(X)
 
 
 def check[dtype: DType]() raises:
@@ -46,19 +53,21 @@ def check[dtype: DType]() raises:
         _ = context.transform(zeros[dtype](Shape(1, 2)))
     comptime if dtype == DType.float64:
         var online = BernoulliRBM[dtype](2, batch_size=2, random_state=42)
-        online.partial_fit(X)
-        online.partial_fit(X)
+        _ = online.partial_fit(X).partial_fit(X)
+        assert_equal(update_and_sample(online, X).shape, X.shape)
         assert_equal(online.n_features_in_, 3)
     else:
         var online = BernoulliRBM[dtype](2, batch_size=2, random_state=42)
         with assert_raises(contains="BernoulliRBM[float64]"):
-            online.partial_fit(X)
+            _ = online.partial_fit(X)
         assert_equal(online.__sklearn_is_fitted__(), False)
         var rng_position = rng.state_position()
         with assert_raises(contains="BernoulliRBM[float64]"):
-            online.partial_fit(X, rng)
+            _ = online.partial_fit(X, rng)
         assert_equal(rng.state_position(), rng_position)
-        model.partial_fit(X)
+        ref updated = model.partial_fit(X, rng)
+        _ = updated.set_params(learning_rate=0.07)
+        assert_equal(model.learning_rate, 0.07)
         assert_equal(model.components_.shape, Shape(2, 3))
         assert_equal(model.h_samples_.shape, Shape(2, 2))
 
@@ -118,9 +127,9 @@ def errors[dtype: DType]() raises:
     assert_equal(len(names), 2)
     assert_equal(names[0], "bernoullirbm0")
     with assert_raises(contains="feature"):
-        model.partial_fit(zeros[dtype](Shape(2, 4)))
+        _ = model.partial_fit(zeros[dtype](Shape(2, 4)))
     with assert_raises(contains="finite"):
-        model.partial_fit(bad)
+        _ = model.partial_fit(bad)
     # A failed fit validation leaves the fitted state usable, as in sklearn.
     var params = model.get_params()
     params.n_components = 0
@@ -167,12 +176,15 @@ def check_fitted_copy[dtype: DType]() raises:
 def check_promoted_input() raises:
     var X = zeros[DType.float32](Shape(5, 3))
     var model = BernoulliRBM[DType.float64](2, batch_size=2, random_state=42)
-    model.partial_fit(X)
+    var promoted = zeros[DType.float64](Shape(5, 3))
+    var rng = RandomState(42)
+    var transformed = model.partial_fit(X).partial_fit(X, rng).transform(promoted)
+    assert_equal(transformed.shape, Shape(5, 2))
     assert_equal(model.components_.shape, Shape(2, 3))
     assert_equal(model.h_samples_.shape, Shape(2, 2))
     assert_equal(model.get_n_features_in(), 3)
     with assert_raises(contains="feature"):
-        model.partial_fit(zeros[DType.float32](Shape(1, 2)))
+        _ = model.partial_fit(zeros[DType.float32](Shape(1, 2)))
 
 
 def check_named_params[dtype: DType]() raises:

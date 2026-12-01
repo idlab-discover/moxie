@@ -38,7 +38,7 @@ def check[dtype: DType]() raises:
     emit("gibbs", model.gibbs(X))
     comptime Schema = BernoulliRBMSchema[dtype]
     model = Schema.decode(Schema.encode(model))
-    model.partial_fit(X)
+    _ = model.partial_fit(X)
     state(model, X)
     emit("gibbs", model.gibbs(X))
     # Explicit context, the native counterpart of random_state=np.random.RandomState(11).
@@ -49,7 +49,7 @@ def check[dtype: DType]() raises:
     emit("scores", shared.score_samples(X, rng))
     emit("gibbs", shared.gibbs(X, rng))
     emit("scores", shared.score_samples(X, rng))
-    shared.partial_fit(X, rng)
+    _ = shared.partial_fit(X, rng)
     state(shared, X)
     # Verbose training scores through the same context, which changes later draws.
     var noisy_rng = RandomState(5)
@@ -77,19 +77,19 @@ def check_promoted_input() raises:
     var reversed = X.view_with_layout(Shape(23, 12), NDArrayStrides(12, -1), 11)
     var offset = X.view_with_layout(Shape(8, 12), NDArrayStrides(12, 1), 48)
     var model = BernoulliRBM[DType.float64](5, batch_size=7, random_state=19)
-    model.partial_fit(reversed)
+    _ = model.partial_fit(reversed)
     var query = X.astype[DType.float64]()
     state(model, query)
     comptime Schema = BernoulliRBMSchema[DType.float64]
     model = Schema.decode(Schema.encode(model))
-    model.partial_fit(offset)
+    _ = model.partial_fit(offset)
     state(model, query)
     emit("gibbs", model.gibbs(query))
 
     var rng = RandomState(19)
     var shared = BernoulliRBM[DType.float64](5, batch_size=7)
-    shared.partial_fit(reversed, rng)
-    shared.partial_fit(offset, rng)
+    _ = shared.partial_fit(reversed, rng)
+    _ = shared.partial_fit(offset, rng)
     state(shared, query)
     print("next_draw", rng.random_sample())
 
@@ -102,7 +102,7 @@ def check_promoted_input() raises:
         1, batch_size=2, n_iter=0, random_state=19, learning_rate=1e-50
     )
     _ = small_step.fit(large)
-    small_step.partial_fit(large)
+    _ = small_step.partial_fit(large)
     emit("small_step", small_step.intercept_visible_)
 
 

@@ -32,7 +32,9 @@ struct RaisingEngine(MLPKernel, MLPOptimizer, LBFGSObjective, RBMSampling):
         raise Error("Contract probe: no engine")
     def gibbs(mut self, X: Self.Input) raises -> Self.Samples:
         raise Error("Contract probe: no engine")
-    def partial_fit(mut self, X: Self.Input, y: Optional[Self.Input] = None) raises:
+    def partial_fit[origin: MutOrigin, x_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input, y: Optional[Self.Input] = None,
+    ) raises -> ref[self] Self:
         raise Error("Contract probe: no engine")
 
 

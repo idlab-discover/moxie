@@ -42,12 +42,12 @@ def round_trips[dtype: DType]() raises:
     model = BernoulliRBM[dtype](3, batch_size=2, n_iter=0, random_state=17)
     comptime if dtype == DType.float64:
         # Three by three initial draws leave a cached Gaussian in the owned stream.
-        model.partial_fit(X)
+        _ = model.partial_fit(X)
         assert_true(model._rng.has_gauss())
     else:
         _ = model.fit(X)
         _ = model.gibbs(X)
-        model.partial_fit(X)
+        _ = model.partial_fit(X)
     _ = model.set_params(n_components=4, batch_size=3, random_state=Optional[Int](29))
     save_model[Schema](model, path)
     var restored = load_model[Schema](path)
@@ -62,8 +62,8 @@ def round_trips[dtype: DType]() raises:
     assert_false(clone(restored).__sklearn_is_fitted__())
 
     assert_equal(restored.gibbs(X).tolist(), model.gibbs(X).tolist())
-    restored.partial_fit(X)
-    model.partial_fit(X)
+    _ = restored.partial_fit(X)
+    _ = model.partial_fit(X)
     assert_equal(dumps(Schema.encode(restored)), dumps(Schema.encode(model)))
     assert_equal(restored.gibbs(X).tolist(), model.gibbs(X).tolist())
     restored.components_.unsafe_set(0, inf[dtype]())
@@ -82,7 +82,7 @@ def invalid_states() raises:
     var pixels: List[Float64] = [1, 0, 0, 0, 1, 1]
     var X = array(pixels, [2, 3])
     var model = BernoulliRBM(2, random_state=7, n_iter=0)
-    model.partial_fit(X)
+    _ = model.partial_fit(X)
     var archive = Schema.encode(model)
 
     with assert_raises(contains="dtype mismatch"):

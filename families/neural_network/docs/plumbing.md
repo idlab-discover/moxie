@@ -99,7 +99,9 @@ These are storage bounds, not measured performance claims.
   L-BFGS and stopping/max_fun handling; a SciPy subprocess is not an engine.
 - `RBMSampling`: `Input=NDArray[dtype]`, `Samples=NDArray[DType.bool]`;
   `gibbs(mut self, X) raises -> Samples` returns `(n_samples,n_features)`;
-  `partial_fit(mut self, X, y: Optional[Input]=None) raises` ignores y.
+  `partial_fit(X, y: Optional[Input]=None)` ignores y and returns a mutable
+  borrow of the model. Generic callers that omit y need a Deinitable input
+  bound for the default optional in Mojo 1.0.
   This optional trait complements preserved `RBMTransformer`; it adds no MLP
   optimizer or supervised capability to RBM.
 
@@ -160,8 +162,9 @@ rows need not sum to one. `feature_names_in_` is conditional on named inputs;
 Python/pandas containers, reflection, metadata routing and serialization are
 binding work, not native solver omissions.
 
-Fit and typed set_params return mutable self; RBM partial_fit returns nothing; params are typed,
-errors are Mojo Error with descriptive prefixes, optional capabilities use traits.
+Fit, typed set_params and RBM partial_fit return a mutable borrow of the
+estimator. Parameters are typed, errors use Mojo Error with descriptive
+prefixes, and optional capabilities use traits.
 None random_state means a borrowed application context from the shared RNG owner;
 integer seeds reset only where sklearn resets them. Mutable RNG contexts advance
 without hidden copies. `.copy()` means an explicit independent snapshot.

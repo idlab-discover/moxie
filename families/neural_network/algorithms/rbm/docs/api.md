@@ -11,8 +11,10 @@ change matrix shapes or the initialization sequence.
 
 Constructor parameters retain the reference names and defaults: n_components=256,
 learning_rate=0.1, batch_size=10, n_iter=10, verbose=0, random_state=None.
-Fit and `set_params` return mutable self. `partial_fit` mutates in place and
-returns nothing. Pass the typed `RBMParams` record from `get_params()` to
+Fit, `partial_fit` and `set_params` return a mutable borrow of the same model.
+For example, `model.partial_fit(X).transform(X)` transforms with the updated
+model. Use `_ = model.partial_fit(X)` to discard the borrow. Pass the typed
+`RBMParams` record from `get_params()` to
 replace all settings, or use keyword arguments such as
 `model.set_params(learning_rate=0.06)` to update only the supplied settings.
 For `random_state`, pass `Optional[Int](42)` to set a seed or

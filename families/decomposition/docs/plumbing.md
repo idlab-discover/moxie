@@ -11,8 +11,7 @@ inference helpers and has a bounded-batch Numax SVD adapter.
 and consumes the existing shared SVD engine plus current Numax/mojo-linalg owners.
 An opt-in `backends/numax/moxie_numax` module supplies static factorizations through
 `_pca_backend.PCABackend`; the estimator and public NDArray contract are shared.
-Its separately pinned Mojo 1.1/MAX 26.6 environment applies the recorded NuMojo
-syntax patch only to a generated dependency copy.
+It uses Numax 0.3.1 from the locked pixi environment.
 The organizational child folders do not impose separate public namespaces.
 Moxie's root `DEPENDENCIES.json` assembles the current family API through `tools/family.py`.
 The Numax-first policy in `../session-plan/NUMERICS.md` supersedes the older
@@ -172,9 +171,8 @@ current Moxie owners. Mojo-linalg uses Moxie's existing compatible owner;
 no standalone family checkout is consumed. Source hashes in provenance are
 historical evidence, not build gates.
 
-The default toolchain remains Mojo 1.0.0/MAX 26.5.0 with
-`-O3 --fp-mode=contract=off`. The optional Numax backend retains its separate
-Mojo 1.1/MAX 26.6 Pixi lock and generated-copy NuMojo compatibility patch.
+The toolchain is Mojo 1.2.0/MAX 26.7.0 with `-O3 --fp-mode=contract=off`,
+shared by the optional Numax backend.
 `DEPENDENCIES.json` in this directory is the minimal manifest for that backend.
 
 From Moxie run `pixi run decomposition-test` and `pixi run decomposition-parity`.

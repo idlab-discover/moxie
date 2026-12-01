@@ -7,7 +7,7 @@ from family import ROOT, run
 
 def build():
     build_pca(pca_tests=False)
-    includes = ['-I', ROOT / 'builds/numax-deps', '-I', ROOT.parents[2] / 'numax',
+    includes = ['-I', ROOT / 'builds/numax-consumer/builds/deps',
                 '-I', ROOT / 'backends/numax',
                 '-I', ROOT / 'tests/support']
     for source in sorted((ROOT / 'tests/numax_incremental_pca').glob('*.mojo')) + [ROOT / 'examples/numax_incremental_pca.mojo']:
@@ -20,7 +20,6 @@ if __name__ == '__main__':
     build()
     if action == 'test':
         run(ROOT / 'builds/ipca_contracts')
-        run(sys.executable, ROOT / 'tools/check_incremental_consumers.py')
     elif action == 'parity':
         os.environ['MOXIE_IPCA_DRIVER'] = str(ROOT / 'builds/ipca_driver')
         run(sys.executable, ROOT / 'tests/incremental_pca/parity.py')

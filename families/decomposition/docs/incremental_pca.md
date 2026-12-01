@@ -18,11 +18,11 @@ var scores = model.transform(X)
 var restored = model.inverse_transform(scores)
 ```
 
-The Numax environment uses Mojo 1.1 / MAX 26.6. The [streaming example](../examples/incremental_pca.mojo) creates its own batches. Run:
+The Numax backend uses Numax 0.3.1 from the locked pixi environment. The [streaming example](../examples/incremental_pca.mojo) creates its own batches. Run:
 
 ```sh
-pixi run -e numax python tools/check_incremental_pca.py test
-pixi run -e numax python tools/check_incremental_pca.py parity
+pixi run python tools/check_incremental_pca.py test
+pixi run python tools/check_incremental_pca.py parity
 ```
 
 `NumaxIncrementalPCABackend[batch_size, n_features, n_components]` reserves

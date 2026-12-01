@@ -2,4 +2,3 @@
 pixi.lock merge=binary linguist-language=YAML linguist-generated=true -diff
 
 # Unified patches contain whitespace-only context lines.
-tools/numojo_mojo11.patch -whitespace

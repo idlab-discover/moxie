@@ -31,7 +31,7 @@ pixi run start     # PCA example
 Set `MOXIE_ESTIMATORS=pca,fastica` to build/check a subset. A baseline
 timing run is `pixi run python tools/benchmark_family.py -o benchmarks/family.json`.
 Compile-time training shapes can additionally use the opt-in Numax backend
-(`pixi run -e numax numax-start`, Mojo 1.1).
+(`pixi run python tools/check_numax_pca.py start`).
 
 - [Family interfaces and reference sources](docs/family.md)
 - [Dense plumbing, ownership and dependency assembly](docs/plumbing.md)

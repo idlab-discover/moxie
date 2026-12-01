@@ -43,13 +43,12 @@ same feature count. Tall, square, and wide training matrices are supported.
 Run the [Numax example](../examples/numax_pca.mojo) and validation with:
 
 ```sh
-pixi run numax-start
-pixi run numax-test
-pixi run numax-parity
+pixi run python tools/check_numax_pca.py start
+pixi run python tools/check_numax_pca.py test
+pixi run python tools/check_numax_pca.py parity
 ```
 
-This environment pins Mojo 1.1.0 / MAX 26.6.0. The default environment retains
-Mojo 1.0.0 / MAX 26.5.0 and the runtime backend.
+Both backends use the locked Mojo 1.2.0 / MAX 26.7.0 environment.
 
 ## API and behavior
 
@@ -127,18 +126,14 @@ its runtime component count and sketch width do not satisfy Numax's static
 factorization signatures. The default runtime backend uses mojo-linalg for
 SVD/eigen/precision factorizations and NuMojo matrix products.
 
-The Numax build applies [a recorded compatibility patch](../tools/numojo_mojo11.patch)
-only to separate, generated NuMojo and shared RNG copies under `builds/numax-deps`. It updates
-`Atomic`'s type argument and the MAX parallel callback syntax/captures, retaining
-NuMojo storage and ownership. Original shared sources are verified before copying
-and remain unchanged. This is an isolated family integration, not a migration of
-other consumers or a replacement for upstream NuMojo compatibility work.
+The Numax backend uses Numax 0.3.1 and NuMojo 0.12 from the locked pixi
+environment (Mojo 1.2 / MAX 26.7); it needs no patched copies.
 
 Moxie's root `DEPENDENCIES.json` assembles current owner sources into one import
 root. Source snapshots are historical provenance; compatible toolchain locks and
 the sklearn oracle revision remain fixed. The optional backend uses the family's
 minimal `DEPENDENCIES.json` with current Moxie framework, RNG and kernel owners.
-Numax is imported only by the Mojo 1.1 environment; its static factorizations
+Numax is imported only by the opt-in backend; its static factorizations
 require compile-time dimensions.
 
 ## Remaining scope

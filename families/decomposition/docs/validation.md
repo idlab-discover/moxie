@@ -1,9 +1,9 @@
 # Decomposition validation
 
 The rollup was validated on 2026-10-20 against local scikit-learn revision
-`4358542a1bd39af2e7e1cbace8b9fed067473c5b`. Default compilation uses
-Mojo 1.0.0/MAX 26.5.0 with `-O3 --fp-mode=contract=off`. The optional
-Numax backend retains Mojo 1.1.0/MAX 26.6.0 and its existing Pixi lock.
+`4358542a1bd39af2e7e1cbace8b9fed067473c5b`. Compilation uses
+Mojo 1.2.0/MAX 26.7.0 with `-O3 --fp-mode=contract=off`, including the optional
+Numax backend.
 
 ## Default namespace and native contracts
 
@@ -59,11 +59,10 @@ pixi run python shared/assembly/tools/assemble_family.py --consumer tests/featur
 From this family directory:
 
 ```sh
-pixi install --locked -e numax
-pixi run -e numax numax-test
-pixi run -e numax python tests/pca/parity.py --numax
-pixi run -e numax python tools/check_incremental_pca.py test
-MOXIE_IPCA_DRIVER="$PWD/builds/ipca_driver" pixi run -e numax python tests/incremental_pca/parity.py
+pixi run python tools/check_numax_pca.py test
+pixi run python tools/check_numax_pca.py parity
+pixi run python tools/check_incremental_pca.py test
+MOXIE_IPCA_DRIVER="$PWD/builds/ipca_driver" pixi run python tests/incremental_pca/parity.py
 ```
 
 The static PCA commands assemble the family manifest with the current

@@ -1,11 +1,11 @@
 """Opt-in Numax CPU backend for PCA with compile-time training dimensions.
 
 The public estimator keeps NuMojo arrays; adapters make owned, row-major copies.
-Requires the numax Pixi environment (Mojo 1.1 / MAX 26.6).
+Uses Numax 0.3.1 from the locked pixi environment.
 """
 from max.gpu.host import DeviceContext
 from numojo import NDArray, Shape, zeros
-from numax.core.array import Static, transpose, zeros_dyn
+from numax.core.tensor import Static, transpose, zeros_dyn
 from numax.linalg import svd, eigh, inverse, slogdet, matmul
 from moxie.decomposition._pca_backend import PCABackend
 
@@ -39,7 +39,7 @@ struct NumaxPCABackend[n_samples: Int, n_features: Int](PCABackend):
         comptime assert dtype.is_floating_point()
         comptime assert Self.n_samples >= 1 and Self.n_features >= 1
         var ctx = DeviceContext(api="cpu")
-        var a = Static[dtype, Self.n_samples, Self.n_features](ctx, _host(X))
+        var a = Static[dtype, Self.n_samples, Self.n_features](_host(X), ctx)
         comptime r = min(Self.n_samples, Self.n_features)
         comptime if Self.n_samples >= Self.n_features:
             var factors = svd(a)
@@ -62,7 +62,7 @@ struct NumaxPCABackend[n_samples: Int, n_features: Int](PCABackend):
         comptime assert dtype.is_floating_point()
         comptime assert Self.n_samples >= 1 and Self.n_features >= 1
         var ctx = DeviceContext(api="cpu")
-        var a = Static[dtype, Self.n_features, Self.n_features](ctx, _host(X))
+        var a = Static[dtype, Self.n_features, Self.n_features](_host(X), ctx)
         var factors = eigh(a)
         return (_array(factors.values.to_host(), Shape(Self.n_features)),
                 _array(factors.vectors.to_host(), Shape(Self.n_features, Self.n_features)))
@@ -72,7 +72,7 @@ struct NumaxPCABackend[n_samples: Int, n_features: Int](PCABackend):
         comptime assert dtype.is_floating_point()
         comptime assert Self.n_samples >= 1 and Self.n_features >= 1
         var ctx = DeviceContext(api="cpu")
-        var a = Static[dtype, Self.n_features, Self.n_features](ctx, _host(X))
+        var a = Static[dtype, Self.n_features, Self.n_features](_host(X), ctx)
         var result = inverse(a)
         return _array(result.to_host(), Shape(Self.n_features, Self.n_features))
 
@@ -81,7 +81,7 @@ struct NumaxPCABackend[n_samples: Int, n_features: Int](PCABackend):
         comptime assert dtype.is_floating_point()
         comptime assert Self.n_samples >= 1 and Self.n_features >= 1
         var ctx = DeviceContext(api="cpu")
-        var a = Static[dtype, Self.n_features, Self.n_features](ctx, _host(X))
+        var a = Static[dtype, Self.n_features, Self.n_features](_host(X), ctx)
         var result = slogdet(a)
         return (Float64(result[0]), Float64(result[1]))
 

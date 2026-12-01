@@ -48,8 +48,8 @@ times the larger design dimension. This avoids squaring the condition number
 of a singular or nearly singular design. Scikit-learn starts with normal
 equations at zero ridge and uses a solver-dependent cutoff on failure, so
 nearly rank-deficient projections can differ. Numax's static Cholesky and
-solve require compile-time extents for the public multi-target solve. The existing
-Numax PCA adapter runs on Mojo 1.1 and the locked runtime here uses Mojo 1.0.
+solve require compile-time extents for the public multi-target solve. The Numax
+PCA adapter takes compile-time training shapes only.
 
 Use `model.set_params(alpha=0.5, max_iter=100)` to update named parameters, or
 call `get_params()`, edit the typed record, and pass it to

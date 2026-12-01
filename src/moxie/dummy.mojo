@@ -4,7 +4,15 @@
 # See LICENSES/scikit-learn.txt for the retained notice.
 """Dense baseline estimators. See docs/dummy/api.md for native type adaptations."""
 from moxie._dummy_contracts import BaselineClassifier, BaselineRegressor
-from moxie.base import ClassifierClasses, WeightedSupervisedEstimator
+from moxie._feature_metadata import InputFeatureCount
+from moxie.base import (
+    ClassifierClasses, EstimatorTags, EstimatorTagsProvider, InputTags,
+    TargetTags, WeightedSupervisedEstimator,
+)
+from moxie.metadata_routing import (
+    FitScoreMetadataRequest, FitScoreMetadataRequestProvider,
+    SampleWeightRequest, SampleWeightUpdate,
+)
 from moxie.utils.validation import check_is_fitted
 from moxie._random import RandomState, check_random_state
 from numojo import NDArray, Shape, Item
@@ -13,6 +21,13 @@ from std.math import isfinite, nan, floor
 from std.sys import llvm_intrinsic
 
 comptime Dense = NDArray[DType.float64]
+
+
+def _dummy_tags(multioutput: Bool) -> EstimatorTags:
+    return EstimatorTags(
+        InputTags(one_d_array=True, two_d_array=True),
+        target_tags=TargetTags(required=True, single_output=True, multi_output=multioutput),
+    )
 
 
 def _target[dtype: DType](y: NDArray[dtype]) raises -> Int:
@@ -72,7 +87,10 @@ struct DummyRegressorPrediction[dtype: DType = DType.float64](Copyable, Movable)
     var std: Optional[Dense]
 
 
-struct DummyRegressor[dtype: DType = DType.float64](BaselineRegressor, WeightedSupervisedEstimator):
+struct DummyRegressor[dtype: DType = DType.float64](
+    BaselineRegressor, WeightedSupervisedEstimator, InputFeatureCount,
+    EstimatorTagsProvider, FitScoreMetadataRequestProvider,
+):
     comptime Array = NDArray[Self.dtype]
     comptime Number = Scalar[Self.dtype]
     comptime Params = DummyRegressorParams[Self.dtype]
@@ -86,6 +104,7 @@ struct DummyRegressor[dtype: DType = DType.float64](BaselineRegressor, WeightedS
     var constant_: Optional[Self.Array]
     var n_features_in_: Optional[Int]
     var n_outputs_: Optional[Int]
+    var _metadata: FitScoreMetadataRequest
 
     def __init__(out self, *, strategy: String = "mean", constant: Optional[Self.Array] = None, quantile: Optional[Float64] = None):
         comptime assert Self.dtype == DType.float32 or Self.dtype == DType.float64, "dummy estimators support Float32 and Float64"
@@ -95,6 +114,7 @@ struct DummyRegressor[dtype: DType = DType.float64](BaselineRegressor, WeightedS
         self.constant_ = None
         self.n_features_in_ = None
         self.n_outputs_ = None
+        self._metadata = FitScoreMetadataRequest(SampleWeightRequest(), SampleWeightRequest())
 
     def __init__(out self, *, constant: Self.Number, strategy: String = "mean", quantile: Optional[Float64] = None) raises:
         var values = nm.zeros[Self.dtype](Shape(1))
@@ -148,10 +168,36 @@ struct DummyRegressor[dtype: DType = DType.float64](BaselineRegressor, WeightedS
         return self
 
     def __sklearn_clone__(self) raises -> Self:
-        return Self(strategy=self.strategy, constant=self.constant.copy(), quantile=self.quantile)
+        var cloned = Self(strategy=self.strategy, constant=self.constant.copy(), quantile=self.quantile)
+        cloned._metadata = self._metadata.copy()
+        return cloned^
 
     def __sklearn_is_fitted__(self) -> Bool:
         return Bool(self.constant_)
+
+    def get_n_features_in(self) raises -> Int:
+        check_is_fitted(self)
+        if not self.n_features_in_:
+            raise Error("AttributeError: n_features_in_ is unavailable for this input")
+        return self.n_features_in_.value()
+
+    def __sklearn_tags__(self) -> EstimatorTags:
+        return _dummy_tags(True)
+
+    def set_fit_request[origin: MutOrigin](
+        ref[origin] self, *, sample_weight: SampleWeightUpdate = SampleWeightUpdate(),
+    ) raises -> ref[self] Self:
+        self._metadata.fit.set(sample_weight)
+        return self
+
+    def set_score_request[origin: MutOrigin](
+        ref[origin] self, *, sample_weight: SampleWeightUpdate = SampleWeightUpdate(),
+    ) raises -> ref[self] Self:
+        self._metadata.score.set(sample_weight)
+        return self
+
+    def get_metadata_routing(self) -> FitScoreMetadataRequest:
+        return self._metadata.copy()
 
     def fit[
         origin: MutOrigin,
@@ -410,6 +456,7 @@ struct DummyClassifierParams(Copyable, Movable):
 
 struct DummyClassifier[multioutput: Bool = False, dtype: DType = DType.float64](
     BaselineClassifier, ClassifierClasses, Copyable, WeightedSupervisedEstimator,
+    InputFeatureCount, EstimatorTagsProvider, FitScoreMetadataRequestProvider,
 ):
     """Statically shaped single-output (default) or multioutput classification."""
     comptime Params = DummyClassifierParams
@@ -434,6 +481,7 @@ struct DummyClassifier[multioutput: Bool = False, dtype: DType = DType.float64](
     var n_features_in_: Optional[Int]
     var sparse_output_: Optional[Bool]
     var _strategy: String
+    var _metadata: FitScoreMetadataRequest
 
     def __init__(out self, *, strategy: String = "prior", random_state: Optional[Int] = None, constant: Optional[List[Label]] = None) raises:
         comptime assert Self.dtype == DType.float32 or Self.dtype == DType.float64, "dummy estimators support Float32 and Float64"
@@ -450,6 +498,7 @@ struct DummyClassifier[multioutput: Bool = False, dtype: DType = DType.float64](
         self.n_features_in_ = None
         self.sparse_output_ = None
         self._strategy = ""
+        self._metadata = FitScoreMetadataRequest(SampleWeightRequest(), SampleWeightRequest())
 
     def __init__(out self, *, constant: Label, strategy: String = "prior", random_state: Optional[Int] = None) raises:
         var constants: List[Label] = [constant.copy()]
@@ -501,10 +550,36 @@ struct DummyClassifier[multioutput: Bool = False, dtype: DType = DType.float64](
         return self
 
     def __sklearn_clone__(self) raises -> Self:
-        return Self(strategy=self.strategy, random_state=self.random_state, constant=self.constant.copy())
+        var cloned = Self(strategy=self.strategy, random_state=self.random_state, constant=self.constant.copy())
+        cloned._metadata = self._metadata.copy()
+        return cloned^
 
     def __sklearn_is_fitted__(self) -> Bool:
         return Bool(self.n_outputs_)
+
+    def get_n_features_in(self) raises -> Int:
+        check_is_fitted(self)
+        if not self.n_features_in_:
+            raise Error("AttributeError: n_features_in_ is unavailable for this input")
+        return self.n_features_in_.value()
+
+    def __sklearn_tags__(self) -> EstimatorTags:
+        return _dummy_tags(Self.multioutput)
+
+    def set_fit_request[origin: MutOrigin](
+        ref[origin] self, *, sample_weight: SampleWeightUpdate = SampleWeightUpdate(),
+    ) raises -> ref[self] Self:
+        self._metadata.fit.set(sample_weight)
+        return self
+
+    def set_score_request[origin: MutOrigin](
+        ref[origin] self, *, sample_weight: SampleWeightUpdate = SampleWeightUpdate(),
+    ) raises -> ref[self] Self:
+        self._metadata.score.set(sample_weight)
+        return self
+
+    def get_metadata_routing(self) -> FitScoreMetadataRequest:
+        return self._metadata.copy()
 
     def get_classes(self) raises -> Self.Target:
         """Return owned class labels in probability-column order."""

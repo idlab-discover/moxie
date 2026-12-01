@@ -67,13 +67,11 @@ def compare(mode, strategy, y, weights=None, constant=None, quantile=None, seed=
             for iteration in range(2):
                 labels(prediction if iteration == 0 else model.predict(test))
                 p = model.predict_proba(test)
-                if outputs == 1: p = [p]
-                if mode not in ('mutable', 'global'):
-                    lp = model.predict_log_proba(test)
-                    if outputs == 1: lp = [lp]
-                for j in range(outputs):
-                    array(p[j])
-                    if mode not in ('mutable', 'global'): array(lp[j])
+                lp = model.predict_log_proba(test)
+                if outputs == 1: p, lp = [p], [lp]
+                for probability, log_probability in zip(p, lp, strict=True):
+                    array(probability)
+                    array(log_probability)
             try:
                 expected_score = model.score(X, y, sample_weight=weights)
             except ValueError:

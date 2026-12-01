@@ -1,9 +1,124 @@
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
 from moxie.dummy import DummyRegressor, DummyClassifier, Dense, Label
-from moxie.base import ClassifierClasses, clone
+from moxie.base import ClassifierClasses, clone, get_tags
+from moxie._feature_metadata import InputFeatureCount
+from moxie.metadata_routing import FitScoreMetadataRequestProvider, FitScoreMetadataRequest
+from moxie.pipeline import Passthrough, make_pipeline
 from moxie._random import RandomState, check_random_state, seed_global_random_state
 from numojo import Shape, Item
 import numojo as nm
+
+
+def feature_count[E: InputFeatureCount](estimator: E) raises -> Int:
+    return estimator.get_n_features_in()
+
+
+def test_feature_metadata() raises:
+    var regressor = DummyRegressor()
+    var classifier = DummyClassifier()
+    var multi = DummyClassifier[multioutput=True, dtype=DType.float32]()
+    var tags = get_tags(classifier)
+    assert_true(tags.input_tags.one_d_array)
+    assert_true(tags.input_tags.two_d_array)
+    assert_true(tags.target_tags.value().required)
+    assert_true(tags.target_tags.value().single_output)
+    assert_false(tags.target_tags.value().multi_output)
+    assert_true(get_tags(multi).target_tags.value().multi_output)
+    assert_true(get_tags(regressor).target_tags.value().multi_output)
+
+    with assert_raises(contains="NotFittedError"):
+        _ = feature_count(classifier)
+    with assert_raises(contains="NotFittedError"):
+        _ = feature_count(regressor)
+    var X = nm.zeros[DType.float64](Shape(3, 2, 1))
+    var y = nm.ones[DType.float64](Shape(3))
+    var labels: List[Label] = [Label(0), Label(1), Label(1)]
+    _ = classifier.fit(X, labels)
+    _ = regressor.fit(X, y)
+    assert_equal(feature_count(classifier), 2)
+    assert_equal(feature_count(regressor), 2)
+    assert_equal(classifier.predict(X)[0].integer, 1)
+    assert_equal(regressor.predict(X).item(0), 1.0)
+
+    _ = classifier.fit(y, labels)
+    _ = regressor.fit(y, y)
+    assert_false(Bool(classifier.n_features_in_))
+    assert_false(Bool(regressor.n_features_in_))
+    with assert_raises(contains="AttributeError: n_features_in_"):
+        _ = feature_count(classifier)
+    with assert_raises(contains="AttributeError: n_features_in_"):
+        _ = feature_count(regressor)
+
+
+def requests[E: FitScoreMetadataRequestProvider](estimator: E) -> FitScoreMetadataRequest:
+    return estimator.get_metadata_routing()
+
+
+def test_weight_requests() raises:
+    var X = nm.ones[DType.float64](Shape(4, 1))
+    var y = nm.zeros[DType.float64](Shape(4))
+    y[Item(2)] = 4
+    y[Item(3)] = 4
+    var labels: List[Label] = [Label(0), Label(0), Label(1), Label(1)]
+    var fit_weights = nm.ones[DType.float64](Shape(4))
+    fit_weights[Item(2)] = 3
+    fit_weights[Item(3)] = 3
+    var score_weights = nm.ones[DType.float64](Shape(4))
+    score_weights[Item(0)] = 3
+    score_weights[Item(1)] = 3
+    var fit_metadata: Dict[String, Dense] = {"training": fit_weights.copy()}
+    var score_metadata: Dict[String, Dense] = {"evaluation": score_weights.copy()}
+
+    var classifier = DummyClassifier()
+    var unset: Dict[String, Dense] = {"sample_weight": fit_weights.copy()}
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = requests(classifier).fit.route(unset)
+    _ = classifier.set_fit_request(sample_weight="training").set_score_request(
+        sample_weight="evaluation",
+    )
+    _ = classifier.set_fit_request()
+    with assert_raises(contains="metadata alias"):
+        _ = classifier.set_fit_request(sample_weight="bad-alias")
+    var detached = requests(classifier)
+    detached.fit.set(False)
+    assert_equal(requests(classifier).fit.requested_name().value(), "training")
+
+    var clf = make_pipeline(Passthrough[Dense](), classifier^)
+    _ = clf.fit(X, labels, metadata=fit_metadata)
+    assert_equal(clf.predict(X)[0].integer, 1)
+    assert_equal(clf.score(X, labels, metadata=score_metadata), 0.25)
+    var fresh = clone(clf)
+    assert_false(fresh.__sklearn_is_fitted__())
+    assert_equal(requests(fresh.estimator).score.requested_name().value(), "evaluation")
+    _ = fresh.estimator.set_score_request(sample_weight=False)
+    assert_false(Bool(requests(fresh.estimator).score.requested_name()))
+    assert_equal(requests(clf.estimator).score.requested_name().value(), "evaluation")
+    var standard_score: Dict[String, Dense] = {"sample_weight": score_weights.copy()}
+    _ = clf.estimator.set_score_request(sample_weight=True)
+    assert_equal(clf.score(X, labels, metadata=standard_score), 0.25)
+
+    var regressor = DummyRegressor()
+    _ = regressor.set_fit_request(sample_weight="training").set_score_request(
+        sample_weight="evaluation",
+    )
+    var reg = make_pipeline(Passthrough[Dense](), regressor^)
+    _ = reg.fit(X, y, metadata=fit_metadata)
+    assert_equal(reg.predict(X).item(0), 3.0)
+    # Pinned sklearn's weighted R² for this fixture.
+    var reference_score: Float64 = -1.3333333333333335
+    assert_equal(reg.score(X, y, metadata=score_metadata), reference_score)
+    assert_equal(reg.estimator.score(X, y, score_weights.copy()), reference_score)
+    _ = reg.estimator.set_score_request(sample_weight=True)
+    assert_equal(reg.score(X, y, metadata=standard_score), reference_score)
+    _ = reg.estimator.set_score_request(sample_weight=None)
+    assert_true(requests(reg.estimator).score.value().isa[NoneType]())
+    assert_equal(reg.score(X, y, sample_weight=score_weights.copy()), reference_score)
+
+    var no_features = DummyRegressor()
+    _ = no_features.fit(Optional[Dense](), y, sample_weight=fit_weights.copy())
+    assert_equal(no_features.predict(X).item(0), 3.0)
+    assert_false(Bool(no_features.n_features_in_))
+    print("PASS typed Dummy fit and score requests through Pipeline")
 
 
 def test_default_random_state() raises:
@@ -154,6 +269,8 @@ def test_single_output_api() raises:
 
 
 def main() raises:
+    test_feature_metadata()
+    test_weight_requests()
     test_classifier_class_order()
     test_single_output_api()
     test_default_random_state()

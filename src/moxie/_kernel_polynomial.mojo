@@ -155,9 +155,13 @@ struct PolynomialCountSketch[
         var columns = X.shape[1] + (1 if self.params.coef0 != 0 else 0)
         if columns != self.indexHash_.shape[1]:
             raise Error("ValueError: PolynomialCountSketch: number of features of test samples does not match that of training samples")
-        var degree = self.indexHash_.shape[0]
+        var degree = self.params.degree
+        if degree < 1:
+            raise Error("ValueError: PolynomialCountSketch: degree must be >= 1")
+        if degree > self.indexHash_.shape[0]:
+            raise Error("ValueError: PolynomialCountSketch: degree exceeds the fitted hash rows; refit before transform")
         var rows = X.shape[0]
-        for k in range(self.indexHash_.size):
+        for k in range(degree * columns):
             if Int(self.indexHash_.unsafe_get(k)) >= width:
                 raise Error("ValueError: PolynomialCountSketch: n_components changed after fit; refit before transform")
         var gamma_root = sqrt(self.params.gamma)

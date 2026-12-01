@@ -175,6 +175,9 @@ def contracts[dtype: DType]() raises:
     var pre = Nystroem[dtype]("precomputed", n_components=6, random_state=4)
     var zp = pre.fit_transform(linear_exact)
     gram_matches(zp, linear_exact, tol * 10)
+    _ = pre.set_params(n_jobs=0)
+    same(zp, pre.transform(linear_exact))
+    same(zp, pre.fit_transform(linear_exact))
     var pre_small = Nystroem[dtype]("precomputed", n_components=3, random_state=4)
     with assert_raises(contains="precomputed"):
         pre_small.fit(linear_exact)

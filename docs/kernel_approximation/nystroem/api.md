@@ -36,9 +36,11 @@ Language adaptations (tested in `tests/kernel_approximation/nystroem/contracts.m
   `RandomState` for a caller-owned stream.
 - `n_jobs=None` or `1` evaluates sequentially; positive values cap MAX CPU
   workers, and negative values use `max(1, logical_cores + 1 + n_jobs)`.
-  Workers are capped by row count. Zero raises. Independent row blocks use
+  Workers are capped by row count. Zero raises for named and callable kernels.
+  Independent row blocks use
   the shared kernel engine, then join before errors or learned state are
-  published. Precomputed matrices need no kernel scheduling. Joblib contexts
+  published. Precomputed matrices bypass kernel scheduling and ignore `n_jobs`,
+  including zero, as in sklearn. Joblib contexts
   are not consulted. Callable kernels must be thread-safe when parallelized;
   the parallel path evaluates all pairs without the sequential symmetry shortcut.
 - Mojo requires a static result type. Sequential Float32 Laplacian therefore uses

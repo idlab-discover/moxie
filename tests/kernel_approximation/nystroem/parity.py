@@ -124,6 +124,7 @@ for dtype in (np.float32, np.float64):
     gram = pairwise['rbf_kernel'](tall[:10].astype(np.float64)).astype(dtype)
     cross = pairwise['rbf_kernel'](tall_y.astype(np.float64), tall[:10].astype(np.float64)).astype(dtype)
     compare('precomputed', gram, cross, m=10, seed=5)
+    compare('precomputed', gram, cross, m=10, seed=5, n_jobs=0)
     compare('precomputed', gram, cross, m=20, seed=5)
     compare('precomputed', gram, cross, m=4, seed=5)
     compare('precomputed', gram, cross, gamma=0.1, m=10, seed=5)

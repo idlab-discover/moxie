@@ -153,8 +153,10 @@ def _evaluate[
     dtype: DType, Kernel: RowKernel & Copyable & Deinitable
 ](params: NystroemParams[Kernel], X: NDArray[dtype], Y: NDArray[dtype], same_data: Bool) raises -> NDArray[dtype]:
     """Evaluate disjoint row blocks; join and propagate errors before publishing."""
+    if params.kernel == "precomputed":
+        return _evaluate_serial(params, X, Y, same_data)
     var workers = _workers(params.n_jobs, X.shape[0])
-    if workers == 1 or params.kernel == "precomputed":
+    if workers == 1:
         return _evaluate_serial(params, X, Y, same_data)
     var blocks = List[NDArray[dtype]]()
     for i in range(workers):
@@ -347,7 +349,8 @@ struct Nystroem[
         validate_matrix(X)
         self.params.validate()
         self._check_output_dtype()
-        _ = _workers(self.params.n_jobs, X.shape[0])
+        if self.params.kernel != "precomputed":
+            _ = _workers(self.params.n_jobs, X.shape[0])
         return basis_width(X.shape[0], self.params.n_components)
 
     def _fit_basis(mut self, X: Self.Input, permutation: NDArray[DType.int64], k: Int) raises:

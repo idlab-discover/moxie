@@ -15,11 +15,13 @@ count = 0
 worst = 0.0
 
 
-def native(x, gamma, degree, coef0, m, seed, *, narrow=False):
+def native(x, gamma, degree, coef0, m, seed, *, narrow=False, transform_degree=None):
     bits = '32' if x.dtype == np.float32 else '64'
     with tempfile.NamedTemporaryFile('w', suffix='.txt', dir=ROOT / 'builds', delete=False) as f:
         f.write(f'{bits} {gamma!r} {degree} {coef0!r} {m} {seed} {x.shape[0]} {x.shape[1]}\n')
         f.write(' '.join(repr(float(v)) for v in x.ravel()))
+        if transform_degree is not None:
+            f.write(f'\n{transform_degree}\n')
     command = [ROOT / 'builds/tests/kernel_approximation/polynomial/evaluate', f.name]
     if narrow:
         command.append('float32')
@@ -28,17 +30,27 @@ def native(x, gamma, degree, coef0, m, seed, *, narrow=False):
     return result
 
 
-def compare(x, gamma=1.0, degree=2, coef0=0.0, m=16, seed=42):
+def compare(x, gamma=1.0, degree=2, coef0=0.0, m=16, seed=42, *, transform_degree=None):
     global count, worst
     rng = np.random.RandomState(seed)
     reference = Sketch(gamma=gamma, degree=degree, coef0=coef0, n_components=m, random_state=rng)
-    with warnings.catch_warnings():
-        warnings.simplefilter('ignore', RuntimeWarning)
-        reference.fit(x)
-        want = reference.transform(x)
-    result = native(x, gamma, degree, coef0, m, seed)
-    narrowed = native(x, gamma, degree, coef0, m, seed, narrow=True)
-    label = (x.dtype, x.shape, gamma, degree, coef0, m, seed)
+    reference.fit(x)
+    if transform_degree is not None:
+        reference.degree = transform_degree
+    result = native(x, gamma, degree, coef0, m, seed, transform_degree=transform_degree)
+    narrowed = native(x, gamma, degree, coef0, m, seed, narrow=True, transform_degree=transform_degree)
+    label = (x.dtype, x.shape, gamma, degree, coef0, m, seed, transform_degree)
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter('ignore', RuntimeWarning)
+            want = reference.transform(x)
+    except IndexError:
+        assert transform_degree is not None and transform_degree > degree, label
+        for output in (result, narrowed):
+            diagnostic = output.stderr + output.stdout
+            assert output.returncode != 0 and 'degree exceeds the fitted hash rows' in diagnostic, (label, diagnostic)
+        count += 1
+        return
     if coef0 < 0:
         assert np.isnan(want).all(), label  # sklearn: sqrt(coef0) -> NaN everywhere
         assert result.returncode != 0 and 'coef0' in result.stderr + result.stdout, label
@@ -65,7 +77,7 @@ def compare(x, gamma=1.0, degree=2, coef0=0.0, m=16, seed=42):
     size = m if m & (m - 1) == 0 else 1 << (2 * m - 2).bit_length()
     eps = np.finfo(np.float64).eps
     for r in range(x.shape[0]):
-        bound = 16 * degree * eps * max(1, math.log2(size)) * max(1.0, np.abs(augmented[r]).sum()) ** degree
+        bound = 16 * reference.degree * eps * max(1, math.log2(size)) * max(1.0, np.abs(augmented[r]).sum()) ** reference.degree
         error = float(np.max(np.abs(got[r] - want[r])))
         assert error <= bound, (label, r, error, bound)
         worst = max(worst, error / bound)
@@ -87,6 +99,8 @@ for dtype in (np.float32, np.float64):
         compare(x, seed=seed)
     compare(x, gamma=0.0, coef0=1.0)
     compare(x, coef0=-1.0)
+    compare(x, degree=3, transform_degree=2, coef0=1.0, m=7)
+    compare(x, degree=2, transform_degree=3)
 # Kernel approximation: the full grid of sklearn's test_polynomial_count_sketch.
 rng = np.random.RandomState(0)
 X = rng.random_sample(size=(300, 50)); Y = rng.random_sample(size=(300, 50))

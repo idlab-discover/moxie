@@ -688,6 +688,10 @@ def run_cases[dtype: DType]() raises:
             assert_equal(tags.input_tags.one_d_array, fields[2] == "true", msg=context)
             assert_equal(tags.input_tags.two_d_array, fields[3] == "true", msg=context)
             assert_equal(tags._skip_test, fields[4] == "true", msg=context)
+            var target_tags = tags.target_tags.value()
+            assert_equal(target_tags.required, fields[5] == "true", msg=context)
+            assert_equal(target_tags.single_output, fields[6] == "true", msg=context)
+            assert_equal(target_tags.multi_output, fields[7] == "true", msg=context)
         elif kind == "serialized_requests":
             comptime Schema = IsotonicRegressionSchema[dtype]
             var model = IsotonicRegression[dtype]()
@@ -717,6 +721,11 @@ def run_cases[dtype: DType]() raises:
             var dense_weights: Optional[NDArray[dtype]] = None
             if weights:
                 ref values = weights.value()
+                var borrowed_result = isotonic_regression(
+                    y, sample_weight=values, y_min=lower, y_max=upper,
+                    increasing=increasing,
+                )
+                compare(borrowed_result, expected, context + " borrowed List weights")
                 dense_weights = array(values, [len(values)])
             var dense_result: NDArray[dtype] = isotonic_regression(
                 array(y, [len(y)]), sample_weight=dense_weights,

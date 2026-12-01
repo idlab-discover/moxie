@@ -196,7 +196,9 @@ same container type for every input of a helper.
 
 `isotonic_regression(y, sample_weight=None, y_min=None, y_max=None,
 increasing=True)` fits an **already ordered** target sequence. All options
-are keyword-only. The helper follows SciPy's weight check and rejects values
+are keyword-only. Supply weights as a borrowed vector, an Optional vector, or
+`None`. Convert integral targets to Float32 or Float64 before calling the
+helper. The helper follows SciPy's weight check and rejects values
 less than or equal to zero. NaN and positive infinity participate in the
 pooling arithmetic and can produce NaN results. Estimator fit and score
 require finite caller-supplied weights. For a single target in an NDArray,
@@ -442,9 +444,9 @@ needs an owned resolved fit vector.
 
 `get_tags(model)` from `moxie.base` returns a value snapshot with
 `input_tags.one_d_array=True`, `input_tags.two_d_array=False`, and
-`_skip_test=False` for both dtypes and in either fitted state. These are the
-reference tag values. The estimator also accepts an `(n, 1)` array as a
-single-feature input.
+`_skip_test=False`. Its target tags report a required, single-output target.
+These reference values apply to both dtypes before and after fit. The
+estimator also accepts an `(n, 1)` array as a single-feature input.
 
 ## Persistence
 

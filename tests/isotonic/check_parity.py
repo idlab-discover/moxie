@@ -140,7 +140,8 @@ def main():
                 model.fit(x.reshape(-1, 1), x)
             tags = model.__sklearn_tags__()
             add("tags", fitted, tags.input_tags.one_d_array, tags.input_tags.two_d_array,
-                tags._skip_test)
+                tags._skip_test, tags.target_tags.required, tags.target_tags.single_output,
+                tags.target_tags.multi_output)
 
     def model_selection_rejects_misaligned_weights():
         x = np.arange(10, dtype=dtype)

@@ -26,6 +26,15 @@ def exercise[dtype: DType]() raises:
     var expected: List[Scalar[dtype]] = [2, 2, 2]
     var fitted: List[Scalar[dtype]] = isotonic_regression(y)
     assert_equal(fitted, expected)
+    var helper_target: List[Scalar[dtype]] = [0, 2]
+    var helper_weights: List[Scalar[dtype]] = [1, 3]
+    var decreasing_fit: List[Scalar[dtype]] = [1.5, 1.5]
+    assert_equal(
+        isotonic_regression(helper_target, sample_weight=helper_weights, increasing=False),
+        decreasing_fit,
+    )
+    var unchanged_weights: List[Scalar[dtype]] = [1, 3]
+    assert_equal(helper_weights, unchanged_weights)
     assert_true(check_increasing(x, x))
     var params = model.get_params()
     params.out_of_bounds = "clip"

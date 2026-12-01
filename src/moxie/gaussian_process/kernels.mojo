@@ -398,7 +398,7 @@ struct ParamValue(Copyable, Movable, Writable):
             writer.write("None")
 
 
-struct KernelParams(Copyable, Movable, Sized, Writable):
+struct KernelParams(Copyable, Movable, Sized, Writable, Defaultable):
     """Ordered `get_params` result: parameter names and typed values.
 
     Names follow sklearn, including nested `k1__length_scale` entries for deep
@@ -407,10 +407,6 @@ struct KernelParams(Copyable, Movable, Sized, Writable):
 
     var names: List[String]
     var values: List[ParamValue]
-
-    def __init__(out self):
-        self.names = List[String]()
-        self.values = List[ParamValue]()
 
     def __len__(self) -> Int:
         return len(self.names)

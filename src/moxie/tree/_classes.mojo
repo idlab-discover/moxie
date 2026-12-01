@@ -69,7 +69,7 @@ def _float32_features[dtype: DType](X: nm.NDArray[dtype], *, writable: Bool) rai
         return result^
 
 
-struct TreeInputEncoder(Copyable, Movable):
+struct TreeInputEncoder(Copyable, Movable, Defaultable):
     """Fitted feature validation and categorical encoding.
 
     Trees built from one PreparedTreeInput share this encoder, so an ensemble can
@@ -81,14 +81,6 @@ struct TreeInputEncoder(Copyable, Movable):
     var numeric_domains: List[NumericCategories[DType.float32]]
     var _numeric_domains64: Optional[List[NumericCategories[DType.float64]]]
     var string_domains: List[Optional[StringCategories]]
-
-    def __init__(out self):
-        self.n_features = 0
-        self.feature_names = None
-        self.is_categorical = None
-        self.numeric_domains = List[NumericCategories[DType.float32]]()
-        self._numeric_domains64 = None
-        self.string_domains = List[Optional[StringCategories]]()
 
     def check_feature_names(self, names: Optional[List[String]]) raises:
         if Bool(self.feature_names) and Bool(names):

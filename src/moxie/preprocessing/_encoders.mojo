@@ -86,7 +86,7 @@ def _check_frequency(min_frequency: Optional[Float64], max_categories: Optional[
         raise Error("ValueError: The 'max_categories' parameter of " + owner + " must be an int in the range [1, inf) or None. Got " + String(max_categories.value()) + " instead.")
 
 
-struct _EncoderCore[K: CategoryKind](Copyable):
+struct _EncoderCore[K: CategoryKind](Copyable, Defaultable):
     """Learned vocabularies and infrequent grouping shared by both encoders."""
     var vocabularies: List[FeatureVocabulary[Self.K]]
     var infrequent: List[List[Int]]  # per feature; empty = no infrequent categories
@@ -94,14 +94,6 @@ struct _EncoderCore[K: CategoryKind](Copyable):
     var infrequent_enabled: Bool
     var ignore_missing: Bool  # OrdinalEncoder keeps missing out of grouping
     var fitted: Bool
-
-    def __init__(out self):
-        self.vocabularies = List[FeatureVocabulary[Self.K]]()
-        self.infrequent = List[List[Int]]()
-        self.mappings = List[List[Int]]()
-        self.infrequent_enabled = False
-        self.ignore_missing = False
-        self.fitted = False
 
     def n_features(self) -> Int:
         return len(self.vocabularies)

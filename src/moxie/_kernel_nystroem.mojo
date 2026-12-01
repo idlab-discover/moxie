@@ -140,13 +140,9 @@ def _workers(n_jobs: Optional[Int], rows: Int) raises -> Int:
     return min(rows, jobs)
 
 
-struct _KernelBlock[dtype: DType](Copyable, Movable):
+struct _KernelBlock[dtype: DType](Copyable, Movable, Defaultable):
     var values: Optional[NDArray[Self.dtype]]
     var error: Optional[String]
-
-    def __init__(out self):
-        self.values = None
-        self.error = None
 
 
 def _evaluate[

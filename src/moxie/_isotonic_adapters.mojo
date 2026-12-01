@@ -42,8 +42,7 @@ struct IsotonicScorer[
     list_inputs: Bool = False,
     column_inputs: Bool = False,
 ](
-    SearchScorer, _NamedScorer
-):
+    SearchScorer, _NamedScorer, Defaultable):
     """Use estimator R² by default, or an explicitly named scorer."""
 
     comptime Estimator = IsotonicRegression[Self.dtype]
@@ -57,10 +56,6 @@ struct IsotonicScorer[
 
     var _named: Optional[Self._RegisteredScorer]
     var _score_request: Optional[SampleWeightRequest]
-
-    def __init__(out self):
-        self._named = None
-        self._score_request = None
 
     def __init__(out self, name: String) raises:
         self._named = None if name == "r2" else Self._RegisteredScorer(name)

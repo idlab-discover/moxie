@@ -90,15 +90,10 @@ def sigmoid_loss(
     return loss
 
 
-struct _SigmoidCalibration(Copyable, Movable):
+struct _SigmoidCalibration(Copyable, Movable, Defaultable):
     var a_: Float64
     var b_: Float64
     var fitted: Bool
-
-    def __init__(out self):
-        self.a_ = 0
-        self.b_ = 0
-        self.fitted = False
 
     def fit(
         mut self, X: Array, y: Array, sample_weight: Optional[Array] = None

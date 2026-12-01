@@ -821,7 +821,7 @@ def r2_score[dtype: DType](
 ) raises -> Float64:
     if sample_weight:
         return _r2_score(target, prediction, Optional(Pointer(to=sample_weight.value())))
-    return _r2_score(target, prediction, Optional[Pointer[Matrix, ImmutAnyOrigin]]())
+    return _r2_score(target, prediction, Optional[Pointer[Matrix, origin_of(sample_weight)]]())
 
 
 def r2_score[dtype: DType](
@@ -829,7 +829,7 @@ def r2_score[dtype: DType](
 ) raises -> Float64:
     if sample_weight:
         return _r2_score(target, prediction, Optional(Pointer(to=sample_weight.value())))
-    return _r2_score(target, prediction, Optional[Pointer[Matrix, ImmutAnyOrigin]]())
+    return _r2_score(target, prediction, Optional[Pointer[Matrix, origin_of(sample_weight)]]())
 
 
 def _r2_score_arrays[dtype: DType, weight_dtype: DType, weight_origin: ImmOrigin](

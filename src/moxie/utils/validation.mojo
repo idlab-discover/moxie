@@ -19,7 +19,7 @@ def check_is_fitted[E: BaseEstimator](
         )
 
 
-struct FittedState(Copyable, Movable):
+struct FittedState(Copyable, Movable, Defaultable):
     """Compose into tabular estimators; record dimensions after successful fit.
 
     An estimator exposes its own public n_features_in_ from this state.
@@ -28,9 +28,6 @@ struct FittedState(Copyable, Movable):
     """
 
     var n_features_in_: Optional[Int]
-
-    def __init__(out self):
-        self.n_features_in_ = None
 
     def is_fitted(self) -> Bool:
         return Bool(self.n_features_in_)

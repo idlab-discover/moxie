@@ -2,13 +2,9 @@
 from moxie.utils.validation import FittedState
 
 
-struct FeatureNames(Copyable, Movable):
+struct FeatureNames(Copyable, Movable, Defaultable):
     var state: FittedState
     var names: List[String]
-
-    def __init__(out self):
-        self.state = FittedState()
-        self.names = List[String]()
 
     def reset(mut self):
         self.state.reset()

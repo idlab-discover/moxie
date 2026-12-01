@@ -131,15 +131,10 @@ struct SelectorParams[S: ConfiguredScorer & Deinitable](Copyable, Movable):
     var mode: String
     var param: SelectionParameter
 
-struct _FilterState[dt: DType](Copyable, Movable):
+struct _FilterState[dt: DType](Copyable, Movable, Defaultable):
     var selection: SelectionState
     var result: Optional[ScoreResult[Self.dt]]
     var names: List[String]
-
-    def __init__(out self):
-        self.selection = SelectionState()
-        self.result = None
-        self.names = List[String]()
 
     def commit(
         mut self,

@@ -1,13 +1,9 @@
 """Nullable keyword updates: omission preserves, explicit None clears."""
 
 
-struct NullableUpdate[T: Copyable & Deinitable](Copyable, Movable):
+struct NullableUpdate[T: Copyable & Deinitable](Copyable, Movable, Defaultable):
     var supplied: Bool
     var value: Optional[Self.T]
-
-    def __init__(out self):
-        self.supplied = False
-        self.value = None
 
     @implicit
     def __init__(out self, var value: Self.T):

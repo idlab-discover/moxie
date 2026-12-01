@@ -1000,15 +1000,10 @@ struct ColumnEntry[E: ColumnComponent = NoTransformer[DType.float64], dtype: DTy
         return None
 
 
-struct _TaskResult[dtype: DType](Copyable, Movable):
+struct _TaskResult[dtype: DType](Copyable, Movable, Defaultable):
     var blocks: List[NDArray[Self.dtype]]
     var names: List[String]
     var error: Optional[String]
-
-    def __init__(out self):
-        self.blocks = List[NDArray[Self.dtype]]()
-        self.names = List[String]()
-        self.error = None
 
 
 def _workers(n_jobs: Optional[Int], tasks: Int) raises -> Int:

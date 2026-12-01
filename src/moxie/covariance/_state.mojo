@@ -31,18 +31,12 @@ def validate_location[dtype: DType](x: nm.NDArray[dtype], features: Int) raises:
             raise Error("ValueError: location must be finite")
 
 
-struct CovarianceState[dtype: DType](Copyable, Movable):
+struct CovarianceState[dtype: DType](Copyable, Movable, Defaultable):
     """Independent learned snapshots. Precision absence never means identity."""
     var fitted: FittedState
     var location_: Optional[nm.NDArray[Self.dtype]]
     var covariance_: Optional[nm.NDArray[Self.dtype]]
     var precision_: Optional[nm.NDArray[Self.dtype]]
-
-    def __init__(out self):
-        self.fitted = FittedState()
-        self.location_ = None
-        self.covariance_ = None
-        self.precision_ = None
 
     def reset(mut self):
         self.fitted.reset()

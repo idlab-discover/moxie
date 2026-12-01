@@ -3,11 +3,8 @@ from std.sys import size_of
 from std.memory import bitcast
 
 
-struct BinaryWriter(Movable):
+struct BinaryWriter(Movable, Defaultable):
     var data: List[UInt8]
-
-    def __init__(out self):
-        self.data = List[UInt8]()
 
     def finish(deinit self) -> List[UInt8]:
         return self.data^
@@ -163,20 +160,21 @@ struct LoadLimits(Copyable, Movable):
 
 
 def dtype_code[dtype: DType]() -> Int:
-    comptime if dtype == DType.float32:
-        return 1
-    elif dtype == DType.float64:
-        return 2
-    elif dtype == DType.int32:
-        return 3
-    elif dtype == DType.int64:
-        return 4
-    elif dtype == DType.uint32:
-        return 5
-    elif dtype == DType.uint64:
-        return 6
-    else:
-        comptime assert False, "unsupported serialized dtype"
+    comptime match dtype:
+        case DType.float32:
+            return 1
+        case DType.float64:
+            return 2
+        case DType.int32:
+            return 3
+        case DType.int64:
+            return 4
+        case DType.uint32:
+            return 5
+        case DType.uint64:
+            return 6
+        case _:
+            comptime assert False, "unsupported serialized dtype"
 
 
 def _element_bytes(code: Int) raises -> Int:

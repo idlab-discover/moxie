@@ -12,14 +12,10 @@ from moxie.ensemble._records import Features, Values, Indices
 from moxie.ensemble._forest_engine import ForestEngine, ForestClassWeight
 from moxie.ensemble._sampling import MaxSamples, class_weight_factors
 
-struct _NullableForestParam[T: Copyable & Deinitable](Copyable, Movable):
+struct _NullableForestParam[T: Copyable & Deinitable](Copyable, Movable, Defaultable):
     """Distinguish an omitted keyword from an explicit None reset."""
     var supplied: Bool
     var value: Optional[Self.T]
-
-    def __init__(out self):
-        self.supplied = False
-        self.value = None
 
     @implicit
     def __init__(out self, var value: Self.T):

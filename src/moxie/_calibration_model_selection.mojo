@@ -71,16 +71,13 @@ struct _CalibratedAccuracy[
     E: SupervisedScorer & FitScoreMetadataRequestProvider & Deinitable,
     Y: Movable & Deinitable,
     feature_dtype: DType,
-](TypedScorer, Copyable):
+](TypedScorer, Copyable, Defaultable):
     comptime Estimator = Self.E
     comptime Input = NDArray[Self.feature_dtype]
     comptime Target = Self.Y
     comptime Metadata = _Weights
 
     var _score_request: Optional[SampleWeightRequest]
-
-    def __init__(out self):
-        self._score_request = None
 
     def set_score_request[origin: MutOrigin](
         ref[origin] self, *, sample_weight: SampleWeightUpdate,

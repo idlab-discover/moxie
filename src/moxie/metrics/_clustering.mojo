@@ -28,26 +28,27 @@ def _string_cluster_index(labels: StringTarget) raises -> _Partition:
 
 
 def _cluster_index[Labels: Movable](labels: Labels) raises -> _Partition:
-    comptime if Labels == StringTarget:
-        return _string_cluster_index(rebind[StringTarget](labels))
-    elif Labels == List[String]:
-        return _string_cluster_index(StringTarget(rebind[List[String]](labels)))
-    elif Labels == List[Int]:
-        ref integers = rebind[List[Int]](labels)
-        var values = zeros[DType.int64](Shape(len(integers)))
-        for row in range(len(integers)):
-            values[Item(row)] = Int64(integers[row])
-        return _numeric_cluster_index(values)
-    elif Labels == NDArray[DType.int32]:
-        return _numeric_cluster_index(rebind[NDArray[DType.int32]](labels))
-    elif Labels == NDArray[DType.int64]:
-        return _numeric_cluster_index(rebind[NDArray[DType.int64]](labels))
-    elif Labels == NDArray[DType.float32]:
-        return _numeric_cluster_index(rebind[NDArray[DType.float32]](labels))
-    elif Labels == NDArray[DType.float64]:
-        return _numeric_cluster_index(rebind[NDArray[DType.float64]](labels))
-    else:
-        comptime assert False, "expected a numeric NDArray, StringTarget, List[Int], or List[String]"
+    comptime match Labels:
+        case == StringTarget:
+            return _string_cluster_index(rebind[StringTarget](labels))
+        case == List[String]:
+            return _string_cluster_index(StringTarget(rebind[List[String]](labels)))
+        case == List[Int]:
+            ref integers = rebind[List[Int]](labels)
+            var values = zeros[DType.int64](Shape(len(integers)))
+            for row in range(len(integers)):
+                values[Item(row)] = Int64(integers[row])
+            return _numeric_cluster_index(values)
+        case == NDArray[DType.int32]:
+            return _numeric_cluster_index(rebind[NDArray[DType.int32]](labels))
+        case == NDArray[DType.int64]:
+            return _numeric_cluster_index(rebind[NDArray[DType.int64]](labels))
+        case == NDArray[DType.float32]:
+            return _numeric_cluster_index(rebind[NDArray[DType.float32]](labels))
+        case == NDArray[DType.float64]:
+            return _numeric_cluster_index(rebind[NDArray[DType.float64]](labels))
+        case _:
+            comptime assert False, "expected a numeric NDArray, StringTarget, List[Int], or List[String]"
 
 
 def _check_partition_lengths(truth: _Partition, prediction: _Partition) raises:

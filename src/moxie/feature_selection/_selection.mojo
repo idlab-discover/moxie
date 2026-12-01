@@ -4,16 +4,11 @@ from std.utils import Variant
 
 comptime SupportResult = Variant[List[Bool], List[Int]]
 
-struct SelectionState(Copyable, Movable):
+struct SelectionState(Copyable, Movable, Defaultable):
     """Owned metadata; algorithms commit a mask only after successful fitting."""
     var _mask: List[Bool]
     var _names: List[String]
     var _fitted: Bool
-
-    def __init__(out self):
-        self._mask = List[Bool]()
-        self._names = List[String]()
-        self._fitted = False
 
     def reset(mut self):
         self._mask = List[Bool]()

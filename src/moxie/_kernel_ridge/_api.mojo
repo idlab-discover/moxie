@@ -6,15 +6,11 @@ comptime KernelParameterValue = Variant[Float64, Int, Bool, String]
 comptime KernelParameters = Dict[String, KernelParameterValue]
 
 
-struct ParameterUpdate[T: Copyable & Deinitable](Copyable, Movable):
+struct ParameterUpdate[T: Copyable & Deinitable](Copyable, Movable, Defaultable):
     """Distinguish an omitted keyword from an explicit None."""
 
     var supplied: Bool
     var value: Optional[Self.T]
-
-    def __init__(out self):
-        self.supplied = False
-        self.value = None
 
     @implicit
     def __init__(out self, var value: Self.T):
@@ -67,11 +63,8 @@ def unchanged(request: WeightRequest) -> Bool:
     )
 
 
-struct KernelRidgeMethodRequest(Copyable, Movable):
+struct KernelRidgeMethodRequest(Copyable, Movable, Defaultable):
     var sample_weight: WeightRequest
-
-    def __init__(out self):
-        self.sample_weight = None
 
     def route[
         T: Copyable & Deinitable

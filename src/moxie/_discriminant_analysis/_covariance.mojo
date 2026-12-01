@@ -25,7 +25,7 @@ from ._work import Work, get, put, matrix, vector
 comptime EPS64: Float64 = 2.220446049250313e-16
 
 
-struct Shrinkage(Copyable, Movable, Writable):
+struct Shrinkage(Copyable, Movable, Writable, Defaultable):
     """The `shrinkage` parameter: None, the string 'auto' or a fixed float in [0, 1].
 
     Implicit constructors let callers write `shrinkage=None`, `shrinkage="auto"`
@@ -34,11 +34,6 @@ struct Shrinkage(Copyable, Movable, Writable):
 
     var text: Optional[String]
     var value: Optional[Float64]
-
-    def __init__(out self):
-        """No shrinkage (`shrinkage=None`)."""
-        self.text = None
-        self.value = None
 
     @implicit
     def __init__(out self, none: NoneType):

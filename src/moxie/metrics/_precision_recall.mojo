@@ -430,17 +430,11 @@ struct _Ratios:
             self.fscore.report("F-score")
 
 
-struct _Mean:
+struct _Mean(Defaultable):
     var sum: Float64
     var count: Int
     var weighted_sum: Float64
     var total_weight: Float64
-
-    def __init__(out self):
-        self.sum = 0
-        self.count = 0
-        self.weighted_sum = 0
-        self.total_weight = 0
 
     def add(mut self, value: Float64, weight: Float64):
         if not isnan(value):

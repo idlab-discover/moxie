@@ -32,10 +32,8 @@ trait FeatureLimitPolicy(Copyable, Movable, Deinitable):
     def resolve[dtype: DType](self, X: nm.NDArray[dtype]) raises -> Int:
         ...
 
-struct MaxFeatures(FeatureLimitPolicy):
+struct MaxFeatures(FeatureLimitPolicy, Defaultable):
     var count: Optional[Int]
-    def __init__(out self):
-        self.count = None
     def __init__(out self, count: Int):
         self.count = count
     def enabled(self) -> Bool:

@@ -50,14 +50,10 @@ def basis_width(n_samples: Int, n_components: Int) raises -> Int:
     return min(n_samples, requested)
 
 
-struct FeatureMapState(Copyable, Movable):
+struct FeatureMapState(Copyable, Movable, Defaultable):
     """Optional composition for maps requiring fit; not for stateless additive maps."""
     var input_state: FittedState
     var n_features_out_: Int
-
-    def __init__(out self):
-        self.input_state = FittedState()
-        self.n_features_out_ = 0
 
     def record_fit[dtype: DType](mut self, x: NDArray[dtype], width: Int) raises:
         validate_matrix(x)

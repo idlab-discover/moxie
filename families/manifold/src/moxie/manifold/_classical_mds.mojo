@@ -7,6 +7,8 @@ from moxie.manifold._base import EmbeddingEstimator
 from moxie.manifold._plumbing import validate_matrix, validate_pairwise
 from moxie.manifold._t_sne import _distance
 from moxie._dense import pow_float64, sum_axis2d
+from moxie._feature_metadata import InputFeatureCount
+from moxie._multiclass_contracts import PairwiseInput
 from moxie._symmetric_eigh import leading_symmetric_eigenpairs
 
 
@@ -17,7 +19,9 @@ struct ClassicalMDSParams(Copyable, Movable):
     var metric_params: Optional[Dict[String, Float64]]
 
 
-struct ClassicalMDS[dtype: DType = DType.float64](EmbeddingEstimator):
+struct ClassicalMDS[dtype: DType = DType.float64](
+    EmbeddingEstimator, InputFeatureCount, PairwiseInput,
+):
     comptime Params = ClassicalMDSParams
     comptime Input = NDArray[Self.dtype]
     comptime Target = NDArray[Self.dtype]
@@ -48,12 +52,26 @@ struct ClassicalMDS[dtype: DType = DType.float64](EmbeddingEstimator):
         self.metric_params = params.metric_params.copy()
         return self
 
-    def set_params[origin: MutOrigin](ref[origin] self, *, n_components: Optional[Int] = None, metric: Optional[String] = None) raises -> ref[self] Self:
+    def set_params[origin: MutOrigin](
+        ref[origin] self, *, n_components: Optional[Int] = None,
+        metric: Optional[String] = None,
+        metric_params: Optional[Dict[String, Float64]] = None,
+    ) raises -> ref[self] Self:
         if n_components:
             self.n_components = n_components.value()
         if metric:
             self.metric = metric.value()
+        if metric_params:
+            self.metric_params = metric_params.copy()
         return self
+
+    def pairwise_input(self) -> Bool:
+        return self.metric == "precomputed"
+
+    def get_n_features_in(self) raises -> Int:
+        if not self.__sklearn_is_fitted__():
+            raise Error("AttributeError: ClassicalMDS has no n_features_in_ before fit")
+        return self.n_features_in_
 
     def __sklearn_clone__(self) raises -> Self:
         return Self(self.n_components, metric=self.metric, metric_params=self.metric_params.copy())

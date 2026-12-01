@@ -5,6 +5,7 @@ from numojo import NDArray, Shape, zeros
 from std.math import isfinite, nan
 from std.utils import Variant
 from moxie._feature_metadata import InputFeatureCount
+from moxie._multiclass_contracts import PairwiseInput
 from moxie.manifold._base import EmbeddingEstimator
 from moxie.manifold._classical_mds import ClassicalMDS
 from moxie.manifold._plumbing import validate_matrix
@@ -87,7 +88,9 @@ def _pairwise[dtype: DType](
     return dissimilarities^
 
 
-struct MDS[dtype: DType = DType.float64](EmbeddingEstimator, InputFeatureCount, Copyable):
+struct MDS[dtype: DType = DType.float64](
+    EmbeddingEstimator, InputFeatureCount, PairwiseInput, Copyable,
+):
     """Metric or non-metric multidimensional scaling by stress majorization."""
 
     comptime Params = MDSParams[Self.dtype]
@@ -218,6 +221,11 @@ struct MDS[dtype: DType = DType.float64](EmbeddingEstimator, InputFeatureCount, 
 
     def __sklearn_is_fitted__(self) -> Bool:
         return Bool(self.embedding_)
+
+    def pairwise_input(self) -> Bool:
+        return self.dissimilarity == "precomputed" or (
+            self.metric.isa[String]() and self.metric[String] == "precomputed"
+        )
 
     def get_n_features_in(self) raises -> Int:
         if not self.embedding_:

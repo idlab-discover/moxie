@@ -166,8 +166,14 @@
         "moxie.preprocessing._common": {
           "file": "src/moxie/preprocessing/_common.mojo"
         },
+        "moxie.preprocessing._scalers": {
+          "file": "src/moxie/preprocessing/_scalers.mojo"
+        },
         "moxie.preprocessing._simple": {
           "file": "src/moxie/preprocessing/_simple.mojo"
+        },
+        "moxie.preprocessing._special_math": {
+          "file": "src/moxie/preprocessing/_special_math.mojo"
         },
         "moxie.preprocessing._validation": {
           "file": "src/moxie/preprocessing/_validation.mojo"

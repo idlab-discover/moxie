@@ -8,11 +8,9 @@ def run[dtype: DType]() raises:
     var x = read_matrix[dtype](String(args[2]))
     var model = ClassicalMDS[dtype](Int(String(args[3])), metric=String(args[4]))
     if len(args) > 5:
-        var params = model.get_params()
         var options = Dict[String, Float64]()
         options["p"] = Float64(String(args[5]))
-        params.metric_params = options^
-        _ = model.set_params(params)
+        _ = model.set_params(metric_params=options^)
     var y = model.fit_transform(x)
     for i in range(model.dissimilarity_matrix_.value().size):
         print("distance", Float64(model.dissimilarity_matrix_.value().unsafe_get(i)))

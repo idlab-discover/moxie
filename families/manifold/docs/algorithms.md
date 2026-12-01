@@ -42,7 +42,13 @@ interface, including metrics for which SciPy promotes float32 input.
 arrays are independent of caller-owned data. A successful fit replaces learned
 state; clone copies only configuration. `fit` and `set_params` mutate in place.
 `get_params` returns `ClassicalMDSParams`. Named partial updates support
-`n_components` and `metric`; use the typed record to update `metric_params`.
+`n_components`, `metric` and `metric_params`. Named updates copy a supplied
+`Optional[Dict[String, Float64]]`. To pass a bare dictionary, move it with
+`metric_params=options^` or pass `metric_params=options.copy()`. To reset it to
+`None`, update the typed record.
+`get_n_features_in()` raises before fit and returns the last successfully
+fitted column count. `metric="precomputed"` exposes the shared pairwise-input
+capability, which reads the current configuration before or after fit.
 There is no out-of-sample `transform`. NDArray inputs carry no column names, so
 `feature_names_in_` is absent; metadata routing (`get_metadata_routing`) is
 outside the native interface. Use `make_pipeline(StandardScaler(), ClassicalMDS())`

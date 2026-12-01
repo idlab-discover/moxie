@@ -10,6 +10,7 @@ from max.algorithm import parallelize
 from numax.core.libm import exp, log
 from moxie._dense import pow_float64, row_squared_norms
 from moxie._feature_metadata import FeatureNamesOut, InputFeatureCount
+from moxie._multiclass_contracts import PairwiseInput
 from moxie._linalg import covariance_inverse
 from moxie._random import check_random_state
 from moxie.decomposition._matrix import machine_epsilon
@@ -214,7 +215,7 @@ struct TSNEParams[dtype: DType, embedding_dtype: DType](Copyable, Movable):
 
 
 struct TSNE[dtype: DType = DType.float64, embedding_dtype: DType = DType.float32](
-    EmbeddingEstimator, FeatureNamesOut, InputFeatureCount,
+    EmbeddingEstimator, FeatureNamesOut, InputFeatureCount, PairwiseInput,
 ):
     """Dense t-SNE with Float32 coordinates by default."""
 
@@ -361,6 +362,9 @@ struct TSNE[dtype: DType = DType.float64, embedding_dtype: DType = DType.float32
 
     def __sklearn_is_fitted__(self) -> Bool:
         return Bool(self.embedding_)
+
+    def pairwise_input(self) -> Bool:
+        return self.metric == "precomputed"
 
     def get_n_features_in(self) raises -> Int:
         if not self.__sklearn_is_fitted__():

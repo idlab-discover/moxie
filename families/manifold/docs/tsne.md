@@ -47,8 +47,9 @@ Exact t-SNE skips the diagonal. Barnes–Hut selects one extra candidate per
 row and removes the diagonal entry if selected. If the diagonal is outside
 the candidate set, it removes the nearest candidate, following sklearn's
 self-query rule. The input is borrowed and remains intact. Precomputed
-distances require random or explicit array initialization. Unsupported metric
-names raise `ValueError`.
+distances require random or explicit array initialization. Configuring
+`metric="precomputed"` exposes the shared pairwise-input capability before and
+after fit. Unsupported metric names raise `ValueError`.
 
 With `method="exact"` and `metric="seuclidean"`, Float32 inputs infer
 sample variances using Float32 means and squared deviations, following

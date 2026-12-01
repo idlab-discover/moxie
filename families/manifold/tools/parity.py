@@ -8,7 +8,9 @@ import sys
 
 import numpy as np
 import sklearn.manifold
+from sklearn.base import clone
 from sklearn.metrics import pairwise_distances
+from sklearn.utils import get_tags
 from check import ROOT, assemble, compile_file, environment
 
 sys.dont_write_bytecode = True
@@ -34,6 +36,7 @@ def write_matrix(path, x):
 
 def main():
     assemble(ROOT)
+    pairwise_input_parity()
     binary = ROOT / 'builds/trustworthiness_driver'
     compile_file(ROOT / 'tests/trustworthiness_driver.mojo', binary)
     folder = ROOT / 'builds/trustworthiness-parity'
@@ -61,6 +64,37 @@ def main():
     (folder / 'results.json').write_text(json.dumps(results, indent=2) + '\n')
     print(f'PASS: {len(results)} trustworthiness comparisons to {REVISION}')
     classical_parity()
+
+
+def pairwise_input_parity():
+    mds = load_reference('sklearn/manifold/_mds.py')
+    expected = []
+
+    def record(estimator):
+        expected.append(int(get_tags(estimator).input_tags.pairwise))
+
+    model = classical.ClassicalMDS()
+    record(model)
+    record(clone(model.set_params(metric='precomputed')))
+    record(model.set_params(metric='euclidean'))
+
+    model = mds.MDS(metric=False)
+    record(model)
+    record(clone(model.set_params(dissimilarity='precomputed')))
+    record(model.set_params(dissimilarity='deprecated', metric='precomputed'))
+    record(model.set_params(metric='euclidean'))
+
+    model = reference.TSNE(init='random')
+    record(model)
+    record(clone(model.set_params(metric='precomputed')))
+    record(model.set_params(metric='euclidean'))
+
+    binary = ROOT / 'builds/pairwise_input_driver'
+    compile_file(ROOT / 'tests/pairwise_input_driver.mojo', binary)
+    output = subprocess.check_output([str(binary)], text=True, env=environment(ROOT))
+    actual = [int(value) for value in output.splitlines()]
+    assert actual == expected * 2, (actual, expected)
+    print(f'PASS: {len(actual)} pairwise-input capability comparisons to {REVISION}')
 
 
 def run_classical(binary, folder, data, dtype, n_components, metric, p=None, check=True):

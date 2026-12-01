@@ -45,6 +45,9 @@ print(result.stress, result.n_iter.value())
   `set_params` updates accept string metric names and a typed
   `NormalizedStress` value. Use the record to set a legacy boolean metric
   or clear optional values. Clone copies the configuration into an unfitted model.
+- The shared pairwise-input capability follows the current configuration.
+  Both `metric="precomputed"` and legacy `dissimilarity="precomputed"` report
+  pairwise input, including before fit.
 - Named metrics use the live neighbors distance engine and typed
   `MDSMetricParams[dtype]` (`p`, `w`, `V`, `VI`, `missing_values`).
   The shared record also has t-SNE options for centering, squaring, and

@@ -257,8 +257,8 @@ def _latent_variance(
 def _positive_probability(mean: Float64, variance: Float64) -> Float64:
     if variance < 0.0:
         return nan[DType.float64]()
-    var scales: InlineArray[Float64, 5] = [0.41, 0.4, 0.37, 0.44, 0.39]
-    var weights: InlineArray[Float64, 5] = [
+    var scales: Array[Float64, 5] = [0.41, 0.4, 0.37, 0.44, 0.39]
+    var weights: Array[Float64, 5] = [
         -1854.8214151,
         3516.89893646,
         221.29346712,

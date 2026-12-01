@@ -33,7 +33,7 @@ struct _Cell(Copyable, Movable):
     var mean: _Point
     var count: Int
     var leaf: Bool
-    var children: InlineArray[Int, 8]
+    var children: Array[Int, 8]
 
     def __init__(out self, lower: _Point, upper: _Point, mean: _Point, count: Int):
         self.lower = lower
@@ -48,7 +48,7 @@ struct _Cell(Copyable, Movable):
         self.mean = mean
         self.count = count
         self.leaf = True
-        self.children = InlineArray[Int, 8](fill=-1)
+        self.children = Array[Int, 8](fill=-1)
 
 
 struct _Tree(Movable):

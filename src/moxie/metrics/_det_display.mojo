@@ -93,10 +93,10 @@ struct DetCurveDisplay(Copyable, Movable):
             "Detection error tradeoff curve", "det-axes", "False Positive Rate",
             "False Negative Rate", self.pos_label, False,
         )
-        var rates: InlineArray[Float64, 9] = [
+        var rates: Array[Float64, 9] = [
             0.001, 0.01, 0.05, 0.2, 0.5, 0.8, 0.95, 0.99, 0.999,
         ]
-        var labels: InlineArray[String, 9] = [
+        var labels: Array[String, 9] = [
             "0.1%", "1%", "5%", "20%", "50%", "80%", "95%", "99%", "99.9%",
         ]
         for tick in range(len(rates)):

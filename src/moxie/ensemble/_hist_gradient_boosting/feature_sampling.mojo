@@ -12,10 +12,10 @@ def _entropy_hash(value: UInt32, mut multiplier: UInt32) -> UInt32:
     return mixed ^ (mixed >> 16)
 
 
-def _seed_sequence(seed: UInt32) -> InlineArray[UInt64, 4]:
+def _seed_sequence(seed: UInt32) -> Array[UInt64, 4]:
     # HGB draws its feature seed from a UInt32 range. SeedSequence pads that
     # single entropy word with three zeros before mixing the four-word pool.
-    var pool = InlineArray[UInt32, 4](fill=0)
+    var pool = Array[UInt32, 4](fill=0)
     var multiplier: UInt32 = 0x43b0d7e5
     pool[0] = _entropy_hash(seed, multiplier)
     for i in range(1, len(pool)):
@@ -28,7 +28,7 @@ def _seed_sequence(seed: UInt32) -> InlineArray[UInt64, 4]:
                 pool[dest] = mixed ^ (mixed >> 16)
 
     multiplier = 0x8b51f9dd
-    var words = InlineArray[UInt64, 4](fill=0)
+    var words = Array[UInt64, 4](fill=0)
     for i in range(2 * len(words)):
         var word = pool[i % len(pool)] ^ multiplier
         multiplier *= 0x58f38ded

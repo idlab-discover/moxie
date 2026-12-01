@@ -56,11 +56,11 @@ trait IterativePosteriorRegressor(Predictor):
 
 struct _PosteriorState(Movable):
     var rng: Optional[RandomState]
-    var active: Atomic[DType.int32]
+    var active: Atomic[Int32]
 
     def __init__(out self, var rng: RandomState):
         self.rng = rng^
-        self.active = Atomic[DType.int32](0)
+        self.active = Atomic[Int32](0)
 
 
 struct _PosteriorLease(Movable):

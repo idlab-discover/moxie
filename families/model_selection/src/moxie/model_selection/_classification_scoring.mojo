@@ -28,7 +28,7 @@ from moxie.metrics._regression import (
 from moxie.model_selection._evaluation import TypedScorer, _NamedScorer
 from numojo import Item, NDArray, Shape, array
 
-comptime _LABEL_DTYPES: InlineArray[DType, 5] = [
+comptime _LABEL_DTYPES: Array[DType, 5] = [
     DType.int64, DType.float32, DType.float64, DType.bool, DType.int32,
 ]
 
@@ -229,7 +229,7 @@ def _score_response_metric[
     return -log_loss(y, scores, sample_weight=weights)
 
 
-comptime _REGRESSION_METRICS: InlineArray[StaticString, 13] = [
+comptime _REGRESSION_METRICS: Array[StaticString, 13] = [
     "d2_absolute_error_score", "explained_variance", "neg_max_error",
     "neg_mean_absolute_error", "neg_mean_absolute_percentage_error",
     "neg_mean_gamma_deviance", "neg_mean_poisson_deviance",

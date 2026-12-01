@@ -165,7 +165,7 @@ def _activate_tanh_float32[dtype: DType](mut values: NDArray[dtype]):
     comptime assert dtype == DType.float32
     # Port of NumPy 2.5.3's Float32 native-FMA tanh (see THIRD_PARTY_NOTICES).
     # Degree-six coefficients in descending order, then the interval center.
-    var table: InlineArray[UInt32, 248] = [
+    var table: Array[UInt32, 248] = [
         0xbc0e2f66, 0x3e0910e9, 0xb76dd6b9, 0xbeaaaaa5, 0xb0343c7b, 0x3f800000, 0x0, 0x0,
         0x460bda12, 0x43761143, 0xbe1c276d, 0xbeab0612, 0xbd6ee69d, 0x3f7f1f84, 0x3d6fb9c9, 0x3d700000,
         0x43d638ef, 0x4165ecdc, 0x3c1dcf2f, 0xbea7f01f, 0xbd8f0da7, 0x3f7ebd11, 0x3d8fc35f, 0x3d900000,

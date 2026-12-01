@@ -1513,14 +1513,14 @@ struct TunedThresholdClassifierCV[
             return score, self._pos_label.copy()
 
         ref name = self.scoring[String]
-        comptime single_label_metrics: InlineArray[StaticString, 5] = [
+        comptime single_label_metrics: Array[StaticString, 5] = [
             "accuracy", "balanced_accuracy", "matthews_corrcoef",
             "positive_likelihood_ratio", "neg_negative_likelihood_ratio",
         ]
         comptime for metric in single_label_metrics:
             if name == metric:
                 return Self._Fixed._score_labels_at_cutoff[metric], self._pos_label.copy()
-        comptime partition_metrics: InlineArray[StaticString, 9] = [
+        comptime partition_metrics: Array[StaticString, 9] = [
             "adjusted_mutual_info_score", "adjusted_rand_score", "completeness_score",
             "fowlkes_mallows_score", "homogeneity_score", "mutual_info_score",
             "normalized_mutual_info_score", "rand_score", "v_measure_score",
@@ -1543,12 +1543,12 @@ struct TunedThresholdClassifierCV[
             else:
                 raise Error(t"ValueError: scorer '{name}' requires numeric positive label 1")
 
-        comptime log_metrics: InlineArray[StaticString, 2] = ["neg_log_loss", "d2_log_loss_score"]
+        comptime log_metrics: Array[StaticString, 2] = ["neg_log_loss", "d2_log_loss_score"]
         comptime for metric in log_metrics:
             if name == metric:
                 return Self._Fixed._score_hard_response_at_cutoff[metric], self._pos_label.copy()
 
-        comptime numeric_response_metrics: InlineArray[StaticString, 3] = [
+        comptime numeric_response_metrics: Array[StaticString, 3] = [
             "neg_brier_score", "d2_brier_score", "top_k_accuracy",
         ]
         comptime for metric in numeric_response_metrics:
@@ -1562,8 +1562,8 @@ struct TunedThresholdClassifierCV[
             if name == metric:
                 return Self._Fixed._score_regression_at_cutoff[metric], self._pos_label.copy()
 
-        comptime metrics: InlineArray[StaticString, 4] = ["precision", "recall", "f1", "jaccard"]
-        comptime averages: InlineArray[StaticString, 3] = ["macro", "micro", "weighted"]
+        comptime metrics: Array[StaticString, 4] = ["precision", "recall", "f1", "jaccard"]
+        comptime averages: Array[StaticString, 3] = ["macro", "micro", "weighted"]
         comptime for metric in metrics:
             if name == metric:
                 return Self._Fixed._score_labels_at_cutoff[metric, "binary"], self._named_positive_label(name)

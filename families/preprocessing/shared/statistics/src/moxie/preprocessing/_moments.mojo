@@ -5,7 +5,7 @@ Corrected two-pass/Youngs-Cramer equations adapted from scikit-learn
 Masked count reduction follows NumPy's pairwise tree (LICENSES/numpy.txt).
 """
 from std.os import getenv
-from std.collections import InlineArray
+from std.collections import Array
 from std.math import isnan, isfinite, abs, min, max, sqrt
 from max.algorithm import sum
 from numojo import NDArray, Shape, zeros
@@ -34,9 +34,9 @@ def _pairwise_count[dtype: DType, wdtype: DType](
     # NumPy loops_utils.h.src: eight lanes, 128-element leaves, balanced splits
     # on multiples of eight. Fixed stacks replace recursion and materialization.
     # Int-sized row counts require fewer than 64 pending right branches.
-    var right_begin = InlineArray[Int, 64](fill=0)
-    var right_end = InlineArray[Int, 64](fill=0)
-    var left_sum = InlineArray[Float64, 64](fill=0)
+    var right_begin = Array[Int, 64](fill=0)
+    var right_end = Array[Int, 64](fill=0)
+    var left_sum = Array[Float64, 64](fill=0)
     var depth = 0
     var start = begin
     var stop = end
@@ -94,9 +94,9 @@ def _pairwise_rows[
     generate: def(Int) capturing -> Float64,
 ](begin: Int, end: Int) raises -> Float64:
     """NumPy's eight-lane pairwise tree over generated row values (Float64)."""
-    var right_begin = InlineArray[Int, 64](fill=0)
-    var right_end = InlineArray[Int, 64](fill=0)
-    var left_sum = InlineArray[Float64, 64](fill=0)
+    var right_begin = Array[Int, 64](fill=0)
+    var right_end = Array[Int, 64](fill=0)
+    var left_sum = Array[Float64, 64](fill=0)
     var depth = 0
     var start = begin
     var stop = end
@@ -508,9 +508,9 @@ def _precision_sum[
         for i in range(size):
             total += generate[dtype, 1](i)
         return total
-    var right_begin = InlineArray[Int, 64](fill=0)
-    var right_end = InlineArray[Int, 64](fill=0)
-    var left_sum = InlineArray[SIMD[dtype, 1], 64](fill=0)
+    var right_begin = Array[Int, 64](fill=0)
+    var right_end = Array[Int, 64](fill=0)
+    var left_sum = Array[SIMD[dtype, 1], 64](fill=0)
     var depth = 0
     var start = 0
     var stop = size

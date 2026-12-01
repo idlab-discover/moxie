@@ -733,11 +733,11 @@ def _covariance_transform_impl(cov: NDArray[DType.float64], tol: Float64, check_
 
 struct _GlobalRandomStorage(Movable):
     var state: Optional[RandomState]
-    var active: Atomic[DType.int32]
+    var active: Atomic[Int32]
 
     def __init__(out self):
         self.state = Optional[RandomState]()
-        self.active = Atomic[DType.int32](0)
+        self.active = Atomic[Int32](0)
 
 
 def _init_global_random_storage() -> _GlobalRandomStorage:

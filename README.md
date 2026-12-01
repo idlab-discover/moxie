@@ -25,14 +25,25 @@ pixi run test --list               # test targets (families/modules) and counts
 pixi run test naive_bayes metrics  # compile and run only these targets
 pixi run test                      # every native test
 pixi run test-fail                 # compile-fail cases
+pixi run test --affected           # only tests whose imports reach uncommitted changes
+pixi run test-fail --affected      # same for compile-fail cases
+pixi run parity --list             # scikit-learn parity suites and oracle needs
+pixi run parity --affected         # only parity suites a change reaches
+pixi run parity svm mixture        # selected parity suites
 ```
 
 `test` assembles the namespace once, compiles the selected tests in parallel and
 caches binaries under `builds/bin`; unchanged tests are not recompiled. A first
 full run compiles about 750 programs (roughly an hour); a single family takes
-minutes cold and seconds warm. Logs are in `builds/logs`. Scikit-learn parity
-still runs through the per-family tasks (`pixi run <family>-parity`) or
-`pixi run parity` while those scripts move to the new runner.
+minutes cold and seconds warm. Logs are in `builds/logs`.
+
+`--affected` follows each program's imports (`tools/affected.py`) and keeps
+those whose import closure contains a file changed against `--base` (default
+`HEAD`, so uncommitted work; use `--base main` on a branch). Toolchain,
+root-manifest and assembler changes select everything; `--dry-run` lists the
+selection. `parity` runs each suite's own runner, or for root suites compiles
+their programs into `builds/tests/...` (cached) and runs their parity scripts;
+it never reruns the native tests. Logs are in `builds/logs/parity`.
 `pixi run start` runs the [Dummy example](examples/dummy.mojo). The locked environment uses Mojo 1.2.0 and
 MAX 26.7.0. Python and scikit-learn are validation/build tools only.
 

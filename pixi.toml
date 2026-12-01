@@ -53,7 +53,8 @@ build = "python tools/check.py build"
 # Native tests: `pixi run test [targets...]`, e.g. `pixi run test linear_model`.
 test = "python tools/run_tests.py"
 test-fail = "python tools/run_tests.py --negative"
-parity = { cmd = "python tools/check.py parity", depends-on = ["build"], env = { OMP_NUM_THREADS = "1", OPENBLAS_NUM_THREADS = "1", PYTHONDONTWRITEBYTECODE = "1" } }
+# Parity: `pixi run parity [suites...]`, `--affected`, `--list`; see tools/run_parity.py.
+parity = { cmd = "python tools/run_parity.py", env = { OMP_NUM_THREADS = "1", OPENBLAS_NUM_THREADS = "1", PYTHONDONTWRITEBYTECODE = "1" } }
 start = { cmd = "builds/examples/dummy", depends-on = ["build"] }
 scaffold-start = { cmd = "builds/examples/estimator", depends-on = ["build"] }
 

@@ -4,6 +4,13 @@
     pixi run test linear_model pipeline   # selected targets
     pixi run test --list                  # show targets and test counts
     pixi run test-fail [targets]          # compile-fail (negative) cases
+    pixi run test --affected              # only tests reached by uncommitted changes
+    pixi run test --affected --base main  # ... by changes since `main`
+    pixi run test --affected --dry-run    # list them without compiling
+
+`--affected` follows each test's imports (see tools/affected.py) and keeps the
+tests whose import closure contains a changed file. Combine it with targets
+to narrow further. Toolchain, root-manifest and assembler changes select all.
 
 A target is a family/module name: anything with a directory under `tests/`,
 `families/` or `shared/`, plus `core` for the top-level `tests/*.mojo`.
@@ -32,6 +39,8 @@ import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
+
+import affected
 
 ROOT = Path(__file__).resolve().parents[1]
 DEPS = ROOT / 'builds/deps'
@@ -259,6 +268,20 @@ def run_one(test: Test) -> Result:
     return Result(test, 'run', code == 0, time.time() - start, detail)
 
 
+def select_affected(tests: list[Test], changed: list[str]) -> list[Test]:
+    """Keep the tests whose import closure reaches a changed Mojo file."""
+    if affected.is_global(changed):
+        print(f'affected: {len(changed)} changed files include a toolchain/manifest/assembler change; selecting all')
+        return tests
+    nodes, deleted = affected.changed_nodes(changed)
+    graph = affected.Graph()
+    graph.prime()
+    kept = [t for t in tests if graph.hit(t.source, includes(t), nodes, deleted)]
+    print(f'affected: {len(changed)} changed files ({sum(1 for c in changed if c.endswith(".mojo"))} Mojo) '
+          f'reach {len(kept)} of {len(tests)} {"negative cases" if tests and tests[0].negative else "tests"}')
+    return kept
+
+
 def default_jobs() -> int:
     try:
         avail = int(next(l for l in open('/proc/meminfo') if l.startswith('MemAvailable')).split()[1]) // 1024
@@ -278,6 +301,11 @@ def main() -> int:
     parser.add_argument('--compile-only', action='store_true')
     parser.add_argument('-k', dest='pattern', help='only tests whose path contains this text')
     parser.add_argument('-j', '--jobs', type=int, default=default_jobs())
+    parser.add_argument('--affected', action='store_true',
+                        help='only tests whose imports reach a changed file')
+    parser.add_argument('--base', default='HEAD', help='git revision for --affected (default: HEAD)')
+    parser.add_argument('--files', nargs='+', help='treat these repo-relative paths as changed')
+    parser.add_argument('--dry-run', action='store_true', help='print the selected tests and stop')
     args = parser.parse_args()
 
     tests = discover(args.targets)
@@ -291,11 +319,18 @@ def main() -> int:
     tests = [t for t in tests if t.negative == args.negative]
     if args.pattern:
         tests = [t for t in tests if args.pattern in str(t.rel)]
+    namespace = assemble() if tests and (args.affected or not args.dry_run) else ''
+    if args.affected and tests:
+        tests = select_affected(tests, args.files or affected.changed_files(args.base))
+    if args.dry_run:
+        for t in tests:
+            print(t.rel)
+        print(f'{len(tests)} {"negative cases" if args.negative else "tests"} selected')
+        return 0
     if not tests:
         print('no tests selected')
         return 0
 
-    namespace = assemble()
     compiler = run(['mojo', '--version'], capture_output=True, text=True).stdout.strip()
     print(f'{len(tests)} {"negative cases" if args.negative else "tests"}, {args.jobs} parallel compiles; {compiler}')
     results: list[Result] = []

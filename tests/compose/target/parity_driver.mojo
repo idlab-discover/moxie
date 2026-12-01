@@ -94,7 +94,10 @@ def run[dtype: DType](fx: Fixture) raises:
     out.add("intercept", model.regressor_.value().intercept_)
     var Z = fx.array[dtype]("Z")
     out.add("pred", model.predict(Z))
-    out.scalar("score", model.score(Z, fx.array[dtype]("yz")))
+    var score_weight: Optional[NDArray[dtype]] = None
+    if fx.has("score_weight"):
+        score_weight = fx.array[dtype]("score_weight")
+    out.scalar("score", model.score(Z, fx.array[dtype]("yz"), score_weight))
     if fx.has("sw"):
         out.scalar("train_score", model.score(X, y, fx.array[dtype]("sw")))
     out.integer("n_features_in", model.n_features_in_.value())

@@ -27,12 +27,13 @@ requests dense output.
 
 ColumnTransformer routes typed copy metadata on `transform`,
 `transform_table`, and `transform_output`. Its training methods accept
-typed sample weights and copy requests. An enclosing pipeline can pass copy
-requests to the column branches that produce its training features.
+typed sample weights and copy requests. Named-table training also accepts
+typed row groups for branches that request them. Compatible enclosing
+pipelines can route these requests to column branches.
 TransformedTargetRegressor routes typed fit sample weights to requesting
 regressors and regressor pipelines.
-Other compose metadata routes, regex selectors,
-Python dataframe bindings and HTML display remain open.
+Arbitrary metadata and sklearn's routing graph remain open, along with regex
+selectors, Python dataframe bindings and HTML display.
 Unsupported regex selection raises clearly. The typed component contracts
 reject unavailable capabilities.
 
@@ -68,16 +69,16 @@ named-column comparisons, never a native runtime dependency.
 
 ## Ownership and provenance
 
-Imported from moxie-compose commit
-`8574380cafb8308552a7bd1d6f1f04f009a17b8f`. The six implementation modules
-are retained unchanged; the package initializer merges their public exports.
+Originally imported from moxie-compose commit
+`8574380cafb8308552a7bd1d6f1f04f009a17b8f`. Development continues in
+`src/moxie/compose`, where the package initializer merges the public exports.
 `tools/gen_compose_arity.py` maintains the fixed-arity constructor overloads.
 No moxie-compose checkout, algorithm-local environment or legacy hash-pinned
 assembly launcher is required. Old pin-drift and isolated scaffold assembly
 tests are superseded by Moxie's shared assembly tests; estimator contracts and
 parity remain part of Moxie's root tasks.
 
-Pipeline and the LinearRegression subset remain external family dependencies.
+Pipeline and LinearRegression are dependencies owned by their integrated families.
 LinearRegression retains its existing NNLS dependency from the declared
 mojo-optimize worktree. Shared dense operations remain in `shared/numerics`;
 this integration introduces no numerical operation exception or backend change.

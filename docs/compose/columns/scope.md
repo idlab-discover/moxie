@@ -16,7 +16,9 @@ metadata to components and nested transformer pipelines. `fit`,
 `fit_transform`, `fit_transform_table` and `fit_transform_output` route typed
 sample weights and typed copy requests to compatible components and nested
 transformer pipelines. An enclosing pipeline can route training copy requests
-through both the positional and named-table column transformers.
+through both the positional and named-table column transformers. Named-table
+training also accepts typed row groups. Groups can coexist with weights and
+copy requests routed to separate branches.
 
 Not provided: sparse inputs, sparse component outputs and `sparse_threshold`
 density decisions (`_hstack` sparse branch), regex patterns and HTML display. Pandas/polars

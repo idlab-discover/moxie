@@ -124,6 +124,7 @@ def main():
         direct.regressor.set_fit_request(sample_weight="isotonic_weight")
         direct_weighted = direct.fit(distance, direct_y, isotonic_weight=direct_weights).predict(distance)
     expected.update({
+        "target_n_features_in": regressor.n_features_in_,
         "target_routed": weighted,
         "target_after_failed_refit": weighted,
         "target_from_parent": weighted,
@@ -135,6 +136,10 @@ def main():
     output = io.run(ROOT, binary, capture=True).stdout
     actual = io.parse_results(output)["mixed_ridge"]
     assert set(actual) == set(expected)
+    assert actual["target_n_features_in"] == expected["target_n_features_in"]
+    target_names = [line.split("|")[1] for line in output.splitlines()
+                    if line.startswith("target_input_name|")]
+    assert target_names == regressor.feature_names_in_.tolist()
     for key in ("transform", "adapted_transform", "adapted_fit"):
         np.testing.assert_array_equal(actual[key][:, 2:], transformed[:, 2:])
     names = [line.split("|")[1] for line in output.splitlines() if line.startswith("name|")]

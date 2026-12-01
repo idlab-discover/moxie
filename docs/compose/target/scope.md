@@ -16,4 +16,7 @@ from moxie-linear_model, declared with its numerical closure in Moxie’s
 
 Matrix regressors also accept native `ColumnTable` through fit/predict/score
 overloads, with owned feature names and prediction name/order validation.
+Regressors typed for `ColumnTable[dtype]` receive mixed tables directly. The
+wrapper retains the fitted width and names, and the regressor validates
+inference inputs.
 Pandas/polars bindings are intentionally excluded.

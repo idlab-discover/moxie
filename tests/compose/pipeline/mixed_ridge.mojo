@@ -132,22 +132,33 @@ def main() raises:
     )
     var positive_y = vector([4, 1, 16, 25, 9])
     var weights = vector([1, 4, 2, 5, 1])
+    with assert_raises(contains="NotFittedError"):
+        _ = target.get_n_features_in()
     with assert_raises(contains="unexpected metadata keys"):
         _ = target.fit(train, positive_y, metadata={"other": weights.copy()})
     assert_false(target.__sklearn_is_fitted__())
     _ = target.fit(train, positive_y, metadata={"scale_weight": weights.copy()})
+    result.integer("target_n_features_in", target.get_n_features_in())
+    for name in target.feature_names_in_.value():
+        print(String("target_input_name|", name))
     result.add("target_routed", target.predict(test))
     with assert_raises(contains="sample_weight.shape"):
         _ = target.fit(train, positive_y, metadata={"scale_weight": vector([1, 2])})
     result.add("target_after_failed_refit", target.predict(test))
+    assert_equal(target.n_features_in_.value(), 3)
+    assert_equal(target.feature_names_in_.value(), ["age", "count", "color"])
 
     var fresh_target = clone(target)
     assert_false(fresh_target.__sklearn_is_fitted__())
+    assert_false(Bool(fresh_target.feature_names_in_))
     fit_from_parent(
         fresh_target, train, positive_y, {"scale_weight": weights.copy(), "outer_weight": weights.copy()},
     )
     result.add("target_from_parent", fresh_target.predict(test))
+    assert_equal(fresh_target.n_features_in_.value(), 3)
     _ = target.fit(train, positive_y, metadata={})
     result.add("target_empty_metadata", target.predict(test))
+    _ = target.fit(test, vector([9, 4, 16]))
+    assert_equal(target.feature_names_in_.value(), ["color", "age", "count"])
     check_direct_target_weights(result)
     result.emit()

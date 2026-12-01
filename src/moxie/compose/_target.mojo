@@ -492,7 +492,7 @@ struct TransformedTargetRegressor[
 ](
     Copyable,
     TransformedTargetRegressorAPI,
-    InputFeatureCount where R.Input == NDArray[dtype],
+    InputFeatureCount where R.Input == NDArray[dtype] or R.Input == ColumnTable[dtype],
     WeightedSupervisedEstimator where conforms_to(R, WeightedSupervisedEstimator),
     FitWeightRouter where _RoutesTargetFitWeight[R, dtype],
 ):
@@ -511,8 +511,8 @@ struct TransformedTargetRegressor[
       Other combinations raise `ValueError` at fit.
     - `R.Target`/`R.Prediction` and `T.Input`/`T.Transformed` must be
       `NDArray[dtype]` (checked at compile time). `X` is passed through as `R.Input`.
-    - `n_features_in_` is recorded from `X.shape[1]` when `R.Input` is a dense
-      matrix; named ColumnTable overloads retain `feature_names_in_`.
+    - `n_features_in_` records the width of a dense matrix or native table.
+      Native table fits also retain `feature_names_in_`.
     - Warnings are printed to stderr and kept in `warnings_` (this fit's
       transformer warnings followed by TransformedTargetRegressor's own).
     """
@@ -697,14 +697,19 @@ struct TransformedTargetRegressor[
 
     def _commit(mut self, var transformer: Self.T, var regressor: Self.R, X: Self.Input, y: Self.Target, var log: List[String]) raises:
         var n_features: Optional[Int] = None
+        var feature_names: Optional[List[String]] = None
         comptime if Self.Input == NDArray[Self.dtype]:
             ref matrix = rebind[NDArray[Self.dtype]](X)
             if matrix.ndim == 2:
                 n_features = matrix.shape[1]
+        elif Self.Input == ColumnTable[Self.dtype]:
+            var schema = rebind[ColumnTable[Self.dtype]](X).schema()
+            n_features = len(schema.names)
+            feature_names = schema.names.copy()
         self.transformer_ = transformer^
         self.regressor_ = regressor^
         self.n_features_in_ = n_features
-        self.feature_names_in_ = None
+        self.feature_names_in_ = feature_names^
         self.warnings_ = log^
         self._training_dim = y.ndim
 
@@ -864,8 +869,8 @@ struct TransformedTargetRegressor[
 
     # -- inference --------------------------------------------------------
 
-    def get_n_features_in(self) raises -> Int where Self.Input == NDArray[Self.dtype]:
-        """Expose the fitted dense input width to native meta-estimators."""
+    def get_n_features_in(self) raises -> Int where Self.Input == NDArray[Self.dtype] or Self.Input == ColumnTable[Self.dtype]:
+        """Expose the fitted matrix or table width to native meta-estimators."""
         check_is_fitted(self)
         if self.n_features_in_:
             return self.n_features_in_.value()

@@ -70,6 +70,11 @@ fit), `n_features_in_`, optional `feature_names_in_`, `warnings_`. Methods: `fit
   capability lets dense meta-estimators such as `GridSearchCV` expose the
   fitted width. The Mojo getter raises `NotFittedError` before fit. Pandas
   and Polars integration is excluded. Sparse `X` remains unavailable.
+- A regressor whose input is `ColumnTable[dtype]` receives the original table.
+  The wrapper records the input width and owns a snapshot of the training
+  column names. The regressor's input contract controls inference alignment.
+  For example, a pipeline with a ColumnTransformer prefix handles reordered
+  input columns by name.
 - `score` takes a rank-one array of weights and accumulates R² in Float64
   (sklearn uses the input floating dtype). All-zero weights raise
   `ValueError`. Nonzero signed weights that sum to zero raise

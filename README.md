@@ -12,6 +12,9 @@ Typed supervised `Pipeline` and dense `FeatureUnion` are integrated; see the
 All 29 preprocessing public names have dense implementations; see the
 [Preprocessing API](families/preprocessing/docs/api.md) for native scope and limitations.
 
+The [API coverage maps](api-coverage/) compare each family with pinned scikit-learn
+and record Mojo-specific interfaces, known gaps, and follow-up work.
+
 ```sh
 pixi install --locked
 pixi run build

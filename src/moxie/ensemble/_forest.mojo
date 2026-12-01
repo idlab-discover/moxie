@@ -3,7 +3,7 @@
 import numojo as nm
 from moxie.tree._criterion import log
 from moxie.base import BaseEstimator, FeatureImportancesProvider, Predictor, SupervisedEstimator, SupervisedScorer, WeightedSupervisedEstimator, LogProbabilityPredictor
-from moxie._random import check_random_state
+from moxie._random import RandomState, check_random_state
 from moxie._labels import StringTarget
 from moxie.tree._classes import BaseDecisionTree, SampleCount, FeatureCount, ClassWeight, ClassWeightMap, TypedClassWeight
 from moxie.ensemble._base import ProbabilisticEnsemble, EnsembleRegressor
@@ -325,8 +325,31 @@ struct Forest[
         return self.fit(X, y, Optional[Values](sample_weight.copy()))
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target, sample_weight: Optional[Values]) raises -> ref[self] Self:
-        if self.verbose != 0:
-            raise Error("NotImplementedError: verbose progress is not implemented")
+        self._fit[MutUntrackedOrigin](X, y, sample_weight, None)
+        return self
+
+    def fit_with_random_state[origin: MutOrigin](
+        ref[origin] self, X: Self.Input, y: Self.Target, mut rng: RandomState,
+        sample_weight: Optional[Values] = None,
+    ) raises -> ref[self] Self:
+        """Fit using a caller-owned stream without changing constructor configuration."""
+        self._fit(X, y, sample_weight, Pointer(to=rng))
+        return self
+
+    def fit_with_random_state[origin: MutOrigin](
+        ref[origin] self, X: Self.Input, y: Self.Target, mut rng: RandomState,
+        *, sample_weight: Values,
+    ) raises -> ref[self] Self:
+        return self.fit_with_random_state(
+            X, y, rng, Optional[Values](sample_weight.copy()),
+        )
+
+    def _fit[rng_origin: MutOrigin](
+        mut self, X: Self.Input, y: Self.Target, sample_weight: Optional[Values],
+        stream: Optional[Pointer[RandomState, rng_origin]],
+    ) raises:
+        if self.verbose < 0:
+            raise Error("ValueError: verbose must be nonnegative")
         # n_jobs only distributes member building in sklearn; members are built
         # serially here, with the same seeds and therefore the same results.
         if self.n_jobs and self.n_jobs.value() == 0:
@@ -384,8 +407,13 @@ struct Forest[
         self._engine.warm_start = self.warm_start
         self._engine.max_samples = self.max_samples.copy()
         self._engine.class_weight = weights^
-        var rng = check_random_state(self.random_state)
-        self._engine.fit(Self._tree_features(X), target, sample_weight, rng[])
+        var features = Self._tree_features(X)
+        if stream:
+            var rng = stream.value()
+            self._engine.fit(features, target, sample_weight, rng[], verbose=self.verbose)
+        else:
+            with check_random_state(self.random_state) as rng:
+                self._engine.fit(features, target, sample_weight, rng[], verbose=self.verbose)
         self.n_features_in_ = self._engine.n_features_in_
         self.n_outputs_ = self._engine.n_outputs_
         self.feature_importances_ = self._engine.feature_importances_()
@@ -405,7 +433,6 @@ struct Forest[
                     self.oob_decision_function_ = rebind[Self.Probabilities](self._engine.oob_decision_function_[0].copy()).copy()
             else:
                 self.oob_prediction_ = self._engine.oob_prediction_.reshape(nm.Shape(rows)) if outputs == 1 else self._engine.oob_prediction_.copy()
-        return self
 
     def apply(self, X: Self.Input) raises -> Indices:
         return self._engine.apply(Self._tree_features(X))

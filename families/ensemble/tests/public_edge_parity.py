@@ -6,6 +6,8 @@ Error lines must fail on both sides with the same error class; Moxie raises
 Mojo `Error`s whose text starts with the Python class name (docs/interfaces.md),
 and sklearn's InvalidParameterError is a ValueError. Messages are not compared.
 """
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
 import subprocess
 import warnings
@@ -72,19 +74,44 @@ def expected():
     ints = np.array([20, -5, 7], dtype=np.int64)[y.astype(int)]
     m = ETC(4, random_state=2).fit(X, ints)
     out['ints19'] = ('TEXT', [str(v) for v in [*m.classes_, *m.predict(X)]])
+    progress = ETR(2, random_state=2, verbose=1, warm_start=True, n_jobs=1)
+    progress.fit(X, y)
+    progress.set_params(n_estimators=5, verbose=2).fit(X, y)
+    out['verbose_predict'] = ('OK', progress.predict(X))
+    run('verbose_negative', lambda: progress.set_params(verbose=-1).fit(X, y))
+
+    rng = np.random.RandomState(31)
+    borrowed = RFC(3, random_state=rng, warm_start=True)
+    weights = np.ones(30)
+    weights[0] = 3
+    borrowed.fit(X, y, sample_weight=weights)
+    out['borrowed_between'] = ('OK', [rng.randint(0, 2147483647)])
+    borrowed.set_params(n_estimators=5).fit(X, y, sample_weight=weights)
+    out['borrowed_after'] = ('OK', [rng.randint(0, 2147483647)])
+    out['borrowed_proba'] = ('OK', borrowed.predict_proba(X))
+    out['borrowed_seeds'] = ('TEXT', [str(tree.random_state) for tree in borrowed.estimators_])
+    out['borrowed_configured_refit'] = ('OK', RFC(5, random_state=9).fit(X, y).predict_proba(X))
     return out
 
 
 def main():
     assert 'builds/oracle-env' in sklearn.__file__
-    with warnings.catch_warnings():
+    messages = StringIO()
+    with warnings.catch_warnings(), redirect_stdout(messages):
         warnings.simplefilter('ignore')
         want = expected()
     run = subprocess.run([ROOT / 'builds/public_edge_driver'], check=True, capture_output=True, text=True)
     got = {}
+    progress = []
     for line in run.stdout.splitlines():
+        if line.startswith('building tree '):
+            progress.append(line)
+            continue
         tag, _, payload = line.partition(' ')
         got[tag] = payload
+    assert progress == messages.getvalue().splitlines() == [
+        'building tree 1 of 3', 'building tree 2 of 3', 'building tree 3 of 3',
+    ]
     compared = 0
     for tag, payload in got.items():
         if tag in DOCUMENTED:

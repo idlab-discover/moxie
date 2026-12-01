@@ -74,9 +74,12 @@ optional Float64 vector passed to `fit` or `score`. Member classifiers retain
 encoded class labels, as scikit-learn's forest members do.
 
 Integer `random_state` resets the stream on each fit. None consumes Moxie's
-process-wide random stream. A mutable RandomState constructor argument is not
-implemented here; the underlying engine accepts one explicitly. Warm starts
-retain members and replay integer-seeded draws before growing new members.
+process-wide random stream. To use a caller-owned mutable stream, pass it to
+`fit_with_random_state(X, y, rng, sample_weight=weights)` for that fit. The
+stream advances in place. To continue it on a warm start, pass the same stream
+again. The constructor configuration and clone retain the original seed or
+None. Warm starts retain fitted members and advance past the prior member count
+before drawing new member seeds, following scikit-learn.
 Ordinary fits replace members. `clone(model)` copies constructor configuration
 and starts unfitted. `model.copy()` also preserves the fitted members and
 learned state in an independent snapshot.
@@ -99,15 +102,17 @@ supports them. Unfitted prediction and inspection raise `NotFittedError`-prefixe
 Mojo errors. Learned fields have empty initial values rather than Python's
 attribute absence.
 
-`n_jobs` accepts every value scikit-learn accepts except 0, which raises joblib's
-`ValueError`; members are always built serially, which yields the same members
-as any parallel schedule. scikit-learn's fit warnings (few bootstrap rows, rows
-without OOB predictions, warm starts that add no trees) are printed to stderr as
-`UserWarning: ...` lines instead of Python warnings.
+Fit accepts `n_jobs=None` and any nonzero integer. At fit, zero raises
+`ValueError`. Members are built serially in seed order. Bootstrap, OOB and
+warm-start warnings are emitted as native `UserWarning: ...` lines on stderr.
 
-Current limits: dense inputs only, `verbose=0`, no callable
-OOB scorer, no `decision_path`, feature-name metadata, partial dependence, or
-Python metadata routing. These are not full scikit-learn parity claims.
+Fit accepts nonnegative `verbose` values. At `verbose > 1` it prints
+`building tree i of n` for the trees added by that fit. Native execution
+omits joblib's parallel progress and timing messages.
+
+The dense API supports boolean OOB selection. Callable OOB scoring,
+`decision_path`, feature-name metadata, partial dependence and Python
+metadata routing are outside this contract.
 
 Run `pixi run ensemble-test` for lifecycle and contract checks, and `pixi run ensemble-parity` for
 source-built scikit-learn comparisons. To run only the public forest contracts

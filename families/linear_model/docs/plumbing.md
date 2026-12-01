@@ -161,7 +161,7 @@ Run root `pixi run linear-model-build`, `linear-model-test`, and
 ownership/export collision rejection, native contracts and differential suites.
 `PROVENANCE.json` records the original paths. No standalone checkout is needed.
 
-The external linear-model linalg worktree supplies `moxie._linear_linalg`;
+The external linear-model linalg worktree supplies `moxie._linalg`;
 its namespace prevents conflicts with other families' adopted numerical
 worktrees. Moxie owns `_random`, `_dense`, estimator contracts and validation.
 Runtime learning remains pure Mojo. Python, NumPy, SciPy and sklearn are
@@ -186,7 +186,7 @@ borrowed (atoms, targets) covariance matrix using a shared, borrowed
 the input floating dtype. The solver tracks the permutation of selected atoms
 and extends their Cholesky factor one row at a time. Its workspace has one
 count-by-count factor and target-local vectors. It reuses the existing
-`mojo_linalg.triangular_solve` on progressively larger NuMojo views. Numax
+`moxie._linalg.triangular_solve` on progressively larger NuMojo views. Numax
 `linalg.solve_triangular` requires static dimensions. The active dimension
 here changes at runtime. Refactoring the full active Gram each step would
 repeat work on the unchanged Cholesky block.

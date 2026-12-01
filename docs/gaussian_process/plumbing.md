@@ -13,7 +13,7 @@ capability contracts, `_plumbing` records and validators, `kernels`, `_gpr`,
 
 General factorizations and special functions remain in the dedicated
 `../.worktrees/mojo-linalg-gaussian_process` library checkout, assembled as
-`moxie._gp_linalg`. The optimizer remains in `../mojo-optimize`, assembled as
+`moxie._linalg`. The optimizer remains in `../mojo-optimize`, assembled as
 `moxie._optimize`. See [numerical ownership](README.md).
 
 The GP algebra adapter preserves the library's Cholesky and triangular-solve

@@ -8,7 +8,7 @@ symmetric_eigh and the mixing matrix a mojo-linalg SVD pseudoinverse.
 from numojo import NDArray, Shape, zeros
 from std.math import sqrt, tanh, abs, isfinite
 from std.utils import Variant
-from mojo_linalg import symmetric_eigh, svd
+from moxie._linalg import symmetric_eigh, svd
 from moxie.base import UnsupervisedEstimator
 from moxie.warnings import FitWarning
 from moxie._feature_metadata import FeatureNamesOut, InputFeatureCount

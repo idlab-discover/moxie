@@ -15,8 +15,8 @@ from moxie.model_selection._classification_scoring import (
 from moxie.model_selection._evaluation import TypedScorer
 from moxie.model_selection._search import DenseSupervisedAdapter, GridSearchCV
 from moxie.utils.validation import check_is_fitted
-from moxie._linear_linalg import svd
-from moxie._linear_linalg.symmetric import symmetric_eigh
+from moxie._linalg import svd
+from moxie._linalg.symmetric import symmetric_eigh
 
 from ._base import LinearClassifier, LinearRegressor
 from ._contracts import PreparedData, validate_weights, validate_xy

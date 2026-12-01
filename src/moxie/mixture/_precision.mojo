@@ -11,7 +11,7 @@ stored in the estimator dtype. Diag/spherical factors are 1/sqrt(covariance).
 """
 from numojo import NDArray, Shape, zeros
 from std.math import sqrt, isfinite, abs
-from moxie._mixture_linalg import cholesky, triangular_solve, symmetric_eigh, NumericalError
+from moxie._linalg import cholesky, triangular_solve, symmetric_eigh, NumericalError
 from moxie.mixture._contracts import PrecisionEngine, covariance_shape, check_shape
 from moxie.mixture._scalar_math import log64
 

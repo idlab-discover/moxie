@@ -18,9 +18,6 @@
             "UnsupervisedEstimator": "moxie.base",
             "clone": "moxie.base"
           },
-          "moxie.compose": {
-            "ColumnTable": "moxie.compose._table"
-          },
           "moxie.frozen": {
             "FrozenEstimatorAPI": "moxie.frozen._base"
           },
@@ -149,181 +146,12 @@
     },
     {
       "assets": {
-        "licenses/NuMojo-LICENSE": "LICENSE",
-        "numojo/__init__.mojo": "numojo/__init__.mojo",
-        "numojo/core/__init__.mojo": "numojo/core/__init__.mojo",
-        "numojo/core/accelerator/__init__.mojo": "numojo/core/accelerator/__init__.mojo",
-        "numojo/core/accelerator/device.mojo": "numojo/core/accelerator/device.mojo",
-        "numojo/core/accelerator/kernels/__init__.mojo": "numojo/core/accelerator/kernels/__init__.mojo",
-        "numojo/core/accelerator/kernels/binary_ops.mojo": "numojo/core/accelerator/kernels/binary_ops.mojo",
-        "numojo/core/accelerator/kernels/reduction_ops.mojo": "numojo/core/accelerator/kernels/reduction_ops.mojo",
-        "numojo/core/accelerator/kernels/unary_ops.mojo": "numojo/core/accelerator/kernels/unary_ops.mojo",
-        "numojo/core/accelerator_ndarray.mojo": "numojo/core/accelerator_ndarray.mojo",
-        "numojo/core/complex/__init__.mojo": "numojo/core/complex/__init__.mojo",
-        "numojo/core/complex/complex_ndarray.mojo": "numojo/core/complex/complex_ndarray.mojo",
-        "numojo/core/complex/complex_simd.mojo": "numojo/core/complex/complex_simd.mojo",
-        "numojo/core/dtype/__init__.mojo": "numojo/core/dtype/__init__.mojo",
-        "numojo/core/dtype/complex_dtype.mojo": "numojo/core/dtype/complex_dtype.mojo",
-        "numojo/core/dtype/default_dtype.mojo": "numojo/core/dtype/default_dtype.mojo",
-        "numojo/core/dtype/utility.mojo": "numojo/core/dtype/utility.mojo",
-        "numojo/core/error.mojo": "numojo/core/error.mojo",
-        "numojo/core/indexing/__init__.mojo": "numojo/core/indexing/__init__.mojo",
-        "numojo/core/indexing/index_buffer.mojo": "numojo/core/indexing/index_buffer.mojo",
-        "numojo/core/indexing/item.mojo": "numojo/core/indexing/item.mojo",
-        "numojo/core/indexing/offset.mojo": "numojo/core/indexing/offset.mojo",
-        "numojo/core/indexing/slicing.mojo": "numojo/core/indexing/slicing.mojo",
-        "numojo/core/indexing/traversal.mojo": "numojo/core/indexing/traversal.mojo",
-        "numojo/core/indexing/utility.mojo": "numojo/core/indexing/utility.mojo",
-        "numojo/core/indexing/validation.mojo": "numojo/core/indexing/validation.mojo",
-        "numojo/core/layout/__init__.mojo": "numojo/core/layout/__init__.mojo",
-        "numojo/core/layout/array_methods.mojo": "numojo/core/layout/array_methods.mojo",
-        "numojo/core/layout/flags.mojo": "numojo/core/layout/flags.mojo",
-        "numojo/core/layout/ndshape.mojo": "numojo/core/layout/ndshape.mojo",
-        "numojo/core/layout/ndstrides.mojo": "numojo/core/layout/ndstrides.mojo",
-        "numojo/core/memory/__init__.mojo": "numojo/core/memory/__init__.mojo",
-        "numojo/core/memory/data_container.mojo": "numojo/core/memory/data_container.mojo",
-        "numojo/core/memory/dlpack.mojo": "numojo/core/memory/dlpack.mojo",
-        "numojo/core/memory/storage.mojo": "numojo/core/memory/storage.mojo",
-        "numojo/core/ndarray.mojo": "numojo/core/ndarray.mojo",
-        "numojo/core/traits/__init__.mojo": "numojo/core/traits/__init__.mojo",
-        "numojo/core/traits/array_like.mojo": "numojo/core/traits/array_like.mojo",
-        "numojo/core/traits/backend.mojo": "numojo/core/traits/backend.mojo",
-        "numojo/core/traits/buffered.mojo": "numojo/core/traits/buffered.mojo",
-        "numojo/core/traits/indexer_collection_element.mojo": "numojo/core/traits/indexer_collection_element.mojo",
-        "numojo/core/type_aliases.mojo": "numojo/core/type_aliases.mojo",
-        "numojo/prelude.mojo": "numojo/prelude.mojo",
-        "numojo/routines/__init__.mojo": "numojo/routines/__init__.mojo",
-        "numojo/routines/bitwise.mojo": "numojo/routines/bitwise.mojo",
-        "numojo/routines/constants.mojo": "numojo/routines/constants.mojo",
-        "numojo/routines/creation.mojo": "numojo/routines/creation.mojo",
-        "numojo/routines/functional.mojo": "numojo/routines/functional.mojo",
-        "numojo/routines/indexing.mojo": "numojo/routines/indexing.mojo",
-        "numojo/routines/io/__init__.mojo": "numojo/routines/io/__init__.mojo",
-        "numojo/routines/io/files.mojo": "numojo/routines/io/files.mojo",
-        "numojo/routines/io/formatting.mojo": "numojo/routines/io/formatting.mojo",
-        "numojo/routines/linalg/__init__.mojo": "numojo/routines/linalg/__init__.mojo",
-        "numojo/routines/linalg/decompositions.mojo": "numojo/routines/linalg/decompositions.mojo",
-        "numojo/routines/linalg/misc.mojo": "numojo/routines/linalg/misc.mojo",
-        "numojo/routines/linalg/norms.mojo": "numojo/routines/linalg/norms.mojo",
-        "numojo/routines/linalg/products.mojo": "numojo/routines/linalg/products.mojo",
-        "numojo/routines/linalg/solving.mojo": "numojo/routines/linalg/solving.mojo",
-        "numojo/routines/logic/__init__.mojo": "numojo/routines/logic/__init__.mojo",
-        "numojo/routines/logic/comparison.mojo": "numojo/routines/logic/comparison.mojo",
-        "numojo/routines/logic/contents.mojo": "numojo/routines/logic/contents.mojo",
-        "numojo/routines/logic/logical_ops.mojo": "numojo/routines/logic/logical_ops.mojo",
-        "numojo/routines/logic/truth.mojo": "numojo/routines/logic/truth.mojo",
-        "numojo/routines/manipulation.mojo": "numojo/routines/manipulation.mojo",
-        "numojo/routines/math/__init__.mojo": "numojo/routines/math/__init__.mojo",
-        "numojo/routines/math/arithmetic.mojo": "numojo/routines/math/arithmetic.mojo",
-        "numojo/routines/math/differences.mojo": "numojo/routines/math/differences.mojo",
-        "numojo/routines/math/exponents.mojo": "numojo/routines/math/exponents.mojo",
-        "numojo/routines/math/extrema.mojo": "numojo/routines/math/extrema.mojo",
-        "numojo/routines/math/floating.mojo": "numojo/routines/math/floating.mojo",
-        "numojo/routines/math/hyper.mojo": "numojo/routines/math/hyper.mojo",
-        "numojo/routines/math/misc.mojo": "numojo/routines/math/misc.mojo",
-        "numojo/routines/math/products.mojo": "numojo/routines/math/products.mojo",
-        "numojo/routines/math/rounding.mojo": "numojo/routines/math/rounding.mojo",
-        "numojo/routines/math/sums.mojo": "numojo/routines/math/sums.mojo",
-        "numojo/routines/math/trig.mojo": "numojo/routines/math/trig.mojo",
-        "numojo/routines/operations/__init__.mojo": "numojo/routines/operations/__init__.mojo",
-        "numojo/routines/operations/backend.mojo": "numojo/routines/operations/backend.mojo",
-        "numojo/routines/random.mojo": "numojo/routines/random.mojo",
-        "numojo/routines/searching.mojo": "numojo/routines/searching.mojo",
-        "numojo/routines/sorting.mojo": "numojo/routines/sorting.mojo",
-        "numojo/routines/statistics/__init__.mojo": "numojo/routines/statistics/__init__.mojo",
-        "numojo/routines/statistics/averages.mojo": "numojo/routines/statistics/averages.mojo"
+        "licenses/NuMojo-LICENSE": "third_party/numojo/LICENSE"
       },
       "exports": null,
-      "files": {
-        "LICENSE": null,
-        "numojo/__init__.mojo": null,
-        "numojo/core/__init__.mojo": null,
-        "numojo/core/accelerator/__init__.mojo": null,
-        "numojo/core/accelerator/device.mojo": null,
-        "numojo/core/accelerator/kernels/__init__.mojo": null,
-        "numojo/core/accelerator/kernels/binary_ops.mojo": null,
-        "numojo/core/accelerator/kernels/reduction_ops.mojo": null,
-        "numojo/core/accelerator/kernels/unary_ops.mojo": null,
-        "numojo/core/accelerator_ndarray.mojo": null,
-        "numojo/core/complex/__init__.mojo": null,
-        "numojo/core/complex/complex_ndarray.mojo": null,
-        "numojo/core/complex/complex_simd.mojo": null,
-        "numojo/core/dtype/__init__.mojo": null,
-        "numojo/core/dtype/complex_dtype.mojo": null,
-        "numojo/core/dtype/default_dtype.mojo": null,
-        "numojo/core/dtype/utility.mojo": null,
-        "numojo/core/error.mojo": null,
-        "numojo/core/indexing/__init__.mojo": null,
-        "numojo/core/indexing/index_buffer.mojo": null,
-        "numojo/core/indexing/item.mojo": null,
-        "numojo/core/indexing/offset.mojo": null,
-        "numojo/core/indexing/slicing.mojo": null,
-        "numojo/core/indexing/traversal.mojo": null,
-        "numojo/core/indexing/utility.mojo": null,
-        "numojo/core/indexing/validation.mojo": null,
-        "numojo/core/layout/__init__.mojo": null,
-        "numojo/core/layout/array_methods.mojo": null,
-        "numojo/core/layout/flags.mojo": null,
-        "numojo/core/layout/ndshape.mojo": null,
-        "numojo/core/layout/ndstrides.mojo": null,
-        "numojo/core/memory/__init__.mojo": null,
-        "numojo/core/memory/data_container.mojo": null,
-        "numojo/core/memory/dlpack.mojo": null,
-        "numojo/core/memory/storage.mojo": null,
-        "numojo/core/ndarray.mojo": null,
-        "numojo/core/traits/__init__.mojo": null,
-        "numojo/core/traits/array_like.mojo": null,
-        "numojo/core/traits/backend.mojo": null,
-        "numojo/core/traits/buffered.mojo": null,
-        "numojo/core/traits/indexer_collection_element.mojo": null,
-        "numojo/core/type_aliases.mojo": null,
-        "numojo/prelude.mojo": null,
-        "numojo/routines/__init__.mojo": null,
-        "numojo/routines/bitwise.mojo": null,
-        "numojo/routines/constants.mojo": null,
-        "numojo/routines/creation.mojo": null,
-        "numojo/routines/functional.mojo": null,
-        "numojo/routines/indexing.mojo": null,
-        "numojo/routines/io/__init__.mojo": null,
-        "numojo/routines/io/files.mojo": null,
-        "numojo/routines/io/formatting.mojo": null,
-        "numojo/routines/linalg/__init__.mojo": null,
-        "numojo/routines/linalg/decompositions.mojo": null,
-        "numojo/routines/linalg/misc.mojo": null,
-        "numojo/routines/linalg/norms.mojo": null,
-        "numojo/routines/linalg/products.mojo": null,
-        "numojo/routines/linalg/solving.mojo": null,
-        "numojo/routines/logic/__init__.mojo": null,
-        "numojo/routines/logic/comparison.mojo": null,
-        "numojo/routines/logic/contents.mojo": null,
-        "numojo/routines/logic/logical_ops.mojo": null,
-        "numojo/routines/logic/truth.mojo": null,
-        "numojo/routines/manipulation.mojo": null,
-        "numojo/routines/math/__init__.mojo": null,
-        "numojo/routines/math/arithmetic.mojo": null,
-        "numojo/routines/math/differences.mojo": null,
-        "numojo/routines/math/exponents.mojo": null,
-        "numojo/routines/math/extrema.mojo": null,
-        "numojo/routines/math/floating.mojo": null,
-        "numojo/routines/math/hyper.mojo": null,
-        "numojo/routines/math/misc.mojo": null,
-        "numojo/routines/math/products.mojo": null,
-        "numojo/routines/math/rounding.mojo": null,
-        "numojo/routines/math/sums.mojo": null,
-        "numojo/routines/math/trig.mojo": null,
-        "numojo/routines/operations/__init__.mojo": null,
-        "numojo/routines/operations/backend.mojo": null,
-        "numojo/routines/random.mojo": null,
-        "numojo/routines/searching.mojo": null,
-        "numojo/routines/sorting.mojo": null,
-        "numojo/routines/statistics/__init__.mojo": null,
-        "numojo/routines/statistics/averages.mojo": null,
-        "pixi.toml": null
-      },
       "id": "numojo",
       "modules": {},
-      "path": "../../../../../../../NuMojo",
-      "revision": "HEAD"
+      "path": "../../../../.."
     },
     {
       "assets": {},
@@ -798,59 +626,6 @@
       }
     },
     {
-      "id": "linear-model-linalg",
-      "path": "../../../../../../.worktrees/mojo-linalg-linear_model",
-      "modules": {
-        "moxie._linear_linalg._determinant": {
-          "file": "src/mojo_linalg/_determinant.mojo"
-        },
-        "moxie._linear_linalg._spectral": {
-          "file": "src/mojo_linalg/_spectral.mojo"
-        },
-        "moxie._linear_linalg._storage": {
-          "file": "src/mojo_linalg/_storage.mojo"
-        },
-        "moxie._linear_linalg.indefinite": {
-          "file": "src/mojo_linalg/indefinite.mojo"
-        },
-        "moxie._linear_linalg.symmetric": {
-          "file": "src/mojo_linalg/symmetric.mojo"
-        }
-      },
-      "assets": {},
-      "exports": {
-        "schema": 1,
-        "packages": {
-          "moxie._linear_linalg": {
-            "IndefiniteFactor": "moxie._linear_linalg.indefinite",
-            "symmetric_indefinite": "moxie._linear_linalg.indefinite",
-            "symmetric_pinv": "moxie._linear_linalg.symmetric"
-          }
-        }
-      },
-      "revision": "HEAD",
-      "files": {}
-    },
-    {
-      "id": "mojo-optimize",
-      "path": "../../../../../../.worktrees/mojo-optimize-linear_model",
-      "modules": {},
-      "assets": {
-        "mojo_optimize/__init__.mojo": "src/mojo_optimize/__init__.mojo",
-        "mojo_optimize/_lbfgsb_core.mojo": "src/mojo_optimize/_lbfgsb_core.mojo",
-        "mojo_optimize/_vectors.mojo": "src/mojo_optimize/_vectors.mojo",
-        "mojo_optimize/contracts.mojo": "src/mojo_optimize/contracts.mojo",
-        "mojo_optimize/history.mojo": "src/mojo_optimize/history.mojo",
-        "mojo_optimize/lbfgs.mojo": "src/mojo_optimize/lbfgs.mojo",
-        "mojo_optimize/lbfgsb.mojo": "src/mojo_optimize/lbfgsb.mojo",
-        "mojo_optimize/line_search.mojo": "src/mojo_optimize/line_search.mojo",
-        "mojo_optimize/nnls.mojo": "src/mojo_optimize/nnls.mojo"
-      },
-      "exports": null,
-      "revision": "HEAD",
-      "files": {}
-    },
-    {
       "id": "model_selection",
       "path": "../../../../model_selection",
       "modules": {
@@ -976,28 +751,6 @@
         }
       },
       "path": "../../../../../shared/random",
-      "files": {},
-      "revision": "HEAD"
-    },
-    {
-      "assets": {
-        "mojo_linalg/__init__.mojo": "src/mojo_linalg/__init__.mojo",
-        "mojo_linalg/_determinant.mojo": "src/mojo_linalg/_determinant.mojo",
-        "mojo_linalg/_spectral.mojo": "src/mojo_linalg/_spectral.mojo",
-        "mojo_linalg/_storage.mojo": "src/mojo_linalg/_storage.mojo",
-        "mojo_linalg/cholesky.mojo": "src/mojo_linalg/cholesky.mojo",
-        "mojo_linalg/indefinite.mojo": "src/mojo_linalg/indefinite.mojo",
-        "mojo_linalg/qr.mojo": "src/mojo_linalg/qr.mojo",
-        "mojo_linalg/svd.mojo": "src/mojo_linalg/svd.mojo",
-        "mojo_linalg/symmetric.mojo": "src/mojo_linalg/symmetric.mojo",
-        "mojo_linalg/triangular.mojo": "src/mojo_linalg/triangular.mojo",
-        "mojo_linalg/_math.mojo": "src/mojo_linalg/_math.mojo",
-        "mojo_linalg/incomplete_gamma.mojo": "src/mojo_linalg/incomplete_gamma.mojo"
-      },
-      "exports": null,
-      "id": "mojo-linalg",
-      "modules": {},
-      "path": "../../../../../../.worktrees/mojo-linalg-covariance",
       "files": {},
       "revision": "HEAD"
     },
@@ -1167,6 +920,171 @@
             "NuSVR": "moxie.svm._nu_svm",
             "NuSVCParams": "moxie.svm._nu_svm",
             "NuSVRParams": "moxie.svm._nu_svm"
+          }
+        }
+      }
+    },
+    {
+      "id": "moxie-linalg",
+      "path": "../../../../..",
+      "modules": {
+        "moxie._linalg._determinant": {
+          "file": "src/moxie/_linalg/_determinant.mojo"
+        },
+        "moxie._linalg._math": {
+          "file": "src/moxie/_linalg/_math.mojo"
+        },
+        "moxie._linalg._spectral": {
+          "file": "src/moxie/_linalg/_spectral.mojo"
+        },
+        "moxie._linalg._storage": {
+          "file": "src/moxie/_linalg/_storage.mojo"
+        },
+        "moxie._linalg._symmetric_eigh": {
+          "file": "src/moxie/_linalg/_symmetric_eigh.mojo"
+        },
+        "moxie._linalg.cholesky": {
+          "file": "src/moxie/_linalg/cholesky.mojo"
+        },
+        "moxie._linalg.covariance": {
+          "file": "src/moxie/_linalg/covariance.mojo"
+        },
+        "moxie._linalg.fft": {
+          "file": "src/moxie/_linalg/fft.mojo"
+        },
+        "moxie._linalg.incomplete_gamma": {
+          "file": "src/moxie/_linalg/incomplete_gamma.mojo"
+        },
+        "moxie._linalg.indefinite": {
+          "file": "src/moxie/_linalg/indefinite.mojo"
+        },
+        "moxie._linalg.krylov": {
+          "file": "src/moxie/_linalg/krylov.mojo"
+        },
+        "moxie._linalg.qr": {
+          "file": "src/moxie/_linalg/qr.mojo"
+        },
+        "moxie._linalg.special": {
+          "file": "src/moxie/_linalg/special.mojo"
+        },
+        "moxie._linalg.special_gamma": {
+          "file": "src/moxie/_linalg/special_gamma.mojo"
+        },
+        "moxie._linalg.svd": {
+          "file": "src/moxie/_linalg/svd.mojo"
+        },
+        "moxie._linalg.symmetric": {
+          "file": "src/moxie/_linalg/symmetric.mojo"
+        },
+        "moxie._linalg.triangular": {
+          "file": "src/moxie/_linalg/triangular.mojo"
+        }
+      },
+      "assets": {
+        "licenses/linalg-sklearn.txt": "LICENSES/scikit-learn.txt",
+        "licenses/linalg-SciPy.txt": "LICENSES/SciPy.txt",
+        "licenses/linalg-LAPACK.txt": "LICENSES/LAPACK.txt"
+      },
+      "exports": {
+        "schema": 1,
+        "packages": {
+          "moxie._linalg": {
+            "NumericalError": "moxie._linalg._storage",
+            "compact_copy": "moxie._linalg._storage",
+            "triangular_solve": "moxie._linalg.triangular",
+            "triangular_solve_inplace": "moxie._linalg.triangular",
+            "CholeskyFactor": "moxie._linalg.cholesky",
+            "cholesky": "moxie._linalg.cholesky",
+            "QRFactor": "moxie._linalg.qr",
+            "qr": "moxie._linalg.qr",
+            "SVDFactor": "moxie._linalg.svd",
+            "svd": "moxie._linalg.svd",
+            "LeastSquaresResult": "moxie._linalg.svd",
+            "least_squares": "moxie._linalg.svd",
+            "SymmetricEigenFactor": "moxie._linalg.symmetric",
+            "PseudoinverseResult": "moxie._linalg.symmetric",
+            "symmetric_eigh": "moxie._linalg.symmetric",
+            "symmetric_pinv": "moxie._linalg.symmetric",
+            "IndefiniteFactor": "moxie._linalg.indefinite",
+            "symmetric_indefinite": "moxie._linalg.indefinite",
+            "symmetric_slogdet": "moxie._linalg.indefinite",
+            "SignedLogDet": "moxie._linalg._determinant",
+            "ComplexArray": "moxie._linalg.fft",
+            "FFTPlan": "moxie._linalg.fft",
+            "fft_plan": "moxie._linalg.fft",
+            "fft": "moxie._linalg.fft",
+            "ifft": "moxie._linalg.fft",
+            "gammainc": "moxie._linalg.incomplete_gamma",
+            "gammaincc": "moxie._linalg.incomplete_gamma",
+            "gammaincinv": "moxie._linalg.incomplete_gamma",
+            "gammainccinv": "moxie._linalg.incomplete_gamma",
+            "bessel_kv": "moxie._linalg.special",
+            "bessel_kv_scaled": "moxie._linalg.special",
+            "LinearOperator": "moxie._linalg.krylov",
+            "DenseOperator": "moxie._linalg.krylov",
+            "CGResult": "moxie._linalg.krylov",
+            "LSQRResult": "moxie._linalg.krylov",
+            "conjugate_gradient": "moxie._linalg.krylov",
+            "lsqr": "moxie._linalg.krylov",
+            "CovarianceFactor": "moxie._linalg.covariance",
+            "covariance_factor": "moxie._linalg.covariance",
+            "covariance_solve": "moxie._linalg.covariance",
+            "covariance_inverse": "moxie._linalg.covariance",
+            "SymmetricEigenpairs": "moxie._linalg._symmetric_eigh",
+            "leading_symmetric_eigenpairs": "moxie._linalg._symmetric_eigh"
+          }
+        }
+      }
+    },
+    {
+      "id": "moxie-optimize",
+      "path": "../../../../..",
+      "modules": {
+        "moxie._optimize._lbfgsb_core": {
+          "file": "src/moxie/_optimize/_lbfgsb_core.mojo"
+        },
+        "moxie._optimize._vectors": {
+          "file": "src/moxie/_optimize/_vectors.mojo"
+        },
+        "moxie._optimize.contracts": {
+          "file": "src/moxie/_optimize/contracts.mojo"
+        },
+        "moxie._optimize.history": {
+          "file": "src/moxie/_optimize/history.mojo"
+        },
+        "moxie._optimize.lbfgs": {
+          "file": "src/moxie/_optimize/lbfgs.mojo"
+        },
+        "moxie._optimize.lbfgsb": {
+          "file": "src/moxie/_optimize/lbfgsb.mojo"
+        },
+        "moxie._optimize.line_search": {
+          "file": "src/moxie/_optimize/line_search.mojo"
+        },
+        "moxie._optimize.nnls": {
+          "file": "src/moxie/_optimize/nnls.mojo"
+        }
+      },
+      "assets": {
+        "licenses/optimize-SciPy.txt": "LICENSES/SciPy.txt",
+        "licenses/optimize-LAPACK.txt": "LICENSES/LAPACK.txt"
+      },
+      "exports": {
+        "schema": 1,
+        "packages": {
+          "moxie._optimize": {
+            "Config": "moxie._optimize.contracts",
+            "EvaluationState": "moxie._optimize.contracts",
+            "Objective": "moxie._optimize.contracts",
+            "Status": "moxie._optimize.contracts",
+            "LineSearch": "moxie._optimize.line_search",
+            "LineSearchConfig": "moxie._optimize.line_search",
+            "LBFGS": "moxie._optimize.lbfgs",
+            "LBFGSB": "moxie._optimize.lbfgsb",
+            "LBFGSBConfig": "moxie._optimize.lbfgsb",
+            "LBFGSBState": "moxie._optimize.lbfgsb",
+            "NNLSResult": "moxie._optimize.nnls",
+            "nnls": "moxie._optimize.nnls"
           }
         }
       }

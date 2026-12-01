@@ -34,11 +34,9 @@ def ownership(deps=DEPS):
     assert (deps / 'moxie/_dense.mojo').read_bytes() == (ROOT / 'shared/numerics/src/moxie/_dense.mojo').read_bytes()
     for project in json.loads((ROOT / 'DEPENDENCIES.json').read_text())['projects']:
         assert 'moxie-cross_decomposition' not in project['path']
-        if project['id'] == 'mojo-linalg':
-            for name in ('svd', '_storage', '_spectral'):
-                target = f'mojo_linalg/{name}.mojo'
-                source = ROOT / project['path'] / project['assets'][target]
-                assert (deps / target).read_bytes() == source.read_bytes()
+    for name in ('svd', '_storage', '_spectral'):
+        target = f'moxie/_linalg/{name}.mojo'
+        assert (deps / target).read_bytes() == (ROOT / 'src' / target).read_bytes()
 
 
 def isolated(run):

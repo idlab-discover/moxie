@@ -40,10 +40,7 @@ def assemble(consumer, lock=None, check=True):
     lock = lock or consumer / 'DEPENDENCIES.lock.json'
     data = json.loads(lock.read_text())
     for project in data['projects']:
-        if project['id'] == 'numojo':
-            project['path'] = str(CORE.parent / 'NuMojo')
-        else:
-            project['path'] = str((lock.parent / project['path']).resolve())
+        project['path'] = str((lock.parent / project['path']).resolve())
         if project['id'] == 'manifold':
             project['modules'] = {
                 'moxie.manifold.' + path.stem: {'file': str(path.relative_to(ROOT))}
@@ -67,7 +64,7 @@ def assemble(consumer, lock=None, check=True):
                          '_precision_recall', '_ranking', '_regression'):
                 module = f'moxie.metrics.{name}'
                 foundation['modules'][module] = project['modules'][module]
-        if project['id'] in ('mojo-linalg', 'numax', 'model_selection', 'splitters',
+        if project['id'] in ('moxie-linalg', 'moxie-optimize', 'numax', 'model_selection', 'splitters',
                              'search', 'validation', 'labels', 'statistics'):
             project['path'] = str((CORE / project['path']).resolve())
             data['projects'].append(project)

@@ -5,7 +5,7 @@ from std.testing import assert_true, assert_false, assert_equal, assert_raises
 from moxie._random import RandomState
 from moxie.base import FitPredictor, clone
 from moxie.mixture import BayesianGaussianMixture, GaussianMixture, MixtureDensity
-from moxie._mixture_linalg.special_gamma import digamma
+from moxie._linalg.special_gamma import digamma
 
 
 def blobs[dtype: DType]() raises -> NDArray[dtype]:

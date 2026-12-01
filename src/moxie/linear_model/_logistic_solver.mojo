@@ -6,12 +6,12 @@
 """Native solvers for dense logistic objectives."""
 
 from std.math import abs, copysign, inf, isfinite, max, sqrt
-from mojo_optimize import Config, EvaluationState, LBFGSB, LBFGSBConfig, LineSearch, LineSearchConfig
-from mojo_optimize._vectors import dot
+from moxie._optimize import Config, EvaluationState, LBFGSB, LBFGSBConfig, LineSearch, LineSearchConfig
+from moxie._optimize._vectors import dot
 from numojo import NDArray, Shape, full, zeros
 from numojo.routines.math.extrema import max as array_max
 from moxie._dense import row_squared_norms
-from moxie._linear_linalg import IndefiniteFactor, symmetric_indefinite, symmetric_pinv
+from moxie._linalg import IndefiniteFactor, symmetric_indefinite, symmetric_pinv
 from moxie.linear_model._sag import SAGSolution, _SAGMemory, dense_sag_path
 from moxie.linear_model._cd_fast import coordinate_descent, coordinate_descent_gram
 from moxie.linear_model._linear_base import preprocess_data

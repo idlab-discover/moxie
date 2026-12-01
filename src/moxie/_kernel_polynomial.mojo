@@ -11,7 +11,7 @@ Float64, with an explicit Float32 option for typed composition.
 """
 from numojo import NDArray, Shape, zeros
 from std.math import sqrt, isfinite
-from mojo_linalg.fft import FFTPlan, fft_plan
+from moxie._linalg.fft import FFTPlan, fft_plan
 from moxie._random import RandomState, check_random_state
 from moxie._kernel_features import FeatureMapState, validate_matrix, component_width
 from moxie._kernel_approximation_contracts import KernelFeatureMap

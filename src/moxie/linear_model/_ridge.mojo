@@ -42,7 +42,7 @@ from moxie.linear_model._ridge_labels import (
     class_sample_weight,
     accuracy,
 )
-from moxie._linear_linalg import (
+from moxie._linalg import (
     cholesky,
     svd,
     least_squares,
@@ -52,7 +52,7 @@ from moxie._linear_linalg import (
     conjugate_gradient,
     lsqr,
 )
-from mojo_optimize import LBFGSB, LBFGSBConfig, Objective
+from moxie._optimize import LBFGSB, LBFGSBConfig, Objective
 
 
 comptime ScalarOrVector = Variant[Float64, List[Float64]]

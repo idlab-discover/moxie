@@ -7,7 +7,7 @@ from std.math import abs, isfinite, sqrt
 from moxie._linalg import covariance_solve
 from moxie.decomposition._svd_engine import qr_basis
 from moxie.neighbors._distance import at
-from mojo_linalg import svd, symmetric_eigh
+from moxie._linalg import svd, symmetric_eigh
 
 comptime Matrix = NDArray[DType.float64]
 

@@ -3,7 +3,6 @@ from pathlib import Path
 import hashlib, json, os, subprocess, sys
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT.parents[1]/'tools'))
-from dependencies import verify_external_dependencies
 ASSEMBLY=ROOT.parents[3]/'shared/assembly'
 sys.path.insert(0, str(ROOT.parents[3]/'tools'))
 from compiler_limits import compiler_command
@@ -24,7 +23,6 @@ def assemble(consumer=ROOT):
     if consumer == ROOT:
         core = ROOT.parents[3]
         return run(sys.executable,core/'shared/assembly/tools/assemble_family.py','--consumer',ROOT,'--lock',core/'DEPENDENCIES.json','--output',ROOT/'builds/deps')
-    verify_external_dependencies(consumer/'DEPENDENCIES.json')
     lock=consumer/'DEPENDENCIES.json'
     run(sys.executable,ASSEMBLY/'tools/consume_family.py','--consumer',consumer,'--lock',lock,'--tool',ASSEMBLY/'tools/assemble_family.py')
 def compile(source,output,consumer=ROOT):

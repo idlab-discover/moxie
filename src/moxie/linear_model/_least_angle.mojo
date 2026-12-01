@@ -4,7 +4,7 @@
 
 from std.math import abs, isfinite, round, sqrt
 
-from mojo_linalg import triangular_solve_inplace
+from moxie._linalg import triangular_solve_inplace
 from numojo import NDArray, NDArrayStrides, Shape, zeros
 from moxie.warnings import FitWarning
 

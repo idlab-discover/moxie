@@ -5,7 +5,7 @@ Adapts the validated mojo-linalg Cholesky and triangular solves to the family
 owned results, explicit failures, no jitter and no inverse fallback.
 """
 from numojo import Shape, zeros
-from moxie._gp_linalg import NumericalError, cholesky, triangular_solve
+from moxie._linalg import NumericalError, cholesky, triangular_solve
 
 from moxie.gaussian_process._plumbing import Dense64, PositiveDefiniteAlgebra
 from moxie.gaussian_process._kernel_math import flog

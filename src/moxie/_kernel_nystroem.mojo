@@ -13,7 +13,7 @@ from numojo import NDArray, Shape, zeros
 from std.sys import num_logical_cores
 from max.algorithm import parallelize
 from std.math import sqrt, isfinite
-from mojo_linalg import svd, symmetric_eigh, NumericalError
+from moxie._linalg import svd, symmetric_eigh, NumericalError
 from moxie._random import RandomState, check_random_state
 from moxie._kernel_features import FeatureMapState, validate_matrix, component_width, basis_width
 from moxie._kernel_approximation_contracts import KernelFeatureMap

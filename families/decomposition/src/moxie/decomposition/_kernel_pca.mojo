@@ -10,8 +10,8 @@ from moxie.base import UnsupervisedEstimator
 from moxie._feature_metadata import FeatureNamesOut, InputFeatureCount
 from moxie.compose._table import ColumnTable
 from moxie._kernel_ridge._kernels import pairwise, validate_kernel
-from mojo_linalg import cholesky
-from moxie._symmetric_eigh import SymmetricEigenpairs, leading_symmetric_eigenpairs
+from moxie._linalg import cholesky
+from moxie._linalg import SymmetricEigenpairs, leading_symmetric_eigenpairs
 from ._base import InvertibleDecomposition
 from ._contracts import validate_matrix
 from ._matrix import get2, set2, get1, set1, contiguous, column_means, seeded_state, feature_names

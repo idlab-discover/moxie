@@ -42,7 +42,7 @@ Export manifests map each public symbol to its owning module. Every package
 ancestor needs an explicit manifest. Generated initializers contain sorted
 imports; arbitrary package initialization is unsupported. Module, symbol, asset
 and file/directory collisions fail before output is replaced. Supported external
-asset namespaces include `numojo`, `mojo_linalg`, `mojo_optimize`, `numax`,
+asset namespaces include `numojo`, `moxie._linalg`, `moxie._optimize`, `numax`,
 `balsa`, `mojo_snappy`, and `licenses`.
 
 Duplicate modules require an explicit override naming all displaced owners and

@@ -9,7 +9,7 @@ from moxie.manifold._t_sne import _distance
 from moxie._dense import pow_float64, sum_axis2d
 from moxie._feature_metadata import InputFeatureCount
 from moxie._multiclass_contracts import PairwiseInput
-from moxie._symmetric_eigh import leading_symmetric_eigenpairs
+from moxie._linalg import leading_symmetric_eigenpairs
 
 
 @fieldwise_init

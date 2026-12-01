@@ -296,13 +296,13 @@ No performance claim follows from the migration checks.
 `../.worktrees/mojo-linalg-mixture`, branch `feat/mixture-digamma`, whose migration
 baseline is `314f0b1`. This is provenance, not a source pin. The assembler maps
 the needed factorization closure and `special_gamma` into
-`moxie._mixture_linalg`. Source files remain owned by the numerical checkout;
+`moxie._linalg`. Source files remain owned by the numerical checkout;
 Moxie does not vendor them. The ownership check verifies their assembled bytes.
 
-Moxie's existing `mojo_linalg` namespace still comes from the covariance
+Moxie's existing `moxie._linalg` namespace still comes from the covariance
 worktree. Its Cholesky and indefinite-factor logarithms differ from mixture's
 version. The private namespace prevents collisions or silent substitution.
-Shared `RandomState` sampling continues using the existing `mojo_linalg` SVD.
+Shared `RandomState` sampling continues using the existing `moxie._linalg` SVD.
 At migration, its `svd`, `_spectral` and `_storage` files are byte-identical to
 the mixture checkout, preserving that tested sampling implementation.
 Mixture imports Cholesky, triangular solve, symmetric eigendecomposition and

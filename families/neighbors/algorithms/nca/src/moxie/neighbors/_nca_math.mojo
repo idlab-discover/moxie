@@ -2,7 +2,7 @@
 import numojo as nm
 from std.math import abs, sqrt, isfinite
 from std.sys import llvm_intrinsic
-from mojo_linalg.svd import svd, SVDFactor
+from moxie._linalg.svd import svd, SVDFactor
 from moxie._dense import sum_axis2d
 from moxie.neighbors._distance import at, Metric
 

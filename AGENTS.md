@@ -45,7 +45,8 @@ validation/tooling only, including NuMojo Python conversion/I/O helpers.
 Before numerical work, read the
 [shared numerical policy](shared/numerics/docs/numerics.md). Inspect libraries
 actually consumed by the build. Prefer Numax CPU kernels; use Mojo stdlib,
-NuMojo and MAX primitives. Use mojo-linalg when Numax cannot meet the contract.
+NuMojo and MAX primitives. Use `moxie._linalg` (vendored mojo-linalg) and `moxie._optimize`
+(vendored mojo-optimize) when Numax cannot meet the contract.
 Other numerical runtime dependencies require a user decision.
 
 Prefer direct library operations, then bounded-memory compositions, then minimal

@@ -15,7 +15,7 @@ from std.collections import Set
 from std.math import sqrt, isfinite, isnan
 import numojo as nm
 from numojo import NDArray, Shape
-from mojo_linalg import svd, SVDFactor
+from moxie._linalg import svd, SVDFactor
 from moxie.base import FitTransformer, LabeledTransformer
 from moxie._feature_metadata import (
     EstimatorClassName,

@@ -3,7 +3,7 @@
 """Dense orthogonal matching pursuit."""
 from std.math import abs, isfinite, sqrt
 
-from mojo_linalg import triangular_solve
+from moxie._linalg import triangular_solve
 from numojo import NDArray, NDArrayStrides, Shape, zeros
 from ._contracts import validate_xy
 from ._linear_base import (

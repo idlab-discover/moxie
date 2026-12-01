@@ -17,8 +17,8 @@ from moxie.linear_model._linear_base import (
     check_predict_input,
     r2_score,
 )
-from moxie._linear_linalg import svd, NumericalError
-from mojo_optimize import nnls
+from moxie._linalg import svd, NumericalError
+from moxie._optimize import nnls
 
 
 @fieldwise_init

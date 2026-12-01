@@ -3,7 +3,7 @@ from numojo import NDArrayStrides, Shape, zeros
 from std.math import abs
 from std.testing import assert_equal, assert_raises, assert_true
 from std.utils.numerics import nan
-from moxie._symmetric_eigh import leading_symmetric_eigenpairs
+from moxie._linalg import leading_symmetric_eigenpairs
 
 
 def check[dtype: DType]() raises:

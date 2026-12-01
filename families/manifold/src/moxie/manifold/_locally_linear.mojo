@@ -4,7 +4,7 @@
 from numojo import NDArray, Shape, zeros
 from std.builtin.sort import sort
 from std.math import abs, isfinite
-from mojo_linalg import symmetric_eigh
+from moxie._linalg import symmetric_eigh
 from moxie._feature_metadata import FeatureNamesOut, InputFeatureCount
 from moxie.manifold._base import OutOfSampleEmbedding
 from moxie.manifold._lle_reconstruction import Matrix, barycenter, reconstruction_operator

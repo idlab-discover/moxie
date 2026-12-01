@@ -3,7 +3,7 @@ from std.sys import argv
 from std.time import perf_counter_ns
 from numojo import Shape, NDArray
 import numojo as nm
-from mojo_linalg import cholesky
+from moxie._linalg import cholesky
 from moxie._linalg import covariance_factor
 
 

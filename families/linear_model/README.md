@@ -50,7 +50,7 @@ and third-party notices are retained here. The oracle remains the local
 scikit-learn revision `4358542a1bd39af2e7e1cbace8b9fed067473c5b`.
 
 The existing external `mojo-linalg-linear_model` worktree supplies private
-`moxie._linear_linalg` modules. Its namespace is separate from Moxie's other
+`moxie._linalg` modules. Its namespace is separate from Moxie's other
 linalg dependency because the worktrees have different solver implementations.
 The existing `mojo-optimize-linear_model` worktree supplies NNLS and L-BFGS-B.
 Both remain live external dependencies, as declared in `DEPENDENCIES.json`

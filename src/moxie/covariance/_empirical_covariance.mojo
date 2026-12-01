@@ -12,7 +12,7 @@ import numojo as nm
 from numojo import NDArray, Shape
 from std.math import sqrt, isfinite, abs
 from std.sys import llvm_intrinsic, stderr
-from mojo_linalg import symmetric_pinv, symmetric_slogdet, symmetric_eigh, qr
+from moxie._linalg import symmetric_pinv, symmetric_slogdet, symmetric_eigh, qr
 from moxie.covariance._base import CovarianceEstimator
 from moxie.covariance._engines import CenteredData, CovarianceEngine
 from moxie.covariance._state import CovarianceState, validate_matrix

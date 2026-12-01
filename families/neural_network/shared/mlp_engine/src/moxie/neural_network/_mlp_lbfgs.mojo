@@ -2,7 +2,7 @@
 
 Adapted from scikit-learn (BSD-3-Clause; see LICENSES).
 """
-from mojo_optimize import LBFGSB, LBFGSBConfig, Objective, Status
+from moxie._optimize import LBFGSB, LBFGSBConfig, Objective, Status
 from numojo import NDArray, Shape, full
 from std.math import inf
 from moxie.neural_network._mlp_engine import _loss_gradient, _pack_into, allocate, pack, unpack

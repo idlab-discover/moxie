@@ -5,7 +5,6 @@ import json
 import os
 import subprocess
 import sys
-from dependencies import verify_external_dependencies
 
 ROOT = Path(__file__).resolve().parents[1]
 CORE = ROOT.parents[1]
@@ -44,7 +43,6 @@ def assemble(consumer, lock=None, check=True):
     if consumer == ROOT and lock is None:
         return run(sys.executable, ASSEMBLY/'tools/assemble_family.py', '--consumer', ROOT, '--lock', CORE/'DEPENDENCIES.json', '--output', ROOT/'builds/deps', check=check)
     lock = lock or consumer/'DEPENDENCIES.json'
-    verify_external_dependencies(lock)
     return run(sys.executable, ASSEMBLY/'tools/consume_family.py', '--consumer', consumer,
         '--lock', lock, '--tool', ASSEMBLY/'tools/assemble_family.py', consumer=consumer, check=check)
 
@@ -117,7 +115,6 @@ def negative_imports():
 
 
 def test():
-    run(sys.executable, ROOT/'tools/test_dependencies.py')
     for source in sorted((ROOT/'tests').glob('test_*.mojo')):
         print(run(ROOT/'builds'/source.stem).stdout, end='')
     for consumer in CONSUMERS:

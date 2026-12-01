@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """Sparse principal components for dense Float32 and Float64 matrices."""
 
-from mojo_linalg import cholesky, least_squares, svd
+from moxie._linalg import cholesky, least_squares, svd
 from numojo import NDArray, Shape, zeros
 from std.math import isfinite, sqrt
 from moxie._dense import row_squared_norms

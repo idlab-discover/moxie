@@ -685,7 +685,7 @@ raw pyperf JSON and the compiler command alongside each run under ignored
 ## Numerical dependencies
 
 See [plumbing](plumbing.md). NuMojo remains at the external `../../NuMojo`
-checkout. The assembled `mojo_linalg` SVD comes from
+checkout. The assembled `moxie._linalg` SVD comes from
 `../.worktrees/mojo-linalg-covariance`, already used by Moxie. Its SVD source
 matches the family's `../mojo-linalg` source at integration. This migration
 preserves the SVD implementation, signs, cutoff rules, reductions and stopping

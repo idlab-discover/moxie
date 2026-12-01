@@ -15,7 +15,7 @@ from moxie.covariance._param_update import NullableUpdate
 from numojo import NDArray, Shape
 from std.math import ceil, isinf, abs
 from std.sys import stderr
-from mojo_linalg import gammainc, gammaincinv, gammainccinv, symmetric_eigh
+from moxie._linalg import gammainc, gammaincinv, gammainccinv, symmetric_eigh
 from moxie._random import RandomState, entropy_state
 from moxie.covariance._base import CovarianceEstimator
 from moxie.covariance._engines import RobustCovarianceState

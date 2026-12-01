@@ -9,7 +9,7 @@ sufficient statistics, log densities, precision factors, responsibilities,
 initialization and sampling are consumed from the shared Moxie mixture modules
 (`moxie.mixture._em`, `_gaussian_kernels`, `_precision`, `_responsibilities`,
 `_gaussian_mixture.sample_gaussian_mixture`); only the Bayesian updates live
-here. digamma/gammaln/betaln come from `moxie._mixture_linalg.special_gamma`.
+here. digamma/gammaln/betaln come from `moxie._linalg.special_gamma`.
 
 Mojo adaptations (docs/mixture/bayesian/api.md): compile-time dtype; `random_state:
 Optional[Int]` plus `*_with_rng` methods borrowing a RandomState; scalar priors
@@ -21,7 +21,7 @@ tied `degrees_of_freedom_` has shape (1,); resolved scalar priors are Float64.
 from numojo import NDArray, Shape, zeros
 from std.math import abs, isfinite
 from std.utils.numerics import inf
-from moxie._mixture_linalg.special_gamma import digamma, gammaln, betaln
+from moxie._linalg.special_gamma import digamma, gammaln, betaln
 from moxie._random import RandomState, check_random_state
 from moxie.base import FitPredictor
 from moxie.mixture._base import MixtureDensity

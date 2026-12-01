@@ -94,7 +94,7 @@ independent parameter copy.
 
 `LBFGSOptions(max_iter=200, max_fun=15000, tol=1e-4)` configures the
 iteration count, soft function-evaluation budget, and projected-gradient
-tolerance. The adapter uses the current `mojo_optimize.LBFGSB` dependency
+tolerance. The adapter uses the current `moxie._optimize.LBFGSB` dependency
 with infinite bounds and SciPy defaults for history, function tolerance and
 line search. It evaluates the objective in the input dtype and returns
 independent Float64 parameters from the accepted iterate, matching the

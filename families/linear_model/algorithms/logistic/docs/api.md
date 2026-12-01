@@ -90,7 +90,7 @@ Intercepts are unpenalized.
 The weighted mean requires a finite, positive sum. Balanced weights also
 require nonzero input mass in each class.
 
-The family reuses `mojo_optimize.LBFGSB` without bounds and
+The family reuses `moxie._optimize.LBFGSB` without bounds and
 `_linear_base.linear_decision` for inference. The objective streams a compact
 NuMojo snapshot of `X` and uses one row of class scratch. NuMojo
 `matmul_2darray` would require materializing sample-by-class raw scores and

@@ -9,7 +9,7 @@ from numojo import NDArray, Shape, zeros
 from std.math import sqrt
 from std.sys import llvm_intrinsic
 from std.utils.numerics import inf
-from mojo_linalg import symmetric_indefinite, symmetric_slogdet
+from moxie._linalg import symmetric_indefinite, symmetric_slogdet
 from moxie._random import RandomState, entropy_state
 
 

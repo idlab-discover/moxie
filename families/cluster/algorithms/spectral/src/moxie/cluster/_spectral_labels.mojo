@@ -4,7 +4,7 @@
 
 from std.math import abs, sqrt
 
-from mojo_linalg import SVDFactor, qr, svd
+from moxie._linalg import SVDFactor, qr, svd
 from numojo import NDArray, Shape, empty, zeros
 from moxie._random import RandomState
 

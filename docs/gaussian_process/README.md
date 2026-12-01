@@ -54,7 +54,7 @@ The root manifest consumes live sources from these external owners:
 
 | Source | Assembled namespace | Purpose |
 | --- | --- | --- |
-| `../.worktrees/mojo-linalg-gaussian_process` | `moxie._gp_linalg` | Original GP factorizations and general-nu Matérn Bessel functions |
+| `../.worktrees/mojo-linalg-gaussian_process` | `moxie._linalg` | Original GP factorizations and general-nu Matérn Bessel functions |
 | `../mojo-optimize` | `moxie._optimize` | Original bounded L-BFGS-B behavior |
 | `shared/random` | `moxie._random` | Shared default state, integer seeds, borrowed streams and sampling |
 

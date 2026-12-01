@@ -23,7 +23,7 @@ def ownership():
     for name in MODULES:
         assert receipt['modules']['moxie.' + name] == ['moxie'], name
         assert (DEPS / f'moxie/{name}.mojo').read_bytes() == (ROOT / f'src/moxie/{name}.mojo').read_bytes(), name
-    assert (DEPS / 'mojo_linalg/fft.mojo').read_bytes() == (ROOT.parent / 'mojo-linalg/src/mojo_linalg/fft.mojo').read_bytes()
+    assert (DEPS / 'moxie/_linalg/fft.mojo').read_bytes() == (ROOT / 'src/moxie/_linalg/fft.mojo').read_bytes()
     assert not (DEPS / 'moxie/_sparse.mojo').exists()
     assert not any(name.startswith('moxie.consumer_') for name in receipt['modules'])
     assert receipt['modules']['moxie._kernel_ridge._kernels'] == ['moxie']

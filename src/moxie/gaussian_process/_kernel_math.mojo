@@ -7,7 +7,7 @@ from numojo import NDArray, Shape, zeros
 from std.math import abs, gamma, isfinite, isnan, sqrt
 from std.sys import llvm_intrinsic
 
-from moxie._gp_linalg import bessel_kv
+from moxie._linalg import bessel_kv
 
 from moxie.gaussian_process._plumbing import Dense64
 

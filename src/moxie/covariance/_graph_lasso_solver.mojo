@@ -19,7 +19,7 @@ from moxie.covariance._empirical_covariance import (
 )
 from moxie.covariance._enet_gram import enet_coordinate_descent_gram
 from moxie.covariance._lars_gram import lars_gram
-from mojo_linalg import cholesky, symmetric_indefinite
+from moxie._linalg import cholesky, symmetric_indefinite
 
 comptime _EPS64: Float64 = 2.220446049250313e-16
 comptime _LOG_TWO_PI: Float64 = 1.8378770664093453

@@ -3,7 +3,7 @@ from std.math import abs, isfinite, max, sqrt
 from std.utils.numerics import inf
 from numax.core.compensated import Compensated
 from numojo import NDArray, Shape, full, zeros
-from moxie._mixture_linalg import cholesky
+from moxie._linalg import cholesky
 from moxie.mixture import BayesianGaussianMixture, GaussianMixture
 from moxie.mixture._bayesian_mixture import mixture_weights
 from moxie.mixture._contracts import check_shape, covariance_shape

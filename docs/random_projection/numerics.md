@@ -30,7 +30,7 @@ Alternatives inspected during integration:
   Array-tier `pinv` uses a different default rank threshold and fixed-sweep SVD
   behavior. Neither is a direct replacement for the runtime shapes and tested
   rank/convergence contract here.
-- `mojo_linalg.svd.svd` supports runtime rectangular NuMojo inputs, but returns
+- `moxie._linalg.svd.svd` supports runtime rectangular NuMojo inputs, but returns
   factors in the selected dtype. Replacing the widened workspace with Float32
   factors would alter rounding. Widening into an NDArray and building the inverse
   from those factors requires conversion buffers and separate cutoff/scale tests.

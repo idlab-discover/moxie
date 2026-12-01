@@ -78,27 +78,6 @@
       }
     },
     {
-      "id": "linalg",
-      "path": "../../shared/linalg",
-      "modules": {
-        "moxie._linalg": {
-          "file": "src/moxie/_linalg.mojo"
-        },
-        "moxie._symmetric_eigh": {
-          "file": "src/moxie/_symmetric_eigh.mojo"
-        }
-      },
-      "assets": {
-        "licenses/linalg-sklearn.txt": "LICENSES/scikit-learn.txt"
-      },
-      "exports": {
-        "schema": 1,
-        "packages": {
-          "moxie": {}
-        }
-      }
-    },
-    {
       "id": "nearest",
       "path": "../neighbors/algorithms/nearest",
       "modules": {

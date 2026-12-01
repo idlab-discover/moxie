@@ -12,7 +12,7 @@ from moxie.linear_model._linear_base import (
     preprocess_data, scalar_weights, set_intercept, linear_decision,
     public_coef, canonical_coef, public_prediction, check_predict_input, check_finite, r2_score,
 )
-from moxie._linear_linalg import svd
+from moxie._linalg import svd
 
 
 @fieldwise_init

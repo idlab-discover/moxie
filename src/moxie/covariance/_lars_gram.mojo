@@ -7,7 +7,7 @@ Matches its method='lars', return_path=False call, including interpolation,
 This is not a public linear_model path or a LassoLars implementation.
 """
 from numojo import NDArray, Shape, zeros
-from mojo_linalg import triangular_solve
+from moxie._linalg import triangular_solve
 from std.math import abs, sqrt, isfinite, round
 
 comptime _TINY32: Float64 = 1.1754943508222875e-38

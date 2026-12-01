@@ -86,6 +86,7 @@ environments:
       - conda: https://conda.modular.com/max/noarch/mblack-26.5.0-release.conda
       - conda: https://conda.modular.com/max/noarch/mojo-python-1.0.0-release.conda
       - conda: https://prefix.dev/modular-community/linux-64/mojo-snappy-0.2.0-hb0f4dca_0.conda
+      - conda: https://prefix.dev/modular-community/linux-64/numojo-0.10.0-hb0f4dca_0.conda
   notebooks:
     channels:
     - url: https://conda.modular.com/max/
@@ -312,6 +313,7 @@ environments:
       - conda: https://conda.modular.com/max/noarch/mblack-26.5.0-release.conda
       - conda: https://conda.modular.com/max/noarch/mojo-python-1.0.0-release.conda
       - conda: https://prefix.dev/modular-community/linux-64/mojo-snappy-0.2.0-hb0f4dca_0.conda
+      - conda: https://prefix.dev/modular-community/linux-64/numojo-0.10.0-hb0f4dca_0.conda
 packages:
 - conda: https://conda.anaconda.org/conda-forge/linux-64/_openmp_mutex-4.5-20_gnu.conda
   build_number: 20
@@ -3294,3 +3296,13 @@ packages:
   run_exports: {}
   size: 266844
   timestamp: 1790745710990
+- conda: https://prefix.dev/modular-community/linux-64/numojo-0.10.0-hb0f4dca_0.conda
+  sha256: e915ed534fe4665020d322387f567c20f25bc9cf2b340adbbaec96c4db0ca1ef
+  md5: 069115584d016e1202f18ec579ce3952
+  depends:
+  - mojo-compiler >=1.0.0,<1.1.0
+  - max-core >=26.5.0,<26.6
+  license: Apache-2.0
+  run_exports: {}
+  size: 2180684
+  timestamp: 1788917038769

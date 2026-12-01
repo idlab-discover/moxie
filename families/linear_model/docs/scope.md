@@ -16,7 +16,7 @@ Ridge/least-squares solver paths. CSR/CSC/COO inputs/targets/outputs and coeffic
 sparsification have no typed API. Never densify user sparse inputs implicitly.
 Reference: sklearn/linear_model at 4358542a1bd39af2e7e1cbace8b9fed067473c5b.
 Sparse inputs are unsupported by this family. Dense factorizations use the live external linear-model linalg worktree
-through the private moxie._linear_linalg namespace.
+through the private moxie._linalg namespace.
 
 Constructor defaults and supported solver selections are recorded in each
 child API. Sparse exclusions do not make unfinished dense branches complete.

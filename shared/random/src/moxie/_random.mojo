@@ -13,7 +13,7 @@ from std.memory import Pointer
 from std.utils import Variant
 import numojo as nm
 from numojo import NDArray, Shape, Item
-from mojo_linalg import svd, NumericalError
+from moxie._linalg import svd, NumericalError
 
 
 def our_rand_r(mut state: UInt32) -> UInt32:

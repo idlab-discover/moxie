@@ -1,7 +1,7 @@
 """Validated covariance solves over shared NuMojo storage."""
 from std.math import isfinite
 from numojo import NDArray, eye
-from mojo_linalg import CholeskyFactor, cholesky
+from .cholesky import CholeskyFactor, cholesky
 
 
 def _validate_covariance[dtype: DType](covariance: NDArray[dtype]) raises -> Int:

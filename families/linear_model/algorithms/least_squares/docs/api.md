@@ -35,9 +35,9 @@ the previous learned state unchanged.
 ## Algorithm and kernels
 
 Fit calls the family `preprocess_data` (weighted means, centering, sqrt-weight
-row rescaling), then either `mojo_linalg.svd(X).solve(Y, rtol=tol, atol=0)`
+row rescaling), then either `moxie._linalg.svd(X).solve(Y, rtol=tol, atol=0)`
 (minimum-norm, rank-revealing; one-sided Jacobi SVD in Float64) or
-`mojo_optimize.nnls` per target, and finally the family `set_intercept`.
+`moxie._optimize.nnls` per target, and finally the family `set_intercept`.
 Prediction is the family `linear_decision`; `score` is the family R2.
 
 ## Mojo adaptations (contract-tested)

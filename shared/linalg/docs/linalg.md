@@ -111,7 +111,7 @@ on your host and longer runs for deployment decisions.
 
 ## Runtime symmetric eigenpairs
 
-`moxie._symmetric_eigh.leading_symmetric_eigenpairs(A, count)` reads the lower
+`moxie._linalg.leading_symmetric_eigenpairs(A, count)` reads the lower
 triangle of a nonempty square Float32 or Float64 NuMojo matrix. It returns owned
 values of shape `(count,)` in descending order and orthonormal eigenvectors as
 columns of shape `(A.shape[0], count)`, in the input dtype. Both sign and basis

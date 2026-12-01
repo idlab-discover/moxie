@@ -1,6 +1,6 @@
 """Numerical backend contract for dense PCA, independent of estimator state."""
 from numojo import NDArray, Shape, zeros
-from mojo_linalg import svd, symmetric_eigh, symmetric_indefinite
+from moxie._linalg import svd, symmetric_eigh, symmetric_indefinite
 
 
 trait PCABackend:

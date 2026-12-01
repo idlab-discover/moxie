@@ -126,5 +126,8 @@ been overtaken by the source and tests named above.
   `1.59e-8` and `9.74e-9` respectively. The native NuSVC archive contract
   passed.
 - The broader calibration contract build was stopped at
-  `tests/calibration/test_grouped_cv.mojo` after the scoped checks. The grouped
-  CV and grouped model-selection oracles remain existing coverage for follow-up.
+  `tests/calibration/test_grouped_cv.mojo` after the scoped checks. The inner grouped CV
+  oracle remains separate coverage. The [cross-family audit](cross_family.md#current-reruns) reran native outer grouped
+  CV, search and curves for Int64, UInt64 and string GaussianNB labels. The
+  numeric split target uses the same class domain as fit, preserving the
+  adjacent wide UInt64 classes in default stratification and explicit splits.

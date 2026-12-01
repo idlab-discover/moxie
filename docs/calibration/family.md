@@ -812,6 +812,11 @@ accept a vector or a single-column target of shape `(n_samples, 1)` for
 prediction, scoring, curves and search. The native numeric adapter also
 accepts its estimator's List target type.
 
+Default stratification and `split_target(y)` for native numeric calibration
+use the same label domain as the calibrator's fit. The resulting Int64
+codes preserve class identity for all supported label dtypes, including
+adjacent UInt64 labels above the signed Int64 range.
+
 For Float32 feature arrays, pass the array alongside the calibrator when
 constructing the adapter, for example `CalibratedCVAdapter(model, X)`. The
 second argument supplies the feature dtype. Model selection
@@ -966,7 +971,9 @@ Int64 IDs above the exact Float64 integer range. The
 [nested CV comparison](../../tests/calibration/check_grouped_model_selection.py)
 checks outer splits, held-out class predictions and probabilities, and
 weighted accuracy against pinned scikit-learn. It covers Float64 labels,
-Int64 labels above the exact Float64 integer range, and string labels.
+Int64 labels above the exact Float64 integer range, UInt64 labels above the
+signed Int64 range, and string labels. The integer cases also check the
+default stratified splitter on single-column targets.
 The string case uses Float32 features. The adapter widens these before
 calibration, so the comparison checks the widened Float64 reference at
 `1e-7` absolute and relative tolerance and also checks the Float32 reference

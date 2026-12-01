@@ -41,6 +41,7 @@ io.pinned_code(selection.cross_val_predict, selection_path)
 io.pinned_code(calibration.CalibratedClassifierCV.fit, calibration_path)
 io.pinned_code(gaussian_nb.fit, nb_path)
 io.pinned_code(split.GroupKFold._iter_test_indices, split_path)
+io.pinned_code(split.StratifiedKFold._make_test_folds, split_path)
 
 rows = np.arange(36)
 label = rows % 2
@@ -48,6 +49,9 @@ X = np.column_stack((((rows * 17) % 29 + 5 * label) / 8, ((rows * 11) % 19 + 3 *
 mode = sys.argv[2] if len(sys.argv) == 3 else "float"
 if mode == "numeric":
     y = 2**53 + label
+    parse_label = int
+elif mode == "uint64":
+    y = np.uint64(2**63 + 4096) + label.astype(np.uint64)
     parse_label = int
 elif mode == "string":
     y = np.where(label == 0, "ant", "zebra")
@@ -103,7 +107,7 @@ def compare(features, label, atol, rtol):
     scores, test_indices, labels, probabilities = reference_outputs(features)
     np.testing.assert_allclose(actual_scores, scores, atol=2e-15, rtol=0)
     np.testing.assert_array_equal(indices, test_indices)
-    np.testing.assert_array_equal(actual_labels, labels[indices])
+    assert actual_labels == labels[indices].tolist()
     np.testing.assert_allclose(actual_probabilities, probabilities, atol=atol, rtol=rtol)
     error = np.max(np.abs(actual_probabilities - probabilities))
     print(
@@ -119,6 +123,15 @@ def compare(features, label, atol, rtol):
 compare(X, mode, atol=1e-7, rtol=1e-7)
 if mode == "string":
     compare(X.astype(np.float32), "string, Float32 reference", atol=6e-5, rtol=0)
+if mode in ("numeric", "uint64"):
+    expected = [
+        (fold, row)
+        for fold, (_, test) in enumerate(split.StratifiedKFold().split(X, y))
+        for row in test
+    ]
+    actual = [tuple(map(int, fields[1:])) for fields in records if fields[0] == "stratified"]
+    np.testing.assert_array_equal(actual, expected)
+    print(f"PASS default stratified splits ({mode}): all {len(expected)} test indices")
 
 
 def observed(tag):

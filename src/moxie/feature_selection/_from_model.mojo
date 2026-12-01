@@ -2,6 +2,7 @@
 """Dense selection by fitted model importances; no model optimization lives here."""
 import numojo as nm
 from moxie._feature_metadata import FeatureNamesOut
+from std.iter import downcast
 from std.utils import Variant
 from std.math import isnan, isfinite, inf, nan, floor
 from moxie.base import ConfigurableTransformOutput, FitTransformer, IncrementalTransformer, LabeledTransformer
@@ -247,7 +248,7 @@ struct SelectFromModel[E: SelectionEstimator, L: FeatureLimitPolicy = MaxFeature
         self.partial_fit_named(X, y, List[String](), partial_fit_params=partial_fit_params.copy())
         return self
 
-    def partial_fit_named(mut self, X: Self.Input, y: Optional[Self.Target], names: List[String], *, partial_fit_params: Optional[Self.PartialFitParams[]] = None) raises where conforms_to(Self.E, IncrementalSelectionEstimator):
+    def partial_fit_named(mut self, X: Self.Input, y: Optional[Self.Target], names: List[String], *, partial_fit_params: Optional[downcast[Self.E, IncrementalSelectionEstimator].PartialFitParams] = None) raises where conforms_to(Self.E, IncrementalSelectionEstimator):
         self._validate_params()
         var first_call = not self._estimator
         var limit = self._max_features

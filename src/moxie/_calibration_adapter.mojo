@@ -73,25 +73,35 @@ def adapt_classifier[E: ClassifierClasses & Deinitable](
     var estimator: FrozenEstimator[E],
 ) -> ClassifierCalibrationAdapter[FrozenEstimator[E]] where (
     (_IsNumericArray[E.Target]
-     or conforms_to(E, NumericClassifierClasses))
+     or conforms_to(E, NumericClassifierClasses)
+     or conforms_to(E, _BuiltinNaiveBayesClassifier))
     and conforms_to(E.Target, Deinitable)
     and E != SVC[]
     and E != LinearSVC[Int] and E != LinearSVC[Int64]
     and E != LinearSVC[Int32] and E != LinearSVC[Scalar[DType.bool]]
     and E != LinearSVC[UInt64]
     and E != LinearSVC[Float32] and E != LinearSVC[Float64]
-    and E != LinearDiscriminantAnalysis[DType.float32] and E != LinearDiscriminantAnalysis[]
-    and E != QuadraticDiscriminantAnalysis[DType.float32] and E != QuadraticDiscriminantAnalysis[]
-    and not conforms_to(E, _BuiltinNaiveBayesClassifier)
 ):
-    """Calibrate a fitted dense classifier through its ordered class metadata."""
+    """Calibrate a fitted dense classifier through its ordered class metadata.
+
+    Naive Bayes and discriminant-analysis estimators keep their dedicated
+    archive readers. One generic overload serves them all: Mojo 1.2 treats
+    `FrozenEstimator[A[D, dtype]]` and `FrozenEstimator[B[D, dtype]]` overloads
+    as identical signatures.
+    """
     def classes(model: FrozenEstimator[E]) raises -> Array:
         return _dense_numeric_classes(model.estimator().get_classes())
 
     comptime info = reflect[E]
-    return ClassifierCalibrationAdapter(
+    var adapter = ClassifierCalibrationAdapter(
         estimator^, classes, String(info.base_name())
     )
+    adapter._builtin_reader = (
+        conforms_to(E, _BuiltinNaiveBayesClassifier)
+        or E == LinearDiscriminantAnalysis[DType.float32] or E == LinearDiscriminantAnalysis[]
+        or E == QuadraticDiscriminantAnalysis[DType.float32] or E == QuadraticDiscriminantAnalysis[]
+    )
+    return adapter^
 
 
 def adapt_classifier[dtype: DType, D: ClassDomain](
@@ -105,16 +115,6 @@ def adapt_classifier[dtype: DType, D: ClassDomain](
     return adapter^
 
 
-def adapt_classifier[dtype: DType, D: ClassDomain](
-    var estimator: FrozenEstimator[GaussianNB[D, dtype]],
-) -> ClassifierCalibrationAdapter[FrozenEstimator[GaussianNB[D, dtype]]]:
-    def classes(model: FrozenEstimator[GaussianNB[D, dtype]]) raises -> Array:
-        return _dense_numeric_classes(model.estimator().classes_)
-
-    var adapter = ClassifierCalibrationAdapter(estimator^, classes, "GaussianNB")
-    adapter._builtin_reader = True
-    return adapter^
-
 
 def adapt_classifier[dtype: DType, D: ClassDomain](
     var estimator: MultinomialNB[D, dtype],
@@ -126,16 +126,6 @@ def adapt_classifier[dtype: DType, D: ClassDomain](
     adapter._builtin_reader = True
     return adapter^
 
-
-def adapt_classifier[dtype: DType, D: ClassDomain](
-    var estimator: FrozenEstimator[MultinomialNB[D, dtype]],
-) -> ClassifierCalibrationAdapter[FrozenEstimator[MultinomialNB[D, dtype]]]:
-    def classes(model: FrozenEstimator[MultinomialNB[D, dtype]]) raises -> Array:
-        return _dense_numeric_classes(model.estimator().classes_)
-
-    var adapter = ClassifierCalibrationAdapter(estimator^, classes, "MultinomialNB")
-    adapter._builtin_reader = True
-    return adapter^
 
 
 def adapt_classifier[dtype: DType, D: ClassDomain](
@@ -149,16 +139,6 @@ def adapt_classifier[dtype: DType, D: ClassDomain](
     return adapter^
 
 
-def adapt_classifier[dtype: DType, D: ClassDomain](
-    var estimator: FrozenEstimator[ComplementNB[D, dtype]],
-) -> ClassifierCalibrationAdapter[FrozenEstimator[ComplementNB[D, dtype]]]:
-    def classes(model: FrozenEstimator[ComplementNB[D, dtype]]) raises -> Array:
-        return _dense_numeric_classes(model.estimator().classes_)
-
-    var adapter = ClassifierCalibrationAdapter(estimator^, classes, "ComplementNB")
-    adapter._builtin_reader = True
-    return adapter^
-
 
 def adapt_classifier[dtype: DType, D: ClassDomain](
     var estimator: BernoulliNB[D, dtype],
@@ -170,16 +150,6 @@ def adapt_classifier[dtype: DType, D: ClassDomain](
     adapter._builtin_reader = True
     return adapter^
 
-
-def adapt_classifier[dtype: DType, D: ClassDomain](
-    var estimator: FrozenEstimator[BernoulliNB[D, dtype]],
-) -> ClassifierCalibrationAdapter[FrozenEstimator[BernoulliNB[D, dtype]]]:
-    def classes(model: FrozenEstimator[BernoulliNB[D, dtype]]) raises -> Array:
-        return _dense_numeric_classes(model.estimator().classes_)
-
-    var adapter = ClassifierCalibrationAdapter(estimator^, classes, "BernoulliNB")
-    adapter._builtin_reader = True
-    return adapter^
 
 
 def adapt_classifier[dtype: DType, D: ClassDomain](
@@ -193,16 +163,6 @@ def adapt_classifier[dtype: DType, D: ClassDomain](
     return adapter^
 
 
-def adapt_classifier[dtype: DType, D: ClassDomain](
-    var estimator: FrozenEstimator[CategoricalNB[D, dtype]],
-) -> ClassifierCalibrationAdapter[FrozenEstimator[CategoricalNB[D, dtype]]]:
-    def classes(model: FrozenEstimator[CategoricalNB[D, dtype]]) raises -> Array:
-        return _dense_numeric_classes(model.estimator().classes_)
-
-    var adapter = ClassifierCalibrationAdapter(estimator^, classes, "CategoricalNB")
-    adapter._builtin_reader = True
-    return adapter^
-
 
 def adapt_classifier[dtype: DType](
     var estimator: LinearDiscriminantAnalysis[dtype],
@@ -215,16 +175,6 @@ def adapt_classifier[dtype: DType](
     return adapter^
 
 
-def adapt_classifier[dtype: DType](
-    var estimator: FrozenEstimator[LinearDiscriminantAnalysis[dtype]],
-) -> ClassifierCalibrationAdapter[FrozenEstimator[LinearDiscriminantAnalysis[dtype]]]:
-    def classes(model: FrozenEstimator[LinearDiscriminantAnalysis[dtype]]) raises -> Array:
-        return _numeric_classes(model.estimator().classes_)
-
-    var adapter = ClassifierCalibrationAdapter(estimator^, classes, "LinearDiscriminantAnalysis")
-    adapter._builtin_reader = True
-    return adapter^
-
 
 def adapt_classifier[dtype: DType](
     var estimator: QuadraticDiscriminantAnalysis[dtype],
@@ -236,16 +186,6 @@ def adapt_classifier[dtype: DType](
     adapter._builtin_reader = True
     return adapter^
 
-
-def adapt_classifier[dtype: DType](
-    var estimator: FrozenEstimator[QuadraticDiscriminantAnalysis[dtype]],
-) -> ClassifierCalibrationAdapter[FrozenEstimator[QuadraticDiscriminantAnalysis[dtype]]]:
-    def classes(model: FrozenEstimator[QuadraticDiscriminantAnalysis[dtype]]) raises -> Array:
-        return _numeric_classes(model.estimator().classes_)
-
-    var adapter = ClassifierCalibrationAdapter(estimator^, classes, "QuadraticDiscriminantAnalysis")
-    adapter._builtin_reader = True
-    return adapter^
 
 
 def adapt_classifier[E: ClassifierClasses & Deinitable](

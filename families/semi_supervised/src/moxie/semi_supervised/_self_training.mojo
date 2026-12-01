@@ -4,6 +4,7 @@
 from std.math import isfinite
 from numojo import NDArray, Shape, zeros
 from moxie.base import (
+    SampleWeightEstimator,
     ClassifierClasses,
     ClassifierMixin,
     DecisionFunction,
@@ -141,6 +142,7 @@ struct SelfTrainingClassifier[
 ](
     Copyable, Movable, _SelfTrainingProbability,
     Predictor where conforms_to(E, PredictingEstimatorAdapter),
+    SampleWeightEstimator where conforms_to(E, ScoringEstimatorAdapter),
     SupervisedScorer where conforms_to(E, ScoringEstimatorAdapter),
     FitScoreMetadataRequestProvider where conforms_to(E, ScoreWeightEstimatorAdapter),
     ClassifierMixin where conforms_to(E, PredictingEstimatorAdapter & ScoringEstimatorAdapter),

@@ -2,6 +2,9 @@
 """Serial typed grid/random search, shared candidate evaluation and refitting."""
 from moxie._feature_metadata import InputFeatureCount
 from moxie.base import (
+    SampleWeightEstimator,
+    TargetEstimator,
+    TransformEstimator,
     BaseEstimator, ClassifierClasses, ClassifierMixin, DecisionFunction, InputEstimator,
     InverseTransformer, LogProbabilityPredictor, NumericClassifierClasses,
     Predictor, ProbabilityAvailability, ProbabilityPredictor, RegressorMixin, SampleScorer,
@@ -900,7 +903,9 @@ comptime _ClassTarget[E: BaseEstimator] = (
 struct GridSearchCV[A: SearchAdapter, R: SearchRefitPolicy = SearchRefit[A.Value], CV: Movable & Deinitable = List[IndexSplit]](
     SearchEstimator, InputEstimator,
     Copyable where conforms_to(A.Scorer.Estimator, Copyable),
+    TargetEstimator where conforms_to(A.Scorer.Metadata, Defaultable),
     SupervisedEstimator where conforms_to(A.Scorer.Metadata, Defaultable),
+    SampleWeightEstimator where conforms_to(A.Scorer.Metadata, Defaultable) and conforms_to(A.Scorer.Estimator, SampleWeightEstimator),
     SupervisedScorer where conforms_to(A.Scorer.Metadata, Defaultable) and conforms_to(A.Scorer.Estimator, SupervisedScorer),
     ClassifierMixin where conforms_to(A.Scorer.Metadata, Defaultable) and conforms_to(A.Scorer.Estimator, ClassifierMixin),
     ClassifierClasses where conforms_to(A.Scorer.Metadata, Defaultable)
@@ -1341,7 +1346,9 @@ struct GridSearchCV[A: SearchAdapter, R: SearchRefitPolicy = SearchRefit[A.Value
 struct RandomizedSearchCV[A: SearchAdapter, D: ParameterDistribution & Copyable & Deinitable = DiscreteDistribution[A.Value], R: SearchRefitPolicy = SearchRefit[A.Value], CV: Movable & Deinitable = List[IndexSplit]](
     SearchEstimator, InputEstimator,
     Copyable where conforms_to(A.Scorer.Estimator, Copyable),
+    TargetEstimator where conforms_to(A.Scorer.Metadata, Defaultable),
     SupervisedEstimator where conforms_to(A.Scorer.Metadata, Defaultable),
+    SampleWeightEstimator where conforms_to(A.Scorer.Metadata, Defaultable) and conforms_to(A.Scorer.Estimator, SampleWeightEstimator),
     SupervisedScorer where conforms_to(A.Scorer.Metadata, Defaultable) and conforms_to(A.Scorer.Estimator, SupervisedScorer),
     ClassifierMixin where conforms_to(A.Scorer.Metadata, Defaultable) and conforms_to(A.Scorer.Estimator, ClassifierMixin),
     ClassifierClasses where conforms_to(A.Scorer.Metadata, Defaultable)

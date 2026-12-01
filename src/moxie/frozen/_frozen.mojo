@@ -2,6 +2,9 @@
 from std.collections import Set
 from std.memory import ArcPointer
 from moxie.base import (
+    SampleWeightEstimator,
+    TargetEstimator,
+    TransformEstimator,
     BaseEstimator,
     InputEstimator,
     SupervisedEstimator,
@@ -174,6 +177,8 @@ struct FrozenEstimator[E: BaseEstimator & Deinitable](
     IncrementalRegressor where conforms_to(E, IncrementalRegressor),
     IncrementalTransformer where conforms_to(E, IncrementalTransformer),
     InputEstimator where conforms_to(E, InputEstimator),
+    TargetEstimator where conforms_to(E, TargetEstimator),
+    TransformEstimator where conforms_to(E, TransformEstimator),
     InputFeatureCount where conforms_to(E, InputFeatureCount),
     InverseTransformCopyRequestProvider where conforms_to(E, InverseTransformCopyRequestProvider),
     InverseTransformer where conforms_to(E, InverseTransformer),
@@ -221,6 +226,7 @@ struct FrozenEstimator[E: BaseEstimator & Deinitable](
     SampleScorer where conforms_to(E, SampleScorer),
     ScoreMetadataRequestProvider where conforms_to(E, ScoreMetadataRequestProvider),
     SupervisedEstimator where conforms_to(E, SupervisedEstimator),
+    SampleWeightEstimator where conforms_to(E, SampleWeightEstimator),
     SupervisedScorer where conforms_to(E, SupervisedScorer),
     TransformCopyRequestProvider where conforms_to(E, TransformCopyRequestProvider),
     TransformOutputCopyRequest where conforms_to(E, TransformOutputCopyRequest),
@@ -268,13 +274,7 @@ struct FrozenEstimator[E: BaseEstimator & Deinitable](
         Self.E, NumericClassifierClasses
     ) = Self.E.ClassLabelDType
     comptime Input where conforms_to(Self.E, InputEstimator) = Self.E.Input
-    comptime Target = Self.E.Target if conforms_to(
-        Self.E, SupervisedEstimator
-    ) else (
-        Self.E.Target if conforms_to(
-            Self.E, UnsupervisedEstimator
-        ) else NoneType
-    )
+    comptime Target = Self.E.Target if conforms_to(Self.E, TargetEstimator) else NoneType
     comptime Prediction where conforms_to(Self.E, Predictor) = Self.E.Prediction
     comptime SampleWeight = Self.E.SampleWeight if conforms_to(
         Self.E, SupervisedScorer
@@ -286,9 +286,7 @@ struct FrozenEstimator[E: BaseEstimator & Deinitable](
     comptime ScoreWeight = Self.E.ScoreWeight if conforms_to(
         Self.E, WeightedUnsupervisedScorer
     ) else NoneType
-    comptime Transformed where conforms_to(
-        Self.E, TransformerMixin
-    ) = Self.E.Transformed
+    comptime Transformed where conforms_to(Self.E, TransformEstimator) = Self.E.Transformed
     comptime LabeledOutput where conforms_to(
         Self.E, LabeledTransform
     ) = Self.E.LabeledOutput

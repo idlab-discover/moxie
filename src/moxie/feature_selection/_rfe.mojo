@@ -5,7 +5,7 @@ from std.iter import downcast
 from std.utils import Variant
 from std.math import isfinite
 from moxie.compose._table import ColumnTable
-from moxie.base import ClassifierClasses, ConfigurableTransformOutput, LabeledTransformer, InputEstimator, FitTransformer, Predictor, SupervisedScorer, RegressorMixin, ClassifierMixin, ProbabilityPredictor, LogProbabilityPredictor, DecisionFunction
+from moxie.base import ClassifierClasses, ConfigurableTransformOutput, LabeledTransformer, InputEstimator, FitTransformer, Predictor, SupervisedScorer, RegressorMixin, ClassifierMixin, ProbabilityPredictor, LogProbabilityPredictor, DecisionFunction, SampleWeightEstimator
 from moxie.base import NumericClassifierClasses, ProbabilityAvailability
 from moxie.metadata_routing import (
     FitMetadataRequestProvider, FitScoreMetadataRequest, FitScoreMetadataRequestProvider,
@@ -110,6 +110,7 @@ struct RFE[E: SelectionEstimator](
     NumericClassifierClasses where conforms_to(E, NumericClassifierClasses)
         and conforms_to(E, ClassifierMixin) and conforms_to(E, Predictor)
         and conforms_to(E, SupervisedScorer) and _has_classifier_classes[E](),
+    SampleWeightEstimator where conforms_to(E, SampleWeightEstimator),
     SupervisedScorer where conforms_to(E, SupervisedScorer),
     ProbabilityAvailability where conforms_to(E, ProbabilityAvailability),
     ProbabilityPredictor where conforms_to(E, ProbabilityPredictor),

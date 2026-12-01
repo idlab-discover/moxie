@@ -820,7 +820,7 @@ struct _FrozenLDACodec[
         else:
             comptime assert Self.L == Int
             return rebind_var[Self.Adapter](
-                adapt_classifier[Self.dtype](rebind_var[FrozenEstimator[LinearDiscriminantAnalysis[Self.dtype]]](frozen^))
+                adapt_classifier(rebind_var[FrozenEstimator[LinearDiscriminantAnalysis[Self.dtype]]](frozen^))
             )
 
     @staticmethod
@@ -898,7 +898,7 @@ struct _FrozenQDACodec[
         else:
             comptime assert Self.L == Int
             return rebind_var[Self.Adapter](
-                adapt_classifier[Self.dtype](rebind_var[FrozenEstimator[QuadraticDiscriminantAnalysis[Self.dtype]]](frozen^))
+                adapt_classifier(rebind_var[FrozenEstimator[QuadraticDiscriminantAnalysis[Self.dtype]]](frozen^))
             )
 
     @staticmethod

@@ -4,6 +4,7 @@ import numojo as nm
 from std.iter import downcast
 from std.math import isfinite, isnan, inf, floor, sqrt
 from moxie.base import (
+    SampleWeightEstimator,
     BaseEstimator, ClassifierClasses, ClassifierMixin, DecisionFunction,
     FeatureImportancesProvider, LogProbabilityPredictor, NumericClassifierClasses, Predictor,
     ProbabilityAvailability, ProbabilityPredictor, RegressorMixin, SupervisedEstimator, SupervisedScorer,
@@ -57,6 +58,7 @@ struct DenseFeatureImportance[
     SelectionEstimator,
     SupervisedEstimator,
     WeightedSupervisedEstimator where conforms_to(E, WeightedSupervisedEstimator),
+    SampleWeightEstimator where conforms_to(E, SampleWeightEstimator),
     SupervisedScorer where conforms_to(E, SupervisedScorer),
     Predictor where conforms_to(E, Predictor),
     ClassifierMixin where conforms_to(E, ClassifierMixin),

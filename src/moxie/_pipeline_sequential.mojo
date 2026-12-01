@@ -6,6 +6,9 @@ from std.iter import downcast
 from moxie._feature_metadata import InputFeatureCount
 from moxie.frozen._base import FrozenEstimatorAPI
 from moxie.base import (
+    SampleWeightEstimator,
+    TargetEstimator,
+    TransformEstimator,
     BaseEstimator, InputEstimator, SupervisedEstimator, UnsupervisedEstimator, Predictor,
     TransformerMixin, FitTransformer, LabeledTransform, LabeledTransformer,
     ConfigurableTransformOutput, TransformOutputProvider,
@@ -786,6 +789,7 @@ struct Pipeline[
 ](SupervisedEstimator, PredictivePipeline, SliceablePipeline, _ConfigurablePipelineSteps,
   UnionFeatureNames, UnionInputFeatures, InputFeatureCount,
   Copyable where conforms_to(P, Copyable) and conforms_to(E, Copyable),
+  TransformEstimator where conforms_to(E, TransformerMixin) or conforms_to(E, FitTransformer),
   TransformerMixin where conforms_to(E, TransformerMixin),
   TransformingPipeline where conforms_to(E, TransformerMixin),
   _ProjectionCopyPipeline where conforms_to(E, TransformerMixin) and (
@@ -829,6 +833,7 @@ struct Pipeline[
   _PipelineOutputConfiguration where _SupportsOutputConfiguration[P] or _SupportsOutputConfiguration[E],
   _OutputProjectionCopyPipeline where _RoutesOutputProjectionCopy[P, E],
   _LabeledProjectionCopyPipeline where _RoutesTableProjectionCopy[P, E],
+  SampleWeightEstimator where conforms_to(E, SampleWeightEstimator),
   SupervisedScorer where conforms_to(E, SupervisedScorer),
   _PredictCopyRoutingPipeline where conforms_to(P, TransformCopyRequestProvider)
       or conforms_to(P, _ProjectionCopyRoutingPipeline)
@@ -853,8 +858,10 @@ struct Pipeline[
   _TrainingCopyRouter where (conforms_to(E, FitTransformer) or conforms_to(E, TransformerMixin))
       and (_RoutesTrainingCopy[P] or _RoutesTrainingCopy[E]),
   _TrainingProjectionCopyRouter where _RoutesLabeledTrainingCopy[P, E] or _RoutesOutputTrainingCopy[P, E],
-  _LabeledTrainingCopyRouter where _RoutesLabeledTrainingCopy[P, E],
-  _OutputTrainingCopyRouter where _RoutesOutputTrainingCopy[P, E],
+  _LabeledTrainingCopyRouter where _RoutesLabeledTrainingCopy[P, E]
+        and (_RoutesLabeledTrainingCopy[P, E] or _RoutesOutputTrainingCopy[P, E]),
+  _OutputTrainingCopyRouter where _RoutesOutputTrainingCopy[P, E]
+        and (_RoutesLabeledTrainingCopy[P, E] or _RoutesOutputTrainingCopy[P, E]),
   _FitWeightRoutingPipeline where _RoutesFitWeights[P, E],
   FitWeightRouter where _RoutesFitWeights[P, E] and conforms_to(
       _PipelineFitMetadataWeight[P, E], Copyable & Deinitable
@@ -3349,6 +3356,7 @@ struct TransformerPipeline[
     _LogProbabilityCopyRoutingPipeline where conforms_to(E, LogProbabilityPredictor) and (
         _RoutesPrefixProjectionCopy[P] or conforms_to(E, _LogProbabilityCopyRoutingPipeline)
     ),
+    TransformEstimator where conforms_to(E, TransformerMixin) or conforms_to(E, FitTransformer),
     TransformerMixin where conforms_to(E, TransformerMixin),
     TransformingPipeline where conforms_to(E, TransformerMixin),
     LabeledTransform where conforms_to(E, LabeledTransform),
@@ -3385,8 +3393,10 @@ struct TransformerPipeline[
         and conforms_to(E.Target, Copyable & Deinitable) and conforms_to(P.Transformed, Deinitable),
     _OptionalFitCopyRouter where _RoutesTrainingCopy[P] or conforms_to(E, _OptionalFitCopyRouter),
     _TrainingProjectionCopyRouter where _RoutesLabeledTrainingCopy[P, E] or _RoutesOutputTrainingCopy[P, E],
-    _LabeledTrainingCopyRouter where _RoutesLabeledTrainingCopy[P, E],
-    _OutputTrainingCopyRouter where _RoutesOutputTrainingCopy[P, E],
+    _LabeledTrainingCopyRouter where _RoutesLabeledTrainingCopy[P, E]
+        and (_RoutesLabeledTrainingCopy[P, E] or _RoutesOutputTrainingCopy[P, E]),
+    _OutputTrainingCopyRouter where _RoutesOutputTrainingCopy[P, E]
+        and (_RoutesLabeledTrainingCopy[P, E] or _RoutesOutputTrainingCopy[P, E]),
     _TrainingCopyRouter where (conforms_to(E, FitTransformer) or conforms_to(E, TransformerMixin))
         and (_RoutesTrainingCopy[P] or _RoutesTrainingCopy[E]),
     _OptionalFitWeightRoutingPipeline where (

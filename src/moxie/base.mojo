@@ -88,6 +88,22 @@ trait InputEstimator(BaseEstimator):
     comptime Input: Movable
 
 
+trait TargetEstimator(InputEstimator):
+    """Declare the training target type once for every trait that accepts one.
+
+    Training traits inherit `Target` from here instead of redeclaring it, so a
+    type that conforms to several of them has one `Target`, not one per trait.
+    """
+
+    comptime Target: Movable
+
+
+trait TransformEstimator(InputEstimator):
+    """Declare the transform result type once for transform and fit_transform."""
+
+    comptime Transformed: Movable
+
+
 trait FeatureImportancesProvider(BaseEstimator):
     """Expose an independent copy of the fitted per-feature importances."""
 
@@ -98,8 +114,7 @@ trait FeatureImportancesProvider(BaseEstimator):
         ...
 
 
-trait SupervisedEstimator(InputEstimator):
-    comptime Target: Movable
+trait SupervisedEstimator(TargetEstimator):
 
     def fit[
         origin: MutOrigin,
@@ -113,10 +128,8 @@ trait SupervisedEstimator(InputEstimator):
         ...
 
 
-trait UnsupervisedEstimator(InputEstimator):
+trait UnsupervisedEstimator(TargetEstimator):
     """Accept an optional target for composition, even when it is ignored."""
-
-    comptime Target: Movable
 
     def fit[
         origin: MutOrigin,
@@ -136,8 +149,13 @@ trait Predictor(InputEstimator):
         ...
 
 
-trait SupervisedScorer(SupervisedEstimator):
+trait SampleWeightEstimator(SupervisedEstimator):
+    """Declare the supervised sample-weight type once for fit and score."""
+
     comptime SampleWeight: Movable
+
+
+trait SupervisedScorer(SampleWeightEstimator):
 
     def score(
         self,
@@ -184,18 +202,14 @@ def is_regressor[E: BaseEstimator](estimator: E) -> Bool:
     return conforms_to(E, RegressorMixin)
 
 
-trait TransformerMixin(InputEstimator):
-    comptime Transformed: Movable
+trait TransformerMixin(TransformEstimator):
 
     def transform(self, X: Self.Input) raises -> Self.Transformed:
         ...
 
 
-trait FitTransformer(InputEstimator):
+trait FitTransformer(TargetEstimator, TransformEstimator):
     """Separate from transform: some embeddings only support fit_transform."""
-
-    comptime Target: Movable
-    comptime Transformed: Movable
 
     def fit_transform(
         mut self, X: Self.Input, y: Optional[Self.Target] = None
@@ -212,10 +226,8 @@ trait LabeledTransform(InputEstimator):
         ...
 
 
-trait LabeledTransformer(LabeledTransform):
+trait LabeledTransformer(LabeledTransform, TargetEstimator):
     """Optional statically typed labeled output for training and inference."""
-
-    comptime Target: Movable
 
     def fit_transform_table(
         mut self, X: Self.Input, y: Optional[Self.Target] = None
@@ -232,10 +244,8 @@ trait TransformOutputProvider(InputEstimator):
         ...
 
 
-trait ConfigurableTransformOutput(TransformOutputProvider):
+trait ConfigurableTransformOutput(TransformOutputProvider, TargetEstimator):
     """Optional runtime selection of the public transform result container."""
-
-    comptime Target: Movable
 
     def set_output[origin: MutOrigin](
         ref[origin] self, *, transform: Optional[String] = None,
@@ -354,10 +364,8 @@ def is_outlier_detector[E: BaseEstimator](estimator: E) -> Bool:
     return conforms_to(E, OutlierMixin)
 
 
-trait WeightedSupervisedEstimator(SupervisedEstimator):
+trait WeightedSupervisedEstimator(SampleWeightEstimator):
     """Opt-in fit overload; unweighted fit remains available."""
-
-    comptime SampleWeight: Movable
 
     def fit[
         origin: MutOrigin,

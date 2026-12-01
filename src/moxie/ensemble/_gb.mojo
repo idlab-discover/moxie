@@ -54,7 +54,7 @@ comptime GradientBoostingMonitor = def(
 """Receive the stage metrics, raw training predictions, and in-bag mask."""
 
 
-def _keep_boosting(stage: GradientBoostingStage, raw: Values, in_bag: List[Bool]) -> Bool:
+def _keep_boosting(stage: GradientBoostingStage, raw: Values, in_bag: List[Bool]) raises -> Bool:
     return False
 
 

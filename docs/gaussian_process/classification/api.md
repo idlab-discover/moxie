@@ -5,9 +5,9 @@ multiclass classification.
 It accepts a nonempty, finite rank-two NuMojo `NDArray` of Float64 features by
 default. Use `GaussianProcessClassifier[DType.float32]` for Float32 features.
 Targets are rank-one or single-column Int64 arrays by default. The second
-dtype parameter selects Float32 or Float64 integral-valued categorical labels. Predictions
-are rank one with the original label dtype and probability columns are in
-sorted class order.
+dtype parameter also accepts Boolean, Int32, and integral-valued Float32 or
+Float64 labels. Predictions are rank one with the original label dtype and
+probability columns are in sorted class order.
 
 ```mojo
 from moxie.gaussian_process import GaussianProcessClassifier
@@ -77,6 +77,14 @@ to break ties as sklearn does. Calling `predict_proba` raises for a multiclass
 OvO fit. Both strategies use a single binary component when there are exactly
 two classes. `n_jobs` is accepted and component fits run serially. A value
 of zero raises for multiclass fits.
+
+`has_predict_proba()` implements Moxie's shared `ProbabilityAvailability`
+trait. It reports false for a fitted multiclass OvO model and true for
+binary and OvR fits. Before fit it reports true only for OvR, which supports
+probabilities regardless of class count. This lets a generic consumer choose
+a response before classes are known. A binary OvO fit enables the query.
+Probability prediction requires a successful fit, and pending strategy changes
+on a fitted model take effect after successful refit.
 
 Multiclass `kernel_()` returns a `CompoundKernel` with the component kernels
 in fit order. The log marginal likelihood is the mean of the component

@@ -67,8 +67,12 @@ def reference(model, X, y, query, *, check_vote_tie=False):
         for (i, j), estimator in zip(pairs, model.base_estimator_.estimators_, strict=True):
             votes[np.arange(len(query)), np.where(estimator.predict(query), j, i)] += 1
         assert np.any(result["prediction"] != model.classes_[votes.argmax(axis=1)])
-    if binary or model.multi_class == "one_vs_rest":
+    try:
         result["probability"] = model.predict_proba(query)
+    except ValueError as error:
+        assert not binary and model.multi_class == "one_vs_one"
+        assert "one_vs_one multi-class mode" in str(error)
+    result["probability_available"] = int("probability" in result)
     if binary:
         result["mean"], result["variance"] = model.latent_mean_and_variance(query)
         theta = model.kernel_.theta + 0.1
@@ -129,6 +133,8 @@ def main():
         (case, one_vs_rest, X, y, query, f"binary/{case}")
         for case in ("default", "fixed", "optimized", "restart_baseline", "restarts", "warm", "cold")
     ]
+    cases.append(("fixed", one_vs_one, X, y, query, "binary/ovo"))
+    cases.append(("fixed", one_vs_rest, X, y == 12, query, "binary/boolean"))
     multi_X = np.linspace(0, 10, 30)[:, None]
     multi_y = np.choose(np.digitize(np.sin(multi_X[:, 0]), [-0.35, 0.35]), [19, -7, 3])
     multi_query = np.linspace(0.17, 9.83, 73)[:, None]
@@ -140,17 +146,28 @@ def main():
             for case in ("default", "fixed", "warm", "cold", "restarts")
         )
         cases.append(("optimized", strategy, iris_X, iris_y, iris_X[::3], f"{strategy}/iris"))
+    int32_limits = np.iinfo(np.int32)
+    int32_y = np.choose(
+        np.digitize(np.sin(multi_X[:, 0]), [-0.35, 0.35]),
+        np.array([int32_limits.max, int32_limits.min, -3], dtype=np.int32),
+    )
+    cases.append(("fixed", one_vs_rest, multi_X, int32_y, multi_query, "one_vs_rest/int32"))
     tie_rng = np.random.RandomState(1)
     tie_X = tie_rng.normal(size=(30, 2))
     tie_y = tie_rng.permutation(np.repeat([-7, 3, 19], 10))
     tie_query = tie_rng.normal(size=(240, 2))[103:104]
     cases.append(("fixed", one_vs_one, tie_X, tie_y, tie_query, "one_vs_one/vote_tie"))
-    exact = {"classes", "prediction", "score", "warnings", "components"}
+    exact = {"classes", "prediction", "score", "warnings", "components", "probability_available"}
     maxima = {}
     baseline = {}
     count = 0
     for case, strategy, X, y, query, label in cases:
-        for kind, dtype in (("f64", np.float64), ("f32", np.float32)):
+        kinds = (("f64", np.float64), ("f32", np.float32))
+        if y.dtype == np.bool_:
+            kinds = (("bool", np.float64),)
+        elif y.dtype == np.int32:
+            kinds = (("i32", np.float64),)
+        for kind, dtype in kinds:
             actual = native(case, kind, X, y, query, strategy)
             expected = reference(
                 configure(gpc, kernels, case, strategy), X.astype(dtype), y, query.astype(dtype),

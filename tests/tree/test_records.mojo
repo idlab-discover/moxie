@@ -17,6 +17,8 @@ def test_inspection() raises:
     assert_vector(tree.children_left(), [])
     assert_vector(tree.threshold(), [])
     assert_equal(tree.n_leaves(), 0)
+    with assert_raises(contains="NotFittedError"):
+        _ = tree.compute_node_depths()
 
     var storage = Tree()
     _ = storage.add_node(tree, -2, False, Node(-1, -1, 1, 0.25, CategoryBits(0), 0.5, 3, 4.5, 1, 0))
@@ -41,6 +43,10 @@ def test_inspection() raises:
     assert_vector(counts, [3, 2, 1])
     assert_vector(weights, [4.5, 3.0, 1.5])
     assert_vector(missing, [1, 0, 0])
+    var depths: Indices = tree.compute_node_depths()
+    assert_vector(depths, [1, 2, 2])
+    depths[Item(0)] = 9
+    assert_equal(tree.compute_node_depths().item(0), 1)
     assert_equal(tree.n_leaves(), 2)
 
     left[Item(0)] = 8

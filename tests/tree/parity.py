@@ -56,11 +56,13 @@ def structure_parity():
         tree = estimator.tree_
         assert summaries[case] == [tree.node_count, tree.max_depth, tree.n_leaves]
         columns = np.asarray(nodes[case])
-        assert columns.shape == (tree.node_count, len(fields))
+        assert columns.shape == (tree.node_count, len(fields) + 1)
         for index, field in enumerate(fields):
             np.testing.assert_array_equal(columns[:, index], getattr(tree, field),
                                           err_msg=f'case {case}, field {field}')
-    print(f'PASS: {len(fields)} exact structure arrays and tree metadata across {len(fixtures)} fits')
+        np.testing.assert_array_equal(columns[:, -1], tree.compute_node_depths(),
+                                      err_msg=f'case {case}, node depths')
+    print(f'PASS: {len(fields)} exact structure arrays, node depths and tree metadata across {len(fixtures)} fits')
 
 def monotonic_missing_parity():
     """Check missing directions and bounds without depending on the export backend."""

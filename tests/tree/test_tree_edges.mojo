@@ -1,8 +1,25 @@
 import numojo as nm
 from std.testing import assert_equal, assert_true, assert_raises
-from moxie.tree import DecisionTreeClassifier, DecisionTreeRegressor
+from moxie.tree import BaseDecisionTree, DecisionTreeClassifier, DecisionTreeRegressor
 from moxie.tree._utils import TreeRandom
 from moxie._random import RandomState
+
+def check_empty_criterion[classifier: Bool, extra: Bool](X: nm.NDArray[DType.float32], y: nm.NDArray[DType.float64]) raises:
+    var model = BaseDecisionTree[classifier, extra](random_state=0)
+    assert_equal(model.get_params().criterion, "gini" if classifier else "squared_error")
+    var invalid = BaseDecisionTree[classifier, extra](criterion="")
+    assert_equal(invalid.get_params().criterion, "")
+    with assert_raises(contains="criterion"):
+        _ = invalid.fit(X, y)
+    assert_true(not invalid.__sklearn_is_fitted__())
+
+    _ = model.fit(X, y)
+    var params = model.get_params()
+    params.criterion = ""
+    _ = model.set_params(params)
+    with assert_raises(contains="criterion"):
+        _ = model.fit(X, y)
+    assert_equal(model.predict(X).item(0), y.item(0))
 
 def main() raises:
     var X = nm.zeros[DType.float32](nm.Shape(8, 2))
@@ -29,6 +46,10 @@ def main() raises:
     assert_equal(c.predict(Xview).shape[0], 4)
     # Refit replaces class counts and output dimensionality.
     var single = nm.full[DType.float64](nm.Shape(8), 5)
+    check_empty_criterion[True, False](X, single)
+    check_empty_criterion[True, True](X, single)
+    check_empty_criterion[False, False](X, single)
+    check_empty_criterion[False, True](X, single)
     _ = c.fit(X, single)
     assert_equal(c.n_outputs_, 1)
     assert_equal(c.n_classes_[0], 1)

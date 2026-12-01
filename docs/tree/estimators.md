@@ -124,6 +124,8 @@ warning for these transitions is not emitted.
 `"squared_error"`, like sklearn's constructor; the FutureWarning is not emitted.
 Setting `"friedman_mse"` afterwards through `set_params` fails at fit, as sklearn's
 parameter validation does.
+An explicit empty criterion is retained in the parameter record and raises at
+fit. Omit the argument to select the estimator's default.
 
 `min_samples_split` and `min_samples_leaf` accept `Variant[Int,Float64]`:
 integers are counts, fractions are resolved with ceiling against training rows.
@@ -290,7 +292,9 @@ the tree intact. Leaves use child IDs `-1`, feature `-2` and threshold
 `-2.0`. Categorical split thresholds are `-inf`. `tree_.n_leaves()` returns
 the leaf count as a Mojo `Int`. Native leaves use `split_kind=-1`. sklearn
 may retain a former split kind on a best-first leaf. The estimator methods
-`get_depth()` and `get_n_leaves()` inspect the same state. Sparse
+`get_depth()` and `get_n_leaves()` inspect the same state.
+`tree_.compute_node_depths()` returns an owned Int64 vector in node ID order
+with root depth 1. Calling it before fitting raises `NotFittedError`. Sparse
 `decision_path` is absent.
 
 `ccp_alpha` prunes after construction. `cost_complexity_pruning_path(X,y,weights)`

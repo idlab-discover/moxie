@@ -26,6 +26,9 @@ The oracle compiles scikit-learn revision
 Treelite 4.6.1 and Matplotlib 3.11.2 are validation-only dependencies. Runtime export uses the external
 Balsa native codec at `../../../nvidiads/balsa`, with its license retained under
 `LICENSES/tree-Balsa.txt`. No tree build depends on the retired sibling.
+The live Balsa codec currently requires a newer compiler than the locked Mojo
+1.0.0. See the [owner request](../../COMMON-FAMILY-REQUIREMENTS.md) and the
+[codec-independent estimator comparison](scope.md).
 
 Probabilities and learned class domains remain per-output lists, even for one
 output. Int64 class labels retain exact identity above 2**53. Regression uses

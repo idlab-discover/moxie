@@ -10,7 +10,7 @@ Mojo adaptations (see docs/mixture/gaussian/api.md):
   X, init arrays and learned arrays share that dtype. `sample` returns Float64
   points like the reference.
 - `random_state: Optional[Int]`: an integer reseeds at every point sklearn
-  calls check_random_state; None uses a fresh `entropy_state()` per call.
+  calls check_random_state; None advances the shared process-default stream.
   `fit_with_rng` / `fit_predict_with_rng` / `sample_with_rng` borrow and
   advance a caller-owned RandomState (sklearn's RandomState-instance mode).
 - fit mutates in place; learned state is committed only after a successful fit.
@@ -19,7 +19,7 @@ Mojo adaptations (see docs/mixture/gaussian/api.md):
 """
 from numojo import NDArray, Shape, zeros
 from std.math import sqrt, abs
-from moxie._random import RandomState, entropy_state
+from moxie._random import RandomState, check_random_state
 from moxie.base import FitPredictor
 from moxie.mixture._base import MixtureDensity, InformationCriteria
 from moxie.mixture._contracts import EMControl, check_fitted_layout, check_input, covariance_shape
@@ -428,8 +428,8 @@ struct GaussianMixture[dtype: DType = DType.float64](MixtureDensity, FitPredicto
 
     def fit_predict(mut self, X: Self.Input, y: Optional[Self.Target] = None) raises -> Self.Labels:
         """Fit and return argmax labels of the final E-step (y is ignored)."""
-        var rng = RandomState(self.random_state.value()) if self.random_state else entropy_state()
-        return self.fit_predict_with_rng(X, rng)
+        with check_random_state(self.random_state) as rng:
+            return self.fit_predict_with_rng(X, rng[])
 
     def fit_predict_with_rng(mut self, X: Self.Input, mut rng: RandomState) raises -> NDArray[DType.int64]:
         """Fit_predict, borrowing and advancing a caller-owned RandomState."""
@@ -534,18 +534,20 @@ struct GaussianMixture[dtype: DType = DType.float64](MixtureDensity, FitPredicto
 
     def bic(self, X: Self.Input) raises -> Float64:
         """Bayesian information criterion: -2 log L + p log n."""
+        var mean_log_likelihood = self.score(X)
         var n = Float64(X.shape[0])
-        return -2.0 * self.score(X) * n + Float64(self._n_parameters()) * log64(n)
+        return -2.0 * mean_log_likelihood * n + Float64(self._n_parameters()) * log64(n)
 
     def aic(self, X: Self.Input) raises -> Float64:
         """Akaike information criterion: -2 log L + 2 p."""
+        var mean_log_likelihood = self.score(X)
         var n = Float64(X.shape[0])
-        return -2.0 * self.score(X) * n + 2.0 * Float64(self._n_parameters())
+        return -2.0 * mean_log_likelihood * n + 2.0 * Float64(self._n_parameters())
 
     def sample(self, n_samples: Int = 1) raises -> Self.Samples:
         """Draw (points (m, d) Float64, labels (m,) Int64), grouped by component."""
-        var rng = RandomState(self.random_state.value()) if self.random_state else entropy_state()
-        return self.sample_with_rng(n_samples, rng)
+        with check_random_state(self.random_state) as rng:
+            return self.sample_with_rng(n_samples, rng[])
 
     def sample_with_rng(self, n_samples: Int, mut rng: RandomState) raises -> Self.Samples:
         """Sample, borrowing and advancing a caller-owned RandomState."""

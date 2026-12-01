@@ -33,14 +33,18 @@ Learned attributes: `weights_`, `means_`, `covariances_`, `precisions_`,
 - The dtype is a compile-time parameter. X, `weights_init`, `means_init`,
   `precisions_init` and learned arrays share it; `sample` returns Float64 points.
 - `random_state: Optional[Int]`. An integer reseeds a fresh `RandomState` at
-  each `fit`/`sample` (sklearn `check_random_state(int)`). `None` uses
-  `entropy_state()` per call (not reproducible). The sklearn "RandomState
-  instance" mode is `fit_with_rng(X, rng)`, `fit_predict_with_rng(X, rng)`,
-  `sample_with_rng(n, rng)`, which borrow and advance a caller-owned stream.
+  each `fit`/`sample` (sklearn `check_random_state(int)`). `None` leases and
+  advances the shared process-default stream. Seed that stream with
+  `moxie._random.seed_global_random_state(seed)` for reproducible sequences.
+  Overlapping default-stream leases raise an error. For independent concurrent
+  calls, pass integer seeds or use distinct caller-owned streams with
+  `fit_with_rng(X, rng)`, `fit_predict_with_rng(X, rng)` and
+  `sample_with_rng(n, rng)`.
 - `fit`, `fit_with_rng`, and `set_params` mutate in place and return a mutable borrow of the estimator; learned state is committed only
   after a successful fit (sklearn may leave partial state on an exception).
 - Errors are Mojo `Error`s whose text starts with the Python exception class
   (`ValueError: ...`, `NotFittedError: ...`, `AttributeError: ...`).
+  AIC and BIC use the same fitted-state and input validation as `score`.
 - ConvergenceWarning: printed to stderr and stored in `convergence_warning_`
   (empty when converged or `max_iter=0`).
 - Before fit, learned arrays are empty (sklearn raises AttributeError).

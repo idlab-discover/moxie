@@ -104,12 +104,18 @@ def parameters_and_errors() raises:
             _ = bad[i].fit(X)
         assert_false(bad[i].__sklearn_is_fitted__())
     var model = GaussianMixture[DType.float64](2, random_state=0)
+    var scalar = zeros[DType.float64](Shape(ndim=0, initialized=True))
+    assert_equal(scalar.ndim, 0)
     with assert_raises(contains="NotFittedError"):
         _ = model.predict(X)
     with assert_raises(contains="NotFittedError"):
         _ = model.score_samples(X)
     with assert_raises(contains="NotFittedError"):
         _ = model.sample(3)
+    with assert_raises(contains="NotFittedError"):
+        _ = model.bic(scalar)
+    with assert_raises(contains="NotFittedError"):
+        _ = model.aic(scalar)
     with assert_raises(contains="ValueError"):
         _ = model.fit(zeros[DType.float64](Shape(1, 2)))  # fewer than 2 samples
     with assert_raises(contains="n_samples >= n_components"):
@@ -119,6 +125,10 @@ def parameters_and_errors() raises:
     with assert_raises(contains="finite"):
         _ = model.fit(with_nan)
     _ = model.fit(X)
+    with assert_raises(contains="expected dense rank-2"):
+        _ = model.bic(scalar)
+    with assert_raises(contains="expected dense rank-2"):
+        _ = model.aic(scalar)
     with assert_raises(contains="feature count"):
         _ = model.predict(zeros[DType.float64](Shape(3, 3)))
     with assert_raises(contains="Invalid value for 'n_samples'"):

@@ -22,7 +22,7 @@ from numojo import NDArray, Shape, zeros
 from std.math import abs, isfinite
 from std.utils.numerics import inf
 from moxie._mixture_linalg.special_gamma import digamma, gammaln, betaln
-from moxie._random import RandomState, entropy_state
+from moxie._random import RandomState, check_random_state
 from moxie.base import FitPredictor
 from moxie.mixture._base import MixtureDensity
 from moxie.mixture._contracts import EMControl, check_fitted_layout, check_input
@@ -726,8 +726,8 @@ struct BayesianGaussianMixture[dtype: DType = DType.float64](MixtureDensity, Fit
 
     def fit_predict(mut self, X: Self.Input, y: Optional[Self.Target] = None) raises -> Self.Labels:
         """Fit and return labels of the final E-step (y is ignored)."""
-        var rng = RandomState(self.random_state.value()) if self.random_state else entropy_state()
-        return self.fit_predict_with_rng(X, rng)
+        with check_random_state(self.random_state) as rng:
+            return self.fit_predict_with_rng(X, rng[])
 
     def fit_predict_with_rng(mut self, X: Self.Input, mut rng: RandomState) raises -> NDArray[DType.int64]:
         """Fit_predict, borrowing and advancing a caller-owned RandomState."""
@@ -840,8 +840,8 @@ struct BayesianGaussianMixture[dtype: DType = DType.float64](MixtureDensity, Fit
 
     def sample(self, n_samples: Int = 1) raises -> Self.Samples:
         """Draw (points (m, d) Float64, labels (m,) Int64) from the fitted mixture."""
-        var rng = RandomState(self.random_state.value()) if self.random_state else entropy_state()
-        return self.sample_with_rng(n_samples, rng)
+        with check_random_state(self.random_state) as rng:
+            return self.sample_with_rng(n_samples, rng[])
 
     def sample_with_rng(self, n_samples: Int, mut rng: RandomState) raises -> Self.Samples:
         """Sample, borrowing and advancing a caller-owned RandomState."""

@@ -130,6 +130,8 @@ posterior state. Bayesian special functions/updates stay in its own module.
 Native adaptations retain fluent in-place fit, typed parameter records and descriptive
 Mojo Error prefixes from the foundation. Dtype is static; Python reflection,
 metadata routing, pandas, pickle and plotting are separate binding work.
-random_state integer resets where sklearn check_random_state does; mutable
-RandomState is borrowed and advanced; None uses `entropy_state()` per call. Gaussian sampling must validate its exact
-normal draw/factorization sequence; sharing a seed alone does not prove parity.
+An integer `random_state` resets where sklearn `check_random_state` does.
+The RNG overloads borrow and advance a caller-owned `RandomState`. `None`
+advances the shared process-default stream under an exclusive lease. The
+sampling oracle compares draw order and accounts for the covariance factor's
+orientation.

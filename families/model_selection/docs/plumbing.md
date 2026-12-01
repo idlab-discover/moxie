@@ -48,7 +48,7 @@ scikit-learn, and uses the first maximum of the mean interpolated scores.
 | validation / `_validation` | `_RoutedMultimetricScoringAdapter: RoutedScoringAdapter` | Internal opt-in for typed multimetric `cross_validate`. Resolves fit metadata plus metadata in scorer order. CV checks alignment and whole-dataset shapes, then slices each score vector by fold. |
 | validation / `_validation` | `DenseUnsupervisedAdapter` | Selects ordinary Float32/Float64 sample rows and delegates to `fit(X)` and `score(X)` on an `UnsupervisedScorer`. Target and metadata are `NoneType`. Defaults to five unshuffled folds. |
 | search / `_search` | `RoutedSearchScoringAdapter: SearchAdapter & RoutedScoringAdapter` | Resolves a typed dictionary for post-fit search scoring. For multimetric search, only the named refit scorer participates. The search validates resolved metadata against the evaluation rows before calling the scorer. |
-| search / `_search` | `DenseSupervisedAdapter` | Reuses row selection and supports estimator scoring or a supplied typed scorer for dense supervised estimators. Validates sample weights before fold slicing and uses five unshuffled folds by default. |
+| search / `_search` | `DenseSupervisedAdapter` | Reuses row selection and supports estimator scoring or a supplied typed scorer for dense supervised estimators. Validates sample weights before fold slicing and defaults to five unshuffled folds, stratified for binary or multiclass classifier targets. |
 | search / `_search` | `DenseUnsupervisedSearchAdapter` | Reuses `DenseUnsupervisedAdapter` for fitting, scoring and folds, and applies candidate dictionaries through a typed function. |
 | scaffold / `_evaluation` | `clone_fit_score[A: FitAdapter]` | Arguments: estimator, adapter, scorer, X_train, y_train, X_test, y_test, fit_metadata, score_metadata. Calls foundation clone, then adapter fit, then scorer score. Call with explicit adapter type, e.g. `clone_fit_score[MyAdapter](...)`, because associated-type inference is not automatic on the pinned compiler. Returns Float64; every error propagates; original estimator stays borrowed. |
 | scaffold / `_results` | `ScoreTable(test_scores, train_scores, metric_names)` | Float64 NuMojo rank-three `(candidate, split, metric)`. Train scores optional with identical shape. Names are unique nonempty owned strings in metric order. `validate()` checks these invariants. |
@@ -254,5 +254,6 @@ class information; ordinary adapters reject incremental mode. LearningCurveDispl
 and ValidationCurveDisplay own copied data and emit native SVG. They require
 at least two x values, numeric validation-curve x coordinates and nonempty folds;
 Python axes, arbitrary plotting kwargs and metadata routing remain unsupported.
-Display plot mutates in place and returns None. Threshold tuning and successive
-halving remain explicit raising declarations.
+Display plot mutates in place and returns None. Successive halving remains an
+explicit raising declaration. [Threshold tuning](tuned-threshold.md) has a
+native dense implementation.

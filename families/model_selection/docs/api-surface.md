@@ -1,7 +1,9 @@
-Concrete splitter, candidate, grid/random-search, validation/learning-curve, permutation-test and CV exports now resolve to the child-owned `_split`, `_search_parameters`, `_search` and `_validation` modules through
-`EXPORTS.json` and shared assembly. Its tested native interfaces supersede the
-corresponding retained declarations below. Other `_api` names still raise;
-run `pixi run completeness` to list them. See [scope.md](scope.md).
+The public namespace is assembled from the family and child `EXPORTS.json`
+manifests. Splitters, candidates, grid/random search, CV, curves and displays
+resolve to their algorithm children.
+Both threshold classifiers resolve to the family's `_classification_threshold`
+module. The two halving searches resolve to raising declarations in `_api`.
+Run `pixi run completeness` to list the unsupported exports. See [scope.md](scope.md).
 
 # Public API and retained declarations
 
@@ -49,5 +51,6 @@ class information; ordinary adapters reject incremental mode. LearningCurveDispl
 and ValidationCurveDisplay own copied data and emit native SVG. They require
 at least two x values, numeric validation-curve x coordinates and nonempty folds;
 Python axes, arbitrary plotting kwargs and metadata routing remain unsupported.
-Display plot mutates in place and returns None. Threshold tuning and successive
-halving remain explicit raising declarations.
+Display plot mutates in place and returns None. Successive halving remains an
+explicit raising declaration. [Threshold tuning](tuned-threshold.md) has a
+native dense implementation.

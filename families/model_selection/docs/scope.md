@@ -2,9 +2,9 @@
 
 The family assembles concrete splitter implementations from `algorithms/splitters`.
 All fifteen assigned splitter classes plus `check_cv` and dense `train_test_split`
-have native implementations for Int64, Float32/Float64 and String labels and
-groups. Non-Int64 labels arrive through `SplitLabels`, which is encoded by the
-shared `moxie._labels` owner. See the child's
+have native implementations for Boolean, Int32, Int64, Float32, Float64 and
+String labels and groups. Non-Int64 labels arrive through `SplitLabels`,
+which is encoded by the shared `moxie._labels` owner. See the child's
 [scope](../algorithms/splitters/docs/scope.md) for constructor/default contracts,
 mutable RNG overloads, eager random cursors, supported ranks/dtypes and the
 label differences that the Mojo language forces.
@@ -69,11 +69,5 @@ Python axes, arbitrary plotting kwargs and metadata routing remain unsupported.
 Display plot mutates in place and returns None. Successive halving remains an
 explicit raising declaration.
 
-## Unfinished worktrees
-
-The retired checkout preserves ignored `builds/worktrees/thresholds` and
-`builds/worktrees/halving`. Thresholds contains an untracked 294-line draft with
-no test suite or build command; halving contains manifests and license assets
-only. Neither is assembled or claimed as supported. Their draft assets are also
-preserved locally in Moxie `builds/model-selection-drafts`; continue that work
-in Moxie with API contracts and numerical validation before exporting it.
+See the [API coverage map](../../../api-coverage/model_selection.md) for
+checked-in evidence and the remaining successive-halving work.

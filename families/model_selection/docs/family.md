@@ -62,5 +62,6 @@ class information; ordinary adapters reject incremental mode. LearningCurveDispl
 and ValidationCurveDisplay own copied data and emit native SVG. They require
 at least two x values, numeric validation-curve x coordinates and nonempty folds;
 Python axes, arbitrary plotting kwargs and metadata routing remain unsupported.
-Display plot mutates in place and returns None. Threshold tuning and successive
-halving remain explicit raising declarations.
+Display plot mutates in place and returns None. Successive halving remains an
+explicit raising declaration. [Threshold tuning](tuned-threshold.md) has a
+native dense implementation.

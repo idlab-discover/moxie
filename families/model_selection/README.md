@@ -5,9 +5,11 @@ Pure Mojo dense model-selection algorithms built on the preserved moxie
 
 Implemented groups:
 
-- All fifteen splitter classes, `check_cv`, and dense one-/two-array
-  `train_test_split`, with Int64, Float32/Float64 and String stratification
-  labels and groups (via `SplitLabels` and the shared `moxie._labels` encoder).
+- All fifteen splitter classes, `check_cv`, and dense `train_test_split`.
+  Splitters accept Boolean, Int32, Int64, Float32, Float64 and String
+  stratification labels and groups through the shared `moxie._labels` encoder.
+  Split any number of arrays via a collection or apply a reusable partition to
+  mixed-dtype arrays and typed lists.
 - Typed `ParameterGrid` and `ParameterSampler`, including mixed distributions.
 - Serial `GridSearchCV` and `RandomizedSearchCV`, with multi-metric results,
   custom refitting, failure handling and conditional estimator delegation.
@@ -33,6 +35,9 @@ pixi run python families/model_selection/tools/check.py test
 
 Moxie owns all source, child projects, examples and tests here. Live manifests
 resolve shared contracts to Moxie and preserve the copied compatible Pixi locks.
+The family checker uses the root assembly for the threshold fixtures that fit
+other families' estimators. Its standalone contracts and isolated consumer
+probes use their own manifests.
 The retired sibling is not a build input. `tools/completeness.py` deliberately
 fails for the two halving placeholders.
 

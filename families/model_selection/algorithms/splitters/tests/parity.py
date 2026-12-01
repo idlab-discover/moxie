@@ -46,6 +46,12 @@ def check_array(x, **kwargs):
     return x
 
 
+def safe_indexing(values, indices):
+    if isinstance(values, list):
+        return [values[index] for index in indices]
+    return values[indices]
+
+
 def load_reference():
     assert subprocess.check_output(['git', '-C', str(ORACLE), 'rev-parse', 'HEAD'], text=True).strip() == REVISION
     source = ORACLE / 'sklearn/model_selection/_split.py'
@@ -61,7 +67,7 @@ def load_reference():
                      _num_samples=len, check_random_state=lambda s: s if isinstance(s, np.random.RandomState) else np.random.RandomState(s),
                      get_namespace=lambda *y, **kw: (np, False),
                      ceil=ceil, floor=floor, defaultdict=defaultdict, move_to=lambda *xs, **kw: np.asarray(xs[0]) if len(xs)==1 else tuple(np.asarray(x) for x in xs),
-                     chain=chain, get_namespace_and_device=lambda x: (np, False, 'cpu'), _safe_indexing=lambda a, i: a[i])
+                     chain=chain, get_namespace_and_device=lambda x: (np, False, 'cpu'), _safe_indexing=safe_indexing)
     tree = ast.parse(source.read_text(), filename=str(source))
     nodes = [n for n in tree.body if (isinstance(n, ast.ClassDef) and n.name in classes) or (isinstance(n, ast.FunctionDef) and n.name == '_validate_shuffle_split')]
     assert {n.name for n in nodes} == classes | {'_validate_shuffle_split'}
@@ -182,7 +188,11 @@ def main():
         if a.dtype.kind == 'U':
             flat = '[' + ', '.join(json.dumps(str(v), ensure_ascii=False) for v in a.reshape(-1)) + ']'
             return f'strs({flat})' if a.ndim == 1 else f'SplitLabels(strs({flat}), {a.shape[0]}, {a.shape[1]})'
-        kind = {'f': 'f64' if a.dtype == np.float64 else 'f32', 'i': 'i64'}[a.dtype.kind]
+        kind = {
+            'b': 'boolean',
+            'f': 'f64' if a.dtype == np.float64 else 'f32',
+            'i': 'i32' if a.dtype == np.int32 else 'i64',
+        }[a.dtype.kind]
         flat = '[' + ', '.join(repr(float(v)) if a.dtype.kind == 'f' else str(int(v)) for v in a.reshape(-1)) + ']'
         shape = '' if a.ndim == 1 else f', {a.shape[0]}, {a.shape[1]}'
         call = f'{kind}({flat}{shape})'
@@ -218,7 +228,9 @@ def main():
     floats = np.array([2.0, -1.0, 7.0, -1.0, 2.0, 7.0, 2.0, -1.0, 7.0, 2.0, -1.0, 7.0] * 2)
     fractional = np.array([0.5, -2.25, 0.5, 3.75, -2.25, 1e-3, 0.5, 3.75, 1e-3, -2.25, 0.5, 3.75] * 2)
     string_groups = np.array(['g9', 'g10', 'g2', 'g9', 'g7', 'g10', 'g2', 'g7', 'g9', 'g11', 'g2', 'g11'] * 2)
-    for y in (words, numeric_words, unicode, floats, floats.astype(np.float32)):
+    int32 = np.array([2**31 - 1, -(2**31), 10, -(2**31), 10, 2**31 - 1] * 4, dtype=np.int32)
+    boolean = words == 'pear'
+    for y in (words, numeric_words, unicode, floats, floats.astype(np.float32), int32, boolean):
         n = len(y)
         for shuffle in (False, True):
             options = dict(shuffle=shuffle)
@@ -229,7 +241,7 @@ def main():
         add_labeled('StratifiedShuffleSplit', [3], dict(test_size=0.25, random_state=11), n, y=y)
     # StratifiedShuffleSplit accepts any finite labels, including fractional values.
     add_labeled('StratifiedShuffleSplit', [3], dict(test_size=0.25, random_state=3), len(fractional), y=fractional)
-    for groups in (string_groups, fractional, fractional.astype(np.float32), numeric_words):
+    for groups in (string_groups, fractional, fractional.astype(np.float32), numeric_words, int32):
         n = len(groups)
         for shuffle in (False, True):
             options = dict(shuffle=shuffle)
@@ -238,6 +250,8 @@ def main():
         add_labeled('GroupShuffleSplit', [3], dict(test_size=0.3, random_state=17), n, groups=groups)
         add_labeled('LeaveOneGroupOut', [], {}, n, groups=groups)
         add_labeled('LeavePGroupsOut', [2], {}, n, groups=groups)
+    add_labeled('GroupKFold', [2], dict(shuffle=True, random_state=13), len(boolean), groups=boolean)
+    add_labeled('GroupShuffleSplit', [3], dict(random_state=17), len(boolean), groups=boolean)
     # Mixed Int64 and non-Int64 labels/groups.
     int_y = np.array(([3, 1, 2] * 8)[:24])
     add_labeled('StratifiedGroupKFold', [3], dict(shuffle=True, random_state=1), 24, y=int_y, groups=string_groups, y_code='array(' + repr(int_y.tolist()) + ')')
@@ -245,7 +259,7 @@ def main():
     # Rank-two StratifiedShuffleSplit labels join rows as strings and sort lexicographically.
     rows = np.array([[10, 0], [9, 1], [2, 0], [10, 0], [9, 1], [2, 0], [10, 0], [9, 1], [2, 0], [10, 0], [9, 1], [2, 0]])
     column = np.array([[10], [9], [2], [10], [9], [2], [10], [9], [2], [10], [9], [2]])
-    for y in (rows, column, rows.astype(np.float64) / 4, np.array([['b', 'x'], ['a', 'y'], ['b', 'x'], ['a', 'y'], ['b', 'x'], ['a', 'y'], ['b', 'x'], ['a', 'y']])):
+    for y in (rows, column, rows.astype(np.int32), rows > 0, rows.astype(np.float64) / 4, np.array([['b', 'x'], ['a', 'y'], ['b', 'x'], ['a', 'y'], ['b', 'x'], ['a', 'y'], ['b', 'x'], ['a', 'y']])):
         add_labeled('StratifiedShuffleSplit', [4], dict(test_size=0.25, random_state=21), len(y), y=y)
     # Float64 row keys must match NumPy str() on varied magnitudes and signs.
     fuzz_keys = np.random.RandomState(99)
@@ -258,13 +272,13 @@ def main():
     add_error('StratifiedGroupKFold', [2], {}, 4, y=np.array([0.5, 1.5, 0.5, 2.5]), groups=np.array(['a', 'b', 'c', 'd']), fragment='Supported target types')
     add_error('StratifiedKFold', [2], {}, 6, y=np.array([[0, 1], [1, 0], [0, 1], [1, 0], [0, 1], [1, 0]]), fragment='Supported target types')
     # check_cv dispatches on type_of_target, including continuous targets with classifier=True.
-    for labels in (words, floats, fractional):
+    for labels in (words, floats, fractional, int32, boolean):
         for classifier in (False, True):
             cv = namespace['check_cv'](3, labels, classifier=classifier)
             expected = [(a.tolist(), b.tolist()) for a, b in cv.split(np.zeros((len(labels), 1)), labels)]
             cases.append((f'check_cv(3, {lit(labels)}, classifier={classifier})', len(labels), None, expected, None, f'{len(labels)}, y={lit(labels)}'))
     # train_test_split stratification with non-Int64 labels.
-    for labels in (words, numeric_words, floats, fractional):
+    for labels in (words, numeric_words, floats, fractional, int32, boolean):
         n = len(labels)
         for sizes in ({}, dict(test_size=0.3), dict(train_size=12, test_size=6)):
             expected = namespace['train_test_split'](np.arange(n), stratify=labels, random_state=42, **sizes)
@@ -295,6 +309,12 @@ def f64(values: List[Float64], rows: Int, columns: Int) raises -> NDArray[DType.
 
 def f32(values: List[Float64]) raises -> NDArray[DType.float32]:
     return numeric[DType.float32](values, len(values), 0)
+
+def i32(values: List[Float64], rows: Int = 0, columns: Int = 0) raises -> NDArray[DType.int32]:
+    return numeric[DType.int32](values, len(values) if columns == 0 else rows, columns)
+
+def boolean(values: List[Float64], rows: Int = 0, columns: Int = 0) raises -> NDArray[DType.bool]:
+    return numeric[DType.bool](values, len(values) if columns == 0 else rows, columns)
 
 def i64(values: List[Int]) raises -> IndexArray:
     var result = IndexArray(Shape(len(values)))
@@ -370,7 +390,7 @@ def main() raises:
     destination = ROOT / 'docs/private/splitters/parity.json'
     destination.parent.mkdir(parents=True, exist_ok=True)
     destination.write_text(json.dumps(report, indent=2) + '\n')
-    print(f'PASS dense subset incl. String/Float labels: {len(cases)} cases ({len(labeled)} labeled splitter cases, {len(errors)} reference errors), {len(expected)} exact folds', flush=True)
+    print(f'PASS dense splitters: {len(cases)} cases ({len(labeled)} labeled splitter cases, {len(errors)} reference errors), {len(expected)} exact folds', flush=True)
     if missing:
         raise RuntimeError('Incomplete assigned public scope: ' + ', '.join(missing))
 

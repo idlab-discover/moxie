@@ -21,13 +21,17 @@ def _numeric_row_keys[dtype: DType](y: NDArray[dtype]) raises -> IndexArray:
         var key = String()
         for j in range(y.shape[1]):
             if j: key += " "
-            key += String(y[Item(i, j)])
+            comptime if dtype == DType.bool:
+                # NumPy's astype(str) uses these spellings for Boolean values.
+                key += "True" if y[Item(i, j)] else "False"
+            else:
+                key += String(y[Item(i, j)])
         keys.append(key^)
     return _key_codes(keys^)
 
 
 struct SplitLabels(Copyable, Movable, Sized):
-    """Float32/Float64, String or explicit Int64 labels and groups for splitters.
+    """Boolean, Int32, Int64, Float32, Float64 or String splitter labels.
 
     sklearn splitters observe labels only through equality, sorted order and
     first appearance. Sorted-rank Int64 codes preserve all three, so the Int64
@@ -40,6 +44,14 @@ struct SplitLabels(Copyable, Movable, Sized):
     var _column: Optional[IndexArray]
     var _row_keys: Optional[IndexArray]
     var _row_error: String
+
+    @implicit
+    def __init__(out self, y: NDArray[DType.bool]) raises:
+        self = Self._numeric(y)
+
+    @implicit
+    def __init__(out self, y: NDArray[DType.int32]) raises:
+        self = Self._numeric(y)
 
     @implicit
     def __init__(out self, y: NDArray[DType.float64]) raises:
@@ -1413,7 +1425,7 @@ def _split_labeled_indices(
 
 
 struct TrainTestPartition(Movable):
-    """One train/test row partition that can be reused across dense arrays."""
+    """One train/test row partition that can be reused across arrays and lists."""
 
     var _n_samples: Int
     var _indices: IndexSplit
@@ -1437,6 +1449,17 @@ struct TrainTestPartition(Movable):
         if _split_sample_count(array) != self._n_samples:
             raise Error("ValueError: inconsistent sample counts")
         return (_rows(array, self._indices.train), _rows(array, self._indices.test))
+
+    def apply[T: Copyable & Deinitable](
+        self, values: List[T],
+    ) raises -> Tuple[List[T], List[T]]:
+        """Copy the same train and test rows from a typed list."""
+        if len(values) != self._n_samples:
+            raise Error("ValueError: inconsistent sample counts")
+        return (
+            select_rows(values, self._indices.train),
+            select_rows(values, self._indices.test),
+        )
 
 
 def train_test_split(

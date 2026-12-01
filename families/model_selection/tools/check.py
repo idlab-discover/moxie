@@ -2,8 +2,10 @@
 from pathlib import Path
 import json, os, subprocess, sys
 ROOT = Path(__file__).resolve().parents[1]
-ASSEMBLY = ROOT.parents[1] / 'shared/assembly'
+MOXIE = ROOT.parents[1]
+ASSEMBLY = MOXIE / 'shared/assembly'
 CONSUMERS = [ROOT / 'tests/consumers' / name for name in ('a', 'b')]
+INTEGRATION_TESTS = {'test_threshold_curve.mojo', 'test_threshold_fit.mojo'}
 def env(root):
     result = os.environ.copy()
     for key, directory in {'XDG_CACHE_HOME':'.pixi/cache', 'PIXI_CACHE_DIR':'.pixi/pixi-cache', 'MODULAR_CACHE_DIR':'.pixi/modular-cache', 'TMPDIR':'builds/tmp'}.items():
@@ -22,8 +24,13 @@ def assemble(root):
     assert owner==ASSEMBLY.resolve(), owner
     run(sys.executable, owner/'tools/consume_family.py', '--consumer', root, '--lock', root/'DEPENDENCIES.json', '--tool', owner/'tools/assemble_family.py', root=root)
 
-def compile_file(source, name, root=ROOT, optimization='-O0'):
-    run('mojo','build',optimization,'-I',root/'builds/deps','-I',ROOT/'examples',source,'-o',root/'builds'/name,root=root)
+def compile_file(source, name, root=ROOT, optimization='-O0', *, deps=None):
+    imports = root / 'builds/deps' if deps is None else deps
+    run(
+        'mojo', 'build', optimization, '--fp-mode=contract=off',
+        '-I', imports, '-I', ROOT / 'examples',
+        source, '-o', root / 'builds' / name, root=root,
+    )
 
 def main():
     action=sys.argv[1]
@@ -34,7 +41,18 @@ def main():
     for root in [ROOT,*CONSUMERS]:
         assemble(root)
         run('mojo','precompile','-I',root/'builds/deps',root/'builds/deps/moxie','-o',root/'builds/package.mojoc',root=root)
-    for source in sorted((ROOT/'tests').glob('*.mojo')): compile_file(source,source.stem)
+    # These fixtures fit concrete estimators owned by other Moxie families.
+    # Compile them with the live root namespace and keep the standalone
+    # package and consumer probes on their own manifests.
+    assemble(MOXIE)
+    for source in sorted((ROOT/'tests').glob('*.mojo')):
+        if source.name in INTEGRATION_TESTS:
+            compile_file(source, source.stem, optimization='-O1', deps=MOXIE / 'builds/deps')
+        elif source.name == 'test_threshold_selection.mojo':
+            # NuMojo astype needs constant folding for masked gather on Mojo 1.0.
+            compile_file(source, source.stem, optimization='-O3')
+        else:
+            compile_file(source, source.stem)
     compile_file(ROOT/'algorithms/search/tests/capabilities.mojo', 'test_search_api')
     compile_file(ROOT/'algorithms/validation/tests/prediction_lifecycle.mojo', 'test_prediction_api', optimization='-O3')
     compile_file(ROOT/'algorithms/validation/tests/permutation_lifecycle.mojo', 'test_permutation_api', optimization='-O3')

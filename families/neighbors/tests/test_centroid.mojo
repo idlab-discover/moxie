@@ -2,7 +2,7 @@ import numojo as nm
 from std.math import abs, isnan
 from std.testing import assert_equal, assert_true, assert_raises
 from std.sys import argv
-from moxie.base import clone
+from moxie.base import clone, DecisionFunction, LogProbabilityPredictor, ProbabilityAvailability
 from moxie.neighbors import NearestCentroid
 from moxie.neighbors._distance import at
 
@@ -13,7 +13,13 @@ def array[dtype: DType](shape: nm.Shape, values: List[Float64]) raises -> nm.NDA
     return result^
 
 
+def has_probability[E: ProbabilityAvailability](model: E) raises -> Bool:
+    return model.has_predict_proba()
+
+
 def contracts[dtype: DType]() raises:
+    comptime assert conforms_to(NearestCentroid[dtype], DecisionFunction)
+    comptime assert conforms_to(NearestCentroid[dtype], LogProbabilityPredictor)
     var x = nm.zeros[dtype](nm.Shape(6, 2))
     var y = nm.zeros[dtype](nm.Shape(6))
     var values = array[DType.float64](nm.Shape(6, 2), [-2, -1, -1, -1, -1, -2, 1, 1, 1, 2, 2, 1])
@@ -24,6 +30,7 @@ def contracts[dtype: DType]() raises:
     assert_equal(params.metric, "euclidean")
     assert_equal(params.priors, "uniform")
     assert_true(not params.shrink_threshold)
+    assert_true(has_probability(model))
     with assert_raises(): _ = model.predict(x)
     with assert_raises(): _ = model.decision_function(x)
     with assert_raises(): _ = model.predict_proba(x)
@@ -64,12 +71,16 @@ def contracts[dtype: DType]() raises:
     with assert_raises(): model.fit(x, y)
     params.metric = "manhattan"
     model.set_params(params)
+    assert_true(not has_probability(model))
     assert_true(model.__sklearn_is_fitted__())
     model.fit(x, y)
     assert_equal(at(model.centroids_, 0, 0), -1)
     with assert_raises(): _ = model.decision_function(x)
     with assert_raises(): _ = model.predict_proba(x)
     with assert_raises(): _ = model.predict_log_proba(x)
+    assert_true(not has_probability(clone(model)))
+    _ = model.set_params(metric="euclidean")
+    assert_true(has_probability(model))
     for threshold in [Float64(0), Float64(-1), Float64("nan"), Float64("inf")]:
         var bad = NearestCentroid[dtype](shrink_threshold=threshold)
         with assert_raises(): bad.fit(x, y)

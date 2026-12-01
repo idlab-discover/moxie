@@ -5,7 +5,7 @@ see LICENSES/scikit-learn.txt). No Python or foreign factorization runtime.
 """
 from numojo import NDArray, Shape, zeros, mean
 from std.math import sqrt, abs, isfinite
-from moxie._random import RandomState
+from moxie._random import RandomState, check_random_state
 from moxie.decomposition._contracts import validate_matrix, SVDResult, EigenResult
 
 
@@ -786,9 +786,20 @@ def randomized_svd[dtype: DType](x: NDArray[dtype], n_components: Int, mut rando
     return result^
 
 
-def randomized_svd[dtype: DType](x: NDArray[dtype], n_components: Int, *, random_state: Int, n_oversamples: Int = 10, n_iter: Int = -1, power_iteration_normalizer: String = "auto", transpose: String = "auto", flip_sign: Bool = True, svd_lapack_driver: String = "gesdd") raises -> SVDResult[dtype]:
-    var rng = RandomState(random_state)
-    return randomized_svd(x, n_components, rng, n_oversamples=n_oversamples, n_iter=n_iter, power_iteration_normalizer=power_iteration_normalizer, transpose=transpose, flip_sign=flip_sign, svd_lapack_driver=svd_lapack_driver)
+def randomized_svd[dtype: DType](
+    x: NDArray[dtype], n_components: Int, *, random_state: Optional[Int] = None,
+    n_oversamples: Int = 10, n_iter: Int = -1,
+    power_iteration_normalizer: String = "auto", transpose: String = "auto",
+    flip_sign: Bool = True, svd_lapack_driver: String = "gesdd",
+) raises -> SVDResult[dtype]:
+    """Use a fresh seeded stream or advance the native process default."""
+    with check_random_state(random_state) as rng:
+        return randomized_svd(
+            x, n_components, rng[], n_oversamples=n_oversamples, n_iter=n_iter,
+            power_iteration_normalizer=power_iteration_normalizer,
+            transpose=transpose, flip_sign=flip_sign,
+            svd_lapack_driver=svd_lapack_driver,
+        )
 
 
 def truncated_svd[dtype: DType](x: NDArray[dtype], n_components: Int) raises -> SVDResult[dtype]:

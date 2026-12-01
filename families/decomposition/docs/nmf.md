@@ -25,7 +25,8 @@ MiniBatchNMF adds `batch_size=1024`, `max_no_improvement=10`,
 `transform_max_iter=None`.
 Learned: `components_`, `n_components_`, `reconstruction_err_`, `n_iter_`,
 `n_features_in_` (plus `n_steps_` for MiniBatchNMF).
-Methods: `fit`, `fit_transform(X)` and `fit_transform(X, W, H)` (custom init),
+Methods: `fit`, `fit(X, W=..., H=...)`, `fit_transform(X)` and
+`fit_transform(X, W, H)` (custom init),
 `transform` (solve W with H fixed), `inverse_transform`, MiniBatchNMF
 `partial_fit(X)`/`partial_fit(X, W, H)`, `get_feature_names_out`, typed
 `get_params`/`set_params` (`NMFParams`, `MiniBatchNMFParams`), clone. The typed
@@ -34,9 +35,12 @@ subset (NMF omits `verbose`; MiniBatchNMF covers `n_components`, `init`,
 `batch_size`, `beta_loss`, `tol`, `max_iter`, `forget_factor`,
 `fresh_restarts` and `random_state`), so use the record for the rest.
 `random_state` is an integer or None; NumPy `RandomState` objects are not
-accepted. sklearn's `fit(X, W=..., H=...)` keyword form is
-`fit_transform(X, W, H)` here. As in sklearn, the first `partial_fit` does not
-reject zeros under `beta_loss <= 0`; `fit` does.
+accepted. The `fit` overload takes typed optional factor arrays. Both
+factors are required for `init="custom"`. Native training resolves an automatic
+rank from H and checks W against it before any solver runs. Pinned sklearn
+validates the factors individually at automatic rank and can discover a
+mismatch later in the solver. As in sklearn, the first `partial_fit`
+accepts zeros under `beta_loss <= 0` and ordinary `fit` rejects them.
 For both estimators, `inverse_transform` accepts a dense coefficient matrix
 with zero rows and `n_components_` columns and returns shape
 `(0, n_features_in_)` in the estimator dtype. The native inverse requires a
@@ -47,7 +51,9 @@ matrix-product kernel, which would launch row-parallel work with zero rows.
 
 `MiniBatchNMF.copy()` preserves fitted components, online accumulators and
 diagnostics in an independent estimator. Use `clone(model)` to start unfitted
-with the same configuration.
+with the same configuration. Ordinary `fit` and `fit_transform` replace
+the online state on success. A rejected refit preserves the learned state
+and its fit-time settings for inference and continued updates.
 
 Reference behaviors reproduced: per-call re-seeding from `random_state` for
 initialization, NNDSVD SVD and coordinate-descent shuffles; data-shape scaled
@@ -76,13 +82,16 @@ equivalent settings and read the result's `fit_warnings`.
 
 ## Validation
 
-`tests/nmf/parity.py` runs 168 cases against the pinned source; its Cython kernel
+`tests/nmf/parity.py` runs 176 cases against the pinned source; its Cython kernel
 `_cdnmf_fast.pyx` is compiled from the pinned file for the comparison.
 Coverage: tall/wide/square shapes with exact zeros, all inits, cd with
 shuffle and L1/L2 mixes, truncated `max_iter`, MU with Frobenius, KL,
 IS, beta 0.5/1.5/3, custom W/H, `update_H=False` for both solvers,
 MiniBatchNMF with several batch sizes, KL/IS, fresh restarts, regularization
-and partial_fit, in Float64 and Float32. The inverse checks compare reconstructed
+and partial_fit, in Float64 and Float32. Both estimators are checked through
+the `fit` keyword overload, including custom and ignored factors. Native
+contracts cover mismatched ranks and a rejected refit followed by inference
+and another online update. The inverse checks compare reconstructed
 values and exact zero-row output shapes, including after a model round trip
 through serialization. W, H, transforms, reconstructions and errors are
 compared directly with tolerance 1e-7 (Float64) and 3e-3 (Float32), scaled by

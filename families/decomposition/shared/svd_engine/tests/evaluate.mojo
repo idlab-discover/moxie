@@ -1,8 +1,9 @@
 """Validation-only CLI; input values and output factors cross the process boundary."""
 from std.sys import argv
 from numojo import NDArray, Shape, zeros
-from moxie._random import RandomState
-from moxie.decomposition._svd_engine import dense_svd, symmetric_eigh, randomized_svd, randomized_range_finder, qr_basis, golub_kahan_svd
+from moxie._random import RandomState, check_random_state, seed_global_random_state
+from moxie.decomposition import randomized_svd
+from moxie.decomposition._svd_engine import dense_svd, symmetric_eigh, randomized_range_finder, qr_basis, golub_kahan_svd
 
 
 def emit[dtype: DType](name: String, x: NDArray[dtype]) raises:
@@ -34,6 +35,15 @@ def evaluate[dtype: DType]() raises:
         emit("u", result.U)
         emit("s", result.singular_values)
         emit("v", result.Vt)
+    elif mode == "random_default":
+        seed_global_random_state(Int(args[8]))
+        var result = randomized_svd(a, Int(args[5]), n_oversamples=Int(args[6]),
+            n_iter=Int(args[7]), svd_lapack_driver=args[11])
+        emit("u", result.U)
+        emit("s", result.singular_values)
+        emit("v", result.Vt)
+        with check_random_state() as rng:
+            print("draw", rng[].standard_normal())
     else:
         var rng = RandomState(Int(args[8]))
         var result = randomized_svd(a, Int(args[5]), rng, n_oversamples=Int(args[6]), n_iter=Int(args[7]), power_iteration_normalizer=args[9], transpose=args[10], svd_lapack_driver=args[11])

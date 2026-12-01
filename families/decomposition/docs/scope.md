@@ -31,9 +31,12 @@ filters, metadata routing, pandas output) remain deferred.
 Sparse inputs and outputs are unsupported; there is no implicit densification.
 The original scaffold documentation is available in the standalone Git history.
 
-## Current family validation
+## Validation
 
-The family verification baseline passed `pixi run test`: package precompilation,
+See the [coverage map](../../../api-coverage/decomposition.md) for the current
+export inventory, scoped reruns and remaining parity work.
+
+The October family verification baseline passed `pixi run test`: package precompilation,
 all nine algorithm-group contract programs and examples, and two isolated
 consumers exercising the implemented APIs. Differential checks were then run
 without rebuilding those binaries using:

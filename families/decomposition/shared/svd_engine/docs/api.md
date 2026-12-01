@@ -17,10 +17,14 @@ transpose allocates. Concurrent mutation of inputs or RNG is unsupported.
 
 ## randomized_svd
 
-The integer-seeded overload accepts `x, n_components` followed by required
-keyword `random_state: Int`. The stream overload accepts a third positional
-`mut RandomState`. Integers reset at each call; a mutable stream advances.
-Use one application-owned entropy context for reference `None` semantics.
+The keyword overload accepts `random_state: Optional[Int] = None`.
+An integer starts a fresh stream on each call. Omission and explicit
+`None` advance the native process default stream. Use
+`moxie._random.seed_global_random_state(seed)` to reset it reproducibly.
+The stream overload accepts a third positional `mut RandomState` and
+advances the borrowed stream. The native process stream is distinct from
+NumPy's and uses the [shared RNG lease](../../../../../shared/random/docs/random.md#normalizing-random_state).
+If a caller already holds a lease, pass its borrowed stream explicitly.
 
 | Keyword | Default | Meaning |
 | --- | --- | --- |

@@ -1,7 +1,7 @@
 from numojo import NDArray, NDArrayStrides, Shape, zeros
 from std.testing import assert_equal, assert_true, assert_raises
 from std.math import abs
-from moxie._random import RandomState
+from moxie._random import RandomState, check_random_state, seed_global_random_state
 from moxie.decomposition import randomized_svd
 from moxie.decomposition._svd_engine import dense_svd, symmetric_eigh, qr_basis, svd_flip, randomized_range_finder, truncated_svd, center_matrix, golub_kahan_svd
 
@@ -59,6 +59,19 @@ def exercise[dtype: DType]() raises:
     var advanced = randomized_svd(view, 2, rng)
     var second = randomized_svd(view, 2, rng)
     assert_true(rng.next_uint32() != fresh.next_uint32())
+    seed_global_random_state(42)
+    with assert_raises(contains="invalid rank"):
+        _ = randomized_svd(view, 0)
+    var omitted_seed = randomized_svd(view, 2)
+    var explicit_none = randomized_svd(view, 2, random_state=None)
+    for i in range(2):
+        assert_equal(omitted_seed.singular_values.unsafe_get(i), advanced.singular_values.unsafe_get(i))
+        assert_equal(explicit_none.singular_values.unsafe_get(i), second.singular_values.unsafe_get(i))
+    with check_random_state() as shared:
+        var expected = RandomState(42)
+        _ = randomized_svd(view, 2, expected)
+        _ = randomized_svd(view, 2, expected)
+        assert_equal(shared[].next_uint32(), expected.next_uint32())
     var zero = zeros[dtype](Shape(4, 3))
     var z = dense_svd(zero)
     for i in range(3):

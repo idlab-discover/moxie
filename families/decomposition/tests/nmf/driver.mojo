@@ -1,5 +1,5 @@
 """Driver: f32|f64 X W0 H0 estimator(nmf|minibatch|function|partial) k(-1 auto,-2 None) init(none|...) solver beta
-tol max_iter seed alpha_W alpha_H(-1 same) l1_ratio shuffle batch_size forget fresh update_H give_W give_H."""
+ tol max_iter seed alpha_W alpha_H(-1 same) l1_ratio shuffle batch_size forget fresh update_H give_W give_H fit_only."""
 from std.sys import argv
 from std.testing import assert_equal
 from numojo import NDArray, Shape, zeros
@@ -60,6 +60,7 @@ def evaluate[dtype: DType]() raises:
     var forget = Float64(String(args[18]))
     var fresh = Int(args[19]) == 1
     var update_h = Int(args[20]) == 1
+    var fit_only = String(args[23]) == "1"
     var w_given: Optional[NDArray[dtype]] = None
     var h_given: Optional[NDArray[dtype]] = None
     if String(args[21]) == "1":
@@ -77,7 +78,10 @@ def evaluate[dtype: DType]() raises:
     elif kind == "nmf":
         var model = NMF[dtype](k, init=init, solver=solver, beta_loss=beta, tol=tol, max_iter=max_iter,
             random_state=seed, alpha_W=alpha_w, alpha_H=alpha_h, l1_ratio=l1, shuffle=shuffle)
-        emit("W", model.fit_transform(x, w_given, h_given))
+        if fit_only:
+            _ = model.fit(x, W=w_given, H=h_given)
+        else:
+            emit("W", model.fit_transform(x, w_given, h_given))
         model = NMFSchema[dtype].decode(loads(dumps(NMFSchema[dtype].encode(model))))
         emit("H", model.components_.value())
         emit_scalar("n_iter", Float64(model.n_iter_))
@@ -96,14 +100,17 @@ def evaluate[dtype: DType]() raises:
             random_state=seed)
         if kind == "partial":
             # Two online steps on the full X (the oracle mirrors this exactly).
-            model.partial_fit(x, w_given, h_given)
+            _ = model.partial_fit(x, w_given, h_given)
             model = MiniBatchNMFSchema[dtype].decode(loads(dumps(MiniBatchNMFSchema[dtype].encode(model))))
             emit_warnings("first_warning", model.fit_warnings)
-            model.partial_fit(x)
+            _ = model.partial_fit(x)
             emit("H", model.components_.value())
             emit_scalar("n_steps", Float64(model.n_steps_))
         else:
-            emit("W", model.fit_transform(x, w_given, h_given))
+            if fit_only:
+                _ = model.fit(x, W=w_given, H=h_given)
+            else:
+                emit("W", model.fit_transform(x, w_given, h_given))
             model = MiniBatchNMFSchema[dtype].decode(loads(dumps(MiniBatchNMFSchema[dtype].encode(model))))
             emit("H", model.components_.value())
             emit_scalar("n_iter", Float64(model.n_iter_))

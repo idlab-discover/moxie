@@ -15,7 +15,7 @@ as evidence are tracked tests. See [reruns](#validation) for current results.
 
 | Reference API | Coverage and Mojo behavior | Implementation and evidence |
 | --- | --- | --- |
-| `Pipeline(steps, ...)`, `steps` | Adapted. Two move-owned typed stages and names per node. A longer sequence nests nodes, and types fix which replacements are legal. `Pipeline` requires a supervised predictor at the end. Use `TransformerPipeline` or its alias `UnsupervisedPipeline` for an optional-target terminal. | `src/moxie/_pipeline_sequential.mojo` (`Pipeline`, `TransformerPipeline`), `tests/pipeline/{test_sequential,test_transforming_pipeline,test_unsupervised_pipeline}.mojo`. |
+| `Pipeline(steps, ...)`, `steps` | Adapted. Two move-owned typed stages and names per node. A longer sequence nests nodes, and types fix which replacements are legal. `Pipeline` requires a supervised predictor at the end. Use `TransformerPipeline` or its alias `UnsupervisedPipeline` for an optional-target terminal. A supervised transformer without `Predictor` needs a distinct terminal contract. | `src/moxie/_pipeline_sequential.mojo` (`Pipeline`, `TransformerPipeline`), `tests/pipeline/{test_sequential,test_transforming_pipeline,test_unsupervised_pipeline}.mojo`. |
 | `steps` sentinels | Adapted. `Passthrough[Input, Target]()` models `None` and `"passthrough"`. Returned identity data is owned. An all-passthrough chain needs explicit names for `get_feature_names_out`. | `_pipeline_sequential.mojo` (`Passthrough`), `tests/pipeline/{test_pipeline_passthrough.mojo,passthrough_parity.py}`. |
 | `memory=None` | Unsupported beyond fitting the stored instances in place. There is no native transformation cache, cache key or clone-on-cache contract. Define those together before adding the option. | `_pipeline_sequential.mojo` constructors and fit paths, [native boundary](../docs/pipeline/sequential.md#current-boundary). |
 | `verbose=False` | Unsupported. Sequential fit has no step logging option. Add and test an opt-in per-step reporting contract. | `_pipeline_sequential.mojo` constructors, [native boundary](../docs/pipeline/sequential.md#current-boundary). |
@@ -60,8 +60,8 @@ implementation columns are under `src/moxie/`.
 | `transformer_weights=None` | Implemented for dense branches. Named branch output is scaled, including passthrough. Unknown names are rejected at construction, parameter update and execution. | `_pipeline_union.mojo` (`_collect`, `_validate_union`), `tests/pipeline/{test_union.mojo,union_parity.py}`. |
 | `verbose=False` | Adapted. Boolean branch progress uses native logging. | `_pipeline_union.mojo` (`_report_fit` and sentinel), [union guide](../docs/pipeline/feature-union.md#construct-a-union). Exact log format is unverified and the guide defines a native format. |
 | `verbose_feature_names_out=True` | Implemented. Prefixes names by default and rejects duplicates with prefixing disabled. | `_pipeline_union.mojo` (`_named_features`, `get_feature_names_out`), `tests/pipeline/{test_union.mojo,union_parity.py}`. |
-| `fit(X, y=None, **fit_params)` | Partial. Fits children without transforming them. The current ordinary union fit takes no metadata, although its training-transform route accepts typed fit weights. Direct typed fit-weight forwarding can reuse the branch request mechanism while keeping fit-only dispatch. | `_pipeline_union.mojo` (`fit`, `_fit_branch`), `tests/pipeline/{test_union.mojo,union_parity.py}`. |
-| `fit_transform(X, y=None, **params)` | Partial. Fused fit/transform or separate fit then transform, with typed copy and sample-weight routes on compatible branches. Arbitrary metadata and grouped training need additional branch providers. Declare a common `target_type` for label-dependent branches, including nested unions. | `_pipeline_union.mojo` (`fit_transform`, `_fit_transform_branches_with_metadata`), `tests/pipeline/{test_union.mojo,union_parity.py,fit_metadata_parity.py}`, [union routing guide](../docs/pipeline/feature-union.md#route-sample-weights-during-training-projections). |
+| `fit(X, y=None, **fit_params)` | Partial. Fits children without transforming them. Direct and nested optional-target weight providers accept a typed `metadata` dictionary. Fit validates aliases and unset requests before mutating branches. The weighted branch overload has no target argument. Supervised weight providers and arbitrary fit keywords need their own request and forwarding contracts. | `_pipeline_union.mojo` (`fit`, `_fit_branches_with_weights`), `tests/pipeline/{test_union.mojo,union_parity_driver.mojo,union_parity.py}`. |
+| `fit_transform(X, y=None, **params)` | Partial. Fused fit/transform or separate fit then transform, with typed copy and sample-weight routes on compatible branches. Arbitrary metadata and grouped training need additional branch providers. Declare a common `target_type` for label-dependent branches, including nested unions. | `_pipeline_union.mojo` (`fit_transform`, `_fit_transform_branches_with_metadata`), `tests/pipeline/{test_union.mojo,union_parity.py}`, `tests/discriminant_analysis/{union_training_weights.mojo,parity.py}`, [union routing guide](../docs/pipeline/feature-union.md#route-sample-weights-during-training-projections). |
 | `transform(X, **params)` | Partial. Returns an owned, declaration-ordered concatenation, including the typed Boolean copy route. Other metadata lacks native forwarding. | `_pipeline_union.mojo` (`transform`, `_hstack`), `tests/pipeline/{test_union.mojo,union_parity.py}`. |
 | `get_feature_names_out(input_features=None)` | Partial. Returns `List[String]` via branch feature-name traits. The sklearn fallback to names recorded from DataFrame branch outputs requires labeled branch storage, which the union does not accept. | `_pipeline_union.mojo` (`get_feature_names_out`, `feature_names`), `tests/pipeline/{test_union.mojo,union_parity.py}`. |
 | `n_features_in_` | Adapted. Method queries first declared branch, including the native passthrough count. A first dropped branch or missing width capability raises. | `_pipeline_union.mojo` (`input_feature_count`), `tests/pipeline/{test_union.mojo,union_parity.py}`. |
@@ -69,11 +69,11 @@ implementation columns are under `src/moxie/`.
 | `get_params(deep=True)`, `set_params(**kwargs)` | Adapted. Owned `FeatureUnionParams` record with a fixed recursive shape. `deep` is forwarded to each child. Static types constrain replacement and child errors can leave earlier updates applied. | `_pipeline_union.mojo` (config and parameter types), `tests/pipeline/{test_union.mojo,union_parity.py}`. |
 | `named_transformers`, `union[name]` | Partial. Clients access the typed owned branch tree. No name-based view or typed lookup is exported. A typed borrowing accessor could match the existing pipeline name and lifetime contract. | `_pipeline_union.mojo` (`transformer_list`, `UnionPair`, `UnionStep`), [union names](../docs/pipeline/feature-union.md#configuration-cloning-and-names). |
 | `set_output(transform=None)` | Unsupported. Union outputs a dense array. A labeled stacking contract and child output propagation are prerequisites. | `_pipeline_union.mojo`, [union scope](../docs/pipeline/feature-union.md#scope-and-evidence). |
-| `get_metadata_routing()` | Partial. Native copy and fit-transform weight discovery are available through typed providers. No general sklearn routing graph or dynamic payload registry is exported. | `_pipeline_union.mojo` (`get_fit_weight_requests`, copy routing), `src/moxie/metadata_routing.mojo`, `tests/pipeline/test_union.mojo`. |
+| `get_metadata_routing()` | Partial. Native copy and sample-weight discovery are available through method-specific typed providers. No general sklearn routing graph or dynamic payload registry is exported. | `_pipeline_union.mojo` (`get_fit_weight_requests`, copy routing), `src/moxie/metadata_routing.mojo`, `tests/pipeline/test_union.mojo`. |
 | Fitted-state hook and clone | Adapted. All active children determine fittedness and clone dispatches to child hooks. Stateless drop and passthrough leaves permit pure identity/empty inference without fit. | `_pipeline_union.mojo` (`__sklearn_is_fitted__`, `__sklearn_clone__`), `tests/pipeline/{test_union.mojo,union_parity.py}`. |
 | Estimator tags and rich display | Partial for capabilities, unsupported as sklearn protocols. Trait conformance covers native transformation dispatch. There is no aggregate tag record or estimator HTML renderer. | `src/moxie/pipeline.mojo`, `_pipeline_union.mojo`, `tests/pipeline/negative/union_predict.mojo`. |
 | `make_pipeline(*steps, memory=None, transform_input=("X_val",), verbose=False)` | Partial. Two and three typed steps, lowercased names and collision numbering. Three-step products add flat step, slice and parameter access over typed nested storage. One or four-plus arguments lack overloads. Use an explicit typed composition for longer sequences. The three constructor options inherit the gaps above. | `_pipeline_api.mojo` (`make_pipeline`), `tests/pipeline/{test_pipeline_factories.mojo,parity.py,three_step_parity.py}`. |
-| `make_union(*transformers, n_jobs=None, verbose=False, verbose_feature_names_out=True)` | Partial. Two or three typed branches with inferred names and forwarded options. Use the typed branch tree for other arities. The overload set has no singleton or general heterogeneous pack. | `_pipeline_api.mojo` (`make_union`), `tests/pipeline/{test_pipeline_factories.mojo,parity.py}`. |
+| `make_union(*transformers, n_jobs=None, verbose=False, verbose_feature_names_out=True)` | Partial. One to three typed branches with inferred names and forwarded options. Use the typed branch tree for larger arities. Zero branches need an explicit empty representation because the native tree supplies the output dtype and target type. | `_pipeline_api.mojo` (`make_union`), `tests/pipeline/{test_pipeline_factories.mojo,parity.py}`. |
 
 Native-only exports include parameter records, pipeline traits and view types,
 typed passthrough steps and union branch constructors. See the [public
@@ -95,7 +95,7 @@ attribute to this finalization.
 
 | Area from the earlier verification map | Disposition against current source |
 | --- | --- |
-| Target compatibility and factories | Integrated. `_pipeline_sequential.mojo` bridges ignored targets and `_pipeline_api.mojo` has two- and three-argument factories. Explicit union `target_type` now supports supervised branches with compatible classifier labels. See `test_pipeline_prefix_target.mojo`, `test_pipeline_factories.mojo` and `three_step_parity.py` in `tests/pipeline/`. |
+| Target compatibility and factories | Integrated. `_pipeline_sequential.mojo` bridges ignored targets and `_pipeline_api.mojo` has fixed-arity factories for two or three pipeline steps and one to three union branches. Explicit union `target_type` now supports supervised branches with compatible classifier labels. See `test_pipeline_prefix_target.mojo`, `test_pipeline_factories.mojo` and `three_step_parity.py` in `tests/pipeline/`. |
 | Transformer and unsupervised final stages | Integrated with the conditional capabilities above. `TransformerPipeline` supports inversion, optional-target predictors, clusterers, density estimators and training labels. See `test_transforming_pipeline.mojo`, `test_unsupervised_pipeline.mojo` and `test_pipeline_outliers.mojo`. |
 | Step access, slices, classes and identity | Integrated. `_pipeline_contracts.mojo` and `_pipeline_sequential.mojo` support typed length, lookup, read-only views, fitted class order and passthrough. See `steps_parity.py`, `slice_responses_parity.py` and `passthrough_parity.py`. |
 | Model selection and heterogeneous terminal inputs | Supported for the tested dense typed adapters. `tests/pipeline/{three_step_parity,select_k_best_cv_parity,heterogeneous_compositions_parity,dense_cross_val_predict_parity}.py` cover specific CV/search, tree and GaussianNB paths. A string grid still needs a typed candidate update function, and mismatched storage types still need an adapter. |
@@ -107,10 +107,31 @@ tracked evidence above supersede those claims for the native paths described.
 
 ## Validation
 
-The initial map is a source audit. The pinned checkout revision and clean
-status were verified. The cited tests and earlier verification report are
-existing evidence. Current family contract and parity reruns are recorded
-separately after validation. The locked environment is reused from the
-main checkout. Assembly needs a private copy of its `mojo_snappy.mojoc` asset
-at the relative path in `DEPENDENCIES.json`, with the rest of the environment
-used in place.
+The pinned checkout revision and clean status were verified. The focused
+reruns below used Mojo 1.0.0 (`ed45d567`) and MAX 26.5.0 from the existing
+locked environment. The scikit-learn 1.9.1 wheel supplies supporting
+utilities. The comparison scripts execute the specified pinned Python
+estimator bodies. The step and passthrough comparisons now load those bodies
+directly through `tools/compose_parity_io.py`. Their former wheel byte checks
+prevented the comparison in this environment.
+
+| Rerun | Result |
+| --- | --- |
+| Native `test_union.mojo` and `test_pipeline_factories.mojo` | Pass. Float32 and Float64 union contracts, pre-fit metadata validation, nested aliased weights, repeated fit, fit-only dispatch, and singleton factory naming, output and clone. |
+| Native `test_sequential.mojo`, `test_real_pipeline.mojo` and `test_pipeline_{names,features,steps,passthrough,score,probability,decision,samples,prefix_target,fit_metadata}.mojo` | Pass. Sequential execution, lifecycle, real estimators, optional response methods, class-compatible prefixes and typed metadata. |
+| Native `test_transforming_pipeline.mojo` and `test_unsupervised_pipeline.mojo` | Pass. Transformer-only and optional-target composition contracts. |
+| `tests/pipeline/negative/{union_predict,union_dtype,union_missing_transform}.mojo` | All three failed compilation with the expected capability or dtype diagnostic. |
+| `tools/pipeline_checks.py::isolated` | Both isolated consumers built and executed. The module and export collision probes rejected conflicting owners. |
+| `tests/pipeline/parity.py` | Pass. Seven sequential cases, core typed responses, five factory naming cases, StandardScaler with SVC, and dense DummyRegressor in both dtypes. |
+| `tests/pipeline/union_parity.py` | Pass. 54 matrix comparisons including weighted nested fit and refit, 10 dispatch/state cases, feature names in both dtypes, and metadata rejection. |
+| `tests/pipeline/{steps_parity,passthrough_parity,fit_metadata_parity}.py` | Pass. Step/slice and passthrough values agree exactly. Routed isotonic training and output match in both dtypes on these fixtures. |
+| `tests/pipeline/transforming_parity.py` | Pass. Forward, inverse, weighted and selected-output projections and exact feature counts in both dtypes. |
+
+Builds used live sources assembled by
+`shared/assembly/tools/assemble_family.py` and the family runner's
+`mojo build -O3 --fp-mode=contract=off` options. Assembly required a private copy
+of the locked environment's `mojo_snappy.mojoc` asset at the manifest's relative
+path. The compiler and Python ran from the original environment. Reports and
+logs are under ignored `builds/`. Other cited contracts and the earlier
+verification report are historical evidence. The broad family run stopped
+during build. The table records the focused reruns against the final sources.

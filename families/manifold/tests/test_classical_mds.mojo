@@ -18,6 +18,8 @@ def check[dtype: DType]() raises:
         x.unsafe_set(i * 2 + 1, SIMD[dtype, 1](i * i))
     var model = ClassicalMDS[dtype]()
     assert_false(model.__sklearn_is_fitted__())
+    with assert_raises(contains="AttributeError: ClassicalMDS has no n_features_in_"):
+        _ = model.get_n_features_in()
     var y = model.fit_transform(x)
     assert_equal(y.shape[0], 5)
     assert_equal(y.shape[1], 2)
@@ -30,6 +32,8 @@ def check[dtype: DType]() raises:
     assert_true(model.embedding_.value().unsafe_get(0) != 999)
     var c = clone(model)
     assert_false(c.__sklearn_is_fitted__())
+    with assert_raises(contains="AttributeError: ClassicalMDS has no n_features_in_"):
+        _ = c.get_n_features_in()
     _ = c.set_params(n_components=1).fit(x.view_with_layout(Shape(5, 2), NDArrayStrides(-2, 1), 8))
     assert_equal(c.embedding_.value().shape[1], 1)
     _ = c.set_params(n_components=0)
@@ -48,12 +52,19 @@ def check[dtype: DType]() raises:
     params.metric_params = options.copy()
     _ = model.set_params(params).fit(x)
     var copy = clone(model)
-    options["p"] = 0
     assert_equal(copy.metric_params.value()["p"], Float64(1))
-    params.metric_params = options.copy()
-    _ = model.set_params(params)
-    with assert_raises():
+    var supplied = _p(0)
+    _ = model.set_params(metric_params=supplied)
+    options = supplied.take()
+    options["p"] = 1
+    assert_equal(model.metric_params.value()["p"], Float64(0))
+    with assert_raises(contains="Minkowski p"):
         _ = model.fit(x)
+    params.metric_params = options.copy()
+    _ = model.set_params(params).fit(x)
+    params.metric_params = None
+    _ = model.set_params(params)
+    assert_false(Bool(model.get_params().metric_params))
     model = ClassicalMDS[dtype](2)
     var invalid = x.copy()
     invalid.unsafe_set(0, Float64("nan").cast[dtype]())
@@ -90,6 +101,7 @@ def check[dtype: DType]() raises:
         narrow.unsafe_set(i, SIMD[dtype, 1](i))
     _ = wide.fit(narrow)
     assert_equal(wide.n_features_in_, 1)
+    assert_equal(wide.get_n_features_in(), 1)
     assert_equal(wide.embedding_.value().shape[0], 4)
     assert_equal(wide.dissimilarity_matrix_.value().shape[0], 4)
     assert_equal(wide.eigenvalues_.value().size, 1)

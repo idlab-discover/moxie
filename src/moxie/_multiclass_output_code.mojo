@@ -12,13 +12,17 @@ from moxie.base import (
     RegressorMixin, SupervisedEstimator, clone,
 )
 from moxie.compose._table import ColumnTable
-from moxie.metadata_routing import FitWeightRouter, SampleWeightRequest
+from moxie.metadata_routing import (
+    FitGroupsRequestProvider, FitGroupsWeightRouter, FitWeightRouter,
+    GroupsRequest, SampleWeightRequest,
+)
 from moxie.warnings import FitWarning
 from moxie._random import RandomState, check_random_state
 from moxie._multiclass_binary import BinaryTarget, predict_binary, fit_components, n_workers
 from moxie._multiclass_contracts import MulticlassClassifier
 from moxie._multiclass_ovr import (
-    BinaryComponent, _FitMetadataWeight, _RoutesLeafFitWeight, _validate_fit_metadata,
+    BinaryComponent, _FitMetadataWeight, _RoutesFitWeight, _RoutesLeafFitWeight,
+    _validate_fit_metadata,
 )
 
 comptime _NOT_FITTED = (
@@ -47,9 +51,13 @@ struct OutputCodeClassifier[
     MulticlassClassifier,
     ClassifierClasses where ClassValues == kind.Target or kind == StringLabels,
     NumericClassifierClasses where (ClassValues == kind.Target or kind == StringLabels) and kind == NumericLabels[label],
-    FitWeightRouter where (
-        conforms_to(E, FitWeightRouter) or _RoutesLeafFitWeight[E]
-    ) and conforms_to(_FitMetadataWeight[E], Copyable & Deinitable),
+    FitWeightRouter where _RoutesFitWeight[E],
+    FitGroupsRequestProvider where conforms_to(E, FitGroupsRequestProvider),
+    FitGroupsWeightRouter where (
+        conforms_to(E, FitGroupsRequestProvider)
+        and conforms_to(E, FitGroupsWeightRouter)
+        and _RoutesFitWeight[E]
+    ),
 ):
     """Fit binary classifiers on random code bits; predict the closest codeword.
 
@@ -65,6 +73,10 @@ struct OutputCodeClassifier[
     comptime Prediction = Self.kind.Target
     comptime SampleWeight = NDArray[DType.float64]
     comptime FitMetadataWeight = downcast[_FitMetadataWeight[Self.E], Copyable & Deinitable]
+    comptime FitGroups = downcast[
+        Self.E.FitGroups if conforms_to(Self.E, FitGroupsRequestProvider) else NoneType,
+        Copyable & Deinitable,
+    ]
 
     var estimator: Self.E
     var code_size: Float64
@@ -218,6 +230,95 @@ struct OutputCodeClassifier[
         _ = self.fit(X._numeric_input(), y, metadata=metadata, random_state=random_state)
         self.feature_names_in_ = names^
         return self
+
+    def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
+        *, groups_metadata: Dict[String, Self.FitGroups],
+    ) raises -> ref[self] Self where conforms_to(Self, FitGroupsRequestProvider):
+        """Route the complete set of training groups to each nonconstant code column."""
+        var groups = self._route_fit_groups(groups_metadata)
+        if groups:
+            self.fit_with_groups(X, y, groups=groups.take())
+            return self
+        return self.fit(X, y)
+
+    def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
+        *, groups_metadata: Dict[String, Self.FitGroups],
+        metadata: Dict[String, Self.FitMetadataWeight],
+    ) raises -> ref[self] Self where conforms_to(Self, FitGroupsWeightRouter):
+        """Route row groups alongside aliased sample weights."""
+        var groups = self._route_fit_groups(groups_metadata)
+        _validate_fit_metadata(self.get_fit_weight_requests(), metadata, "OutputCodeClassifier")
+        self.fit_with_routed_groups_and_weights(X, y, metadata, groups=groups^)
+        return self
+
+    def fit(
+        mut self, X: ColumnTable[Self.dtype], y: Self.Target,
+        *, groups_metadata: Dict[String, Self.FitGroups],
+    ) raises -> ref[self] Self where conforms_to(Self, FitGroupsRequestProvider):
+        var names = X.schema().names.copy()
+        _ = self.fit(X._numeric_input(), y, groups_metadata=groups_metadata)
+        self.feature_names_in_ = names^
+        return self
+
+    def fit(
+        mut self, X: ColumnTable[Self.dtype], y: Self.Target,
+        *, groups_metadata: Dict[String, Self.FitGroups],
+        metadata: Dict[String, Self.FitMetadataWeight],
+    ) raises -> ref[self] Self where conforms_to(Self, FitGroupsWeightRouter):
+        var names = X.schema().names.copy()
+        _ = self.fit(X._numeric_input(), y, groups_metadata=groups_metadata, metadata=metadata)
+        self.feature_names_in_ = names^
+        return self
+
+    def get_fit_groups_request(self) -> GroupsRequest where conforms_to(Self, FitGroupsRequestProvider):
+        """Return the configured component's groups request."""
+        return self.estimator.get_fit_groups_request()
+
+    def _route_fit_groups(
+        self, metadata: Dict[String, Self.FitGroups],
+    ) raises -> Optional[Self.FitGroups] where conforms_to(Self, FitGroupsRequestProvider):
+        var groups = self.get_fit_groups_request().route(metadata)
+        if len(metadata) != (1 if groups else 0):
+            raise Error("TypeError: OutputCodeClassifier.fit got unexpected metadata keys")
+        return groups^
+
+    def fit_with_groups(
+        mut self, X: Self.Input, y: Self.Target, *, var groups: Self.FitGroups,
+    ) raises where conforms_to(Self, FitGroupsRequestProvider):
+        def fit_grouped(
+            mut component: Self.E, X: Self.Input, codes: BinaryTarget,
+        ) raises {imm groups}:
+            var component_groups = rebind_var[Self.E.FitGroups](groups.copy())
+            component.fit_with_groups(
+                rebind[Self.E.Input](X), rebind[Self.E.Target](codes), groups=component_groups^,
+            )
+
+        self._fit(X, y, fit_grouped)
+
+    def fit_with_routed_groups_and_weights(
+        mut self, X: Self.Input, y: Self.Target,
+        metadata: Dict[String, Self.FitMetadataWeight],
+        *, var groups: Optional[Self.FitGroups],
+    ) raises where conforms_to(Self, FitGroupsWeightRouter):
+        if not groups:
+            self._fit_routed(X, y, metadata)
+            return
+        if len(metadata) == 0:
+            self.fit_with_groups(X, y, groups=groups.take())
+            return
+
+        def fit_grouped_weighted(
+            mut component: Self.E, X: Self.Input, codes: BinaryTarget,
+        ) raises {imm groups, imm metadata}:
+            var component_groups = rebind_var[Optional[Self.E.FitGroups]](groups.copy())
+            component.fit_with_routed_groups_and_weights(
+                rebind[Self.E.Input](X), rebind[Self.E.Target](codes),
+                rebind[Dict[String, Self.E.FitMetadataWeight]](metadata), groups=component_groups^,
+            )
+
+        self._fit(X, y, fit_grouped_weighted)
 
     @staticmethod
     def _fit_component(mut component: Self.E, X: Self.Input, codes: BinaryTarget) raises:

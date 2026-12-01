@@ -64,8 +64,8 @@ normal. This preserves the next `partial_fit` update even after a change to
 the configured seed.
 SparseCoder stores its finite, nonempty dictionary even before fitting because
 it can transform without fitting. The fitted feature and component counts are
-stored independently of the current dictionary. Coding algorithm support and
-the Float64 requirement for `split_sign` follow the estimator contract.
+stored independently of the current dictionary. All five coding algorithms
+and `split_sign` round-trip in both Float32 and Float64.
 DictionaryLearning stores the fitted dictionary, Float64 objective history,
 iteration count and input width, including overcomplete dictionaries and
 zero-iteration fits. Optional `code_init` and `dict_init` arrays must be finite,

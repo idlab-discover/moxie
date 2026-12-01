@@ -27,8 +27,8 @@ The shared limitations below apply to each applicable row.
 | `FastICA` | `src/moxie/decomposition/_fastica.mojo`, `tests/fastica/`, `tests/test_serialization.mojo` | Both algorithms, three whitening configurations, SVD/eigh, built-in nonlinearities, both projections and fit warnings. Numeric named training and forward projection. Arbitrary callable nonlinearities need a typed native callable contract; explicit `w_init` retains Float32 output, and input mutation uses `transform_inplace`. See [FastICA guide](../families/decomposition/docs/fastica.md). |
 | `fastica` | `src/moxie/decomposition/_fastica.mojo::fastica`, `tests/fastica/{driver.mojo,parity.py}` | Same dense ICA modes, optional sources and iterations, typed `FastICAResult` with diagnostics. Built-in nonlinearities only for the same callable limitation. |
 | `KernelPCA` | `src/moxie/decomposition/_kernel_pca.mojo`, `tests/kernel_pca/`, `tests/test_serialization.mojo` | Five named kernels and precomputed, dense/exact-ARPACK/randomized solvers, zero-rank projection and optional learned inverse. Numeric named fit/projection, including precomputed column order. Auto uses the exact dense solver; callable kernels need a typed estimator API. `copy_X=False` raises because the fitted model owns its training snapshot. See [KernelPCA guide](../families/decomposition/docs/kernel_pca.md). |
-| `NMF` | `src/moxie/decomposition/_nmf.mojo::NMF`, `tests/nmf/`, `tests/test_serialization.mojo::test_nmf` | CD for Frobenius, MU across beta losses, custom initial factors, transform, inverse including zero rows, and fit warnings. Initial factors enter via `fit_transform(X, W, H)`; named setters omit `verbose`. No named tables yet. See [NMF guide](../families/decomposition/docs/nmf.md). |
-| `MiniBatchNMF` | `src/moxie/decomposition/_nmf.mojo::MiniBatchNMF`, `tests/nmf/`, `tests/test_serialization.mojo::test_minibatch_nmf` | Online MU, stopping/restarts, fit, partial fit, forward/inverse projection, warning records and restored training. Initial factors enter via `fit_transform` or `partial_fit`; some settings require typed Params. No named tables yet. |
+| `NMF` | `src/moxie/decomposition/_nmf.mojo::NMF`, `tests/nmf/`, `tests/test_serialization.mojo::test_nmf` | CD for Frobenius, MU across beta losses, custom initial factors, transform, inverse including zero rows, and fit warnings. `fit(X, W=..., H=...)` accepts typed input factors. At automatic rank, mismatched factors raise during validation to keep invalid shapes out of native kernels. The named setter omits `verbose`, which is available in Params. No named tables yet. See [NMF guide](../families/decomposition/docs/nmf.md). |
+| `MiniBatchNMF` | `src/moxie/decomposition/_nmf.mojo::MiniBatchNMF`, `tests/nmf/`, `tests/test_serialization.mojo::test_minibatch_nmf` | Online MU, stopping/restarts, custom factors through fit, fit_transform or the first partial_fit, forward/inverse projection, warning records and restored training. A failed ordinary refit preserves the learned snapshot, including the settings used for later inference and updates. Some configuration keywords require typed Params. No named tables yet. |
 | `non_negative_factorization` | `src/moxie/decomposition/_nmf.mojo::non_negative_factorization`, `tests/nmf/{driver.mojo,parity.py}` | CD/MU, initial factors, fixed H and typed `NMFResult` with warnings. `verbose` is configuration only across the NMF group; no Python progress output is wired. |
 | `LatentDirichletAllocation` | `src/moxie/decomposition/_lda.mojo`, `tests/lda/`, `tests/test_serialization.mojo`, `tests/unsupervised_cv/parity.py` | Batch/online fit, partial fit, normalized/raw projection, score, perplexity and resumed RNG. Numeric named training, projection and scoring. Perplexity preserves fitted metadata where sklearn resets it. Only `n_jobs=None/1` supported because parallel partitioning changes RNG consumption. `verbose` is silent. See [LDA guide](../families/decomposition/docs/lda.md). |
 | `SparseCoder` | `shared/sparse_coding/src/moxie/decomposition/_sparse_coding.mojo::SparseCoder`, `tests/sparse_coding/`, `tests/test_serialization.mojo::test_sparse_coder` | Default OMP and four other algorithms, stateless transform/inverse, fit records dimensions, split signs in both dtypes. Float32 split stays Float32; split feature names follow sklearn's one-name-per-atom rule even though output width doubles. No named tables yet. See [coding guide](../families/decomposition/docs/sparse_coding.md). |
@@ -39,7 +39,7 @@ The shared limitations below apply to each applicable row.
 | `dict_learning_online` | `src/moxie/decomposition/_online_dictionary.mojo::dict_learning_online`, `tests/online_dictionary/{driver.mojo,parity.py}` | Dense LARS/CD, fitted dictionary and optional codes through a typed result; callbacks use fixed native arguments. |
 | `SparsePCA` | `src/moxie/decomposition/_sparse_pca.mojo::SparsePCA`, `tests/sparse_pca/` plus `serialization.mojo` | LARS/CD loadings, initial factors, ridge transform and inverse. One-row codes stay rank two; zero-ridge minimum-norm cutoff can differ from sklearn on nearly rank-deficient designs. No named tables yet. See [SparsePCA guide](../families/decomposition/docs/sparse_pca.md). |
 | `MiniBatchSparsePCA` | `src/moxie/decomposition/_sparse_pca.mojo::MiniBatchSparsePCA`, `tests/sparse_pca/` plus `serialization.mojo` | Online LARS/CD loadings, one-row and zero-ridge behavior as for SparsePCA, optional typed callback and model files. No reference `partial_fit`. Clear callback before save. No named tables yet. |
-| `randomized_svd` | `shared/svd_engine/src/moxie/decomposition/_svd_engine.mojo::randomized_svd`, `shared/svd_engine/tests/{test_engine.mojo,test_contracts.mojo,parity.py}` | Native `gesdd`/ `gesvd` equivalents, sign flips, normalization, oversampling and transpose selection. Required integer seed or explicit mutable native RNG instead of sklearn's implicit default, typed auto sentinels and `SVDResult`. Compare degenerate spectra by subspace. See [engine API](../families/decomposition/shared/svd_engine/docs/api.md). |
+| `randomized_svd` | `shared/svd_engine/src/moxie/decomposition/_svd_engine.mojo::randomized_svd`, `shared/svd_engine/tests/{test_engine.mojo,test_contracts.mojo,evaluate.mojo,parity.py}` | Native `gesdd` and `gesvd` equivalents, sign flips, normalization, oversampling and transpose selection. Omitted or explicit `None` advances the native process stream, an integer starts a fresh stream, and a mutable native RNG advances by borrow. The native stream is separate from NumPy and concurrent leases raise. Uses typed auto sentinels and `SVDResult`. Compare degenerate spectra by subspace. See [engine API](../families/decomposition/shared/svd_engine/docs/api.md). |
 
 ## Shared ergonomics and remaining gaps
 
@@ -51,6 +51,9 @@ The shared limitations below apply to each applicable row.
   variants. Clear optional settings through nested Optional values where
   required. Learned arrays are Optional values on many estimators. Mojo
   errors use named prefixes. See the [interface contract](../docs/interfaces.md).
+- PCA, IncrementalPCA and FactorAnalysis use `copy_input` for direct field
+  access and in Params so that `copy()` can return an owned model copy.
+  Their constructors and named setters accept `copy=`.
 - Numeric named inputs exist on the seven estimators identified above.
   The other seven lack `ColumnTable` entry points and fitted schema fields.
   Extend them with the shared feature metadata validator, document which
@@ -77,7 +80,7 @@ The shared limitations below apply to each applicable row.
 
 | Part | Disposition and current evidence |
 | --- | --- |
-| 1. Build | The locked Mojo 1.0/MAX 26.5 Snappy package is declared in root `DEPENDENCIES.json` as a compiled asset. Shared repair and split compose acceptance were historical. Full root build/test still requires a shared-owner run and was excluded from this scoped audit. |
+| 1. Build | The locked Mojo 1.0/MAX 26.5 Snappy package is declared in root `DEPENDENCIES.json` as a compiled asset. The shared repair (`662c1dfe`) and split compose acceptance (`56c5880d`) are historical. The last tracker reported an interrupted post-repair root build. Full root acceptance still requires the shared owner to run `pixi run build` and `pixi run --skip-deps test`. This audit used private family builds. |
 | 2a. Reusable coding solvers | Implemented. Coding dispatch imports the current linear-model Gram CD, OMP and least-angle kernels. Public LARS/Gram path landed through `3fdb2bf6` and `e3391c82`. See `src/moxie/linear_model/_cd_fast.mojo`, `_omp.mojo`, `_least_angle.mojo` and the imports in the family coding module. Remaining solver warning work is described above. |
 | 2b. Default coding | Implemented for dense storage in all five modes, with rank/strided singleton contracts, zero-sweep CD and Float32 split signs. Evidence is `tests/sparse_coding/`; compare solver diagnostics before any warning-channel extension. |
 | 2c. Dictionary and sparse loadings | Implemented for dense storage in all six previously stubbed names, including online updates and ridge projection. Tests and residual limitations are in the public table. |
@@ -97,7 +100,9 @@ The shared limitations below apply to each applicable row.
 `gh pr view` and `gh pr diff`. Git compared `origin/main...d9392dfee`
 and the family trees at `d9392dfee` and `c5fa6504`. The latter comparison is
 empty, and `c5fa6504` is an ancestor of current main through the NMF warning
-delivery merged in #226. Its six paths account for the entire PR.
+delivery merged in #226. The GitHub patch and that commit both have stable
+patch ID `1106ab0047339df7f57e263184cbce5517584774`. Its six paths account
+for the entire live diff.
 
 - `decomposition_serialization.mojo` keeps `NMFSchema` and
   `MiniBatchNMFSchema`, including nonnegative array validation and learned
@@ -113,6 +118,15 @@ delivery merged in #226. Its six paths account for the entire PR.
   There is no unique unmerged PR content to salvage. Administrative closure
   can cite `c5fa6504` and the current tests.
 
+The PR description also refers to `fbad1de6` for LDA and SparseCoder.
+Main carries the same patch as `bbb312df` (stable patch ID
+`23b2b7b94d12399e6766fbbff93b1c6a1597fd09`), including the shared RNG
+snapshot contract. Current `LatentDirichletAllocationSchema`,
+`SparseCoderSchema`, and `test_lda` and `test_sparse_coder` in
+`tests/test_serialization.mojo` cover resumed RNG and independent fitted
+dimensions. Their parity drivers also round-trip the estimators. The PR body's
+old ten-estimator count predates four later dictionary and SparsePCA schemas.
+
 The interrupted checkout `../moxie-ticket-20` had a clean tracked/untracked
 status and no commits absent from main. Its latest named-LDA change
 `27e175f3` is already on main through #1359. Ignored build/log files are
@@ -124,7 +138,32 @@ historical evidence.
   Mojo 1.0.0/MAX 26.5.0. Family assembly checked current source bytes and
   license ownership. Validation uses the existing locked environment and a
   local copy of its declared Snappy asset for assembly.
+- On the starting checkout, `MOXIE_ESTIMATORS=nmf python
+  families/decomposition/tools/family.py serialization-check` passed the
+  ten schemas exercised by `tests/test_serialization.mojo` in both dtypes
+  and 168 pinned NMF cases.
+- After the NMF changes, freshly built `tests/nmf/contracts.mojo`,
+  `tests/nmf/driver.mojo` and `tests/test_serialization.mojo` passed.
+  `tests/nmf/parity.py` passed 176 cases, including eight through the new
+  fit overload. The selected NMF and LDA serialization contracts passed
+  in both dtypes. Before the fix, the rejected-refit regression caused
+  the old model's next transform to fail on incompatible matrix shapes.
+- Fresh LDA and sparse-coding contracts passed in both dtypes. With the
+  newly compiled drivers, `tests/lda/parity.py --named` passed 68 pinned
+  cases and `tests/sparse_coding/parity.py` passed 844, including restored
+  models and Float32 split signs.
+- Fresh SVD engine `test_contracts.mojo` passed in both dtypes and
+  `shared/svd_engine/tests/parity.py` passed 921 pinned cases after rebuilding
+  its `evaluate.mojo` driver. The new cases compare public omitted-seed factors
+  and subsequent draws for both native factorization drivers. Native contracts
+  also check explicit `None` and lease release on a rejected call.
+- Fresh `tests/test_composition.mojo` passed. The rebuilt
+  `tests/unsupervised_cv/driver.mojo` passed 26 targetless score cases,
+  four detailed validations, and four grid searches in
+  `tests/unsupervised_cv/parity.py`.
 - October family verification (1,806 estimator cases and 917 SVD-engine cases,
   plus four notebooks) predates the new dictionary, warnings, persistence and
   named-input work. November delivery reports and committed test paths
-  identify later evidence. Neither set is a fresh all-family run.
+  identify later evidence. Other estimator suites and notebooks remained
+  outside the scoped rerun. Their rows cite tracked contracts and historical
+  results.

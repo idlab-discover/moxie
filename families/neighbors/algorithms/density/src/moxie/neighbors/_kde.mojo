@@ -190,7 +190,10 @@ struct KernelDensity[dtype: DType = DType.float64](
     def sample_with_rng(self, n_samples: Int, mut rng: RandomState) raises -> nm.NDArray[DType.float64]:
         if not self._X: raise Error("NotFittedError: KDE has not been fitted")
         if self._params.kernel != "gaussian" and self._params.kernel != "tophat": raise Error("NotImplementedError: sampling supports Gaussian and tophat kernels only")
-        if n_samples <= 0: raise Error("ValueError: n_samples must be positive")
+        if n_samples < 0:
+            raise Error("ValueError: n_samples must be nonnegative")
+        if n_samples == 0:
+            return nm.zeros[DType.float64](nm.Shape(0, self.n_features_in_))
         var indices = List[Int]()
         for _ in range(n_samples):
             var threshold = rng.uniform()*self._sum_weights

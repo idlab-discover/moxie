@@ -27,6 +27,11 @@ uniform priors. `decision_function`, `predict_proba` and `predict_log_proba`
 require Euclidean distance; Manhattan calls raise an `AttributeError`-prefixed
 Mojo error. Binary decisions have shape `(n_samples,)`; multiclass decisions
 and both probability arrays have shape `(n_samples, n_classes)`.
+These methods implement the shared `DecisionFunction` and
+`LogProbabilityPredictor` traits. Generic callers can use
+`ProbabilityAvailability.has_predict_proba()` before fitting to check whether
+the current metric enables the Euclidean responses. The concrete methods
+check the metric at runtime because Mojo conformance is static.
 
 The constructor accepts only positive finite shrink thresholds or `None`.
 Constant training data raises. Zero within-class standard deviations and

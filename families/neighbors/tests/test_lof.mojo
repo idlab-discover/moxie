@@ -69,11 +69,37 @@ def exercise[dtype: DType]() raises:
     default_model.fit(duplicates)
     for i in range(4): assert_equal(Float64(default_model.negative_outlier_factor_.unsafe_get(i)),-1)
 
+def exercise_training_prediction[dtype: DType]() raises:
+    var x = nm.zeros[dtype](nm.Shape(4, 1))
+    x.unsafe_set(1, 1)
+    x.unsafe_set(2, 3)
+    x.unsafe_set(3, 10)
+    var novelty = LocalOutlierFactor[dtype](
+        1, contamination=0.25, novelty=True, algorithm="brute",
+    )
+    with assert_raises():
+        _ = novelty.predict()
+    _ = novelty.fit(x)
+    var training = novelty.predict()
+    var explicit_none = novelty.predict(None)
+    var explicit_rows = novelty.predict(x)
+    var detect = LocalOutlierFactor[dtype](1, contamination=0.25, algorithm="brute")
+    var detected = detect.fit_predict(x)
+    with assert_raises():
+        _ = detect.predict()
+    assert_equal(training.shape[0], 4)
+    for i in range(4):
+        assert_equal(training.unsafe_get(i), explicit_none.unsafe_get(i))
+        assert_equal(training.unsafe_get(i), detected.unsafe_get(i))
+        print("P", training.unsafe_get(i), explicit_rows.unsafe_get(i))
+
 def main() raises:
     var args = argv()
     if len(args)>1 and args[1]=="f32":
         exercise[DType.float32]()
         exercise_fit_warnings[DType.float32]()
+        exercise_training_prediction[DType.float32]()
     else:
         exercise[DType.float64]()
         exercise_fit_warnings[DType.float64]()
+        exercise_training_prediction[DType.float64]()

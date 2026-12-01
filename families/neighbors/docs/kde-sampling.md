@@ -4,7 +4,9 @@
 `sample(n_samples=1, random_state=42)` and `sample_with_rng(n_samples, rng)`,
 as does the Gaussian kernel. Fit first; both methods return an independent
 Float64 array of shape `(n_samples, n_features)`, including one-dimensional
-data and one sample. Float32 and Float64 training data are supported.
+data and one sample. A zero draw count returns an empty `(0, n_features)`
+array without advancing the random stream. Float32 and Float64 training data
+are supported.
 
 An integer seed starts the same sequence on each call. Passing a mutable shared
 `moxie._random.RandomState` to `sample_with_rng` advances that stream, including
@@ -34,7 +36,7 @@ An additional `2e-14` allows for floating-point rounding when adding those
 centers. RNG continuation is checked exactly. The two downstream consumers
 also execute sampling contracts.
 
-Limits: `n_samples` must be positive. Epanechnikov, exponential,
+Negative draw counts raise. Epanechnikov, exponential,
 linear and cosine sampling raise, as in sklearn. The gamma owner's bounded
 iteration/domain limitations still apply. This change adds no tree backend or
 non-Euclidean KDE support.

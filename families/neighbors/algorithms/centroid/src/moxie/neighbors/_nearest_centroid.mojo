@@ -6,7 +6,10 @@ import numojo as nm
 from std.math import abs, sqrt, isfinite
 # Numax fdlibm exp/log (within one ulp): Mojo 1.0 std.math exp/log are ~1e-10 relative in Float64.
 from numax.core.libm import exp, log
-from moxie.base import ClassifierMixin
+from moxie.base import (
+    ClassifierMixin, DecisionFunction, LogProbabilityPredictor,
+    ProbabilityAvailability,
+)
 from moxie._dense import sum_axis2d
 from moxie.neighbors._classification_targets import ClassificationTargets, LabelOps
 from moxie.neighbors._contracts import validate_matrix
@@ -22,12 +25,16 @@ struct NearestCentroidParams(Copyable, Movable):
     var prior_probabilities: Optional[nm.NDArray[DType.float64]]
 
 
-struct NearestCentroid[dtype: DType = DType.float64, Y: Copyable & Deinitable = nm.NDArray[dtype]](ClassifierMixin):
+struct NearestCentroid[dtype: DType = DType.float64, Y: Copyable & Deinitable = nm.NDArray[dtype]](
+    ClassifierMixin, DecisionFunction, LogProbabilityPredictor, ProbabilityAvailability,
+):
     comptime Params = NearestCentroidParams
     comptime Input = nm.NDArray[Self.dtype]
     comptime Target = Self.Y
     comptime Ops = LabelOps[Self.Y]
     comptime Prediction = Self.Y
+    comptime Decision = nm.NDArray[DType.float64]
+    comptime Probabilities = nm.NDArray[DType.float64]
     comptime SampleWeight = nm.NDArray[Self.dtype]
     var _params: Self.Params
     var n_features_in_: Int
@@ -234,11 +241,14 @@ struct NearestCentroid[dtype: DType = DType.float64, Y: Copyable & Deinitable = 
             Self.Ops.copy_value(result,i,0,self.classes_,best,0)
         return result^
 
+    def has_predict_proba(self) -> Bool:
+        return self._params.metric == "euclidean"
+
     def _check_euclidean(self) raises:
-        if self._params.metric != "euclidean":
+        if not self.has_predict_proba():
             raise Error("AttributeError: decision/probability methods require metric=euclidean")
 
-    def decision_function(self, X: Self.Input) raises -> nm.NDArray[DType.float64]:
+    def decision_function(self, X: Self.Input) raises -> Self.Decision:
         self._check_euclidean()
         var scores = self._scores(X, True)
         if Self.Ops.rows(self.classes_) != 2: return scores^
@@ -246,7 +256,7 @@ struct NearestCentroid[dtype: DType = DType.float64, Y: Copyable & Deinitable = 
         for i in range(X.shape[0]): result.unsafe_set(i, at(scores, i, 1) - at(scores, i, 0))
         return result^
 
-    def predict_log_proba(self, X: Self.Input) raises -> nm.NDArray[DType.float64]:
+    def predict_log_proba(self, X: Self.Input) raises -> Self.Probabilities:
         self._check_euclidean()
         var result = self._scores(X, True)
         var count = Self.Ops.rows(self.classes_)
@@ -261,7 +271,7 @@ struct NearestCentroid[dtype: DType = DType.float64, Y: Copyable & Deinitable = 
             for c in range(count): result.unsafe_set(i*count+c, at(result, i, c) - maximum - normalizer)
         return result^
 
-    def predict_proba(self, X: Self.Input) raises -> nm.NDArray[DType.float64]:
+    def predict_proba(self, X: Self.Input) raises -> Self.Probabilities:
         var result = self.predict_log_proba(X)
         for i in range(result.size): result.unsafe_set(i, exp(result.unsafe_get(i)))
         return result^

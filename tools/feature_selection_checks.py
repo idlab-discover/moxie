@@ -44,7 +44,9 @@ def main(action=None):
         for source in sorted(UNIVARIATE.glob('test_*.mojo')):
             compile_file(ROOT, source, 'univariate-' + source.stem)
         compile_file(ROOT, EXAMPLES/'univariate.mojo', 'univariate-example')
-        for c in CONSUMERS: compile_file(c,c/'main.mojo','probe')
+        for c in CONSUMERS:
+            compile_file(c, c/'main.mojo', 'probe')
+            compile_file(c, TESTS/'test_svc_consumer.mojo', 'svc-consumer')
     if action=='example': run(ROOT/'builds/selection-example')
     if action in ('test', 'test-only'):
         run(sys.executable, TESTS/'test_compiler_limits.py')
@@ -63,6 +65,7 @@ def main(action=None):
         run(ROOT/'builds/rfecv-example')
         for c in CONSUMERS:
             run(c/'builds/probe',cwd=c)
+            run(c/'builds/svc-consumer',cwd=c)
             assert sha(c/'builds/deps/moxie/feature_selection/_selection.mojo')==sha(ROOT/'src/moxie/feature_selection/_selection.mojo')
             report=json.loads((c/'builds/deps/ASSEMBLY.json').read_text())
             assert report['modules']['moxie.feature_selection._selection']==['moxie']

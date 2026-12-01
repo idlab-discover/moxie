@@ -64,7 +64,9 @@ The installed sklearn package supplies supporting validation and inheritance,
 not the fitting or optimization oracle. The reference never runs in library code.
 
 The suite includes 174 mode/weight/dtype comparisons, 32 numerical/iteration
-edge cases, and 36 l1_min_c comparisons. The edge cases compare warning
+edge cases, and 39 l1_min_c comparisons. The bound cases include reversed and
+stepped Float32 feature views, adjacent UInt64 array labels above the Int64
+range, and Boolean array labels. The edge cases compare warning
 presence, category, and message exactly. Coefficients use rtol 5e-5/atol 3e-6;
 decisions use rtol 7e-5/atol 2e-5; objectives use rtol 1e-7/atol 1e-8.
 Reduction order and finite solver termination can move predictions at a tied

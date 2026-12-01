@@ -4,6 +4,7 @@ The installed sklearn supplies validation/inheritance infrastructure only.
 AST extraction retains the local wrapper, dispatch and fit function bodies.
 C++ is a validation subprocess, never linked to the Mojo library.
 """
+from itertools import product
 from pathlib import Path
 import ast, importlib.util, json, subprocess, types, warnings
 import numpy as np
@@ -113,6 +114,54 @@ def check_named_inputs(refs):
     print('PASS 12 named LinearSVC/LinearSVR cases (array/ColumnTable/mixed numeric) against pinned sklearn DataFrames')
 
 
+def check_bounds(rng):
+    assert subprocess.check_output(
+        ['git', '-C', str(REF), 'rev-parse', 'HEAD'], text=True
+    ).strip() == REV
+    bounds = dict(vars(support_bounds))
+    load(REF / 'sklearn/svm/_bounds.py', {'l1_min_c'}, bounds)
+    l1_min_c = bounds['l1_min_c']
+    bound_count = 0
+    for k, loss, fit, shape in product(
+        (1, 2, 4), ('squared_hinge', 'log'), (False, True), ((9, 3), (5, 1), (4, 7))
+    ):
+        x = rng.randn(*shape)
+        y = np.arange(shape[0]) % k
+        expected = l1_min_c(x, y, loss=loss, fit_intercept=fit, intercept_scaling=3.4)
+        case = ROOT / 'builds/bounds-case.txt'
+        values = [*shape, loss, int(fit), 3.4, *x.ravel(), *y]
+        case.write_text(' '.join(map(str, values)) + '\n')
+        actual = float(subprocess.check_output(
+            [ROOT / 'builds/bounds_driver', case], text=True
+        ))
+        np.testing.assert_allclose(actual, expected, rtol=1e-12, atol=1e-14)
+        bound_count += 1
+
+    x = np.full((5, 6), 10, dtype=np.float32)[3::-1, 1:5:2]
+    x[:] = [[-3, 0], [-1, 1], [1, 0], [3, 1]]
+    double_x = np.full((5, 6), 10, dtype=np.float64)[3::-1, 1:5:2]
+    double_x[:] = x
+    wide = np.zeros(8, dtype=np.uint64)[::-2]
+    wide[:] = np.uint64(2**63) + np.array([0, 0, 1, 1], dtype=np.uint64)
+    expected = {
+        'float32-list': l1_min_c(x, [0, 0, 1, 1]),
+        'float32-uint64': l1_min_c(x, wide, loss='log', fit_intercept=False),
+        'float64-bool': l1_min_c(
+            double_x, np.array([False, False, True, True])
+        ),
+    }
+    output = subprocess.check_output([ROOT / 'builds/test_bounds'], text=True)
+    actual = {}
+    for line in output.splitlines():
+        if line.startswith('BOUND '):
+            _, case, value = line.split()
+            actual[case] = float(value)
+    assert actual.keys() == expected.keys(), actual
+    for case, value in expected.items():
+        np.testing.assert_allclose(actual[case], value, rtol=1e-12, atol=1e-14, err_msg=case)
+    return bound_count + len(expected)
+
+
 def main():
     refs=reference();check_named_inputs(refs);rng=np.random.RandomState(45);results=[]
     modes=[('squared_hinge','l2','auto','ovr'),('squared_hinge','l2',False,'ovr'),('squared_hinge','l2',True,'ovr'),('hinge','l2','auto','ovr'),('hinge','l2',True,'ovr'),('squared_hinge','l1','auto','ovr'),('squared_hinge','l1',False,'ovr'),('hinge','l1',False,'crammer_singer'),('epsilon_insensitive','l2','auto','ovr'),('epsilon_insensitive','l2',True,'ovr'),('squared_epsilon_insensitive','l2','auto','ovr'),('squared_epsilon_insensitive','l2',True,'ovr'),('squared_epsilon_insensitive','l2',False,'ovr')]
@@ -160,20 +209,7 @@ def main():
          eo=ep.objective(ew,eb,x,codes,sw,cw,solver,config['C'],config.get('epsilon',0),config['intercept_scaling'],fit)
          np.testing.assert_allclose(ao,eo,rtol=1e-7,atol=1e-8)
          results.append(dict(mode=mode,shape=[n,p],classes=k,intercept=fit,weighting=weighting,iterations=got[5],ambiguous_predictions=ambiguous,max_coef_error=float(np.max(abs(got[0]-w)))))
-    bounds=dict(vars(support_bounds))
-    load(REF/'sklearn/svm/_bounds.py',{'l1_min_c'},bounds)
-    bound_count=0
-    for k in (1,2,4):
-     for loss in ('squared_hinge','log'):
-      for fit in (False,True):
-       for shape in ((9,3),(5,1),(4,7)):
-        x=rng.randn(*shape);y=np.arange(shape[0])%k
-        expected=bounds['l1_min_c'](x,y,loss=loss,fit_intercept=fit,intercept_scaling=3.4)
-        case=ROOT/'builds/bounds-case.txt'
-        case.write_text(' '.join(map(str,[*shape,loss,int(fit),3.4,*x.ravel(),*y]))+'\n')
-        actual=float(subprocess.check_output([str(ROOT/'builds/bounds_driver'),str(case)],text=True))
-        np.testing.assert_allclose(actual,expected,rtol=1e-12,atol=1e-14)
-        bound_count+=1
+    bound_count=check_bounds(rng)
     # Zero/collinear designs and early stopping: prediction consistency and
     # solver output are checked even when a capped fit has not converged.
     edges=0
@@ -200,4 +236,13 @@ def main():
     (ROOT/'builds/parity-results.json').write_text(json.dumps(dict(revision=REV,cases=results,bounds_cases=bound_count,edge_cases=edges),indent=2)+'\n')
     print(f'PASS {len(results)} public linear-wrapper comparisons, {edges} edge cases, {bound_count} l1_min_c cases against local sklearn source and C++ engine')
 
-if __name__=='__main__':main()
+if __name__ == '__main__':
+    import argparse
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--bounds-only', action='store_true')
+    if parser.parse_args().bounds_only:
+        count = check_bounds(np.random.RandomState(81))
+        print(f'PASS {count} l1_min_c comparisons against local sklearn source')
+    else:
+        main()

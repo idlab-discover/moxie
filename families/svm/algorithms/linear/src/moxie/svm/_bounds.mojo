@@ -3,7 +3,9 @@
 import numojo as nm
 from std.math import abs, isfinite, max
 from moxie._dense import sum_axis2d
-from moxie.svm._contracts import Dense, validate_matrix
+from moxie.svm._contracts import (
+    Dense, _classifier_array_labels, _kernel_float64, validate_matrix,
+)
 from moxie.svm._linear import _labels, _codes
 
 
@@ -49,5 +51,35 @@ def l1_min_c[Label: Copyable & Comparable & Deinitable](
     X: nm.NDArray[DType.float32], y: List[Label], *, loss: String = "squared_hinge",
     fit_intercept: Bool = True, intercept_scaling: Float64 = 1.0,
 ) raises -> Float64:
-    return l1_min_c(X.astype[DType.float64](), y, loss=loss,
-                    fit_intercept=fit_intercept, intercept_scaling=intercept_scaling)
+    return l1_min_c(
+        _kernel_float64(X), y, loss=loss, fit_intercept=fit_intercept,
+        intercept_scaling=intercept_scaling,
+    )
+
+
+def l1_min_c[dtype: DType, target_dtype: DType](
+    X: nm.NDArray[dtype], y: nm.NDArray[target_dtype], *,
+    loss: String = "squared_hinge", fit_intercept: Bool = True,
+    intercept_scaling: Float64 = 1.0,
+) raises -> Float64:
+    """Compute the bound for a rank-one array of discrete labels."""
+    comptime assert dtype == DType.float32 or dtype == DType.float64, (
+        "l1_min_c requires Float32 or Float64 features"
+    )
+    comptime assert (
+        target_dtype.is_integral() or target_dtype == DType.bool
+        or target_dtype == DType.float32 or target_dtype == DType.float64
+    ), "l1_min_c requires integer, Boolean, Float32 or Float64 array labels"
+    if X.ndim != 2:
+        raise Error("ValueError: expected dense rank-2 input")
+    var labels = _classifier_array_labels[Scalar[target_dtype]](y, X.shape[0])
+    comptime if dtype == DType.float64:
+        return l1_min_c(
+            rebind[Dense](X), labels, loss=loss, fit_intercept=fit_intercept,
+            intercept_scaling=intercept_scaling,
+        )
+    else:
+        return l1_min_c(
+            _kernel_float64(X), labels, loss=loss, fit_intercept=fit_intercept,
+            intercept_scaling=intercept_scaling,
+        )

@@ -71,9 +71,12 @@ message on the estimator. A converged refit clears the list, and a failed fit
 preserves the previous record. `fit_status_` also exposes capped fits.
 
 `l1_min_c(X, labels, loss="squared_hinge", fit_intercept=True,
-intercept_scaling=1.0)` returns a Float64 bound. It accepts the same native label
-lists. Use loss="log" for the L1 logistic bound; no logistic estimator is
-exported by this child. See [scope.md](scope.md) for restrictions and evidence.
+intercept_scaling=1.0)` returns a Float64 bound. Pass a native label list or a
+rank-one Boolean, integer, Float32, or Float64 NDArray of discrete labels.
+Both features and array labels are read in logical order, including strided
+views. Integer array labels retain their exact dtype through class encoding.
+Use `loss="log"` for the L1 logistic bound. See [scope.md](scope.md) for
+restrictions and evidence.
 
 ## Sample-weight requests
 

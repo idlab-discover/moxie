@@ -49,8 +49,9 @@ require compile-time vector lengths. Tensor `axpy` returns a new vector.
 Fused residual updates and correlations use runtime sample counts and operate
 over existing compact storage without allocating in the update loop.
 
-Multi-task CV remains open in the tracking issue.
-Sparse input follows the existing family-wide sparse deferral.
+For fold selection and refit, use
+[`MultiTaskLassoCV` or `MultiTaskElasticNetCV`](../../coordinate_cv/docs/api.md#multitasklassocv-and-multitaskelasticnetcv).
+Sparse input follows the family-wide sparse deferral.
 
 ## Matrix target paths
 

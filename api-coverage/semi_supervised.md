@@ -45,11 +45,11 @@ to both public graph estimators except where specified.
 | Graph `set_score_request`, `get_metadata_routing` | Adapted | Typed score-weight request or alias, owned snapshot, unset fit request. G, P `graph_score_routing_cases`. |
 | Graph `converged_`, `fit_warnings` | Adapted | Native convergence flag and owned warning records in lieu of Python warning emission. G, E `fit_warning_lifecycle`, P. |
 | `SelfTrainingClassifier` | Dense | Iterative pseudo-labeling and final supervised fit. S, E, P. |
-| Self-training `estimator` | Partial | Explicit typed adapter, default missing estimator raises at fit. Adapters cover many native classifiers, plus custom fitted class/probability readers. The missing native probabilistic SGD base blocks the literal Newsgroups gallery. See below for Boolean composition gap. S, N, P. |
+| Self-training `estimator` | Partial | Explicit typed adapter, default missing estimator raises at fit. Adapters cover many native classifiers, plus custom fitted class/probability readers. The missing native probabilistic SGD base blocks the literal Newsgroups gallery. S, N, P. |
 | Self-training `threshold`, `criterion` | Dense | Defaults 0.75 and `"threshold"`; strict comparison, with cutoff cast to the native probability dtype for Float32. Also accepts `"k_best"`. S, P `threshold_precision_cases`. |
 | Self-training `k_best` | Adapted | Defaults to 10 and must be positive. Ties across the cutoff select earliest input rows. The oracle's unstable partition can select other rows and change subsequent state. S, P `k_best_boundary_case`. |
 | Self-training `max_iter` | Dense | Defaults to 10. Zero still fits the labeled rows, None stops on exhaustion or no change. S, E, P. |
-| Self-training `verbose` | Dense | Defaults to false, prints per iteration when samples gain labels. Source inspected. Exact stdout has no dedicated oracle assertion. S. |
+| Self-training `verbose` | Dense | Defaults to false, prints per iteration when samples gain labels. Output was reviewed against the source. Exact stdout remains unverified because P asserts numerical and fitted-state results. Port the focused reference `test_verbose_k_best` assertion if the formatting becomes a compatibility requirement. S. |
 | Self-training `fit` | Partial | Fluent fit for dense arrays and ColumnTable. Supports sentinel Int or tagged targets, including real -1 with `integer_sentinel=False`. Feature finiteness is delegated to the adapted child. Arbitrary child fit metadata has no family route. S, E, P. |
 | Self-training `predict` | Adapted | Delegated through the fitted adapter. Method and shared trait require a predicting adapter. S, C, P. |
 | Self-training `predict_proba`, `has_predict_proba` | Adapted | Fitted adapter availability and shape checked, Float64 result. Direct method works for probability-only bases, shared probability trait requires prediction. S, N, P `unscored_classifier_cases` and `svc_probability_availability_cases`. |
@@ -80,9 +80,9 @@ to both public graph estimators except where specified.
 | `SVCAdapter`, `CallableSVCAdapter`, `adapt_floating_svc` | [`_svc_adapter.mojo`](../families/semi_supervised/src/moxie/semi_supervised/_svc_adapter.mojo). Configured SVC probabilities, typed callable kernels, native floating labels via tagged targets, and delegated scoring. E and P `direct_svc_cases`, `floating_svc_pipeline_cases`. Precomputed pairwise inputs are rejected because self-training does not slice both axes. |
 | `ClassifierAdapter`, `NumericClassifierAdapter` | N. Native class getter or typed reader, optional scorer, optional fitted availability hooks, Float32/Float64 matrices and single-output response lists. P covers LDA, GaussianNB, BernoulliNB, logistic, KNN, trees, calibrated bases and nested wrappers. The numeric alias resolves Int explicitly for compiler inference in composition. |
 | `adapt_integral_classifier`, `adapt_floating_classifier` | N. Retain the source scalar label type and use tagged targets. P covers explicit readers, signed -1 and adjacent UInt64 labels above Float64's exact integer range. |
-| `adapt_boolean_classifier` | Partial at audit baseline. N supports Boolean list classifiers with shared class and probability traits. A predicting but unscored nested wrapper lacks the shared class trait and the helper has neither a nested overload nor an explicit Boolean class-reader overload. P `boolean_classifier_cases` covers GaussianNB and LDA on the established paths. |
+| `adapt_boolean_classifier` | N selects `Bool` and tagged targets explicitly for the locked compiler. It accepts shared ordered classes, a typed Boolean class reader for native probability predictors, or a nested self-training wrapper with independently optional prediction and scoring. P `boolean_classifier_cases` covers GaussianNB, LDA, nested logistic regression and an unscored nested graph with an explicit reader. |
 
-Source and test identifiers:
+### Source and test paths
 
 - G [`_label_propagation.mojo`](../families/semi_supervised/src/moxie/semi_supervised/_label_propagation.mojo).
 - A [`_affinity.mojo`](../families/semi_supervised/src/moxie/semi_supervised/_affinity.mojo) and [`_probability.mojo`](../families/semi_supervised/src/moxie/semi_supervised/_probability.mojo).
@@ -97,37 +97,60 @@ Source and test identifiers:
 
 | Part | Disposition | Remaining work |
 | --- | --- | --- |
-| 1. Base estimators | Substantially delivered. `b7ab5f5e` logistic, `db099192` calibrated SVC, `e7883e8c` direct SVC. Shared `ClassifierClasses` now exists. N and the dedicated adapters compose with typed capabilities. P has direct SVC, calibrated SVC, logistic and dense document cases. | Literal SGD Newsgroups still needs a native probability-capable `SGDClassifier` from the linear-model owner, plus sparse text composition from the storage backlog. The dense document fixture uses logistic regression. Boolean reader/nesting gap above. |
-| 2. Pipeline and model selection | Delivered for compatible dense traits in `95421e2b`. Self-training conforms to `SupervisedEstimator`, and Pipeline requires a predicting adapter. The Iris notebook uses typed `DenseSupervisedAdapter` with integer labels for KFold and threshold search. | Generic CV/search uses typed adapters and callbacks. The current documented bridge assumes `List[Int]` targets and a scorer. Tagged targets need a model-selection adapter with matching slicing/scoring. |
+| 1. Base estimators | Substantially delivered. `b7ab5f5e` logistic, `db099192` calibrated SVC, `e7883e8c` direct SVC. Shared `ClassifierClasses` now exists. N and the dedicated adapters compose with typed capabilities. P has direct SVC, calibrated SVC, logistic, Boolean and dense document cases. | Literal SGD Newsgroups still needs a native probability-capable `SGDClassifier` from the linear-model owner, plus sparse text composition from the storage backlog. The dense document fixture uses logistic regression. |
+| 2. Pipeline and model selection | Delivered for compatible dense traits in `95421e2b`. Self-training conforms to `SupervisedEstimator`, and Pipeline requires a predicting adapter. The Iris notebook's `self_training_pipeline` cell checks KFold scores, threshold-search scores, the winner and predictions. | The documented bridge uses `List[Int]` targets and a scorer. [`DenseSupervisedAdapter`](../families/model_selection/algorithms/search/src/moxie/model_selection/_search.mojo) accepts dense arrays or untagged lists. Tagged targets need a model-selection adapter that slices optional labels and defines how to score a validation fold with missing truth. |
 | 3. KNN graph | Deferred by maintainer. | Keep explicit fit rejection until the sparsity backlog supplies the graph/storage contract. The native KNN classifier can already serve as a self-training base via an explicit class reader. |
 | 4. Sparse input | Deferred by maintainer. | The checklist lives in the local `../moxie-sparsity/sources/pr-28.md`; resume there once storage and slicing are available. |
 | 5. Build and assembly | Historical codec repair `4b4a29a`; family runner now precompiles its assembled package and checks both isolated consumers. | Root-wide acceptance remains #20 part 1. Use the existing locked Mojo 1.0.0 Snappy artifact for this worktree. |
 | 6. k-best ties | Deterministic native order retained and explicitly tested by P. | Exact NumPy partition selection would require choosing a NumPy version/implementation and adding cross-cutoff fixtures; the current contract uses input order. |
-| 7. GaussianNB rounding | Informational, naive_bayes owner #7. Historical GaussianNB threshold replay observed boundary flips within the underlying probability tolerance. | If owner changes the log-sum-exp operation order, rerun the saturated-probability notebook and threshold fixtures. |
+| 7. GaussianNB rounding | Informational, naive_bayes owner #7. Historical GaussianNB threshold replay observed boundary flips within the underlying probability tolerance. The current threshold notebook sweeps calibrated SVC and uses GaussianNB for the k-best comparison. | Add a dedicated GaussianNB near-one threshold fixture if the owner aligns the log-sum-exp evaluation order. |
 | 8. Ergonomics | Warning delivery now uses `FitWarning` records. Propagation's unused alpha, typed callable affinities, tagged labels/transduction, and typed parameter updates remain documented adaptations. | A separate graph parameter type would change callers of the shared `GraphParams` API. Python-style string routing depends on a shared parameter design. |
 
-Open implementation PRs supplied for disposition: none. Tracker #28 is the
-administrative tracking PR. No implementation PR is pending diff review or
-salvage from that list. The interrupted local checkout at
-`../moxie-ticket-28` has uncommitted changes to N, P and the family API guide.
-These propose Boolean reader and nested overloads with corresponding parity.
-They apply at the current baseline and are pending integration and validation
-at the time of this map's initial commit.
+The supplied implementation PR list was empty. Tracker #28 is the
+administrative tracking PR. The interrupted local checkout at
+`../moxie-ticket-28` had unique uncommitted changes to N, P and the family API
+guide. This work integrates its Boolean reader and nested overloads with
+explicit constructor dispatch for the locked compiler, adds clone and
+availability assertions, and registers the cases in both parity entry points.
+The existing logistic and string-label fixtures also needed explicit target
+types on Mojo 1.0. The API guide shows the corresponding call-site annotations.
 
 ## Verification record
 
-- Historical evidence includes the October 24 verification (106 oracle cases
-  at that revision), the November delivery reports `28-001` through
-  `28-057`, and the saved outputs of the [digits notebook](../notebooks/semi_supervised/plot_label_propagation_digits.ipynb),
-  [threshold notebook](../notebooks/semi_supervised/plot_self_training_varying_threshold.ipynb)
-  and [Iris notebook](../notebooks/semi_supervised/plot_semi_supervised_versus_svm_iris.ipynb).
-  The earlier notebook GAP totals predate adapter and composition deliveries.
-  The historical reports are navigation aids, and two result files are empty
-  or unreadable as JSON (`28-016`, `28-057`).
-- At the initial map commit, the local pinned source revision and current
-  implementation were inspected. The family contract runner had started.
-  Earlier recorded numerical results and notebook outputs are historical.
-  Notebook replay, root acceptance, and the literal Newsgroups gallery have
-  no fresh evidence here. The first requires the notebook environment and
-  pinned wheel, the second is an owner-wide gate, and the third requires
-  sparse text support and native probabilistic SGD.
+- Historical evidence includes the October 24 verification (106 oracle cases)
+  and the November delivery reports. The earlier notebook gap totals predate
+  adapter and composition deliveries. Reports `28-016` and `28-057` have
+  empty or unreadable result JSON. The interrupted code for `28-057` was
+  inspected directly.
+- Reran `python families/semi_supervised/tools/check.py test`. Package
+  precompilation, six contract binaries, two examples, both isolated
+  consumers, negative capability probes and collision checks passed.
+  `python families/semi_supervised/tools/independence.py` passed the detached
+  consumer and source/license checks.
+- Reran `python families/semi_supervised/tools/parity.py --boolean-labels`.
+  All five cases passed, with exact decoded classes, labels and iteration
+  state. See the [API guide](../families/semi_supervised/docs/api-surface.md#composition)
+  for probability tolerances and the typed label contract.
+- Validated all 196 cases generated by
+  `python families/semi_supervised/tools/parity.py --named-inputs`.
+  The first 131 cases passed during the standard run. After making the
+  remaining fixture types explicit, the same native runner passed the other
+  65 cases in separate batches, including all six named-input cases.
+- Executed all three family notebooks using the pinned sklearn wheel and
+  saved the replay outputs in ignored builds. The [digits notebook](../notebooks/semi_supervised/plot_label_propagation_digits.ipynb)
+  had 18 PASS, the [threshold notebook](../notebooks/semi_supervised/plot_self_training_varying_threshold.ipynb)
+  had 13 PASS and one k-best adaptation, and the [Iris notebook](../notebooks/semi_supervised/plot_semi_supervised_versus_svm_iris.ipynb)
+  had 37 PASS, one KNN graph gap and one typed CV adaptation.
+- Used the existing locked Mojo 1.0.0 environment at `../moxie/.pixi/envs/default`
+  and the existing unpacked 1.10.dev0 wheel on `PYTHONPATH`. The current
+  assembler requires the locked `mojo_snappy.mojoc` at the worktree-local
+  manifest path, so validation copied that artifact from the installed
+  environment into the ignored path. Logs and notebook outputs are under
+  `families/semi_supervised/builds/finalization/`. The parity tool writes
+  generated cases and results to `families/semi_supervised/builds/parity/`.
+- Root acceptance remains an owner-wide gate under #20. The full Newsgroups
+  gallery needs sparse text support and native probabilistic SGD. The digits
+  active-learning variant has no dedicated replay here because the checked-in
+  digits notebook exercises the same LabelSpreading fit and inference paths
+  without the active-learning driver. Add an end-to-end replay if the driver
+  becomes part of family acceptance.

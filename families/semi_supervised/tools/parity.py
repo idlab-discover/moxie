@@ -113,13 +113,13 @@ from moxie.semi_supervised._self_training import LogProbabilityEstimatorAdapter
 @fieldwise_init
 struct UnscoredClassifier[
     can_predict: Bool = True, dtype: DType = DType.float64, can_score: Bool = False,
-    float32_response_list: Bool = False,
+    float32_response_list: Bool = False, L: Copyable & Comparable & Deinitable = Int,
 ](
     SupervisedEstimator, ProbabilityAvailability where can_predict, Copyable,
     LogProbabilityPredictor where can_predict,
     SupervisedScorer where can_score, FitScoreMetadataRequestProvider where can_score,
 ):
-    comptime Model = LabelPropagation[Self.dtype]
+    comptime Model = LabelPropagation[Self.dtype, RBFAffinity[Self.dtype], Self.L]
     comptime Input = Self.Model.Input
     comptime Target = Self.Model.Target
     comptime Prediction = Self.Model.Prediction
@@ -1144,7 +1144,7 @@ def nested_self_training_cases(training, graph):
 
         name = f'nested_self_training_pipeline_{dtype}'
         label_type = 'String' if string_labels else 'Int'
-        adapter = 'ClassifierAdapter' if string_labels else 'NumericClassifierAdapter'
+        adapter = 'ClassifierAdapter[type_of(pipeline), String]' if string_labels else 'NumericClassifierAdapter'
         lines = [f'@no_inline\ndef {name}() raises:'] + array('X', X, dtype)
         lines += [
             f'    var graph = LabelPropagation[DType.{dtype}, RBFAffinity[DType.{dtype}], {label_type}](gamma=2.0)',
@@ -1211,7 +1211,7 @@ def logistic_cases(training, logistic):
             lines = [f'@no_inline\ndef {name}() raises:'] + array('X', X, dtype) + array('Q', query, dtype)
             lines += [
                 f'    var base = NumericClassifierAdapter(LogisticRegression[DType.{dtype}](C=1.7, tol=1e-9, max_iter=500))',
-                '    var model = SelfTrainingClassifier[type_of(base)](base.copy(), threshold=.8)',
+                '    var model = SelfTrainingClassifier[type_of(base), integer_sentinel=True](base.copy(), threshold=.8)',
                 '    with assert_raises():',
                 '        _ = base.classes()',
                 '    with assert_raises():',
@@ -1288,7 +1288,7 @@ def named_input_cases(training, logistic, pandas):
             '    var names = List[String](["length", "width"])',
             '    var table = ColumnTable(X, names)',
             f'    var base = NumericClassifierAdapter(LogisticRegression[DType.{dtype}](tol=1e-9))',
-            '    var model = SelfTrainingClassifier(base^)',
+            '    var model = SelfTrainingClassifier[type_of(base), integer_sentinel=True](base^)',
             '    with assert_raises(contains="NotFittedError"):',
             '        _ = model.predict(table)',
             f'    _ = model.fit(table, {ints(y)})',
@@ -2004,6 +2004,8 @@ def self_training_score_routing_cases(training, configurations):
             shape_error = 'sample_weight'
         lines = [f'@no_inline\ndef {name}() raises:'] + array('X', X, dtype)
         lines += array('buffer', [[-99., weight] for weight in weights], dtype)
+        if strings:
+            adapter = 'ClassifierAdapter[type_of(classifier), String]'
         lines += [
             '    var weights = buffer.view_with_layout(Shape(6), NDArrayStrides(2), 1)',
             f'    var classifier = {base}',
@@ -2251,13 +2253,17 @@ def neighbors_classifier_case(training):
 
 BOOLEAN_LABEL_IMPORTS = '''
 from moxie.naive_bayes import NumericDomain
-from moxie.pipeline import make_pipeline
-from moxie.preprocessing import StandardScaler
 from moxie.semi_supervised import adapt_boolean_classifier
+
+comptime BooleanGraph = LabelPropagation[DType.float64, RBFAffinity[DType.float64], Bool]
+comptime UnscoredBooleanGraph = UnscoredClassifier[L=Bool]
+
+def boolean_graph_classes(base: UnscoredBooleanGraph) raises -> List[Bool]:
+    return base.model.get_classes()
 '''
 
 
-def boolean_classifier_cases(training, nb, lda):
+def boolean_classifier_cases(training, graph, nb, lda, logistic):
     gaussian = 'ClassifierAdapter(GaussianNB[NumericDomain[DType.bool]]())'
     yield boolean_classifier_case(training, nb.GaussianNB(), gaussian, 'gaussian_nb', 2e-9)
     yield boolean_classifier_case(training, nb.GaussianNB(), gaussian, 'gaussian_nb', 2e-9, nested=True)
@@ -2265,6 +2271,60 @@ def boolean_classifier_cases(training, nb, lda):
         training, lda(), 'adapt_boolean_classifier(LinearDiscriminantAnalysis[DType.float64, Bool]())',
         'lda', LDA_PROBABILITY_TOLERANCE,
     )
+    yield boolean_classifier_case(
+        training, logistic(C=4),
+        'ClassifierAdapter(LogisticRegression[label_dtype=DType.bool](C=4))',
+        'logistic', LOGISTIC_TOLERANCES['float64']['probability'], nested=True,
+    )
+    yield unscored_boolean_classifier_case(training, graph)
+
+
+def unscored_boolean_classifier_case(training, graph):
+    X = np.array([[-3.], [-2.], [-1.9], [1.9], [2.], [3.]])
+    query = np.array([[-2.3], [0.1], [2.3]])
+    y = [0, 0, -1, -1, 1, 1]
+    inner = training.SelfTrainingClassifier(graph.LabelPropagation(gamma=2))
+    model = training.SelfTrainingClassifier(inner).fit(X, y)
+    probabilities = model.predict_proba(query)
+    assert model.termination_condition_ == 'all_labeled'
+    name = 'nested_self_training_with_boolean_class_reader'
+    lines = [f'@no_inline\ndef {name}() raises:'] + array('X', X) + array('query', query)
+    lines += [
+        '    var base = UnscoredBooleanGraph(BooleanGraph(gamma=2), True)',
+        '    comptime assert not conforms_to(type_of(base), SupervisedScorer)',
+        '    var inner = SelfTrainingClassifier(adapt_boolean_classifier(base^, boolean_graph_classes))',
+        '    var model = SelfTrainingClassifier(adapt_boolean_classifier(inner^))',
+        '    comptime assert type_of(model).Target == List[Optional[Bool]]',
+        '    comptime assert not conforms_to(type_of(model), SupervisedScorer)',
+        '    assert_equal(model.has_predict_proba(), False)',
+        '    with assert_raises(contains="NotFittedError"):',
+        '        _ = model.get_classes()',
+        '    var y: List[Optional[Bool]] = [False, False, None, None, True, True]',
+        '    _ = model.fit(X, y)',
+        '    assert_true(model.has_predict_proba())',
+        '    var classes: List[Optional[Bool]] = [False, True]',
+        '    assert_equal(model.get_classes(), classes)',
+        '    var transduction: List[Optional[Bool]] = [False, False, False, True, True, True]',
+        '    assert_equal(model.transduction_, transduction)',
+        f'    assert_equal(model.labeled_iter_, {ints(model.labeled_iter_)})',
+        f'    assert_equal(model.n_iter_, {model.n_iter_})',
+        f'    assert_equal(model.termination_condition_, "{model.termination_condition_}")',
+        '    var predictions: List[Bool] = [False, True, True]',
+        '    assert_equal(model.predict(query), predictions)',
+    ]
+    np.testing.assert_array_equal(model.classes_, [0, 1])
+    np.testing.assert_array_equal(model.transduction_, [0, 0, 0, 1, 1, 1])
+    np.testing.assert_array_equal(model.predict(query), [0, 1, 1])
+    lines += check_array('model.predict_proba(query)', probabilities, 2e-9)
+    lines += [
+        '    var cloned = model.__sklearn_clone__()',
+        '    assert_equal(cloned.has_predict_proba(), False)',
+        '    _ = cloned.fit(X, y)',
+        '    assert_equal(cloned.get_classes(), classes)',
+        '    assert_equal(cloned.predict(query), predictions)',
+    ]
+    lines += check_array('cloned.predict_proba(query)', probabilities, 2e-9)
+    return name, '\n'.join(lines)
 
 
 def boolean_classifier_case(training, base, native_base, name, tolerance, *, nested=False):
@@ -2581,16 +2641,6 @@ struct CallableRBF[dtype: DType](DenseAffinity, Copyable, Movable):
         print(result.stdout + result.stderr, end='')
         result.check_returncode()
         return
-    if boolean_labels:
-        nb = reference('reference_nb', 'sklearn/naive_bayes.py')
-        lda_oracle = runpy.run_path(str(ROOT.parents[1] / 'tests/discriminant_analysis/oracle.py'))['load']()
-        names, fixtures = zip(*boolean_classifier_cases(training, nb, lda_oracle['da'].LinearDiscriminantAnalysis))
-        assemble(ROOT)
-        result = run_batch('boolean_labels', preamble + BOOLEAN_LABEL_IMPORTS, names, fixtures)
-        (OUT / 'boolean_labels.log').write_text(result.stdout + result.stderr)
-        print(result.stdout + result.stderr, end='')
-        result.check_returncode()
-        return
     if tree_classifier:
         names, fixtures = zip(*tree_classifier_cases(training))
         assemble(ROOT)
@@ -2602,6 +2652,19 @@ struct CallableRBF[dtype: DType](DenseAffinity, Copyable, Movable):
     # Reuse the logistic owner's pinned source loader and support-wheel checks.
     logistic_oracle = runpy.run_path(str(ROOT.parent / 'linear_model/algorithms/logistic/tests/parity.py'))
     logistic = logistic_oracle['oracle']()
+    if boolean_labels:
+        nb = reference('reference_nb', 'sklearn/naive_bayes.py')
+        lda_oracle = runpy.run_path(str(ROOT.parents[1] / 'tests/discriminant_analysis/oracle.py'))['load']()
+        names, fixtures = zip(*boolean_classifier_cases(
+            training, graph, nb, lda_oracle['da'].LinearDiscriminantAnalysis, logistic,
+        ))
+        assemble(ROOT)
+        result = run_batch('boolean_labels', preamble + UNSCORED_CLASSIFIER_FIXTURE + BOOLEAN_LABEL_IMPORTS,
+                           names, fixtures)
+        (OUT / 'boolean_labels.log').write_text(result.stdout + result.stderr)
+        print(result.stdout + result.stderr, end='')
+        result.check_returncode()
+        return
     if integral_labels:
         names, fixtures = zip(*integral_label_pipeline_cases(training, logistic))
         assemble(ROOT)
@@ -2729,14 +2792,14 @@ struct CallableRBF[dtype: DType](DenseAffinity, Copyable, Movable):
                 '    comptime Estimator = LinearDiscriminantAnalysis[DType.float64, String]',
                 '    def read_classes(estimator: Estimator) -> List[String]:',
                 '        return estimator.classes_.copy()',
-                '    var base = ClassifierAdapter(Estimator(), read_classes)',
+                '    var base = ClassifierAdapter[Estimator, String](Estimator(), read_classes)',
             ], 'float64', LDA_PROBABILITY_TOLERANCE,
         ),
     ]:
         source.append(code)
         cases.append(name)
     batches['self_training'] = len(cases)
-    for name, code in boolean_classifier_cases(training, nb, lda):
+    for name, code in boolean_classifier_cases(training, graph, nb, lda, logistic):
         source.append(code)
         cases.append(name)
     batches['boolean_labels'] = len(cases)
@@ -2746,7 +2809,8 @@ struct CallableRBF[dtype: DType](DenseAffinity, Copyable, Movable):
             f'classifier_adapter_string_pipeline_{dtype}', [
                 f'    var scaler = StandardScaler[DType.{dtype}]()',
                 f'    var classifier = GaussianNB[StringDomain, DType.{dtype}]()',
-                '    var base = ClassifierAdapter(make_pipeline(scaler^, classifier^))',
+                '    var estimator = make_pipeline(scaler^, classifier^)',
+                '    var base = ClassifierAdapter[type_of(estimator), String](estimator^)',
             ], dtype, tolerance,
         )
         source.append(code)
@@ -2766,7 +2830,7 @@ struct CallableRBF[dtype: DType](DenseAffinity, Copyable, Movable):
                 '    var pipeline = make_pipeline(scaler^, classifier^)',
                 '    with assert_raises(contains="NotFittedError"):',
                 '        _ = pipeline.get_classes()',
-                '    var base = ClassifierAdapter(pipeline^)',
+                '    var base = ClassifierAdapter[type_of(pipeline), String](pipeline^)',
             ], dtype, tolerance,
         )
         source.append(code)
@@ -2871,7 +2935,7 @@ struct CallableRBF[dtype: DType](DenseAffinity, Copyable, Movable):
             if name in ('pipeline_base', 'self_training_routing'):
                 imports += 'from moxie.naive_bayes import StringDomain\n'
             if name == 'boolean_labels':
-                imports += BOOLEAN_LABEL_IMPORTS
+                imports += UNSCORED_CLASSIFIER_FIXTURE + BOOLEAN_LABEL_IMPORTS
             if name in calibrated_numeric_batches or name in (
                 'self_training_routing', 'dedicated_self_training_routing', 'svc', 'callable_svc',
             ):
@@ -2957,7 +3021,7 @@ if __name__ == '__main__':
     scope.add_argument('--tree-classifier', action='store_true',
                        help='compare decision tree self-training with sentinel and tagged labels')
     scope.add_argument('--boolean-labels', action='store_true',
-                       help='compare Boolean-label GaussianNB and LDA self-training pipelines')
+                       help='compare Boolean-label GaussianNB, LDA and logistic self-training pipelines')
     scope.add_argument('--svc-probability-availability', action='store_true',
                        help='compare probability availability for self-training SVC pipelines')
     args = parser.parse_args()

@@ -24,11 +24,15 @@ def clone_outputs[E: BaseEstimator & Deinitable](estimator: E, count: Int) raise
     return result^
 
 
+def validate_n_jobs(n_jobs: Optional[Int]) raises:
+    if n_jobs.or_else(1) == 0:
+        raise Error("ValueError: n_jobs == 0 in Parallel has no meaning")
+
+
 def output_workers(n_jobs: Optional[Int], outputs: Int) raises -> Int:
     """Resolve joblib-style worker counts against native logical cores."""
+    validate_n_jobs(n_jobs)
     var jobs = n_jobs.or_else(1)
-    if jobs == 0:
-        raise Error("ValueError: n_jobs == 0 in Parallel has no meaning")
     if jobs < 0:
         jobs = max(1, num_logical_cores() + 1 + jobs)
     return min(outputs, jobs)

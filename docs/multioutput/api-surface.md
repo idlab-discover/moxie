@@ -96,6 +96,9 @@ and negative values count back from the logical core count, with `-1` using
 all cores. The worker count stays between one and the output count. `0`
 raises. Components trained concurrently must support independent fits with
 shared, read-only inputs. Inference traverses the components serially.
+An independent wrapper's `predict` and `score` still reject `n_jobs=0`
+if the option was changed after fit. `MultiOutputClassifier.predict_proba`
+does not use this option.
 
 `partial_fit` exists only when the component has the appropriate incremental
 trait. A classifier's first incremental fit requires
@@ -225,6 +228,22 @@ Classifier chain parameters store this setting as `ChainMethod`, a
 lists can be assigned to `params.chain_method`. Cloning and parameter updates
 copy the configuration. Fit resolves it for out-of-fold responses and
 inference uses the fitted name.
+
+Use keyword `set_params` to replace a chain's component with another of the
+same type or update its configuration for future fits. Omitted keywords
+keep their values. Wrap nullable settings to distinguish a reset from an
+omission. For example, on a chain using native CV:
+
+```mojo
+_ = chain.set_params(
+    order=Optional[List[Int]](), random_state=Optional[Int](), cv=ChainCV(None),
+)
+```
+
+This clears the order and seed and returns to teacher forcing. Set a built-in
+splitter with `cv=ChainCV(KFold(3))` or pass a replacement of the configured
+custom splitter type. For a classifier chain, use
+`chain_method=ChainMethod(String("predict_proba"))` to select probabilities.
 
 Use `ClassifierChain[Component, string_labels=True]` with a rank-two
 `StringTarget`, including for a single output. Each output's UTF-8 classes

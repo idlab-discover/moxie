@@ -32,7 +32,7 @@ from moxie._multioutput_contracts import (
 from moxie._multioutput import (
     validate_targets, clone_outputs, target_column, stack_predictions,
     augment_features, ChainOrder, ChainResponses, output_workers, fit_outputs,
-    partial_fit_outputs,
+    partial_fit_outputs, validate_n_jobs,
 )
 from moxie._random import RandomState, check_random_state
 from moxie.model_selection import IndexSplit, KFold, StratifiedKFold
@@ -1113,6 +1113,7 @@ struct MultiOutputRegressor[E: SupervisedEstimator & Predictor & Deinitable, dty
 
     def predict(self, X: Self.Input) raises -> Self.Prediction:
         self._check(X)
+        validate_n_jobs(self.n_jobs)
         var columns = List[Self.Target]()
         for j in range(len(self.estimators_)):
             var column = self.estimators_[j].predict(rebind[Self.E.Input](X))
@@ -1716,6 +1717,7 @@ struct MultiOutputClassifier[
 
     def predict(self, X: Self.Input) raises -> Self.Prediction:
         self._check(X)
+        validate_n_jobs(self.n_jobs)
         comptime if Self.string_labels:
             var rows = X.shape[0]
             var outputs = len(self.estimators_)
@@ -2219,6 +2221,28 @@ struct RegressorChain[
         self.cv = params.cv.copy()
         return self
 
+    def set_params[origin: MutOrigin](
+        ref[origin] self,
+        *,
+        var estimator: Optional[Self.E] = None,
+        var order: Optional[Optional[List[Int]]] = None,
+        random_state: Optional[Optional[Int]] = None,
+        random_order: Optional[Bool] = None,
+        verbose: Optional[Bool] = None,
+        var cv: Optional[Self.Splitter] = None,
+    ) raises -> ref[self] Self:
+        """Update supplied configuration keywords for the next fit."""
+        if estimator:
+            self.estimator = estimator.take()
+        if order:
+            self.order = order.take()
+        self.random_state = random_state.or_else(self.random_state)
+        self.random_order = random_order.or_else(self.random_order)
+        self.verbose = verbose.or_else(self.verbose)
+        if cv:
+            self.cv = cv.take()
+        return self
+
     def __sklearn_clone__(self) raises -> Self:
         return Self(
             clone(self.estimator), self.cv, self.order, self.random_state,
@@ -2659,6 +2683,31 @@ struct ClassifierChain[
         self.verbose = params.verbose
         self.chain_method = params.chain_method.copy()
         self.cv = params.cv.copy()
+        return self
+
+    def set_params[origin: MutOrigin](
+        ref[origin] self,
+        *,
+        var estimator: Optional[Self.E] = None,
+        var order: Optional[Optional[List[Int]]] = None,
+        random_state: Optional[Optional[Int]] = None,
+        random_order: Optional[Bool] = None,
+        verbose: Optional[Bool] = None,
+        var chain_method: Optional[ChainMethod] = None,
+        var cv: Optional[Self.Splitter] = None,
+    ) raises -> ref[self] Self:
+        """Update supplied configuration keywords for the next fit."""
+        if estimator:
+            self.estimator = estimator.take()
+        if order:
+            self.order = order.take()
+        self.random_state = random_state.or_else(self.random_state)
+        self.random_order = random_order.or_else(self.random_order)
+        self.verbose = verbose.or_else(self.verbose)
+        if chain_method:
+            self.chain_method = chain_method.take()
+        if cv:
+            self.cv = cv.take()
         return self
 
     def __sklearn_clone__(self) raises -> Self:

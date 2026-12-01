@@ -14,6 +14,7 @@ from moxie.base import (
     InputTags,
     LabeledTransformer,
     RegressorMixin,
+    TargetTags,
     TransformerMixin,
     WeightedSupervisedEstimator,
 )
@@ -368,6 +369,9 @@ def isotonic_regression[dtype: DType](
     increasing: Bool = True,
 ) raises -> List[Scalar[dtype]]:
     """Scalar[dtype] output with Float64 PAVA, matching the SciPy-backed reference."""
+    comptime assert dtype == DType.float32 or dtype == DType.float64, (
+        "isotonic_regression requires Float32 or Float64 targets"
+    )
     var wide_y = List[Float64]()
     for value in y:
         wide_y.append(Float64(value))
@@ -390,6 +394,24 @@ def isotonic_regression[dtype: DType](
                 rounded = min(rounded, Scalar[dtype](y_max.value()))
         result.append(rounded)
     return result^
+
+
+def isotonic_regression[dtype: DType](
+    y: List[Scalar[dtype]],
+    *,
+    sample_weight: List[Scalar[dtype]],
+    y_min: Optional[Float64] = None,
+    y_max: Optional[Float64] = None,
+    increasing: Bool = True,
+) raises -> List[Scalar[dtype]]:
+    """Fit an ordered List with borrowed sample weights."""
+    return isotonic_regression(
+        y,
+        sample_weight=Optional(sample_weight.copy()),
+        y_min=y_min,
+        y_max=y_max,
+        increasing=increasing,
+    )
 
 
 def isotonic_regression[dtype: DType](
@@ -566,7 +588,10 @@ struct IsotonicRegression[dtype: DType = DType.float64](
         return [self._metadata.fit.copy()]
 
     def __sklearn_tags__(self) -> EstimatorTags:
-        return EstimatorTags(InputTags(one_d_array=True, two_d_array=False))
+        return EstimatorTags(
+            InputTags(one_d_array=True, two_d_array=False),
+            target_tags=TargetTags(required=True, single_output=True, multi_output=False),
+        )
 
     def __sklearn_clone__(self) raises -> Self:
         var cloned = Self(

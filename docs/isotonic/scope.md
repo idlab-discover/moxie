@@ -12,7 +12,8 @@ Dense Float64 and Float32 NDArrays and lists support weighted PAVA, increasing/d
 fits, automatic direction, predictor tie consolidation, threshold compression,
 linear interpolation, lower/upper bounds and all three out-of-bounds modes.
 The estimator accepts 1-D and one-column X and returns 1-D predictions.
-Both public helpers accept 1-D NDArrays and Lists.
+Both public helpers accept 1-D NDArrays and Lists. `check_increasing` also
+accepts one-column arrays.
 Fit, predict, transform, fit_transform, weighted R², clone, parameter updates,
 feature names and repeated fitting are covered by native contracts. Failed
 refits preserve the previous fitted state, an explicit transactional adaptation.
@@ -36,9 +37,10 @@ of integer/mixed-dtype inputs, same-dtype weight vectors, fluent in-place fit an
 parameter records. Automatic direction records fit diagnostics through
 `fit_warnings`. Direct direction checks and singleton R² use standard error
 for reference warnings. Isotonic exposes typed sample-weight requests for fit
-and score. Automatic forwarding, Python bindings, reflection and pandas output
-remain open. Direct `f_` is a
-native method; feature-name inputs are accepted and ignored. See [API](api.md)
+and score, with forwarding in supervised Pipeline and typed model-selection
+entry points. Python bindings, reflection and pandas/Polars output remain open.
+Direct `f_` is a native method. The feature-name method accepts and ignores
+input names. See [API](api.md)
 for validation differences and copy/ownership semantics.
 
 Validation commands from the Moxie root:
@@ -51,9 +53,9 @@ pixi run python tools/isotonic_checks.py parity
 The build compiles the live assembled package. Ownership checks compare
 assembled isotonic bytes with the Moxie-owned source. Native
 tests cover invalid shapes, empty/nonfinite inputs, weight errors, unfitted
-access and failed refits; compile-failure checks reject missing predictor
-capability and implicit mixed-dtype conversion. Parity executes the pinned
-local Python module and a locally compiled copy of its Cython tie engine.
+access and failed refits. Compile-failure checks reject implicit mixed-dtype
+conversion and integral List targets in the ordered helper. Parity executes
+the pinned local Python module and a locally compiled copy of its Cython tie engine.
 Float64 and Float32 cases cover both public helpers with NDArrays and Lists,
 weighted scores, scaler pipeline predictions, interpolator reconstruction,
 validation edges and diagnostics. They also cover sample-weight request

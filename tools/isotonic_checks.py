@@ -49,7 +49,10 @@ def test(run, executable):
         if source.stem not in ('parity_runner', 'benchmark'):
             run(executable(source))
     run(executable(ROOT / 'examples/isotonic.mojo'))
-    for name, marker in [('mixed_dtype', 'cannot be converted')]:
+    for name, marker in [
+        ('mixed_dtype', 'cannot be converted'),
+        ('integral_helper', 'isotonic_regression requires Float32 or Float64 targets'),
+    ]:
         result = subprocess.run(['mojo', 'build', '-I', str(DEPS),
                                  str(TESTS / 'compile_fail' / f'{name}.mojo'),
                                  '-o', str(ROOT / 'builds/invalid-isotonic')],

@@ -41,13 +41,32 @@ def johnson_lindenstrauss_min_dim(
 ) raises -> Int:
     """Return the reference's truncated JL bound, including zero for one sample.
     """
+    _validate_jl_scalar_count(n_samples)
+    _validate_jl_eps(eps)
+    return _jl_bound(n_samples, eps)
+
+
+def _validate_jl_scalar_count(n_samples: Float64) raises:
     if not isfinite(n_samples) or n_samples < 1:
         raise Error("ValueError: n_samples must be finite and at least one")
+
+
+def _validate_jl_eps(eps: Float64) raises:
     if not isfinite(eps) or eps <= 0 or eps >= 1:
         raise Error("ValueError: the JL bound requires 0 < eps < 1")
+
+
+def _validate_jl_counts(n_samples: List[Float64]) raises:
+    for count in n_samples:
+        if not isfinite(count) or count <= 0:
+            raise Error("ValueError: sample counts must be finite and positive")
+
+
+def _jl_bound(n_samples: Float64, eps: Float64) raises -> Int:
     var denominator = eps * eps / 2.0 - eps * eps * eps / 3.0
     var bound = 4.0 * log64(n_samples) / denominator
-    if not isfinite(bound) or bound >= 9223372036854775808.0:
+    comptime int_limit = 9223372036854775808.0
+    if not isfinite(bound) or bound < -int_limit or bound >= int_limit:
         raise Error("ValueError: JL bound exceeds the native Int range")
     return Int(bound)
 
@@ -55,42 +74,42 @@ def johnson_lindenstrauss_min_dim(
 def johnson_lindenstrauss_min_dim(
     n_samples: List[Float64], *, eps: Float64 = 0.1
 ) raises -> List[Int]:
+    _validate_jl_eps(eps)
+    _validate_jl_counts(n_samples)
     var result = List[Int]()
-    # Validate eps even for an empty input.
-    _ = johnson_lindenstrauss_min_dim(1.0, eps=eps)
     for count in n_samples:
-        result.append(johnson_lindenstrauss_min_dim(count, eps=eps))
+        result.append(_jl_bound(count, eps))
     return result^
 
 
 def johnson_lindenstrauss_min_dim(
     n_samples: Float64, *, eps: List[Float64]
 ) raises -> List[Int]:
+    _validate_jl_scalar_count(n_samples)
     var result = List[Int]()
-    _ = johnson_lindenstrauss_min_dim(n_samples)
     for distortion in eps:
-        result.append(johnson_lindenstrauss_min_dim(n_samples, eps=distortion))
+        _validate_jl_eps(distortion)
+        result.append(_jl_bound(n_samples, distortion))
     return result^
 
 
 def johnson_lindenstrauss_min_dim(
     n_samples: List[Float64], *, eps: List[Float64]
 ) raises -> List[Int]:
-    var result = List[Int]()
-    for sample_count in n_samples:
-        _ = johnson_lindenstrauss_min_dim(sample_count)
+    _validate_jl_counts(n_samples)
     for distortion in eps:
-        _ = johnson_lindenstrauss_min_dim(1.0, eps=distortion)
+        _validate_jl_eps(distortion)
     if len(n_samples) != len(eps) and len(n_samples) != 1 and len(eps) != 1:
         raise Error(
             "ValueError: JL vectors must have equal or broadcastable lengths"
         )
+    var result = List[Int]()
     var count = len(eps) if len(n_samples) == 1 else len(n_samples)
     for i in range(count):
         result.append(
-            johnson_lindenstrauss_min_dim(
+            _jl_bound(
                 n_samples[0 if len(n_samples) == 1 else i],
-                eps=eps[0 if len(eps) == 1 else i],
+                eps[0 if len(eps) == 1 else i],
             )
         )
     return result^

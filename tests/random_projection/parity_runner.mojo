@@ -33,6 +33,22 @@ def vector[dtype: DType](text: String) raises -> List[Scalar[dtype]]:
     return result^
 
 
+def jl_list_case(fields: List[String]) raises:
+    var counts = vector[DType.float64](fields[1])
+    var actual: List[Int]
+    if fields[3] == "scalar":
+        actual = johnson_lindenstrauss_min_dim(counts, eps=Float64(fields[2]))
+    else:
+        actual = johnson_lindenstrauss_min_dim(
+            counts, eps=vector[DType.float64](fields[2])
+        )
+    var expected = List[Int]()
+    if fields[4] != "-":
+        for value in fields[4].split(","):
+            expected.append(Int(String(value)))
+    assert_equal(actual, expected)
+
+
 def compare[
     dtype: DType
 ](
@@ -284,6 +300,8 @@ def main() raises:
                     ),
                     Int(fields[3]),
                 )
+            elif fields[0] == "jl-list":
+                jl_list_case(fields)
             elif fields[1] == "32":
                 dispatch[DType.float32](fields)
             else:

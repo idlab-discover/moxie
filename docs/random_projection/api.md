@@ -8,8 +8,10 @@ estimator contracts.
 ## Example
 
 `Input`, `Target`, and `Transformed` are NuMojo `NDArray[dtype]` in the
-estimator traits. The dense path works with `Pipeline` and `FeatureUnion`
-when the step array types match.
+estimator traits. The dense path works with `Pipeline`, `FeatureUnion` and
+`ColumnTransformer` when the step array types match. For example, a Float64
+projection pipeline ending in `RidgeClassifier` can use the typed
+`DenseSupervisedAdapter` for cross-validation and grid search.
 
 ```mojo
 from moxie.random_projection import SparseRandomProjection
@@ -152,12 +154,13 @@ densify CSR inputs. Inverse transforms always return dense matrices.
 `johnson_lindenstrauss_min_dim` uses the reference formula
 `4 * log(n_samples) / (eps**2 / 2 - eps**3 / 3)`, truncated to an integer. It
 supports scalar Float64 inputs and one-dimensional lists, with scalar and
-length-one broadcasting. Counts must be finite and at least one, and
-`0 < eps < 1`. The helper returns zero for one sample; auto-fit rejects that
-zero dimension. Auto-fit also rejects a bound exceeding the original feature
-count. Explicit component counts may exceed it. Array inputs follow the scalar domain: the
-reference validates the `n_samples >= 1` interval only for scalars and returns
-negative bounds for array entries in `(0, 1)`; the native helper rejects them.
+length-one broadcasting. Scalar counts must be finite and at least one. List
+counts must be finite and positive, matching the pinned reference's separate
+scalar and array domains. Fractional list counts in `(0, 1)` can produce
+negative bounds. Distortions must satisfy `0 < eps < 1`. The helper raises
+when the computed bound is nonfinite or outside the native signed Int range.
+Auto-fit rejects zero dimensions and bounds exceeding the original feature
+count. Explicit component counts may exceed the original feature count.
 
 Gaussian coefficients have variance `1 / n_components`. Sparse coefficients
 are zero with probability `1-density`, and each sign has probability
@@ -245,9 +248,10 @@ and SciPy provide test oracles only. The runner reports those versions and saves
 fixtures under ignored `builds/random_projection/parity/`. The library never calls Python or foreign
 numerical libraries.
 
-The 375 family fixtures include both dtypes, five seeds, sparse densities and sampling
-branches, storage choices, auto dimensions, cached/uncached inverse paths,
-rank-deficient matrices, and extreme inverse scales. Float64 Gaussian matrices
+The family fixtures include scalar and list JL bounds, both dtypes, five seeds,
+sparse densities and sampling branches, storage choices, auto dimensions,
+cached and uncached inverse paths, rank-deficient matrices, and extreme
+inverse scales. Float64 Gaussian matrices
 use `3e-13 * (1 + abs(expected))`; transform/inverse cases use `3e-10`. Float32
 uses `2e-6` for matrices and `3e-5` for transforms/inverses to allow single-precision
 reductions and SVD rounding. Shapes and output storage are exact; Float64 sparse

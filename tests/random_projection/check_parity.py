@@ -49,6 +49,24 @@ def main():
             emit('jl', samples, eps, int(reference.johnson_lindenstrauss_min_dim(samples, eps=eps)))
     emit('jl', 100, 1e-5, 368416070986)
 
+    for samples, eps in [
+        ([0.125, 0.5, 1.0, 100.0], 0.1),
+        ([0.5, 1.0, 2.0], [0.2, 0.5, 0.9]),
+        ([0.5], [0.1, 0.2, 0.5]),
+        ([0.5, 1.0, 2.0], [0.5]),
+        ([0.5], []),
+        ([], [0.5]),
+        ([], 1e-200),
+    ]:
+        expected = reference.johnson_lindenstrauss_min_dim(samples, eps=eps)
+        emit(
+            'jl-list',
+            flat(samples),
+            flat(eps),
+            'vector' if isinstance(eps, list) else 'scalar',
+            ','.join(map(str, expected)) or '-',
+        )
+
     for dtype in [np.float32, np.float64]:
         bits = 32 if dtype == np.float32 else 64
         for seed in [0, 1, 42, 123456789, 2**32-1]:

@@ -1,3 +1,4 @@
+# expect-error: adapter kernel type mismatch
 """A caller cannot pair an adapter with a different kernel type."""
 from moxie.kernel_ridge import KernelRidge
 from moxie.kernel_ridge_serialization import KernelRidgeSchema

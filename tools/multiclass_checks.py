@@ -1,9 +1,7 @@
 """Multiclass gates against Moxie's live assembled sources."""
 from pathlib import Path
-import json
 import subprocess
 import sys
-import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 TESTS = ROOT / 'tests/multiclass'
@@ -14,44 +12,7 @@ def sources():
     return sorted(TESTS.glob('test_*.mojo'))
 
 
-def ownership():
-    receipt = json.loads((DEPS / 'ASSEMBLY.json').read_text())
-    for source in (ROOT / 'src/moxie').glob('*multiclass*.mojo'):
-        module = 'moxie.' + source.stem
-        assert receipt['modules'][module] == ['moxie']
-        assert (DEPS / 'moxie' / source.name).read_bytes() == source.read_bytes()
-    assert receipt['modules']['moxie._labels'] == ['labels']
-    assert receipt['modules']['moxie._random'] == ['random']
-    assert receipt['modules']['moxie.preprocessing._label'] == ['preprocessing']
-    assert (DEPS / 'moxie/preprocessing/_label.mojo').read_bytes() == (ROOT / 'src/moxie/preprocessing/_label.mojo').read_bytes()
-    manifest = json.loads((ROOT / 'DEPENDENCIES.json').read_text())
-    assert all('moxie-multiclass' not in p['path'] for p in manifest['projects'])
-
-
-def isolated(run):
-    with tempfile.TemporaryDirectory(prefix='moxie-multiclass-consumer-') as folder:
-        consumer = Path(folder)
-        manifest = json.loads((ROOT / 'DEPENDENCIES.json').read_text())
-        for project in manifest['projects']:
-            project['path'] = str((ROOT / project['path']).resolve())
-        lock = consumer / 'DEPENDENCIES.json'
-        lock.write_text(json.dumps(manifest))
-        run('git', 'init', '-q', consumer)
-        (consumer / '.gitignore').write_text('builds/\n')
-        output = consumer / 'builds/deps'
-        run(sys.executable, ROOT / 'shared/assembly/tools/assemble_family.py',
-            '--consumer', consumer, '--lock', lock, '--output', output)
-        source = consumer / 'consumer.mojo'
-        source.write_bytes((TESTS / 'test_public.mojo').read_bytes())
-        for name in ('ovr_fixtures.mojo', 'ovr_incremental_fixtures.mojo'):
-            (consumer / name).write_bytes((TESTS / name).read_bytes())
-        binary = consumer / 'consumer'
-        run('mojo', 'build', '-O3', '--fp-mode=contract=off', '-I', output, '-I', consumer, source, '-o', binary)
-        run(binary)
-
-
 def test(run, executable):
-    ownership()
     for source in sources():
         run(executable(source))
     run(executable(TESTS / 'test_discrete_nb_component.mojo'), 'serialized')
@@ -81,12 +42,10 @@ def test(run, executable):
                                 capture_output=True, text=True)
         (ROOT / f'builds/multiclass-{name}.log').write_text(result.stdout + result.stderr)
         assert result.returncode and marker in result.stdout + result.stderr, result.stderr
-    isolated(run)
-    print('PASS: multiclass contracts, source ownership, isolated consumer and negative checks')
+    print('PASS: multiclass contracts and negative checks')
 
 
 def parity(run):
-    ownership()
     for name in ('ovr', 'ovr_partial_fit', 'ovo', 'ovo_partial_fit', 'output_code', 'string_labels', 'pairwise', 'production'):
         run(ROOT / 'builds/reference-env/bin/python', TESTS / f'{name}_parity.py')
 

@@ -8,7 +8,7 @@ metadata={'platform':platform.platform(),'processor':platform.processor(),'cpuin
           'compiler':subprocess.check_output(['mojo','--version'],env=env(),text=True).strip(),
           'flags':'-O3 --fp-mode=contract=off','threads':1,'seed':'none',
           'source_sha256':hashlib.sha256((ROOT/'src/moxie/feature_extraction/image.mojo').read_bytes()).hexdigest(),
-          'dependency_manifest_sha256':hashlib.sha256((ROOT/'DEPENDENCIES.json').read_bytes()).hexdigest(),
+          'dependency_manifest_sha256':hashlib.sha256((ROOT.parents[3]/'DEPENDENCIES.json').read_bytes()).hexdigest(),
           'dependency_assembly':json.loads((ROOT/'builds/deps/ASSEMBLY.json').read_text()),
           'binary_sha256':hashlib.sha256((ROOT/'builds/test_benchmark').read_bytes()).hexdigest()}
 (out/'environment.json').write_text(json.dumps(metadata,indent=2))

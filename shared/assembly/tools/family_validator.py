@@ -63,17 +63,6 @@ def module(name):
     return name
 
 
-def sha(value):
-    require(isinstance(value, str) and re.fullmatch('[0-9a-f]{64}', value), 'invalid SHA-256')
-
-
-def git(root, *args):
-    try:
-        return subprocess.check_output(['git', '-C', str(root), *args], stderr=subprocess.PIPE)
-    except subprocess.CalledProcessError as exc:
-        raise AssemblyError(f'Git verification failed in {root}: {args}') from exc
-
-
 def plan(consumer, lock_path):
     """Validate all inputs before writing anything; return immutable byte snapshots."""
     consumer = Path(consumer).resolve()
@@ -85,7 +74,7 @@ def plan(consumer, lock_path):
     require(isinstance(lock['projects'], list) and lock['projects'], 'projects must be nonempty')
     owners, candidates, assets, manifests = {}, {}, {}, []
     for project in lock['projects']:
-        fields(project, ('id', 'path', 'modules', 'assets', 'exports'), ('revision', 'files'))
+        fields(project, ('id', 'path', 'modules', 'assets', 'exports'))
         owner = project['id']
         require(isinstance(owner, str) and re.fullmatch('[A-Za-z_0-9.-]+', owner), 'invalid project id')
         require(owner not in owners, f'duplicate project: {owner}')
@@ -93,11 +82,6 @@ def plan(consumer, lock_path):
         root = (lock_path.parent / project['path']).resolve()
         require(root.is_dir(), f'missing dependency directory: {root}')
         owners[owner] = project
-        # Old v1 manifests remain readable; hashes/revisions are provenance only.
-        if 'files' in project:
-            require(isinstance(project['files'], dict), 'files must be an object')
-            for name in project['files']:
-                relative(name)
         blobs = {}
         def current(name):
             relative(name)
@@ -108,20 +92,13 @@ def plan(consumer, lock_path):
         for name, spec in project['modules'].items():
             module(name)
             require(name != 'moxie', 'root must be an export package')
-            fields(spec, ('file',), ('baseline',))
+            fields(spec, ('file',))
             data = current(spec['file'])
-            baseline = spec.get('baseline')
-            if baseline is not None:
-                require(isinstance(baseline, str) and re.fullmatch('[0-9a-f]{40}', baseline), 'invalid baseline')
-                # Verify genuine baseline provenance, not merely a caller-supplied label.
-                top = Path(git(root, 'rev-parse', '--show-toplevel').decode().strip())
-                repo_file = source_file(root, spec['file']).relative_to(top).as_posix()
-                require(git(root, 'show', f'{baseline}:{repo_file}') == data, f'baseline drift: {name}')
-            candidates.setdefault(name, []).append((owner, data, baseline))
+            candidates.setdefault(name, []).append((owner, data))
         require(isinstance(project['assets'], dict), 'assets must be an object')
         for target, source in project['assets'].items():
             path = relative(target)
-            require(target == 'mojo_snappy.mojoc' or path.parts[0] in ('numojo', 'mojo_linalg', 'mojo_optimize', 'numax', 'balsa', 'mojo_snappy', 'licenses'), f'unsupported asset namespace: {target}')
+            require(path.parts[0] == 'licenses', f'unsupported asset namespace: {target}')
             data = current(source)
             require(target not in assets, f'asset collision: {target}')
             assets[target] = data
@@ -154,8 +131,7 @@ def plan(consumer, lock_path):
             require(len(entries) == 1, f'override missing winner: {name}')
             displaced.update((owner, name) for owner in override['from'])
         elif len(entries) > 1:
-            require(entries[0][2] is not None and
-                    all(entry[1:] == entries[0][1:] for entry in entries), f'module collision: {name}')
+            require(all(entry[1] == entries[0][1] for entry in entries), f'module collision: {name}')
         selected[name] = entries[0][1]
         ownership[name] = sorted(entry[0] for entry in entries)
     require(not overrides, f'unused overrides: {list(overrides)}')

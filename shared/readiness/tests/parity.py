@@ -5,7 +5,7 @@ import numpy as np
 from scipy.sparse import issparse
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'tools'))
-from check import CONSUMERS, run
+from check import PROBE, run
 SKLEARN=ROOT.parents[2]/'scikit-learn'
 REV='4358542a1bd39af2e7e1cbace8b9fed067473c5b'
 FILES=['sklearn/dummy.py','sklearn/utils/multiclass.py','sklearn/utils/validation.py',
@@ -50,9 +50,9 @@ def parse(output):
     assert not current and not words
     return blocks
 
-def check_case(consumer,distribution,Dummy,seed,n,strategy,weighted,singleton,repeats):
-    actual=parse(run(consumer/'builds/probe',seed,n,strategy,int(weighted),int(singleton),repeats,
-                     consumer=consumer,capture=True).stdout)
+def check_case(probe,distribution,Dummy,seed,n,strategy,weighted,singleton,repeats):
+    actual=parse(run(probe,seed,n,strategy,int(weighted),int(singleton),repeats,
+                     capture=True).stdout)
     assert len(actual)==repeats
     y,weights=fixture(weighted,singleton)
     distributions=[distribution(column,weights) for column in y]
@@ -86,18 +86,17 @@ def check_case(consumer,distribution,Dummy,seed,n,strategy,weighted,singleton,re
 
 def main():
     distribution,Dummy=load()
-    consumers=CONSUMERS if len(sys.argv)==1 else [Path(sys.argv[2]).resolve()]
     count=0
-    for consumer in consumers:
+    for probe in [PROBE]:
         for seed in [0,42,4294967295]:
             for n in [0,1,17,257]:
                 for strategy in ['uniform','stratified']:
                     for weighted,singleton in [(False,False),(True,False),(True,True)]:
-                        count+=check_case(consumer,distribution,Dummy,seed,n,strategy,weighted,singleton,2)
+                        count+=check_case(probe,distribution,Dummy,seed,n,strategy,weighted,singleton,2)
     evidence={'revision':REV,'numpy':np.__version__,'batches':count,
         'files':{f:hashlib.sha256((SKLEARN/f).read_bytes()).hexdigest() for f in FILES},
         'reference':'original AST function bodies; validation plumbing only; no wheel target',
         'tolerance':'exact counts, draws, labels and MT state; priors rtol=2e-15, atol=0'}
     (ROOT/'docs/private/readiness/parity.json').write_text(json.dumps(evidence,indent=2))
-    print(f'PASS: {count} dense consumer batches against pinned original sklearn methods')
+    print(f'PASS: {count} dense probe batches against pinned original sklearn methods')
 if __name__=='__main__': main()

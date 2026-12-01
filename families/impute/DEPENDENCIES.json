@@ -3,16 +3,6 @@
   "projects": [
     {
       "assets": {
-        "numax/core/libm.mojo": "numax/core/libm.mojo",
-        "licenses/numax.txt": "LICENSE"
-      },
-      "exports": null,
-      "id": "numax",
-      "modules": {},
-      "path": "../../../numax"
-    },
-    {
-      "assets": {
         "licenses/linear_model-scikit-learn.txt": "families/linear_model/LICENSES/scikit-learn.txt",
         "licenses/preprocessing-scipy.txt": "families/preprocessing/LICENSES/scipy.txt",
         "licenses/preprocessing-numpy.txt": "families/preprocessing/LICENSES/numpy.txt"

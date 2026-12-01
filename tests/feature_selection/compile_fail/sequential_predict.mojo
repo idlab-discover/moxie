@@ -1,3 +1,4 @@
+# expect-error: predict
 from moxie.feature_selection import SequentialFeatureSelector, DenseSupervisedCV
 from moxie.linear_model import Lasso
 import numojo as nm

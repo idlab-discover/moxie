@@ -1,3 +1,4 @@
+# expect-error: normalize
 from moxie.preprocessing._dense_transforms import normalize
 
 def main() raises:

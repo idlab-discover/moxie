@@ -1,3 +1,4 @@
+# expect-error: 'FeatureAgglomeration' value has no attribute 'fit_predict'
 from moxie.cluster import FeatureAgglomeration
 import numojo as nm
 

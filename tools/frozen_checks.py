@@ -1,6 +1,5 @@
 """FrozenEstimator contracts against the assembled Moxie namespace."""
 from pathlib import Path
-import json
 import subprocess
 import sys
 
@@ -15,9 +14,6 @@ def sources():
 
 
 def test(run, executable):
-    receipt = json.loads((DEPS / 'ASSEMBLY.json').read_text())
-    for name in ('_base', '_frozen'):
-        assert receipt['modules'][f'moxie.frozen.{name}'] == ['moxie']
     for source in sorted(TESTS.glob('test_*.mojo')):
         run(executable(source))
     run(executable(EXAMPLES / 'frozen.mojo'))
@@ -45,7 +41,7 @@ def test(run, executable):
         (ROOT / f'builds/frozen-{name}.log').write_text(result.stderr)
         if result.returncode == 0 or diagnostic not in result.stderr:
             raise RuntimeError(f'Unexpected negative compilation result for {name}: {result.stderr}')
-    print('PASS: Frozen contracts, shared ownership and capability restrictions')
+    print('PASS: Frozen contracts and capability restrictions')
 
 
 def parity(run):

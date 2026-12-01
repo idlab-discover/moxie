@@ -249,15 +249,6 @@
       "path": "shared/svd_engine"
     },
     {
-      "assets": {
-        "licenses/numax.txt": "LICENSE"
-      },
-      "exports": null,
-      "id": "numax",
-      "modules": {},
-      "path": "../../../numax"
-    },
-    {
       "assets": {},
       "exports": {
         "packages": {

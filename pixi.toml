@@ -4,6 +4,7 @@ channels = ["https://conda.modular.com/max", "conda-forge", "https://prefix.dev/
 name = "moxie"
 platforms = ["linux-64"]
 version = "0.1.0"
+preview = ["pixi-build"]
 
 [tasks]
 serialization-test = "python tools/serialization_checks.py"
@@ -11,22 +12,17 @@ feature-extraction-build = "python families/feature_extraction/tools/integration
 feature-extraction-test = "python families/feature_extraction/tools/integration.py test"
 feature-extraction-parity = "python families/feature_extraction/tools/integration.py parity"
 feature-extraction-start = "python families/feature_extraction/tools/integration.py start"
-feature-extraction-independence = "python families/feature_extraction/tools/integration.py independence"
 manifold-build = "python families/manifold/tools/check.py build"
 manifold-test = "python families/manifold/tools/check.py test"
 manifold-parity = "python families/manifold/tools/parity.py"
 manifold-start = "python families/manifold/tools/check.py start"
-manifold-independence = "python families/manifold/tools/independence.py"
 semi-supervised-build = "python families/semi_supervised/tools/check.py build"
 semi-supervised-test = "python families/semi_supervised/tools/check.py test"
 semi-supervised-parity = "python families/semi_supervised/tools/parity.py"
-semi-supervised-independence = "python families/semi_supervised/tools/independence.py"
 neural-network-build = "python families/neural_network/tools/integration.py build"
 neural-network-test = "python families/neural_network/tools/integration.py test"
 neural-network-parity = "python families/neural_network/tools/integration.py parity"
-neural-network-independence = "python families/neural_network/tools/integration.py independence"
 neural-network-check = "python families/neural_network/tools/integration.py all"
-svm-independence = "python families/svm/tools/independence.py"
 svm-build = "python families/svm/tools/check.py build"
 svm-test = "python families/svm/tools/check.py test"
 svm-parity = "python families/svm/tools/check.py parity"
@@ -44,7 +40,6 @@ impute-build = "python tools/impute_checks.py build"
 impute-test = "python tools/impute_checks.py test"
 impute-parity = "python tools/impute_checks.py parity"
 impute-start = "python tools/impute_checks.py start"
-impute-independence = "python tools/impute_independence.py"
 neighbors-build = "python tools/neighbors_checks.py build"
 neighbors-test = "python tools/neighbors_checks.py test"
 neighbors-parity = "python tools/neighbors_checks.py parity"
@@ -58,7 +53,6 @@ build = "python tools/check.py build"
 # Native tests: `pixi run test [targets...]`, e.g. `pixi run test linear_model`.
 test = "python tools/run_tests.py"
 test-fail = "python tools/run_tests.py --negative"
-legacy-test = { cmd = "python tools/check.py test", depends-on = ["build"] }
 parity = { cmd = "python tools/check.py parity", depends-on = ["build"], env = { OMP_NUM_THREADS = "1", OPENBLAS_NUM_THREADS = "1", PYTHONDONTWRITEBYTECODE = "1" } }
 start = { cmd = "builds/examples/dummy", depends-on = ["build"] }
 scaffold-start = { cmd = "builds/examples/estimator", depends-on = ["build"] }
@@ -86,8 +80,8 @@ cluster-test = "python families/cluster/tools/check.py test"
 cluster-parity = "python families/cluster/tools/check.py parity"
 
 [dependencies]
-mojo = "==1.0.0"
-max-core = "==26.5.0"
+mojo = "==1.2.0"
+max-core = "==26.7.0"
 python = ">=3.14.7,<3.15"
 numpy = ">=2.5.3,<3"
 scipy = ">=1.18.1,<2"
@@ -97,8 +91,10 @@ cython = ">=3.2,<4"
 setuptools = ">=80"
 scikit-learn = ">=1.9.1,<2"
 pandas = ">=3,<4"
-mojo-snappy = { version = "==0.2.0", build = "hb0f4dca_0", channel = "https://prefix.dev/modular-community" }
-numojo = { version = "==0.10.0", build = "hb0f4dca_0", channel = "https://prefix.dev/modular-community" }
+mojo-snappy = { version = "==0.2.1", channel = "https://prefix.dev/modular-community" }
+numojo = { version = "==0.12.0", channel = "https://prefix.dev/modular-community" }
+balsa = { version = "==0.2.1", channel = "https://prefix.dev/modular-community" }
+numax = { git = "https://github.com/ehsanmok/numax.git", tag = "v0.3.1" }
 
 [feature.notebooks.dependencies]
 ipykernel = "*"

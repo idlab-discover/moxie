@@ -42,9 +42,6 @@ def compile_file(consumer, source, target):
 
 def main():
     action = sys.argv[1]
-    assert run('mojo', '--version', capture=True).stdout.startswith('Mojo 1.0.0 ')
-    metadata = list(Path(sys.prefix, 'conda-meta').glob('max-core-*.json'))
-    assert len(metadata) == 1 and json.loads(metadata[0].read_text())['version'] == '26.5.0'
     assembly(ROOT)
     compile_file(ROOT, ROOT/'tests/test_kernels.mojo', 'test_kernels')
     compile_file(ROOT, ROOT/'tests/kernel_dump.mojo', 'kernel_dump')

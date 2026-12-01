@@ -1,3 +1,4 @@
+# expect-error: RFE observer estimator type must match
 import numojo as nm
 from moxie.linear_model import Lasso
 from moxie.feature_selection import RFE, LassoImportance

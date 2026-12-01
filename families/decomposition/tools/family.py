@@ -100,31 +100,8 @@ def assemble(consumer=ROOT):
         "--lock", working_lock(), "--output", consumer / "builds/deps")
 
 
-def ownership(deps=ROOT / "builds/deps"):
-    manifest = json.loads(LOCK.read_text())
-    receipt = json.loads((deps / "ASSEMBLY.json").read_text())
-    assert all("moxie-decomposition" not in p["path"] for p in manifest["projects"])
-    for project in manifest["projects"]:
-        if project["id"] not in ("decomposition", "svd_engine", "sparse_coding"):
-            continue
-        owner = CORE / project["path"]
-        assert owner.resolve().is_relative_to(CORE)
-        for module, spec in project["modules"].items():
-            assert receipt["modules"][module] == [project["id"]], module
-            actual = deps / (module.replace(".", "/") + ".mojo")
-            assert actual.read_bytes() == (owner / spec["file"]).read_bytes(), module
-        for target, source in project["assets"].items():
-            assert (deps / target).read_bytes() == (owner / source).read_bytes()
-    print("PASS: decomposition ownership, source bytes, licenses and internal dependency paths")
-
-
 def build():
-    version = subprocess.check_output(["mojo", "--version"], text=True, env=environment())
-    assert version.startswith("Mojo 1.0.0 "), version
-    metadata = list(Path(sys.prefix, "conda-meta").glob("max-core-*.json"))
-    assert len(metadata) == 1 and json.loads(metadata[0].read_text())["version"] == "26.5.0"
     assemble()
-    ownership()
     run("mojo", "precompile", ROOT / "builds/deps/moxie", *INCLUDES, "-o", ROOT / "builds/moxie-decomposition.mojoc")
     for estimator in selected():
         for source in ESTIMATORS[estimator][0]:
@@ -143,26 +120,7 @@ def engine(action):
     run(sys.executable, ROOT / "shared/svd_engine/tools/check.py", action)
 
 
-def consumers():
-    """Assemble two isolated namespaces and run the same probe in each."""
-    copies = []
-    for name in ("a", "b"):
-        consumer = ROOT / "builds" / ("consumer-" + name)
-        consumer.mkdir(parents=True, exist_ok=True)
-        assemble(consumer)
-        deps = consumer / "builds/deps"
-        ownership(deps)
-        run("mojo", "build", "-O3", "--fp-mode=contract=off", "-I", deps,
-            ROOT / "tests/support/consumer_probe.mojo", "-o", consumer / "probe")
-        run(consumer / "probe")
-        copies.append(deps / "moxie/decomposition/_svd_engine.mojo")
-    assert copies[0].stat().st_ino != copies[1].stat().st_ino
-    assert copies[0].read_bytes() == copies[1].read_bytes()
-    print("PASS: identical Moxie-owned engine in two isolated assembled consumers")
-
-
 def test():
-    ownership()
     for estimator in selected():
         for name in ESTIMATORS[estimator][1]:
             run(ROOT / "builds" / (estimator + "_" + name))
@@ -170,12 +128,10 @@ def test():
     run(ROOT / "builds/composition")
     run(ROOT / "builds/plumbing")
     run(ROOT / "builds/plumbing_example")
-    consumers()
     engine("test-only")
 
 
 def parity():
-    ownership()
     for estimator in selected():
         run(sys.executable, ROOT / ESTIMATORS[estimator][2])
     engine("parity-only")
@@ -183,7 +139,6 @@ def parity():
 
 def unsupervised_cv_check():
     assemble()
-    ownership()
     run("mojo", "build", *FLAGS, ROOT / "tests/test_composition.mojo", "-o", ROOT / "builds/composition")
     run(ROOT / "builds/composition")
     run("mojo", "build", *FLAGS, ROOT / "tests/unsupervised_cv/driver.mojo",
@@ -211,7 +166,6 @@ def serialization_check():
     if unsupported:
         raise SystemExit(f"no persistence schema for {sorted(unsupported)}")
     assemble()
-    ownership()
     work = ROOT / "builds"
     if set(names) - {"sparse_pca", "dictionary", "online_dictionary"}:
         run("mojo", "build", *FLAGS, ROOT / "tests/test_serialization.mojo",

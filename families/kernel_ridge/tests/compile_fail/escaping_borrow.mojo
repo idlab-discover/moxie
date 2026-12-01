@@ -1,3 +1,4 @@
+# expect-error: cannot return reference with incompatible origin
 from moxie.kernel_ridge import KernelRidge, ScalarOrVector
 
 

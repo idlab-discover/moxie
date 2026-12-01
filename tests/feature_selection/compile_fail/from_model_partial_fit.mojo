@@ -1,3 +1,4 @@
+# expect-error: partial_fit
 import numojo as nm
 from moxie.linear_model import Lasso
 from moxie.feature_selection import SelectFromModel, LassoImportance

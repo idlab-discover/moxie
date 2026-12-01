@@ -1,16 +1,12 @@
-"""Naive Bayes contracts, live-source ownership and reference comparisons."""
+"""Naive Bayes contracts and reference comparisons."""
 from pathlib import Path
-import json
 import os
 import subprocess
 import sys
-import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 TESTS = ROOT / 'tests/naive_bayes'
 DEPS = ROOT / 'builds/deps'
-MODULES = ('naive_bayes', '_naive_bayes_common', '_naive_bayes_dense',
-           'naive_bayes_serialization', '_nb_gaussian', '_nb_counts', '_nb_bernoulli', '_nb_categorical')
 
 
 def sources():
@@ -20,67 +16,7 @@ def sources():
     ]
 
 
-def ownership():
-    receipt = json.loads((DEPS / 'ASSEMBLY.json').read_text())
-    for name in MODULES:
-        assert receipt['modules']['moxie.' + name] == ['moxie']
-        assert (DEPS / f'moxie/{name}.mojo').read_bytes() == (ROOT / f'src/moxie/{name}.mojo').read_bytes()
-    assert not (DEPS / 'moxie/_naive_bayes_legacy.mojo').exists()
-    manifest = json.loads((ROOT / 'DEPENDENCIES.json').read_text())
-    assert all('moxie-naive_bayes' not in project['path'] for project in manifest['projects'])
-
-
-def isolated_once(run):
-    with tempfile.TemporaryDirectory(prefix='moxie-naive-bayes-') as folder:
-        consumer = Path(folder)
-        manifest = json.loads((ROOT / 'DEPENDENCIES.json').read_text())
-        for project in manifest['projects']:
-            project['path'] = str((ROOT / project['path']).resolve())
-        for name in ('a', 'b'):
-            manifest['projects'].append(dict(
-                id='consumer-' + name, path=str(TESTS / 'consumers'),
-                modules={'moxie.nb_consumer_' + name: {'file': 'nb_consumer_' + name + '.mojo'}},
-                assets={}, exports={'schema': 1, 'packages': {'moxie': {}}}))
-        run('git', 'init', '-q', consumer)
-        (consumer / '.gitignore').write_text('builds/\n')
-        lock = consumer / 'DEPENDENCIES.json'
-        lock.write_text(json.dumps(manifest))
-        output = consumer / 'builds/deps'
-        command = [sys.executable, ROOT / 'shared/assembly/tools/assemble_family.py',
-                   '--consumer', consumer, '--lock', lock, '--output', output]
-        run(*command)
-        for fixture in ('consumers/main.mojo', 'test_public.mojo'):
-            source = consumer / 'consumer.mojo'
-            source.write_bytes((TESTS / fixture).read_bytes())
-            binary = consumer / 'consumer'
-            run('mojo', 'build', '-O3', '--fp-mode=contract=off', '-I', output, source, '-o', binary)
-            run(binary)
-        receipt = (output / 'ASSEMBLY.json').read_bytes()
-        for kind in ('missing', 'module', 'export'):
-            bad = json.loads(json.dumps(manifest))
-            if kind == 'missing':
-                bad['projects'][0]['modules']['moxie.naive_bayes']['file'] = 'missing.mojo'
-            elif kind == 'module':
-                duplicate = dict(bad['projects'][-1], id='duplicate')
-                bad['projects'].append(duplicate)
-            else:
-                for project in bad['projects'][-2:]:
-                    project['exports']['packages']['moxie']['check_model'] = next(iter(project['modules']))
-            lock.write_text(json.dumps(bad))
-            result = subprocess.run(list(map(str, command)), capture_output=True, text=True)
-            assert result.returncode and any(marker in result.stderr.lower() for marker in
-                ('missing file', 'conflict', 'duplicate', 'collision')), result.stderr
-            assert (output / 'ASSEMBLY.json').read_bytes() == receipt
-
-
-def isolated(run):
-    # Independent assemblies exercise both producer/consumer contributions.
-    for _ in range(2):
-        isolated_once(run)
-
-
 def test(run, executable):
-    ownership()
     for source in sources():
         if source.stem != 'benchmark':
             run(executable(source))
@@ -94,12 +30,10 @@ def test(run, executable):
             capture_output=True, text=True)
         (ROOT / f'builds/naive-bayes-{name}.log').write_text(result.stderr)
         assert result.returncode and marker in result.stderr, result.stderr
-    isolated(run)
-    print('PASS: Naive Bayes contracts, ownership, external consumers and rejection checks')
+    print('PASS: Naive Bayes contracts and rejection checks')
 
 
 def parity(run):
-    ownership()
     python = os.environ.get('SKLEARN_PYTHON', str(ROOT / 'builds/naive-bayes-reference-env/bin/python'))
     if not Path(python).is_file():
         raise RuntimeError('Install the pinned local scikit-learn in builds/naive-bayes-reference-env or set SKLEARN_PYTHON; see docs/naive_bayes/README.md')

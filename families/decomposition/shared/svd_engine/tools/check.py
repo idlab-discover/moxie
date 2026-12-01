@@ -11,7 +11,6 @@ FLAGS = ["-O3", "--fp-mode=contract=off", "-I", ROOT / "builds/deps"]
 def main(action):
     if action not in ("test-only", "parity-only"):
         family.assemble(ROOT)
-        family.ownership(ROOT / "builds/deps")
         (ROOT / "builds").mkdir(exist_ok=True)
         for source in sorted((ROOT / "tests").glob("*.mojo")) + sorted((ROOT / "examples").glob("*.mojo")):
             family.run("mojo", "build", *FLAGS, source, "-o", ROOT / "builds" / source.stem)

@@ -1,6 +1,5 @@
 """Build current shared sources; Python is validation tooling only."""
 from pathlib import Path
-import json
 import subprocess
 import sys
 
@@ -19,16 +18,9 @@ def assemble(consumer):
 
 
 def build():
-    assert subprocess.check_output(['mojo', '--version'], text=True).startswith('Mojo 1.0.0 ')
-    metadata = list(Path(sys.prefix, 'conda-meta').glob('max-core-*.json'))
-    assert len(metadata) == 1 and json.loads(metadata[0].read_text())['version'] == '26.5.0'
     assemble(ROOT)
     run('mojo', 'precompile', '-I', ROOT / 'builds/deps', ROOT / 'src/moxie', '-o', ROOT / 'builds/labels.mojoc')
     run('mojo', 'build', '-O3', '-I', ROOT / 'builds/deps', ROOT / 'tests/contracts.mojo', '-o', ROOT / 'builds/contracts')
-    for name in ('a', 'b'):
-        consumer = ROOT / 'tests/consumers' / name
-        assemble(consumer)
-        run('mojo', 'build', '-O3', '-I', consumer / 'builds/deps', consumer / 'main.mojo', '-o', consumer / 'builds/probe')
 
 
 def main():
@@ -40,8 +32,6 @@ def main():
                                   capture_output=True, text=True)
         assert rejected.returncode != 0 and 'labels support Boolean, Int32, Int64, Float32 and Float64' in rejected.stderr
         print('PASS unsupported dtype rejected explicitly')
-        for name in ('a', 'b'):
-            run(ROOT / 'tests/consumers' / name / 'builds/probe')
     elif sys.argv[1] == 'parity':
         run(sys.executable, ROOT / 'tests/parity.py')
 

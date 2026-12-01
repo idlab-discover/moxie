@@ -1,5 +1,5 @@
-from consumers.producer import data
-from consumers.consumer import consume
+from exchange_support.producer import data
+from exchange_support.consumer import consume
 from std.testing import assert_equal
 
 

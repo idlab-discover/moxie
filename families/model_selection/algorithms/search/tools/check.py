@@ -1,6 +1,5 @@
-"""Assemble live Moxie HEAD and family sources before compiling the search consumer."""
+"""Assemble the declared family sources before compiling the search consumer."""
 from pathlib import Path
-import json
 import os
 import subprocess
 import sys
@@ -18,9 +17,7 @@ def main():
         env[key] = str(path)
     env['PYTHONDONTWRITEBYTECODE'] = '1'
     manifest = ROOT / 'DEPENDENCIES.json'
-    tool = next(p for p in json.loads(manifest.read_text())['projects'] if p['id'] == 'assembly')
-    owner = (ROOT / tool['path']).resolve()
-    assert owner == (ROOT.parents[3] / 'shared/assembly').resolve(), owner
+    owner = ROOT.parents[3] / 'shared/assembly'
     launcher = owner / 'tools/consume_family.py'
     subprocess.run([sys.executable, str(launcher), '--consumer', str(ROOT), '--lock', str(manifest), '--tool', str(owner / 'tools/assemble_family.py')], env=env, check=True)
     subprocess.run(['mojo', 'precompile', '-I', str(ROOT / 'builds/deps'), str(ROOT / 'builds/deps/moxie'), '-o', str(ROOT / 'builds/package.mojoc')], env=env, check=True)

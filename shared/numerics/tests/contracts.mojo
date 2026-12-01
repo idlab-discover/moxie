@@ -44,10 +44,10 @@ def contracts[dtype: DType]() raises:
         _ = a @ nm.ones[dtype](Shape(2, 2))
     with assert_raises():
         _ = a + nm.ones[dtype](Shape(2, 2))
-    var broken_dot = dot(x, x)
-    assert_equal(broken_dot.ndim, 1)
-    assert_equal(broken_dot.size, 3)
-    assert_equal(broken_dot.item(2), 9)
+    # NuMojo 0.12 reduces a vector dot to a 0-D scalar, like NumPy.
+    var vector_dot = dot(x, x)
+    assert_equal(vector_dot.ndim, 0)
+    assert_equal(vector_dot.item(), 14)
     with assert_raises():
         _ = nm.sum(x, axis=0)
     with assert_raises():

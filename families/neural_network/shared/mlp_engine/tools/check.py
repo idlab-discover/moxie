@@ -23,7 +23,6 @@ def main():
     action = sys.argv[1]
     if action not in ('build', 'test', 'parity'):
         raise ValueError(action)
-    assert subprocess.check_output(['mojo', '--version'], text=True).startswith('Mojo 1.0.0 ')
     subprocess.run(compiler_command(['mojo', 'precompile', '-I', str(ROOT/'builds/deps'), str(ROOT/'builds/deps/moxie'), '-o', str(ROOT/'builds/moxie.mojoc')]), check=True)
     flags = ['-O3', '--fp-mode=contract=off', '-I', str(ROOT/'builds/deps')]
     subprocess.run(compiler_command(['mojo', 'build', *flags, str(ROOT/'tests/parameters.mojo'), '-o', str(ROOT/'builds/parameters')]), check=True)

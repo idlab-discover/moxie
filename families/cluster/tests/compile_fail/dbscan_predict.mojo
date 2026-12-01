@@ -1,3 +1,4 @@
+# expect-error: 'DBSCAN' value has no attribute 'predict'
 import numojo as nm
 from moxie.cluster import DBSCAN
 def main() raises:

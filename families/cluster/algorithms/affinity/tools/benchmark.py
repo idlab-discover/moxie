@@ -16,7 +16,7 @@ def main():
         'numpy':__import__('numpy').__version__,'pyperf':pyperf.__version__,
         'source_sha256':hashlib.sha256((ROOT/'src/moxie/cluster/_affinity_propagation.mojo').read_bytes()).hexdigest(),
         'dependency_manifest_sha256':hashlib.sha256((ROOT/'DEPENDENCIES.json').read_bytes()).hexdigest(),
-        'lock_sha256':hashlib.sha256((ROOT/'pixi.lock').read_bytes()).hexdigest()})
+        'lock_sha256':hashlib.sha256((ROOT.parents[3]/'pixi.lock').read_bytes()).hexdigest()})
     for dtype in ['32','64']:
         for n in [8,64,256]:runner.bench_time_func(f'fit_{dtype}_{n}',timed,dtype,n)
 if __name__=='__main__': main()

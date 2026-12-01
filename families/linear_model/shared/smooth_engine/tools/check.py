@@ -28,8 +28,6 @@ def main():
     subprocess.run([sys.executable, str(launcher), '--consumer', str(ROOT),
                     '--lock', str(ROOT / 'DEPENDENCIES.lock.json'), '--tool',
                     str(assembly / 'tools/assemble_family.py')], check=True)
-    version = subprocess.check_output(['mojo', '--version'], text=True)
-    assert version.startswith('Mojo 1.0.0 '), version
     subprocess.run(['mojo', 'precompile', str(ROOT / 'builds/deps/moxie'),
                     '-I', str(ROOT / 'builds/deps'), '-o',
                     str(ROOT / 'builds/moxie.mojoc')], check=True)

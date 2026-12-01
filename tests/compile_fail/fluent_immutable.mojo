@@ -1,3 +1,4 @@
+# expect-error: operand mutability 'False' doesn't match expected mutability 'True'
 """A fluent result cannot turn an immutable receiver into a mutable one."""
 from moxie.base import BaseEstimator
 

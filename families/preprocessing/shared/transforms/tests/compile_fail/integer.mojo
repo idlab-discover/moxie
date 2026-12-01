@@ -1,3 +1,4 @@
+# expect-error: normalize
 from numojo import NDArray, Shape
 from moxie.preprocessing._dense_transforms import normalize
 

@@ -269,18 +269,6 @@
       "path": "../../shared/random"
     },
     {
-      "assets": {
-        "numax/core/compensated.mojo": "numax/core/compensated.mojo",
-        "numax/core/libm.mojo": "numax/core/libm.mojo",
-        "numax/core/numeric.mojo": "numax/core/numeric.mojo",
-        "licenses/numax.txt": "LICENSE"
-      },
-      "exports": null,
-      "id": "numax",
-      "modules": {},
-      "path": "../../../numax"
-    },
-    {
       "assets": {},
       "exports": {
         "schema": 1,

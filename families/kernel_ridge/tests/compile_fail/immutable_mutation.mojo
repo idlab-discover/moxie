@@ -1,3 +1,4 @@
+# expect-error: operand mutability 'False' doesn't match expected mutability 'True'
 from moxie.kernel_ridge import KernelRidge, ScalarOrVector
 
 

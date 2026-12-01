@@ -1,6 +1,5 @@
-"""Local build driver; assembles live Moxie HEAD with the current shared assembler."""
+"""Local build driver; assembles current local sources with the shared assembler."""
 from pathlib import Path
-import json
 import os
 import subprocess
 import sys
@@ -20,11 +19,8 @@ def run(*args, check=True, capture=False):
     return subprocess.run(compiler_command(args), cwd=ROOT, env=env, check=check, capture_output=capture, text=True)
 
 def build():
-    lock = ROOT / 'DEPENDENCIES.json'
-    tool = next(p for p in json.loads(lock.read_text())['projects'] if p['id'] == 'assembly')
-    owner = (ROOT / tool['path']).resolve()
-    assert owner == ASSEMBLY.resolve(), owner
-    run(sys.executable, owner / 'tools/consume_family.py', '--consumer', ROOT, '--lock', lock, '--tool', owner / 'tools/assemble_family.py')
+    run(sys.executable, ASSEMBLY / 'tools/assemble_family.py', '--consumer', ROOT,
+        '--lock', ROOT / 'DEPENDENCIES.json', '--output', ROOT / 'builds/deps')
     run('mojo', 'precompile', '-I', ROOT / 'builds/deps', ROOT / 'builds/deps/moxie', '-o', ROOT / 'builds/moxie.mojoc')
     for path in sorted((ROOT / 'tests').glob('*.mojo')) + sorted((ROOT / 'examples').glob('*.mojo')):
         run('mojo', 'build', '-O3', '--fp-mode=contract=off', '-I', ROOT / 'builds/deps', path, '-o', ROOT / 'builds' / path.stem)

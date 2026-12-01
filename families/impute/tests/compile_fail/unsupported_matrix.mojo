@@ -1,3 +1,4 @@
+# expect-error: missing_mask
 from moxie.impute._plumbing import missing_mask, MissingValue
 
 def main() raises:

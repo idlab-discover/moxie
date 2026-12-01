@@ -30,8 +30,6 @@ def main():
     launcher = owner / 'tools/consume_family.py'
     run([sys.executable, launcher, '--consumer', ROOT, '--lock',
          ROOT / 'DEPENDENCIES.lock.json', '--tool', owner / 'tools/assemble_family.py'])
-    version = subprocess.check_output(['mojo', '--version'], text=True)
-    assert version.startswith('Mojo 1.0.0 '), version
     run(['mojo', 'precompile', ROOT / 'builds/deps/moxie', '-I',
          ROOT / 'builds/deps', '-o', ROOT / 'builds/moxie.mojoc'])
     run(['mojo', 'build', '-O3', '--fp-mode=contract=off', '-I',

@@ -1,3 +1,4 @@
+# expect-error: decision_function
 from numojo import zeros, Shape
 from moxie.semi_supervised import SelfTrainingClassifier, GraphClassifierAdapter, LabelPropagation
 

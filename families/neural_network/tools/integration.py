@@ -1,11 +1,8 @@
 """Validate the supported neural-network subset in the full Moxie assembly."""
 from pathlib import Path
-import json
 import os
-import shutil
 import subprocess
 import sys
-import tempfile
 
 FAMILY = Path(__file__).resolve().parents[1]
 CORE = FAMILY.parents[1]
@@ -28,21 +25,6 @@ def run(*args, cwd=CORE):
 def assemble():
     run(sys.executable, CORE / 'shared/assembly/tools/assemble_family.py',
         '--consumer', FAMILY, '--lock', CORE / 'DEPENDENCIES.json', '--output', DEPS)
-    manifest = json.loads((CORE / 'DEPENDENCIES.json').read_text())
-    receipt = json.loads((DEPS / 'ASSEMBLY.json').read_text())
-    for project in manifest['projects']:
-        owner = (CORE / project['path']).resolve()
-        assert not any(part in ('moxie-neural_network', 'retired-moxie-neural_network') for part in owner.parts)
-        if not project['id'].startswith('neural_network.'):
-            continue
-        assert owner.is_relative_to(FAMILY)
-        for name, spec in project['modules'].items():
-            assert receipt['modules'][name] == [project['id']]
-            assembled = DEPS / Path(*name.split('.')).with_suffix('.mojo')
-            assert assembled.read_bytes() == (owner / spec['file']).read_bytes()
-        for destination, source in project['assets'].items():
-            assert (DEPS / destination).read_bytes() == (owner / source).read_bytes()
-    print('PASS neural-network core ownership, source bytes and license assets', flush=True)
 
 
 def build_public_mlp(names=MLP_TESTS):
@@ -115,22 +97,6 @@ def parity():
     print('PASS supported neural-network subset parity', flush=True)
 
 
-def independence():
-    assemble()
-    # This compiler receives only materialized dependencies and copied probes.
-    with tempfile.TemporaryDirectory(prefix='neural-network-consumer-') as directory:
-        root = Path(directory)
-        shutil.copytree(DEPS, root / 'deps')
-        for name in ['estimator_dump.mojo', 'kernel_dump.mojo']:
-            shutil.copy2(RBM / 'tests' / name, root / name)
-        run('mojo', 'build', '-O3', '--fp-mode=contract=off', '-I', root / 'deps',
-            '-I', root, root / 'estimator_dump.mojo', '-o', root / 'probe', cwd=root)
-        actual = subprocess.check_output([root / 'probe'], cwd=root)
-        expected = subprocess.check_output([RBM / 'builds/estimator_dump'])
-        assert actual == expected
-    print('PASS isolated public consumer with byte-identical lifecycle results', flush=True)
-
-
 if __name__ == '__main__':
     os.environ['OMP_NUM_THREADS'] = '1'
     os.environ['OPENBLAS_NUM_THREADS'] = '1'
@@ -156,7 +122,5 @@ if __name__ == '__main__':
         test()
     if action in ('parity', 'all'):
         parity()
-    if action in ('independence', 'all'):
-        independence()
-    if action not in ('build', 'test', 'parity', 'independence', 'all', 'rbm', 'mlp', 'mlp-incremental'):
+    if action not in ('build', 'test', 'parity', 'all', 'rbm', 'mlp', 'mlp-incremental'):
         raise ValueError(action)

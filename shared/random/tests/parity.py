@@ -171,9 +171,8 @@ assert a==b
 native=np.array(a.splitlines(),float); numpy=np.random.RandomState(42).random_sample(8)
 assert not np.array_equal(native,numpy)
 (ROOT/'docs/private/random/stdlib-comparison.json').write_text(json.dumps({'stdlib':native.tolist(),'numpy':numpy.tolist()},indent=2))
-for name in ['a','b']:
-    actual=np.array(subprocess.check_output([ROOT/'tests/consumers'/name/'builds/probe'],text=True).splitlines(),float)
-    np.testing.assert_array_equal(actual,np.random.RandomState(42).random_sample(2))
+actual,_=probe('uniform',42,2,0,1)
+np.testing.assert_array_equal(actual,np.random.RandomState(42).random_sample(2))
 print(f'PASS {CASES} differential cases: values, all 624 state words, position and Gaussian cache; pinned sklearn Cython and Dummy bodies')
 
 # Independent distribution check on a correlated, non-diagonal covariance.

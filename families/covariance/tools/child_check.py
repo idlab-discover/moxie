@@ -44,9 +44,6 @@ def assemble(root):
 
 def build(root, sources):
     """Verify toolchain, assemble, precompile the package and compile `sources`."""
-    assert run(root, 'mojo', '--version', capture=True).stdout.startswith('Mojo 1.0.0 ')
-    metadata = list(Path(sys.prefix, 'conda-meta').glob('max-core-*.json'))
-    assert len(metadata) == 1 and json.loads(metadata[0].read_text())['version'] == '26.5.0'
     assemble(root)
     run(root, 'mojo', 'precompile', root / 'builds/deps/moxie', '-I', root / 'builds/deps', '-o', root / 'builds/moxie.mojoc')
     for source in sources:

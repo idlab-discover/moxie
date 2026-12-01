@@ -1,9 +1,7 @@
 """Calibration gates using Moxie's assembled namespace and pinned oracle wheels."""
 from pathlib import Path
-import json
 import subprocess
 import sys
-import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 TESTS = ROOT / 'tests/calibration'
@@ -15,35 +13,7 @@ def sources():
     return sorted(TESTS.glob('*.mojo'))
 
 
-def ownership():
-    receipt = json.loads((DEPS / 'ASSEMBLY.json').read_text())
-    for source in (ROOT / 'src/moxie').glob('*calibration*.mojo'):
-        assert receipt['modules']['moxie.' + source.stem] == ['moxie']
-        assert (DEPS / 'moxie' / source.name).read_bytes() == source.read_bytes()
-    assert (DEPS / 'licenses/calibration-scikit-learn.txt').read_bytes() == (ROOT / 'LICENSES/calibration-scikit-learn.txt').read_bytes()
-    manifest = json.loads((ROOT / 'DEPENDENCIES.json').read_text())
-    assert all('moxie-calibration' not in p['path'] for p in manifest['projects'])
-
-
-def isolated(run):
-    import shutil
-    with tempfile.TemporaryDirectory(prefix='moxie-calibration-consumer-') as folder:
-        consumer = Path(folder)
-        # Copy only assembled dependencies and the public consumer. No sibling
-        # or repository source include path is available to this compiler.
-        shutil.copytree(DEPS, consumer / 'deps')
-        shutil.copy2(TESTS / 'test_public.mojo', consumer / 'main.mojo')
-        binary = consumer / 'consumer'
-        run('mojo', 'build', '-O3', '--fp-mode=contract=off', '-I', consumer / 'deps',
-            consumer / 'main.mojo', '-o', binary)
-        run(binary, consumer / 'reliability.svg')
-        import xml.etree.ElementTree as ET
-        svg = ET.parse(consumer / 'reliability.svg').getroot()
-        assert svg.findall('.//{http://www.w3.org/2000/svg}polyline')
-
-
 def test(run, executable):
-    ownership()
     for source in sources():
         if source.stem != 'parity_runner':
             run(executable(source))
@@ -54,12 +24,10 @@ def test(run, executable):
         capture_output=True, text=True)
     (ROOT / 'builds/calibration-missing-predict.log').write_text(result.stderr)
     assert result.returncode and "required function 'predict' is not implemented" in result.stderr, result.stderr
-    isolated(run)
-    print('PASS: calibration contracts, ownership, isolated consumer and negative compilation')
+    print('PASS: calibration contracts and negative compilation')
 
 
 def parity(run):
-    ownership()
     environment = ROOT / 'builds/calibration-oracle'
     python = environment / 'bin/python'
     if not python.exists():

@@ -115,18 +115,6 @@
     },
     {
       "assets": {
-        "licenses/numax.txt": "LICENSE",
-        "numax/core/compensated.mojo": "numax/core/compensated.mojo",
-        "numax/core/libm.mojo": "numax/core/libm.mojo",
-        "numax/core/numeric.mojo": "numax/core/numeric.mojo"
-      },
-      "exports": null,
-      "id": "numax",
-      "modules": {},
-      "path": "../../../../../numax"
-    },
-    {
-      "assets": {
         "licenses/NuMojo-LICENSE": "third_party/numojo/LICENSE"
       },
       "exports": null,

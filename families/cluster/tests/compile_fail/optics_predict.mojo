@@ -1,3 +1,4 @@
+# expect-error: 'OPTICS' value has no attribute 'predict'
 from moxie.cluster import OPTICS
 import numojo as nm
 

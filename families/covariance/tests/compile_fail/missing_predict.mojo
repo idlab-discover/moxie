@@ -1,3 +1,4 @@
+# expect-error: required function 'predict' is not implemented
 from moxie.base import Predictor
 
 

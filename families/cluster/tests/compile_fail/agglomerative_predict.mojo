@@ -1,3 +1,4 @@
+# expect-error: 'AgglomerativeClustering' value has no attribute 'predict'
 from moxie.cluster import AgglomerativeClustering
 import numojo as nm
 

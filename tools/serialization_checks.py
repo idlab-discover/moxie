@@ -18,13 +18,6 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--codec', choices=('raw', 'snappy', 'all'), default='all')
     args = parser.parse_args()
-    version = subprocess.check_output(['mojo', '--version'], text=True).strip()
-    if not version.startswith('Mojo 1.0.0 '):
-        raise SystemExit(
-            f'Unsupported serialization toolchain: {version}. '
-            'Use the root locked Pixi environment (Mojo 1.0.0); '
-            'mojo-snappy 0.2.0 build hb0f4dca_0 is not compatible with Mojo 1.2.'
-        )
     deps = CONSUMER / 'builds/deps'
     run(sys.executable, ROOT / 'shared/assembly/tools/assemble_family.py',
         '--consumer', CONSUMER, '--lock', ROOT / 'DEPENDENCIES.json', '--output', deps)

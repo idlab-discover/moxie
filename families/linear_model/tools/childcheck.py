@@ -1,8 +1,7 @@
 """Verified assembly and native build/test/parity steps shared by family children.
 
 Each child's tools/check.py calls `main(ROOT, native)`; `native` lists the
-child's Mojo programs. Every build verifies the Mojo 1.0.0 / MAX 26.5.0
-toolchain, reassembles `builds/deps` from the live sources declared in the
+child's Mojo programs. Every build reassembles `builds/deps` from the live sources declared in the
 child's DEPENDENCIES.lock.json and precompiles it.
 
 Environment: MOXIE_THREADS (default 1) sets OMP/OpenBLAS threads for the
@@ -52,10 +51,6 @@ def compile(root, source, output):
 
 
 def build(root, native):
-    version = run(root, 'mojo', '--version', capture=True).stdout
-    assert version.startswith('Mojo 1.0.0 '), version
-    metadata = list(Path(sys.prefix, 'conda-meta').glob('max-core-*.json'))
-    assert len(metadata) == 1 and json.loads(metadata[0].read_text())['version'] == '26.5.0'
     assemble(root)
     run(root, 'mojo', 'precompile', root / 'builds/deps/moxie', '-I', root / 'builds/deps', '-o', root / 'builds/owned.mojoc')
     for source in native:

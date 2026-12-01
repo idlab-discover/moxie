@@ -44,7 +44,7 @@ DRIVER_WORDS = ('parity', 'driver', 'runner', 'oracle', 'reference', 'fixture', 
 # Shared support folders the legacy root build put on every root test's path.
 # Retire entries as tests move to package-relative support imports.
 ROOT_INCLUDES = ('tests/multioutput', 'tests/multiclass', 'tests/discriminant_analysis',
-                 'tests/kernel_approximation', 'tests/kernel_approximation/consumers',
+                 'tests/kernel_approximation',
                  'tests/frozen', 'examples/frozen', 'tests/pipeline', 'examples',
                  'examples/calibration_support', 'tests/compose/support')
 # Cross-folder support imports not covered by the rules in includes().

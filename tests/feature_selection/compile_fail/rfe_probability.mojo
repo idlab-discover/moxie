@@ -1,3 +1,4 @@
+# expect-error: predict_proba
 from moxie.feature_selection import RFE, LassoImportance
 from moxie.linear_model import Lasso
 import numojo as nm

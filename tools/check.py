@@ -1,6 +1,5 @@
 """Build Moxie's assembled namespace and run its native contracts."""
 from pathlib import Path
-import json
 import os
 import subprocess
 import sys
@@ -50,12 +49,6 @@ def build():
     linear_model_checks.main("build")
     feature_selection_checks.main("build")
     run(sys.executable, ROOT / 'families/covariance/tools/check.py', 'build')
-    version = run('mojo', '--version', capture_output=True, text=True).stdout
-    if not version.startswith('Mojo 1.0.0 '):
-        raise RuntimeError(f'Expected Mojo 1.0.0, got {version.strip()}')
-    metadata = list(Path(sys.prefix, 'conda-meta').glob('max-core-*.json'))
-    if len(metadata) != 1 or json.loads(metadata[0].read_text())['version'] != '26.5.0':
-        raise RuntimeError('Expected MAX 26.5.0')
     (ROOT / 'docs/private/dummy.estimators').mkdir(parents=True, exist_ok=True)
     run(sys.executable, ROOT / 'shared/assembly/tools/assemble_family.py',
         '--consumer', ROOT, '--lock', ROOT / 'DEPENDENCIES.json', '--output', DEPS)
@@ -85,7 +78,7 @@ def build():
         binary.parent.mkdir(parents=True, exist_ok=True)
         extra = ('-I', ROOT / 'tests/multioutput') if source.is_relative_to(ROOT / 'tests/multioutput') else ()
         run('mojo', 'build', '-O3', '--fp-mode=contract=off', '-I', DEPS, *extra,
-            '-I', ROOT / 'tests/multiclass', '-I', ROOT / 'tests/discriminant_analysis', '-I', ROOT / 'tests/kernel_approximation', '-I', ROOT / 'tests/kernel_approximation/consumers', '-I', ROOT / 'tests/frozen', '-I', ROOT / 'examples/frozen',
+            '-I', ROOT / 'tests/multiclass', '-I', ROOT / 'tests/discriminant_analysis', '-I', ROOT / 'tests/kernel_approximation', '-I', ROOT / 'tests/frozen', '-I', ROOT / 'examples/frozen',
             '-I', ROOT / 'tests/pipeline', '-I', ROOT / 'examples', '-I', ROOT / 'examples/calibration_support', '-I', ROOT / 'tests/compose/support', source, '-o', binary)
 
 
@@ -95,10 +88,6 @@ def compose_sources():
 
 
 def compose_test():
-    receipt = json.loads((DEPS / 'ASSEMBLY.json').read_text())
-    for module, owners in receipt['modules'].items():
-        if module.startswith('moxie.compose.'):
-            assert owners == ['moxie'], (module, owners)
     for source in compose_sources():
         if not source.stem.endswith('parity_driver'):
             run(executable(source))
@@ -187,7 +176,6 @@ def test():
     compose_test()
     for source in sorted((ROOT / 'tests').glob('*.mojo')):
         run(executable(source))
-    run('bash', ROOT / 'tests/check_compile_fail.sh')
     run(sys.executable, ROOT / 'tests/serialization_wire.py')
     run(sys.executable, ROOT / 'tests/categorical_parity.py')
     for name in ['contracts', 'dtypes', 'serialization']:

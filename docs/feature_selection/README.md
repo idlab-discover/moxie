@@ -1,7 +1,8 @@
 # Feature selection
 
 Moxie owns all 19 reference exports under `moxie.feature_selection`, along with
-native scorer, parameter, result and adapter types. See [API coverage](api-surface.md),
+native scorer, parameter, result and adapter types. See the
+[API audit](../../api-coverage/feature_selection.md), [API overview](api-surface.md),
 [usage and limits](scope.md), and [extension contracts](plumbing.md).
 
 Sources live in `src/moxie/feature_selection`, tests in `tests/feature_selection`,
@@ -39,16 +40,15 @@ Moxie's root commands also include these checks. Compilation uses a shared lock,
 a hard 8 GiB per-process address-space limit and a ten-minute timeout. The
 resource-limit and namespace-collision checks are part of the native test command.
 
-## External sources
+## Live dependencies
 
-Trees come from `src/moxie/tree`. Linear models remain in `../moxie-linear_model`,
-including its coordinate engine. PCA, IncrementalPCA and the SVD engine are owned by
-`families/decomposition` in Moxie. CV and splitters remain in `../moxie-model_selection`.
-Nearest-neighbor queries and their transitive spatial trees remain in
-`../moxie-neighbors`. Shared dense arrays, labels, random state and linear algebra
-retain their current owners. The root assembly uses Moxie's existing
-`../.worktrees/mojo-linalg-covariance`; isolated consumers retain `../mojo-linalg`.
-Paths in each `DEPENDENCIES.json` are authoritative and consume live sources.
+Tree and linear-model adapters use implementations from `src/moxie/tree`,
+`src/moxie/linear_model` and the engines under `families/linear_model`.
+Decomposition, model selection, SVM and nearest-neighbor dependencies come
+from `families/decomposition`, `families/model_selection`, `families/svm`
+and `families/neighbors`.
+Each `DEPENDENCIES.json` records the live paths for those owners and the
+shared dense storage, labels, random state and linear algebra.
 
 ## Reference and limits
 

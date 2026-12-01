@@ -144,7 +144,7 @@ def test_label_binarizer() raises:
     var scores = zeros[DType.float64](Shape(2, 3))
     scores.unsafe_set(1, 0.7)
     scores.unsafe_set(5, 0.9)
-    var picked = model.inverse_transform(scores, None)
+    var picked = model.inverse_transform(scores)
     assert_equal(Int(picked.item(0)), 4)
     assert_equal(Int(picked.item(1)), 6)
     # Binary targets give one column; pos_label=0 needs a negative neg_label.

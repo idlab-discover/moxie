@@ -928,7 +928,9 @@ struct LabelBinarizer[K: LabelKind = StringLabels, L: Copyable & Deinitable = K.
         """Labels from a binarized matrix (threshold=None)."""
         return self.inverse_transform(y, None)
 
-    def inverse_transform[d: DType](self, Y: NDArray[d], threshold: Optional[Float64]) raises -> Self.L:
+    def inverse_transform[d: DType](
+        self, Y: NDArray[d], threshold: Optional[Float64] = None,
+    ) raises -> Self.L:
         """Labels from a binarized matrix or decision scores.
 
         Multiclass rows take the class of their first maximum. Binary and

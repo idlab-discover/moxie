@@ -42,7 +42,7 @@ var back = encoder.inverse_transform(codes)     # List[String]
 
 var binarizer = LabelBinarizer[NumericLabels[DType.int64]](neg_label=-1)
 var Y = binarizer.fit_transform(y)              # y: NDArray[int64]; Y: n x n_classes Int64
-var labels = binarizer.inverse_transform(scores, None)   # Float64 decision scores
+var labels = binarizer.inverse_transform(scores)   # Float64 decision scores
 
 var genres: List[List[String]] = [["sci-fi", "thriller"], ["comedy"], []]
 var mlb = MultiLabelBinarizer()
@@ -96,10 +96,9 @@ columns.
 * `label_binarize` has two overloads: `NDArray[dtype]` labels and classes of
   the same dtype, or `List[String]`. sklearn casts `classes` to `y`'s dtype;
   natively the types must already match.
-* `LabelBinarizer.inverse_transform(Y)` takes an Int64 matrix.
-  `inverse_transform(Y, threshold)` takes Int64, Float32 or Float64 scores.
-  `threshold` is an `Optional[Float64]` and must be passed, even as `None`,
-  for non-Int64 scores.
+* `LabelBinarizer.inverse_transform(Y, threshold=None)` accepts Int64, Float32
+  and Float64 scores. Omitting `threshold` or passing `None` uses the
+  midpoint between the negative and positive labels.
 * For float label kinds, a multilabel `classes_` (`0..k-1`) and
   inverse-transformed indicators have the label dtype. sklearn gives Int64.
   Int64 labels match exactly.

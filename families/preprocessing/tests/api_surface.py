@@ -156,7 +156,16 @@ module = tree('sklearn/preprocessing/__init__.py')
 public = next(ast.literal_eval(n.value) for n in module.body if isinstance(n, ast.Assign)
               and any(isinstance(t, ast.Name) and t.id == '__all__' for t in n.targets))
 exports = json.loads((ROOT / 'EXPORTS.json').read_text())['packages']['moxie.preprocessing']
-assert set(public) == {name for name, owner in exports.items() if not owner.endswith('._base')}
+native_extensions = {
+    'InvertiblePreprocessor',
+    'OnlinePreprocessor',
+    'Preprocessor',
+    'TargetEncoderSplits',
+    'TargetPreprocessor',
+}
+assert set(exports) == set(public) | native_extensions, (
+    f'export mismatch: {sorted(set(exports) ^ (set(public) | native_extensions))}'
+)
 
 errors, used, checked = [], set(), 0
 for node in module.body:

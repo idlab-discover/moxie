@@ -248,7 +248,7 @@ for key, (values, kind, test) in LB_TARGETS.items():
             S = scores.astype(dt)
             S_in = d.input(S)
             tag = dt.__name__
-            line(case, f'emit_labels("scores_{tag}", model.inverse_transform({S_in}, None))')
+            line(case, f'emit_labels("scores_{tag}", model.inverse_transform({S_in}))')
             line(case, f'emit_labels("scores_{tag}_t", model.inverse_transform({S_in}, Optional[Float64](0.3)))')
             expect(case, f'scores_{tag}', as_expected(ref.inverse_transform(S), kind))
             expect(case, f'scores_{tag}_t', as_expected(ref.inverse_transform(S, threshold=0.3), kind))

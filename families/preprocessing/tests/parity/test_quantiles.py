@@ -188,13 +188,23 @@ emit_names("plain", m.get_feature_names_out())''')
 expect('qt_names', 'named', ['a', 'b', 'c'], 'names')
 expect('qt_names', 'plain', ['x0', 'x1', 'x2'], 'names')
 
-# The native estimator retains explicit fit warnings as ordered records.
-for n_quantiles in (5, 6):
-    for ignore in (False, True):
-        case = f'qt_warnings_{n_quantiles}_{ignore}'
-        X = qdata['toy']
-        d.case(case, f'''var m = QuantileTransformer(n_quantiles={n_quantiles},
-    ignore_implicit_zeros={str(ignore)})
+# Compare warning categories, messages and order, including a column that
+# contains finite values in X but none in the seeded subsample (rows 2 and 0).
+warning_cases = [
+    (f'{n_quantiles}_{ignore}', qdata['toy'], qdata['toy'].dtype, n_quantiles, ignore, 10000)
+    for n_quantiles in (5, 6)
+    for ignore in (False, True)
+]
+for dt in (np.float32, np.float64):
+    warning_cases.extend([
+        (f'all_nan_{dt.__name__}', [[np.nan, 1, np.nan], [np.nan, 2, np.nan]], dt, 3, True, 10000),
+        (f'subsample_nan_{dt.__name__}', [[np.nan], [1], [np.nan], [2], [3]], dt, 2, False, 2),
+    ])
+for name, data, dtype, n_quantiles, ignore, subsample in warning_cases:
+    case = f'qt_warnings_{name}'
+    X = np.asarray(data, dtype=dtype)
+    d.case(case, f'''var m = QuantileTransformer[{MOJO[X.dtype.type]}](n_quantiles={n_quantiles},
+    ignore_implicit_zeros={str(ignore)}, subsample={subsample}, random_state=0)
 _ = m.fit({d.input(X)})
 var categories = List[String]()
 var messages = List[String]()
@@ -203,13 +213,13 @@ for warning in m.fit_warnings:
     messages.append(warning.message)
 emit_names("categories", categories)
 emit_names("messages", messages)''')
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter('always')
-            P.QuantileTransformer(
-                n_quantiles=n_quantiles, ignore_implicit_zeros=ignore
-            ).fit(X)
-        expect(case, 'categories', [w.category.__name__ for w in caught], 'names')
-        expect(case, 'messages', [str(w.message) for w in caught], 'names')
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter('always')
+        P.QuantileTransformer(
+            n_quantiles=n_quantiles, ignore_implicit_zeros=ignore, subsample=subsample, random_state=0
+        ).fit(X)
+    expect(case, 'categories', [w.category.__name__ for w in caught], 'names')
+    expect(case, 'messages', [str(w.message) for w in caught], 'names')
 
 # ---------------------------------------------------------------------------
 # PowerTransformer

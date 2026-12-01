@@ -162,6 +162,19 @@ def test_quantile_fit_warnings() raises:
     assert_equal(len(model.fit_warnings), 0)
     assert_equal(len(copied.fit_warnings), 2)
 
+    var missing = X.copy()
+    for i in range(missing.size):
+        missing.unsafe_set(i, Float64("nan"))
+    _ = model.fit(ColumnTable(missing, ["a", "b"]))
+    assert_equal(len(model.fit_warnings), 2)
+    for warning in model.fit_warnings:
+        assert_equal(warning.category, "RuntimeWarning")
+        assert_equal(warning.message, "All-NaN slice encountered")
+    _ = model.transform(X)
+    assert_equal(len(model.fit_warnings), 2)
+    _ = model.fit(X)
+    assert_equal(len(model.fit_warnings), 0)
+
 
 def test_quantile_params_and_errors() raises:
     var X = data(12, 2)

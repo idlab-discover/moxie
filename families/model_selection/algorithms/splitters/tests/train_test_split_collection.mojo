@@ -203,6 +203,14 @@ def emit_partition(name: String, partition: TrainTestPartition) raises:
     emit_partition_pair(name, 6, partition, reversed_columns)
     emit_partition_pair(name, 8, partition, categories[1])
     emit_partition_pair(name, 10, partition, offsets[0])
+    var labels: List[String] = ["z", "h", "z", "q", "h", "q", "h", "z", "q", "h", "q", "z"]
+    var label_parts = partition.apply(labels)
+    print(name, 12, "list", len(label_parts[0]))
+    for label in label_parts[0]:
+        print(label)
+    print(name, 13, "list", len(label_parts[1]))
+    for label in label_parts[1]:
+        print(label)
 
 
 def check_partition() raises:
@@ -228,6 +236,8 @@ def check_partition() raises:
     )
     with assert_raises(contains="inconsistent sample counts"):
         _ = partition.apply(NDArray[DType.float32](Shape(13)))
+    with assert_raises(contains="inconsistent sample counts"):
+        _ = partition.apply(short_labels)
     with assert_raises(contains="rank-one or rank-two"):
         _ = partition.apply(NDArray[DType.float32](Shape(12, 2, 2)))
     var data = dataset[DType.float32]()
@@ -242,6 +252,12 @@ def check_partition() raises:
 
     emit_partition("partition_ordered", partition)
     var labels: List[String] = ["z", "h", "z", "q", "h", "q", "h", "z", "q", "h", "q", "z"]
+    var label_parts = partition.apply(labels)
+    labels[0] = "changed"
+    assert_equal(label_parts[0][0], "z")
+    label_parts[1][0] = "changed"
+    assert_equal(labels[7], "z")
+    labels[0] = "z"
     emit_partition("partition_stratified", train_test_split(
         12, random_state=42, test_size=SplitSize(0.4), stratify=SplitLabels(labels),
     ))

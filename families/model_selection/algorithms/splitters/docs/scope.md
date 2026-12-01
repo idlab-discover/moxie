@@ -28,9 +28,9 @@ arrays and preserves dtype, duplicates, and empty axes.
 ## Labels and groups
 
 Rank-one Int64 `IndexArray` labels and groups keep their original signatures.
-Float32/Float64 NuMojo arrays and String labels are accepted through
-`SplitLabels`, which converts implicitly from `NDArray[DType.float32]`,
-`NDArray[DType.float64]` and `List[String]`. Encoding comes from the shared
+Boolean, Int32, Float32, and Float64 NuMojo arrays and String labels are accepted
+through implicit conversion to `SplitLabels`, including for `check_cv`,
+`groups=` and `train_test_split(stratify=...)`. Encoding comes from the shared
 `moxie._labels` owner (moxie `shared/labels`). Splitters see labels only through
 equality, sorted order and first appearance, so `SplitLabels` passes sorted-rank
 Int64 codes to the same Int64 implementations and the folds match sklearn exactly.
@@ -48,12 +48,12 @@ RepeatedStratifiedKFold and StratifiedGroupKFold require a binary or multiclass
 StratifiedShuffleSplit and `train_test_split(stratify=...)` accept any finite
 labels, including fractional floats. For a rank-two `y` they join each row with
 spaces and sort those strings, matching `" ".join(row.astype(str))`; this
-supports Int64 (`SplitLabels(int_matrix)`), Float64 and String
+supports Boolean, Int32, Int64 (`SplitLabels(int_matrix)`), Float64 and String
 (`SplitLabels(values, rows, columns)`) rows. `check_cv(cv, y, classifier=True)`
 stratifies only binary/multiclass targets and otherwise returns KFold.
 `train_test_split(X, y)` also splits `List[String]` targets into owned train and
-test lists. Groups may be String, Float32, Float64 or Int64, and fractional
-group IDs stay distinct.
+test lists. Groups may use any supported label dtype, and fractional group IDs
+stay distinct.
 
 Language-driven differences:
 
@@ -105,14 +105,14 @@ order. Each pair retains its input dtype and shape apart from the row count.
 The four arrays share one split, including when using `stratify=SplitLabels(labels)`
 or passing a mutable `RandomState` after the fourth array.
 
-For any number of mixed-dtype arrays, first create a reusable
-`TrainTestPartition` with the sample count, then apply it to each array.
+For any number of mixed-dtype arrays and typed lists, first create a reusable
+`TrainTestPartition` with the sample count, then apply it to each input.
 This Mojo overload keeps each train/test pair statically typed.
 
 ```mojo
 var split = train_test_split(n_samples=X.shape[0], random_state=42)
 var X_parts = split.apply(X)
-var y_parts = split.apply(y)
+var y_parts = split.apply(y)  # For example, List[String].
 var weights_parts = split.apply(weights)
 var metadata_parts = split.apply(metadata)
 var offsets_parts = split.apply(offsets)
@@ -121,7 +121,9 @@ var offsets_parts = split.apply(offsets)
 The partition draws its indices once, using the same size, shuffle and
 stratification options as the array overloads. Pass a mutable `RandomState`
 after the sample count to advance an existing stream when creating the partition.
-Each `apply` checks rank and sample count and returns two owned row copies.
+Each `apply` checks the sample count, as well as rank for arrays, and returns
+two owned row selections. Lists retain their element type and use its copy
+contract.
 Repeated applications reuse the indices without consuming any random draws.
 
 For a collection of any size with a common dtype, call
@@ -142,9 +144,9 @@ implemented; rare-class warning conditions still yield the reference folds.
 
 ## Unfinished and deferred behavior
 
-Object, mixed-type, nullable and boolean label arrays have no native
-counterpart. The validation child's generic cross-validation still passes Int64
-`IndexArray` targets to splitters. Full sklearn compatibility is not claimed.
+Object, mixed-type and nullable label arrays have no native counterpart.
+The validation child's generic cross-validation can pass Int64 `IndexArray`
+or a `SplitLabels` target, depending on the splitter overload.
 
 Sparse matrices and sparse row slicing remain deferred. No implicit densification
 is performed. Python dynamic containers, metadata routing and warning
@@ -167,8 +169,8 @@ minimal NumPy dense/metadata adapters. It checks exact indices, not statistical
 similarity: tolerance is zero. It includes shuffled ties, imbalanced/single
 classes, repeated folds and train/test rounding, plus String (including numeric
 strings whose lexicographic order differs from numeric order, and Unicode),
-Float32/Float64, fractional-group and rank-two row-key labels for every
-label-consuming splitter, `check_cv` dispatch, stratified `train_test_split` and
+Boolean, Int32, Float32/Float64, fractional-group and rank-two row keys across
+label-consuming splitters, `check_cv` dispatch, stratified `train_test_split` and
 reference validation errors. `type_of_target` executes from the pinned
 `sklearn/utils/multiclass.py`. Native tests cover invalid
 inputs, RNG replay/advancement, ownership, cursor exhaustion, dtype and strides.
@@ -178,5 +180,5 @@ After building the splitter tests, run the focused collection comparison with
 `pixi run python tests/train_test_split_collection_parity.py builds/train_test_split_collection`.
 It checks exact values, dtypes and shapes for ordered, shuffled and stratified
 splits of same-dtype collections, mixed-dtype triples and quadruples, and reusable
-partitions applied to six mixed-dtype arrays. It compares consecutive splits
-from one random stream.
+partitions applied to six mixed-dtype arrays and a String list. It compares
+consecutive splits from one random stream.

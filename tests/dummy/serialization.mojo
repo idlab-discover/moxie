@@ -19,8 +19,13 @@ def regressors[dtype: DType]() raises:
     comptime Schema = DummyRegressorSchema[dtype]
     for strategy in strategies:
         var model = DummyRegressor[dtype](strategy=strategy, quantile=0.7, constant=constants.copy())
+        _ = model.set_fit_request(sample_weight="training").set_score_request(sample_weight=False)
         var fresh = Schema.encode(model)
+        assert_equal(fresh.schema_version, 2)
         var before_fit = Schema.decode(fresh)
+        assert_equal(before_fit.get_metadata_routing().fit.requested_name().value(), "training")
+        var refusal = before_fit.get_metadata_routing().score.value()
+        assert_true(refusal.isa[Bool]() and not refusal[Bool])
         with assert_raises():
             _ = before_fit.predict(x)
         var weights = nm.ones[dtype](Shape(4))
@@ -46,11 +51,15 @@ def regressors[dtype: DType]() raises:
         assert_equal(restored.n_features_in_.value(), 2)
         var copy = clone(restored)
         assert_true(not copy.__sklearn_is_fitted__())
+        assert_equal(copy.get_metadata_routing().fit.requested_name().value(), "training")
         restored.constant_.value()[Item(0, 0)] = 99
         assert_true(model.constant_.value().item(0, 0) != 99)
         _ = restored.fit(x, y)
         var archive = Schema.encode(model)
-        archive.schema_version = 2
+        archive.manifest[len(archive.manifest) - 8] = 4
+        with assert_raises(contains="invalid Dummy sample-weight request"):
+            _ = Schema.decode(archive)
+        archive.schema_version = 3
         with assert_raises():
             _ = Schema.decode(archive)
 
@@ -74,9 +83,13 @@ def classifiers[multi: Bool, dtype: DType]() raises:
         comptime if multi:
             constants.append(Label(9007199254740993))
         var model = Model(strategy=strategy, random_state=17, constant=constants.copy())
+        _ = model.set_fit_request(sample_weight=True).set_score_request(sample_weight="evaluation")
         var fresh = Schema.encode(model)
+        assert_equal(fresh.schema_version, 2)
         var before_fit = Schema.decode(fresh)
         assert_true(not before_fit.__sklearn_is_fitted__())
+        assert_equal(before_fit.get_metadata_routing().fit.requested_name().value(), "sample_weight")
+        assert_equal(before_fit.get_metadata_routing().score.requested_name().value(), "evaluation")
         _ = model.fit(x, y)
         _ = model.set_params(strategy="uniform")
         save_model[Schema](model, "builds/classifier.moxie")
@@ -117,6 +130,7 @@ def classifiers[multi: Bool, dtype: DType]() raises:
             assert_equal(restored.score(x, y), model.score(x, y))
         var cloned = clone(restored)
         assert_true(not cloned.__sklearn_is_fitted__())
+        assert_equal(cloned.get_metadata_routing().score.requested_name().value(), "evaluation")
         var archive = Schema.encode(model)
         var bytes = dumps(archive)
         var read = loads(bytes)
@@ -133,7 +147,10 @@ def edge_states() raises:
     weights[Item(0)] = 3
     _ = model.fit(x, labels, sample_weight=weights)
     var archive = DummyClassifierSchema.encode(model)
+    assert_equal(archive.schema_version, 1)
     var restored = DummyClassifierSchema.decode(archive)
+    assert_true(restored.get_metadata_routing().fit.value().isa[NoneType]())
+    assert_true(restored.get_metadata_routing().score.value().isa[NoneType]())
     assert_true(not restored.random_state)
     assert_equal(restored.classes_[0].kind, 1)
     assert_equal(restored.class_prior_.item(0), model.class_prior_.item(0))
@@ -148,8 +165,11 @@ def edge_states() raises:
     var regressor = DummyRegressor()
     _ = regressor.fit(Optional[NDArray[DType.float64]](), y)
     var state = DummyRegressorSchema.encode(regressor)
+    assert_equal(state.schema_version, 1)
     var again = DummyRegressorSchema.decode(state)
     assert_true(not again.n_features_in_)
+    assert_true(again.get_metadata_routing().fit.value().isa[NoneType]())
+    assert_true(again.get_metadata_routing().score.value().isa[NoneType]())
     assert_equal(again.predict(x).item(0), 1.0)
     state.manifest.append(0)
     with assert_raises():

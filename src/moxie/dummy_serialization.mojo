@@ -2,7 +2,52 @@
 import numojo as nm
 from numojo import NDArray, Shape, Item
 from moxie.dummy import DummyRegressor, DummyClassifier, Label
+from moxie.metadata_routing import (
+    FitScoreMetadataRequest, SampleWeightRequest, SampleWeightUpdate,
+)
 from moxie.serialization import ModelSchema, ModelArchive, BinaryWriter, BinaryReader, dtype_code
+
+
+def _request_version(requests: FitScoreMetadataRequest) -> Int:
+    if requests.fit.value().isa[NoneType]() and requests.score.value().isa[NoneType]():
+        return 1
+    return 2
+
+
+def _write_request(mut writer: BinaryWriter, request: SampleWeightRequest) raises:
+    var value = request.value()
+    if value.isa[NoneType]():
+        writer.uint(0)
+    elif value.isa[Bool]():
+        writer.uint(UInt64(2 if value[Bool] else 1))
+    else:
+        writer.uint(3)
+        writer.string(value[String])
+
+
+def _read_request(mut reader: BinaryReader[_]) raises -> SampleWeightRequest:
+    var tag = reader.uint()
+    if tag == 0:
+        return SampleWeightRequest()
+    if tag == 1 or tag == 2:
+        return SampleWeightRequest(tag == 2)
+    if tag != 3:
+        raise Error("ModelSchemaError: invalid Dummy sample-weight request")
+    var name = reader.string(reader.remaining())
+    var request = SampleWeightRequest()
+    try:
+        request.set(SampleWeightUpdate(name))
+    except:
+        raise Error("ModelSchemaError: invalid Dummy sample-weight alias")
+    if not request.value().isa[String]():
+        raise Error("ModelSchemaError: invalid Dummy sample-weight alias")
+    return request^
+
+
+def _read_requests(mut reader: BinaryReader[_]) raises -> FitScoreMetadataRequest:
+    var fit = _read_request(reader)
+    var score = _read_request(reader)
+    return FitScoreMetadataRequest(fit^, score^)
 
 
 def _optional_int(mut writer: BinaryWriter, value: Optional[Int]):
@@ -58,7 +103,8 @@ struct DummyRegressorSchema[dtype: DType = DType.float64](ModelSchema):
 
     @staticmethod
     def encode(model: Self.Model) raises -> ModelArchive:
-        var archive = ModelArchive("moxie.dummy.DummyRegressor", 1)
+        var requests = model.get_metadata_routing()
+        var archive = ModelArchive("moxie.dummy.DummyRegressor", _request_version(requests))
         var writer = BinaryWriter()
         writer.uint(UInt64(dtype_code[Self.dtype]()))
         writer.string(model.strategy)
@@ -73,6 +119,9 @@ struct DummyRegressorSchema[dtype: DType = DType.float64](ModelSchema):
         _optional_int(writer, model.n_outputs_)
         if model.constant_:
             _array(archive, "constant_", model.constant_.value())
+        if archive.schema_version == 2:
+            _write_request(writer, requests.fit)
+            _write_request(writer, requests.score)
         archive.manifest = writer^.finish()
         # Validate the same schema on both sides of the boundary.
         _ = Self.decode(archive)
@@ -81,7 +130,7 @@ struct DummyRegressorSchema[dtype: DType = DType.float64](ModelSchema):
     @staticmethod
     def decode(archive: ModelArchive) raises -> Self.Model:
         archive.validate()
-        archive.expect("moxie.dummy.DummyRegressor", 1)
+        archive.expect("moxie.dummy.DummyRegressor", 1 if archive.schema_version == 1 else 2)
         var reader = BinaryReader(Span(archive.manifest))
         if reader.uint() != UInt64(dtype_code[Self.dtype]()):
             raise Error("ModelSchemaError: regressor dtype mismatch")
@@ -108,6 +157,8 @@ struct DummyRegressorSchema[dtype: DType = DType.float64](ModelSchema):
             raise Error("ModelSchemaError: unfitted regressor has learned metadata")
         if len(archive.payloads) != expected:
             raise Error("ModelSchemaError: unexpected arrays")
+        if archive.schema_version == 2:
+            model._metadata = _read_requests(reader)
         reader.finish()
         return model^
 
@@ -145,7 +196,8 @@ struct DummyClassifierSchema[multioutput: Bool = False, dtype: DType = DType.flo
 
     @staticmethod
     def encode(model: Self.Model) raises -> ModelArchive:
-        var archive = ModelArchive("moxie.dummy.DummyClassifier", 1)
+        var requests = model.get_metadata_routing()
+        var archive = ModelArchive("moxie.dummy.DummyClassifier", _request_version(requests))
         var writer = BinaryWriter()
         writer.uint(UInt64(dtype_code[Self.dtype]()))
         writer.boolean(Self.multioutput)
@@ -181,6 +233,9 @@ struct DummyClassifierSchema[multioutput: Bool = False, dtype: DType = DType.flo
                     _labels(writer, rebind[List[Label]](model.classes_))
                     writer.integer(rebind[Int](model.n_classes_))
                     _array(archive, "class_prior_/0", rebind[NDArray[DType.float64]](model.class_prior_))
+        if archive.schema_version == 2:
+            _write_request(writer, requests.fit)
+            _write_request(writer, requests.score)
         archive.manifest = writer^.finish()
         _ = Self.decode(archive)
         return archive^
@@ -188,7 +243,7 @@ struct DummyClassifierSchema[multioutput: Bool = False, dtype: DType = DType.flo
     @staticmethod
     def decode(archive: ModelArchive) raises -> Self.Model:
         archive.validate()
-        archive.expect("moxie.dummy.DummyClassifier", 1)
+        archive.expect("moxie.dummy.DummyClassifier", 1 if archive.schema_version == 1 else 2)
         var reader = BinaryReader(Span(archive.manifest))
         if reader.uint() != UInt64(dtype_code[Self.dtype]()) or reader.boolean() != Self.multioutput:
             raise Error("ModelSchemaError: classifier type parameters mismatch")
@@ -238,5 +293,7 @@ struct DummyClassifierSchema[multioutput: Bool = False, dtype: DType = DType.flo
             raise Error("ModelSchemaError: unfitted classifier has learned metadata")
         if len(archive.payloads) != outputs:
             raise Error("ModelSchemaError: unexpected arrays")
+        if archive.schema_version == 2:
+            model._metadata = _read_requests(reader)
         reader.finish()
         return model^

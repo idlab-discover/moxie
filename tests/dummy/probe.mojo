@@ -168,34 +168,24 @@ def classifier_probe[multioutput: Bool, dtype: DType]() raises:
         emit_labels(rebind[List[Label]](model.classes_))
         emit(rebind[Dense](model.class_prior_))
     var rng = RandomState(seed)
-    for iteration in range(2):
-        if (mode == "global" or mode == "global32"):
-            emit_prediction[multioutput, dtype](model.predict(test))
-            var p = model.predict_proba(test)
-            comptime if multioutput:
-                for j in range(outputs):
-                    emit(rebind[List[Dense]](p)[j])
-            else:
-                emit(rebind[Dense](p))
-        elif (mode == "mutable" or mode == "mutable32"):
+    for _ in range(2):
+        var p: Model.Probabilities
+        var lp: Model.Probabilities
+        if mode == "mutable" or mode == "mutable32":
             emit_prediction[multioutput, dtype](model.predict(test, rng))
-            var p = model.predict_proba(test, rng)
-            comptime if multioutput:
-                for j in range(outputs):
-                    emit(rebind[List[Dense]](p)[j])
-            else:
-                emit(rebind[Dense](p))
+            p = model.predict_proba(test, rng)
+            lp = model.predict_log_proba(test, rng)
         else:
             emit_prediction[multioutput, dtype](model.predict(test))
-            var p = model.predict_proba(test)
-            var lp = model.predict_log_proba(test)
-            comptime if multioutput:
-                for j in range(outputs):
-                    emit(rebind[List[Dense]](p)[j])
-                    emit(rebind[List[Dense]](lp)[j])
-            else:
-                emit(rebind[Dense](p))
-                emit(rebind[Dense](lp))
+            p = model.predict_proba(test)
+            lp = model.predict_log_proba(test)
+        comptime if multioutput:
+            for j in range(outputs):
+                emit(rebind[List[Dense]](p)[j])
+                emit(rebind[List[Dense]](lp)[j])
+        else:
+            emit(rebind[Dense](p))
+            emit(rebind[Dense](lp))
     # Accuracy rejects continuous and multiclass-multioutput targets; parity checks both outcomes.
     try:
         if (mode == "mutable" or mode == "mutable32"):

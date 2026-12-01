@@ -12,6 +12,9 @@ median, quantile and constant prediction. `fit(X, y)` replaces learned
 `constant_` and `n_outputs_`; weighted fit uses the `sample_weight` keyword.
 `n_features_in_` is optional, because one-dimensional X has no feature count.
 Targets may be vectors, one-column matrices, or multioutput matrices.
+Fitting with an empty `Optional[NDArray[dtype]]` uses the target's row
+count. It also accepts weights, which are validated against that count.
+The pinned scikit-learn weighted fit requires an X with a sample count.
 
 Both estimators accept a compile-time `dtype`, either `DType.float32` or
 `DType.float64` (the default). Storage is NuMojo `NDArray[dtype]` throughout;
@@ -139,10 +142,40 @@ Changing classifier strategy takes effect at the next fit, matching the
 reference's fitted `_strategy`; changing an integer seed affects the next call.
 
 Errors are Mojo `Error` with descriptive prefixes. Dynamic dictionaries, pandas
-feature names, metadata routing, Python serialization/reflection, and warning
+feature names, Python serialization/reflection, and warning
 objects remain binding work under the foundation contract. NaN/Inf numerical
 regression targets and malformed dimensions/weights are errors. There is no
 incremental-fit, transformation or sparse-target API.
+
+## Feature metadata and sample-weight requests
+
+Both estimators implement `InputFeatureCount`. Call `get_n_features_in()` to
+read the fitted count through the shared trait. It raises `NotFittedError`
+before fit and `AttributeError` when the fit input has no feature axis.
+`get_tags(model)` describes dense rank-one and rank-two support and target
+shape. Both estimators require a target. The regressor and the explicit
+multioutput classifier support multiple outputs. Dense inputs of higher
+rank are also accepted because prediction uses only their sample dimension.
+The native tag record covers dense ranks and target layout.
+
+Both estimators implement `FitScoreMetadataRequestProvider`. Use
+`set_fit_request(sample_weight=...)` and
+`set_score_request(sample_weight=...)` to configure the two methods
+independently. `True` requests the standard name, `False` declines the
+weight, `None` resets to the unset state, and an identifier string
+requests an alias. Calling a setter without arguments keeps its request.
+`get_metadata_routing()` returns an owned snapshot. Clone copies the
+requests with the configuration. Direct estimator methods still accept
+`sample_weight` independently of the requests.
+
+For example, construct a typed Pipeline whose final estimator is configured
+with `set_fit_request(sample_weight="training")` and
+`set_score_request(sample_weight="evaluation")`. Pass
+`metadata={"training": fit_weights.copy()}` to its fit method and
+`metadata={"evaluation": score_weights.copy()}` to its score method.
+Each dictionary holds one weight dtype. Mojo exposes the typed route directly.
+The pinned sklearn `Pipeline.score` also forwards a default
+`sample_weight=None`, which raises for an alias-only terminal request.
 
 Build and run `examples/dummy.mojo` through `pixi run build`, then
 `builds/examples/dummy`. Tests run with `pixi run test` and `pixi run parity`.
@@ -200,6 +233,10 @@ Dense fitted classifiers restore `sparse_output_=False`. Arrays are rank 1/2;
 constructor arrays of other ranks are rejected by this schema. Class labels retain
 integer, floating-point or UTF-8 kind and exact values; classes must be sorted,
 unique and homogeneous within an output. Unknown or extra arrays are rejected.
+
+Schema 2 appends the fit and score request values, including aliases and
+explicit refusals. Files with both requests unset use schema 1. The loader
+accepts either version and restores schema 1 files with both requests unset.
 
 Integer random_state retains repeated seeded prediction behavior. `None` retains
 its meaning of using the destination process's global RNG; saving does not capture

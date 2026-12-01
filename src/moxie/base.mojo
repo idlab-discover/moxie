@@ -155,6 +155,11 @@ trait ClassifierMixin(Predictor, SupervisedScorer):
     pass
 
 
+def is_classifier[E: BaseEstimator](estimator: E) -> Bool:
+    """Return whether the estimator declares ClassifierMixin, before or after fit."""
+    return conforms_to(E, ClassifierMixin)
+
+
 trait ClassifierClasses(ClassifierMixin):
     """Read ordered fitted classes as an owned value in the target representation."""
 
@@ -172,6 +177,11 @@ trait RegressorMixin(Predictor, SupervisedScorer):
     """Score is R2 with uniform averaging for multioutput, unless documented."""
 
     pass
+
+
+def is_regressor[E: BaseEstimator](estimator: E) -> Bool:
+    """Return whether the estimator declares RegressorMixin, before or after fit."""
+    return conforms_to(E, RegressorMixin)
 
 
 trait TransformerMixin(InputEstimator):
@@ -337,6 +347,11 @@ trait OutlierMixin(DecisionFunction, Predictor, UnsupervisedEstimator):
     """
 
     pass
+
+
+def is_outlier_detector[E: BaseEstimator](estimator: E) -> Bool:
+    """Return whether the estimator declares OutlierMixin, before or after fit."""
+    return conforms_to(E, OutlierMixin)
 
 
 trait WeightedSupervisedEstimator(SupervisedEstimator):

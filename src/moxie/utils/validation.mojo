@@ -1,10 +1,22 @@
 """Reusable tabular fitted-state checks, independent of array storage."""
+from std.reflection import reflect
+
 from ..base import BaseEstimator
 
 
-def check_is_fitted[E: BaseEstimator](estimator: E) raises:
+def check_is_fitted[E: BaseEstimator](
+    estimator: E, *, msg: Optional[String] = None,
+) raises:
+    """Check the fitted-state hook and substitute %(name)s in a custom message."""
     if not estimator.__sklearn_is_fitted__():
-        raise Error("NotFittedError: call fit before inference")
+        comptime info = reflect[E]
+        var name = String(info.base_name())
+        if msg:
+            raise Error("NotFittedError: " + msg.value().replace("%(name)s", name))
+        raise Error(
+            "NotFittedError: This " + name + " instance is not fitted yet. "
+            "Call 'fit' with appropriate arguments before using this estimator."
+        )
 
 
 struct FittedState(Copyable, Movable):

@@ -1,8 +1,7 @@
 # Dense pairwise distances and kernels
 
 ```mojo
-from moxie.metrics import pairwise_distances
-from moxie.metrics.pairwise import euclidean_distances
+from moxie.metrics import euclidean_distances, pairwise_distances
 from numojo import Shape, zeros
 
 def main() raises:
@@ -35,6 +34,8 @@ and `nan_euclidean_distances` preserve Float32 when both operands are
 Float32, including self-comparisons. They return Float64 for other inputs.
 `manhattan_distances` and `haversine_distances` always return Float64.
 The named functions live in `moxie.metrics.pairwise`.
+`euclidean_distances` and `nan_euclidean_distances` are also available from
+`moxie.metrics`.
 
 Missing-aware distances rescale by the ratio of all features to the
 features present in both rows. They return NaN for pairs with no shared

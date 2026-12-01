@@ -1,11 +1,9 @@
 """Shared estimator kinds: trait conformance mirrors sklearn.base.is_* predicates.
 
 sklearn's is_classifier/is_regressor/is_clusterer/is_outlier_detector read the
-estimator_type tag. Moxie expresses that type through the shared mixin traits, so
-each concrete estimator must conform to exactly the mixins whose sklearn
-predicate is true (checked against the pinned reference classes). Pipeline and
-SelfTrainingClassifier are classifiers/regressors in sklearn but do not declare
-the mixins yet; see the shared_surface tracking pull request.
+estimator_type tag. This probe checks the mixin declarations for concrete
+estimators against the pinned reference classes. The public predicate tests in
+tests/shared_surface also exercise Pipeline and SelfTrainingClassifier.
 """
 from std.testing import assert_equal
 from moxie.base import ClassifierMixin, RegressorMixin, ClusterMixin, OutlierMixin
@@ -68,7 +66,7 @@ def main() raises:
     assert_equal(kinds[DecisionTreeClassifier[]](), " classifier", "DecisionTreeClassifier")
     assert_equal(kinds[DecisionTreeRegressor[]](), " regressor", "DecisionTreeRegressor")
     assert_equal(kinds[RandomForestClassifier[]](), " classifier", "RandomForestClassifier")
-    assert_equal(kinds[RandomForestRegressor](), " regressor", "RandomForestRegressor")
+    assert_equal(kinds[RandomForestRegressor[]](), " regressor", "RandomForestRegressor")
     assert_equal(kinds[LinearDiscriminantAnalysis[]](), " classifier", "LinearDiscriminantAnalysis")
     assert_equal(kinds[QuadraticDiscriminantAnalysis[]](), " classifier", "QuadraticDiscriminantAnalysis")
     assert_equal(kinds[KMeans[]](), " clusterer", "KMeans")

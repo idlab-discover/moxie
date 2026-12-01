@@ -3,10 +3,11 @@
 from std.math import inf, nan
 from std.testing import assert_equal, assert_raises, assert_true
 
-from moxie.metrics import pairwise_distances
+from moxie.metrics import (
+    euclidean_distances, nan_euclidean_distances, pairwise_distances,
+)
 from moxie.metrics.pairwise import (
-    cosine_distances, euclidean_distances, haversine_distances,
-    manhattan_distances, nan_euclidean_distances,
+    cosine_distances, haversine_distances, manhattan_distances,
     paired_cosine_distances, paired_distances, paired_euclidean_distances,
     paired_manhattan_distances,
 )

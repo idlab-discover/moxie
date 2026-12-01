@@ -2,10 +2,10 @@
 
 scikit-learn users import several modules outside the estimator families:
 `sklearn.base`, `sklearn.metrics`, `sklearn.utils`, `sklearn.datasets`,
-`sklearn.inspection` and `sklearn.exceptions`. This page records where their
-Moxie counterparts live and which ones do not exist yet, against the reference
-revision in [interfaces](interfaces.md). Names missing from these tables are
-not implemented. Estimator families document their own modules.
+`sklearn.inspection` and `sklearn.exceptions`. This page describes the native
+entry points. The [coverage map](../api-coverage/shared_surface.md) records
+individual APIs and remaining gaps against the reference revision in
+[interfaces](interfaces.md). Estimator families document their own modules.
 
 ## `sklearn.base`
 
@@ -19,18 +19,25 @@ not implemented. Estimator families document their own modules.
 | `MetaEstimatorMixin`, `MultiOutputMixin` | none | Deferred: they only set Python tags, which are outside the scaffold |
 | `BiclusterMixin` | none | Deferred with the cluster family's biclustering estimators |
 | `is_clusterer` | `moxie.base.is_clusterer` | Uses `ClusterIdentity`, including frozen clusterers and unsupervised pipelines with a clusterer as the final step |
-| `is_classifier`, `is_regressor`, `is_outlier_detector` | Use `conforms_to(E, ClassifierMixin)` and the corresponding regression and outlier traits | `tests/test_estimator_kinds.mojo` checks concrete estimator conformance |
+| `is_classifier`, `is_regressor`, `is_outlier_detector` | Functions of the same names in `moxie.base` | Accept a native `BaseEstimator` instance and query its compile-time mixin conformance. Supervised Pipeline follows its final estimator for classifier and regressor mixins, including through nesting. |
 
 ## `sklearn.utils` and `sklearn.utils.validation`
 
 | Reference | Moxie | Status |
 | --- | --- | --- |
-| `check_random_state` | `moxie._random.check_random_state` (None, Int, borrowed `RandomState`) | Adapted: private module path; NumPy legacy `RandomState` stream, see [random](../shared/random/docs/random.md) |
-| `check_is_fitted(estimator, attributes=None, *, msg=None, all_or_any=all)` | `moxie.utils.check_is_fitted(estimator)` | Adapted: uses `__sklearn_is_fitted__`; no `attributes`, `msg` or `all_or_any`; message prefix `NotFittedError:` |
+| `check_random_state` | `moxie.utils.check_random_state` in the assembled package | Accepts None, Int, Optional[Int] or a mutable `moxie._random.RandomState`. The handle owns a seeded stream, borrows a supplied stream or leases the process stream. See [random](../shared/random/docs/random.md). |
+| `check_is_fitted(estimator, attributes=None, *, msg=None, all_or_any=all)` | `moxie.utils.check_is_fitted(estimator, msg=None)` | Calls `__sklearn_is_fitted__`. The message begins with `NotFittedError:`. Pass `msg=String("Fit %(name)s first.")` for a custom message. |
 | `shuffle`, `resample` | none; `RandomState.permutation`/`shuffle` give the same index stream for one array | Deferred |
 | `compute_class_weight`, `compute_sample_weight` | family-private helpers (ensemble, linear_model) | Deferred as public functions |
 | `check_array`, `check_X_y`, `column_or_1d`, `check_consistent_length`, `type_of_target`, `unique_labels` | family validation helpers; `moxie._labels.type_of_target` | Deferred as public functions; each estimator validates its typed inputs |
-| `Bunch`, tags, `all_estimators`, `estimator_html_repr`, `metadata_routing`, `murmurhash3_32`, `gen_batches`, `gen_even_slices`, other helpers | none | Deferred |
+| tags, `metadata_routing` | `moxie.base.get_tags`, `moxie.metadata_routing` | Optional typed tag and per-method request contracts in [interfaces](interfaces.md). |
+| `Bunch`, `all_estimators`, `estimator_html_repr`, `murmurhash3_32`, `gen_batches`, `gen_even_slices` | none | Deferred |
+
+Fitted-state checks use the estimator's explicit hook. The native API has no
+dynamic `attributes` lookup or `all_or_any` argument. Default and custom
+messages use the reflected native struct name without type parameters.
+Custom messages substitute every literal `%(name)s` and leave other text
+unchanged. Estimator-specific inference methods define their own errors.
 
 ## `sklearn.metrics`
 

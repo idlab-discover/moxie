@@ -99,6 +99,9 @@ if __name__ == '__main__':
                   '--consumer', ROOT, '--lock', ROOT / 'DEPENDENCIES.json', '--output', DEPS)
         check.run('mojo', 'precompile', DEPS / 'moxie', '-I', DEPS, '-o', ROOT / 'builds/moxie.mojoc')
         for source in sources() + [ROOT / 'examples/calibration.mojo']:
+            # check_parity.py builds its own runner with the oracle fixtures.
+            if source.stem == 'parity_runner':
+                continue
             binary = check.executable(source)
             binary.parent.mkdir(parents=True, exist_ok=True)
             check.run('mojo', 'build', '-O3', '--fp-mode=contract=off', '-I', DEPS,

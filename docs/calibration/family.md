@@ -1,8 +1,9 @@
 # Calibration
 
 The implementation follows `sklearn.calibration` at revision
-`4358542a1bd39af2e7e1cbace8b9fed067473c5b`. Library code is pure Mojo.
-Python, NumPy, SciPy and scikit-learn are used only for validation.
+`4358542a1bd39af2e7e1cbace8b9fed067473c5b`. Fitting, prediction and native
+SVG rendering use pure Mojo. The optional Matplotlib renderer uses Python
+interop. NumPy, SciPy and scikit-learn are validation dependencies.
 
 ## Using the estimator
 
@@ -464,6 +465,10 @@ See [Centroid](../../examples/calibration_support/calibration_centroid.mojo) for
 learns weighted class centroids. It is an example classifier, not the default
 classifier or a substitute for another family's estimator.
 
+For generic code adapting a `FrozenEstimator[LinearSVC[Label]]`, call
+`adapt_classifier[Label](frozen^)` to select the LinearSVC overload explicitly.
+Calls with a concrete supported label type can infer the overload.
+
 `get_params(deep=True)` returns `CalibratedClassifierParams[E]`, including the
 base estimator. Its nested typed parameters remain accessible through
 `params.estimator.get_params()`. No flattened `estimator__name` mapping is
@@ -525,12 +530,15 @@ Uniform edges are `j * (1 / n_bins)` with an exact final edge, as computed by
 `numpy.linspace`, so probabilities one ulp around an edge fall in the same bin
 as in the reference. Quantile edges reproduce `numpy.percentile`'s linear
 method, including its `q * 100 / 100` rounding and its interpolation from the
-upper neighbour when the fractional position is at least one half. `n_bins` accepts a positive
-integer or `"cube_root"`. Numeric labels outside the usual `{0, 1}` or `{-1, 1}`
-sets require `pos_label`. Float32 inputs are widened exactly before binning;
-output statistics remain Float64, matching the reference's weighted bin counts.
-String labels use `List[String]` and require an explicit string `pos_label`.
-Displays and estimator targets use Float64 arrays.
+upper neighbour when the fractional position is at least one half. `n_bins`
+accepts a positive integer or `"cube_root"`, which evaluates
+`ceil(n_samples ** (1 / 3))` using the reference's Float64 power expression.
+Numeric labels outside the usual `{0, 1}` or `{-1, 1}` sets require
+`pos_label`. Float32 and Float64 arrays accept shape `(n,)` or `(n, 1)`.
+Noncontiguous inputs are materialized in logical order, and Float32 inputs
+are widened before binning. Output statistics remain Float64, matching the
+reference's weighted bin counts. String labels use `List[String]` and require
+an explicit string `pos_label`. Native display factories use Float64 arrays.
 
 ## Calibration displays
 

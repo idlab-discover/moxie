@@ -1,8 +1,10 @@
 # SPDX-License-Identifier: BSD-3-Clause
-from std.math import ceil, cbrt
+from std.math import ceil
 from std.utils import Variant
 import numojo as nm
+from ._dense import pow_float64
 from ._calibration_algorithms import Array, vector, order
+from ._calibration_estimator import _cast_calibration_array
 
 
 def _curve_float64(
@@ -47,7 +49,9 @@ def _curve_float64(
             raise Error(
                 "ValueError: n_bins must be a positive integer or cube_root"
             )
-        bins = Int(ceil(cbrt(Float64(y_true.size))))
+        # Match Python's power expression before ceil. cbrt can round to
+        # the opposite side of an integer even for a perfect cube.
+        bins = Int(ceil(pow_float64(Float64(y_true.size), 1.0 / 3.0)))
     if bins < 1:
         raise Error("ValueError: n_bins must be positive")
     if strategy != "uniform" and strategy != "quantile":
@@ -107,6 +111,21 @@ def _curve_float64(
     return (prob_true^, prob_pred^)
 
 
+def _curve_vector[dtype: DType](values: nm.NDArray[dtype]) raises -> Array:
+    if values.size == 0 or (
+        values.ndim != 1 and (values.ndim != 2 or values.shape[1] != 1)
+    ):
+        raise Error("ValueError: expected a nonempty one-dimensional array or single column")
+    var result: Array
+    comptime if dtype == DType.float64:
+        result = rebind[Array](values).contiguous()
+    else:
+        result = _cast_calibration_array[target=DType.float64](values)
+    if result.ndim == 2:
+        result.squeeze(1)
+    return result^
+
+
 def calibration_curve[
     Y: DType, P: DType
 ](
@@ -120,19 +139,22 @@ def calibration_curve[
     comptime assert Y == DType.float32 or Y == DType.float64
     comptime assert P == DType.float32 or P == DType.float64
     comptime if Y == DType.float64 and P == DType.float64:
-        return _curve_float64(
-            rebind[Array](y_true),
-            rebind[Array](y_prob),
-            pos_label=pos_label,
-            n_bins=n_bins,
-            strategy=strategy,
-        )
-    else:
-        var y = y_true.astype[DType.float64]()
-        var p = y_prob.astype[DType.float64]()
-        return _curve_float64(
-            y, p, pos_label=pos_label, n_bins=n_bins, strategy=strategy
-        )
+        if (
+            y_true.ndim == 1 and y_true.is_c_contiguous()
+            and y_prob.ndim == 1 and y_prob.is_c_contiguous()
+        ):
+            return _curve_float64(
+                rebind[Array](y_true),
+                rebind[Array](y_prob),
+                pos_label=pos_label,
+                n_bins=n_bins,
+                strategy=strategy,
+            )
+    var y = _curve_vector(y_true)
+    var p = _curve_vector(y_prob)
+    return _curve_float64(
+        y, p, pos_label=pos_label, n_bins=n_bins, strategy=strategy
+    )
 
 
 def calibration_curve[
@@ -161,7 +183,6 @@ def calibration_curve[
                     "ValueError: only binary classification is supported"
                 )
         labels[nm.Item(i)] = 1 if y_true[i] == pos_label.value() else 0
-    var probabilities = y_prob.astype[DType.float64]()
-    return _curve_float64(
-        labels, probabilities, n_bins=n_bins, strategy=strategy
+    return calibration_curve(
+        labels, y_prob, n_bins=n_bins, strategy=strategy
     )

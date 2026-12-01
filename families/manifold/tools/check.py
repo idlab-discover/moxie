@@ -61,8 +61,14 @@ def assemble(consumer, lock=None, check=True):
                            'moxie._categorical'):
                 foundation['modules'][module] = project['modules'][module]
             foundation['exports']['packages'].setdefault('moxie.compose', {})
+            # Isotonic's scorer adapters use model selection's named scorers.
+            for name in ('_brier', '_classification', '_clustering',
+                         '_clustering_information', '_confusion', '_log_loss',
+                         '_precision_recall', '_ranking', '_regression'):
+                module = f'moxie.metrics.{name}'
+                foundation['modules'][module] = project['modules'][module]
         if project['id'] in ('mojo-linalg', 'numax', 'model_selection', 'splitters',
-                             'search', 'validation', 'labels'):
+                             'search', 'validation', 'labels', 'statistics'):
             project['path'] = str((CORE / project['path']).resolve())
             data['projects'].append(project)
     for project in json.loads((ROOT / 'NUMERICAL-DEPENDENCIES.json').read_text())['projects']:

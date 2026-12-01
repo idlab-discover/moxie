@@ -186,6 +186,16 @@ def test_dimensions_and_jl() raises:
         _ = johnson_lindenstrauss_min_dim(100, eps=1.0)
     with assert_raises():
         _ = johnson_lindenstrauss_min_dim(0)
+    with assert_raises(contains="at least one"):
+        _ = johnson_lindenstrauss_min_dim(0.5)
+    with assert_raises(contains="finite and positive"):
+        _ = johnson_lindenstrauss_min_dim(List[Float64]([0.0]))
+    with assert_raises(contains="finite and positive"):
+        _ = johnson_lindenstrauss_min_dim(
+            List[Float64]([-0.5]), eps=List[Float64]()
+        )
+    with assert_raises(contains="native Int range"):
+        _ = johnson_lindenstrauss_min_dim(List[Float64]([0.5]), eps=1e-100)
     with assert_raises():
         _ = johnson_lindenstrauss_min_dim(100, eps=1e-100)
     with assert_raises():

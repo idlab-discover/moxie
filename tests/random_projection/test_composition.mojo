@@ -1,12 +1,12 @@
-"""Random projections inside moxie.pipeline on the dense NDArray trait path.
+"""Random projections in dense native compositions.
 
-sklearn's canonical use is make_pipeline(SparseRandomProjection(), clf). The
-pipeline and union results must equal the explicit two-stage computation, keep
-the selected dtype and shapes, and survive clone/refit and held-out data.
+Pipeline, union, and column-transformer results must equal direct estimator
+calls for both dtypes, including on held-out data.
 """
 from numojo import NDArray, Shape, zeros
 from std.testing import assert_equal, assert_false, assert_raises
 from moxie.base import clone
+from moxie.compose import ColumnEntry, make_column_transformer
 from moxie.linear_model import RidgeClassifier
 from moxie.pipeline import make_pipeline, make_union
 from moxie.random_projection import GaussianRandomProjection, SparseRandomProjection
@@ -72,6 +72,9 @@ def projection_classifier[dtype: DType]() raises:
     _ = projection.set_params(params.transformer)
     _ = model.fit(projection.fit_transform(x), y)
     same(pipe.predict(held_out), model.predict(projection.transform(held_out)))
+    _ = pipe.fit(held_out, labels(9, 30))
+    assert_equal(pipe.transformer.n_components_, 6)
+    assert_equal(pipe.predict(x).size, x.shape[0])
     var gaussian = make_pipeline(GaussianRandomProjection[dtype](n_components=8, random_state=1), RidgeClassifier[dtype]())
     _ = gaussian.fit(x, y)
     var dense = GaussianRandomProjection[dtype](n_components=8, random_state=1)
@@ -111,9 +114,56 @@ def projection_union[dtype: DType]() raises:
     same(fresh.fit_transform(x), combined)
 
 
+def select_columns[dtype: DType](
+    x: NDArray[dtype], columns: List[Int]
+) raises -> NDArray[dtype]:
+    var selected = zeros[dtype](Shape(x.shape[0], len(columns)))
+    for row in range(x.shape[0]):
+        for col in range(len(columns)):
+            selected.unsafe_set(
+                row * len(columns) + col,
+                x.unsafe_get(row * x.shape[1] + columns[col]),
+            )
+    return selected^
+
+
+def projection_columns[dtype: DType]() raises:
+    comptime Gaussian = GaussianRandomProjection[dtype]
+    comptime Sparse = SparseRandomProjection[dtype]
+    var x = data[dtype](30, 0)
+    var held_out = data[dtype](9, 30)
+    var left: List[Int] = [5, 1, 3]
+    var right: List[Int] = [2, 0, 4]
+    var gaussian = Gaussian(2, random_state=2)
+    var sparse = Sparse(1, density=0.3, random_state=3)
+    var columns = make_column_transformer(
+        ColumnEntry[Gaussian, dtype](gaussian.copy(), left.copy()),
+        ColumnEntry[Sparse, dtype](sparse.copy(), right.copy()),
+    )
+    var g_fit = gaussian.fit_transform(select_columns(x, left))
+    var s_fit = sparse.fit_transform(select_columns(x, right))
+    var combined = columns.fit_transform(x)
+    same(select_columns(combined, [0, 1]), g_fit)
+    same(select_columns(combined, [2]), s_fit)
+    var out = columns.transform(held_out)
+    assert_equal(out.shape[1], 3)
+    same(select_columns(out, [0, 1]), gaussian.transform(select_columns(held_out, left)))
+    same(select_columns(out, [2]), sparse.transform(select_columns(held_out, right)))
+    assert_equal(
+        columns.get_feature_names_out(),
+        List[String]([
+            "gaussianrandomprojection__gaussianrandomprojection0",
+            "gaussianrandomprojection__gaussianrandomprojection1",
+            "sparserandomprojection__sparserandomprojection0",
+        ]),
+    )
+
+
 def main() raises:
     projection_classifier[DType.float32]()
     projection_classifier[DType.float64]()
     projection_union[DType.float32]()
     projection_union[DType.float64]()
-    print("PASS: random projections in Pipeline and FeatureUnion: dtypes, shapes, held-out, clone, refit")
+    projection_columns[DType.float32]()
+    projection_columns[DType.float64]()
+    print("PASS: random projections in Pipeline, FeatureUnion and ColumnTransformer")

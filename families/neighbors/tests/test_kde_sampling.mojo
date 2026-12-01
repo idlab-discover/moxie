@@ -47,8 +47,6 @@ def exercise[dtype: DType](dim: Int, seed: Int, weighted: Bool, bandwidth: Float
     with assert_raises():
         _ = fresh.sample(1, seed)
     with assert_raises():
-        _ = model.sample(0, seed)
-    with assert_raises():
         _ = model.sample(-1, seed)
     seed_global_random_state(seed)
     var default_first = model.sample(7)
@@ -64,6 +62,8 @@ def exercise[dtype: DType](dim: Int, seed: Int, weighted: Bool, bandwidth: Float
         model.set_params(params)
         with assert_raises():
             _ = model.sample(1, seed)
+        with assert_raises():
+            _ = model.sample(0, seed)
     var params = model.get_params()
     params.kernel = "tophat"
     params.bandwidth = bandwidth * 2

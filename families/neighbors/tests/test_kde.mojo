@@ -2,6 +2,7 @@ import numojo as nm
 from std.testing import assert_equal, assert_true, assert_raises
 from std.sys import argv
 from moxie.base import clone
+from moxie._random import RandomState
 from moxie.neighbors import KernelDensity
 
 def exercise[dtype: DType](kernel: String, weighted: Bool, rule: String, algorithm: String = "auto", metric: String = "euclidean") raises:
@@ -26,6 +27,13 @@ def exercise[dtype: DType](kernel: String, weighted: Bool, rule: String, algorit
     for i in range(3): print("S",scores.unsafe_get(i))
     print("T",model.score(q))
     print("B",model.bandwidth_)
+    if kernel == "gaussian" or kernel == "tophat":
+        var empty = model.sample(0, 42)
+        assert_equal(empty.ndim, 2)
+        assert_equal(empty.size, 0)
+        var rng = RandomState(42)
+        _ = model.sample_with_rng(0, rng)
+        print("Z", empty.shape[0], empty.shape[1], rng.uniform())
     if kernel == "gaussian":
         var samples = model.sample(3,42)
         for i in range(6): print("G",samples.unsafe_get(i))

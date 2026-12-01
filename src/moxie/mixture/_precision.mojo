@@ -10,10 +10,10 @@ Factorizations and triangular solves use mojo-linalg (`cholesky`,
 stored in the estimator dtype. Diag/spherical factors are 1/sqrt(covariance).
 """
 from numojo import NDArray, Shape, zeros
-from std.math import sqrt, isfinite, abs
+from std.math import sqrt, isfinite, abs, log
 from moxie._linalg import cholesky, triangular_solve, symmetric_eigh, NumericalError
 from moxie.mixture._contracts import PrecisionEngine, covariance_shape, check_shape
-from moxie.mixture._scalar_math import log64
+
 
 comptime ILL_DEFINED_COVARIANCE = (
     "ValueError: Fitting the mixture model failed because some components have"
@@ -127,24 +127,24 @@ def log_det_cholesky[dtype: DType](factor: NDArray[dtype], kind: String, n_featu
         for k in range(factor.shape[0]):
             var total = 0.0
             for i in range(d):
-                total += log64(Float64(factor.unsafe_get(k * d * d + i * d + i)))
+                total += log(Float64(factor.unsafe_get(k * d * d + i * d + i)))
             result.append(Float64(total.cast[dtype]()))
     elif kind == "tied":
         var d = factor.shape[0]
         var total = 0.0
         for i in range(d):
-            total += log64(Float64(factor.unsafe_get(i * d + i)))
+            total += log(Float64(factor.unsafe_get(i * d + i)))
         result.append(Float64(total.cast[dtype]()))
     elif kind == "diag":
         var d = factor.shape[1]
         for k in range(factor.shape[0]):
             var total = 0.0
             for j in range(d):
-                total += log64(Float64(factor.unsafe_get(k * d + j)))
+                total += log(Float64(factor.unsafe_get(k * d + j)))
             result.append(Float64(total.cast[dtype]()))
     elif kind == "spherical":
         for k in range(factor.shape[0]):
-            var value = Float64(n_features) * log64(Float64(factor.unsafe_get(k)))
+            var value = Float64(n_features) * log(Float64(factor.unsafe_get(k)))
             result.append(Float64(value.cast[dtype]()))
     else:
         raise Error(String("ValueError: unsupported covariance_type '", kind, "'"))

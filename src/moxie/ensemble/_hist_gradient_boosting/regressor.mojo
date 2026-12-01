@@ -7,7 +7,7 @@ from std.math import ceil, isfinite, nan, sqrt
 from std.memory import bitcast
 from std.sys import stderr
 
-from numax.core.libm import log
+from std.math import log
 from numojo import NDArray, Shape, full
 
 from moxie._random import RandomState

@@ -7,7 +7,7 @@ from std.math import isfinite, nan
 from std.sys import stderr
 from std.utils import Variant
 
-from numax.core.libm import log
+from std.math import log
 from numojo import NDArray, Shape, arange
 
 from moxie._labels import LabelIndex, StringTarget, encode_column

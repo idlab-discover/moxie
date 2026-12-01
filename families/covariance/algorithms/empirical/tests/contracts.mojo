@@ -234,19 +234,19 @@ def check_indefinite_mahalanobis[dtype: DType]() raises:
 
 
 def check_nonsymmetric_likelihood[dtype: DType]() raises:
-    from moxie.covariance._empirical_covariance import libm_log
+    from std.math import log
     # Pivoted, positive determinant; the lower triangle alone has det=-9.
     var precision = matrix[dtype](2, 2, [0.0, 2.0, -3.0, 1.0])
     var empirical = matrix[dtype](2, 2, [1.0, 0.0, 0.0, 1.0])
-    assert_true(close(fast_logdet(precision), libm_log(6.0), 1e-12))
+    assert_true(close(fast_logdet(precision), log(6.0), 1e-12))
     assert_true(close(log_likelihood(empirical, precision),
-                      (-1.0 + libm_log(6.0) - 2.0 * 1.8378770664093453) / 2.0, 1e-12))
+                      (-1.0 + log(6.0) - 2.0 * 1.8378770664093453) / 2.0, 1e-12))
     var reversed = precision.view_with_layout(Shape(2, 2), nm.NDArrayStrides(-2, -1), 3)
-    assert_true(close(fast_logdet(reversed), libm_log(6.0), 1e-12))
+    assert_true(close(fast_logdet(reversed), log(6.0), 1e-12))
     assert_equal(precision.unsafe_get(1), 2)
     assert_equal(fast_logdet(matrix[dtype](2, 2, [0.0, 2.0, 3.0, 1.0])), -Float64.MAX * 2.0)
     assert_equal(fast_logdet(matrix[dtype](2, 2, [0.0, 2.0, 0.0, 1.0])), -Float64.MAX * 2.0)
-    assert_true(close(fast_logdet(matrix[dtype](3, 3, [0.0, 2.0, 0.0, 0.0, 0.0, 3.0, 4.0, 0.0, 1.0])), libm_log(24.0), 1e-12))
+    assert_true(close(fast_logdet(matrix[dtype](3, 3, [0.0, 2.0, 0.0, 0.0, 0.0, 3.0, 4.0, 0.0, 1.0])), log(24.0), 1e-12))
 
 
 def check_failed_numerical_refit[dtype: DType]() raises:

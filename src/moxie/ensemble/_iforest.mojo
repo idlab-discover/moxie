@@ -6,7 +6,7 @@ from std.builtin.sort import sort
 from std.math import ceil, log2
 from std.utils import Variant
 
-from numax.core.libm import log
+from std.math import log
 from numojo import NDArray, Shape, zeros
 
 from moxie._dense import pow_float64

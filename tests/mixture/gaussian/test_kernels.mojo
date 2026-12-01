@@ -1,6 +1,6 @@
 """Native regressions for the shared mixture kernels (both dtypes)."""
 from numojo import NDArray, Shape, zeros
-from std.math import abs, isnan, isinf, exp, sqrt
+from std.math import abs, isnan, isinf, exp, sqrt, log
 from std.utils.numerics import inf
 from std.testing import assert_true, assert_equal, assert_raises
 from moxie._random import RandomState
@@ -12,7 +12,7 @@ from moxie.mixture._precision import (
 from moxie.mixture._gaussian_kernels import estimate_gaussian_parameters, estimate_log_gaussian_prob
 from moxie.mixture._kmeans_init import kmeans_labels, kmeans_plusplus_indices
 from moxie.mixture._initialization import initial_responsibilities, MixtureInitializer
-from moxie.mixture._scalar_math import log64, exp64, log1p64
+from moxie.mixture._scalar_math import exp64, log1p64
 
 
 def close(a: Float64, b: Float64, tol: Float64) -> Bool:
@@ -28,7 +28,7 @@ def matrix[dtype: DType](rows: Int, cols: Int, values: List[Float64]) raises -> 
 
 def scalar_math() raises:
     # Correctly rounded helpers (stdlib log/exp are ~1e-10 accurate).
-    assert_equal(log64(10.1), 2.312535423847214)
+    assert_equal(log(10.1), 2.312535423847214)
     assert_equal(exp64(10.1), 24343.00942440838)
     assert_equal(log1p64(1e-20), 1e-20)
     assert_true(close(log1p64(0.3), 0.26236426446749106, 1e-16))
@@ -40,9 +40,9 @@ def logsumexp[dtype: DType](tol: Float64) raises:
         x.unsafe_set(3, -1e30)
     var lse = logsumexp_rows(x)
     # Large logits stay finite: log(2 e^1000 + 1) = 1000 + log 2.
-    assert_true(close(Float64(lse.unsafe_get(0)), 1000.0 + log64(2.0), tol))
-    assert_true(close(Float64(lse.unsafe_get(1)), log64(1.0 + exp64(1.0)), tol))
-    assert_true(close(Float64(lse.unsafe_get(2)), 5.0 + log64(3.0), tol))
+    assert_true(close(Float64(lse.unsafe_get(0)), 1000.0 + log(2.0), tol))
+    assert_true(close(Float64(lse.unsafe_get(1)), log(1.0 + exp64(1.0)), tol))
+    assert_true(close(Float64(lse.unsafe_get(2)), 5.0 + log(3.0), tol))
     var normalized = log_responsibilities(x)
     for i in range(3):
         var total = 0.0
@@ -84,7 +84,7 @@ def precision[dtype: DType](tol: Float64) raises:
     for i in range(4):
         assert_true(close(Float64(again.unsafe_get(i)), Float64(chol.unsafe_get(i)), 10 * tol))
     # log det of U = -0.5 log det(cov) = -0.5 log 8.
-    assert_true(close(log_det_cholesky(chol, "full", 2)[0], -0.5 * log64(8.0), tol))
+    assert_true(close(log_det_cholesky(chol, "full", 2)[0], -0.5 * log(8.0), tol))
     check_precisions(precision, "full", 1, 2)
     # Non-SPD covariance raises the reference message.
     var singular = zeros[dtype](Shape(1, 2, 2))

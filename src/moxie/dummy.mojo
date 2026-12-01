@@ -17,8 +17,7 @@ from moxie.utils.validation import check_is_fitted
 from moxie._random import RandomState, check_random_state
 from numojo import NDArray, Shape, Item
 import numojo as nm
-from std.math import isfinite, nan, floor
-from std.sys import llvm_intrinsic
+from std.math import isfinite, nan, floor, log
 
 comptime Dense = NDArray[DType.float64]
 
@@ -883,7 +882,7 @@ struct DummyClassifier[multioutput: Bool = False, dtype: DType = DType.float64](
         for j in range(len(result)):
             for i in range(result[j].shape[0]):
                 for k in range(result[j].shape[1]):
-                    result[j][Item(i, k)] = llvm_intrinsic["llvm.log", Float64](result[j].item(i, k))
+                    result[j][Item(i, k)] = log(result[j].item(i, k))
         comptime if Self.multioutput:
             return rebind[Self.Probabilities](result).copy()
         else:

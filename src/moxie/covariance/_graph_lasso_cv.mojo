@@ -4,7 +4,7 @@
 from moxie.covariance._param_update import NullableUpdate
 from std.sys import llvm_intrinsic, num_logical_cores, stderr
 from numojo import NDArray, Shape, Item, zeros
-from std.math import isfinite, sqrt
+from std.math import isfinite, sqrt, log10
 from max.algorithm import parallelize
 from moxie.covariance._base import CovarianceEstimator
 from moxie.covariance._empirical_covariance import (
@@ -82,8 +82,8 @@ struct _EmpiricalAdapter[dtype: DType](CVAdapter):
 
 def _logspace(high: Float64, low: Float64, count: Int, interior: Bool = False) raises -> List[Float64]:
     var result = List[Float64]()
-    var start = llvm_intrinsic["llvm.log10", Float64, has_side_effect=False](high if interior else low)
-    var stop = llvm_intrinsic["llvm.log10", Float64, has_side_effect=False](low if interior else high)
+    var start = log10(high if interior else low)
+    var stop = log10(low if interior else high)
     var total = count + 2 if interior else count
     for i in range(count):
         var index = i + 1 if interior else count - 1 - i

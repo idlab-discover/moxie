@@ -1,11 +1,10 @@
 """GaussianMixture native contracts: parameters, lifecycle, shapes, errors."""
 from numojo import NDArray, Shape, zeros, NDArrayStrides
-from std.math import abs, isinf
+from std.math import abs, isinf, log
 from std.testing import assert_true, assert_false, assert_equal, assert_raises
 from moxie._random import RandomState
 from moxie.base import clone
 from moxie.mixture import GaussianMixture, MixtureDensity, InformationCriteria
-from moxie.mixture._scalar_math import log64
 
 
 def blobs[dtype: DType](n_per: Int = 20) raises -> NDArray[dtype]:
@@ -76,7 +75,7 @@ def shapes[dtype: DType]() raises:
 
 
 def _log(x: Float64) -> Float64:
-    return log64(x)
+    return log(x)
 
 
 def _parameters(kind: String, k: Int, d: Int) -> Int:

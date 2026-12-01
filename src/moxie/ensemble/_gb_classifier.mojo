@@ -6,7 +6,8 @@ from std.math import inf, isfinite, nan
 from std.sys import llvm_intrinsic
 from std.utils import Variant
 
-from numax.core.libm import exp, log
+from numax.core.libm import exp
+from std.math import log
 from numojo import NDArray, Shape, Strides, full, zeros
 
 from moxie._labels import StringTarget, encode_column

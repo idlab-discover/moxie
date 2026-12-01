@@ -1,22 +1,14 @@
 """Dense spectral feature maps, adapted from BSD-licensed sklearn (see LICENSES)."""
 from numojo import NDArray, Shape, mean
-from std.math import sqrt, cos, tan, isfinite
+from std.math import sqrt, cos, tan, isfinite, log
 from std.algorithm import vectorize
-from std.sys import simd_width_of, llvm_intrinsic
+from std.sys import simd_width_of
 from moxie._random import RandomState, check_random_state
 from moxie._kernel_features import FeatureMapState, validate_matrix, component_width
 from moxie._kernel_approximation_contracts import KernelFeatureMap
 from moxie._feature_metadata import FeatureNamesOut, InputFeatureCount
 
 comptime PI = 3.14159265358979323846
-
-
-def _log(x: Float64) -> Float64:
-    """Natural log via the LLVM intrinsic (platform libm, as NumPy uses).
-
-    Mojo 1.0's std.math.log for Float64 measured up to ~1.7e7 ulp off libm.
-    """
-    return llvm_intrinsic["llvm.log", Float64](x)
 
 
 def _project[dtype: DType](x: NDArray[dtype], w: NDArray[dtype], b: NDArray[dtype], width: Int, scale64: Float64) raises -> NDArray[dtype]:
@@ -260,7 +252,7 @@ struct SkewedChi2Sampler[dtype: DType = DType.float64](KernelFeatureMap, Copyabl
         var weights = NDArray[Self.dtype](Shape(X.shape[1], width))
         var offsets = NDArray[Self.dtype](Shape(width))
         for k in range(weights.size):
-            weights.unsafe_set(k, Scalar[Self.dtype](1.0 / PI * _log(tan(PI / 2.0 * rng.random_sample()))))
+            weights.unsafe_set(k, Scalar[Self.dtype](1.0 / PI * log(tan(PI / 2.0 * rng.random_sample()))))
         for k in range(width):
             offsets.unsafe_set(k, Scalar[Self.dtype](rng.uniform(0, 2 * PI)))
         self._state.record_fit(X, width)
@@ -276,7 +268,7 @@ struct SkewedChi2Sampler[dtype: DType = DType.float64](KernelFeatureMap, Copyabl
                 var value = X.unsafe_get(i * Int(X.strides[0]) + j * Int(X.strides[1]))
                 if value <= Scalar[Self.dtype](-self.params.skewedness):
                     raise Error("ValueError: X may not contain entries smaller than -skewedness")
-                logged.unsafe_set(i * X.shape[1] + j, Scalar[Self.dtype](_log(Float64(value + Scalar[Self.dtype](self.params.skewedness)))))
+                logged.unsafe_set(i * X.shape[1] + j, Scalar[Self.dtype](log(Float64(value + Scalar[Self.dtype](self.params.skewedness)))))
         _ = component_width(self.params.n_components)
         # sklearn: projection *= np.sqrt(2.0) / np.sqrt(n_components)
         return _project(logged, self.random_weights_, self.random_offset_, self.params.n_components, sqrt(2.0) / sqrt(Float64(self.params.n_components)))

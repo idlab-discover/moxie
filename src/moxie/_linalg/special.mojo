@@ -7,7 +7,7 @@ recurrence in the order (Temme 1975; Press et al., Numerical Recipes, bessik).
 The reciprocal gamma factors of Temme's series use the Taylor series of
 1/Gamma(z) (Abramowitz & Stegun 6.1.34), which stays accurate as mu -> 0.
 """
-from std.math import abs, isinf, isnan, sin, sinh, sqrt
+from std.math import abs, isinf, isnan, sin, sinh, sqrt, log
 from std.sys import llvm_intrinsic
 from std.utils.numerics import inf
 from ._storage import NumericalError
@@ -23,11 +23,6 @@ comptime _EXP_UNDERFLOW = 700.0
 # polynomials (about 3e-11 relative error for Float64 log); these helpers lower
 # to the platform math runtime. std.math.sinh (via libm expm1), sin and sqrt
 # are accurate and are used directly.
-@always_inline
-def _log(x: Float64) -> Float64:
-    return llvm_intrinsic["llvm.log", Float64, has_side_effect=False](x)
-
-
 @always_inline
 def _exp(x: Float64) -> Float64:
     return llvm_intrinsic["llvm.exp", Float64, has_side_effect=False](x)
@@ -91,7 +86,7 @@ def _reduced_pair(
         var half = 0.5 * x
         var pimu = _PI * mu
         var fact = 1.0 if abs(pimu) < _EPS else pimu / sin(pimu)
-        var d = -_log(half)
+        var d = -log(half)
         var e = mu * d
         var fact2 = 1.0 if abs(e) < _EPS else sinh(e) / e
         var g = _temme_gammas(mu)
@@ -240,4 +235,4 @@ def bessel_kv(nu: Float64, x: Float64) raises NumericalError -> Float64:
     if x <= _EXP_UNDERFLOW or scaled <= 0:
         return scaled * _exp(-x)
     # exp(-x) would underflow before the product is formed.
-    return _exp(_log(scaled) - x)
+    return _exp(log(scaled) - x)

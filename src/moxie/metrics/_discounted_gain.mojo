@@ -7,7 +7,7 @@ from std.math import isfinite, min
 from moxie._labels import _numeric_dtype
 from moxie.metrics._classification import _Weights, _check_rows
 from moxie.metrics._ranking import _RankedSample, _check_ranking_weights
-from numax.core.libm import log
+from std.math import log
 from numojo import Item, NDArray
 
 

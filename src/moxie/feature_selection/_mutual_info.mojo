@@ -5,10 +5,10 @@ from moxie._labels import StringTarget
 from moxie.feature_selection._univariate_scores import _class_codes
 import numojo as nm
 from max.algorithm import parallelize
-from std.math import sqrt, abs, max, min, floor, isfinite, fma
+from std.math import sqrt, abs, max, min, floor, isfinite, fma, log
 from std.utils import Variant
 from std.memory import bitcast
-from std.sys import llvm_intrinsic, num_logical_cores
+from std.sys import num_logical_cores
 from moxie._random import RandomState, check_random_state
 from moxie.neighbors._contracts import DenseMetric, TopKResult
 from moxie.neighbors._distance import at
@@ -207,7 +207,7 @@ def _compute_mi_dd(x: nm.NDArray[DType.float64], y: nm.NDArray[DType.float64]) r
             nx += Int(same_x)
             ny += Int(same_y)
             nxy += Int(same_x and same_y)
-        total += llvm_intrinsic["llvm.log", Float64, has_side_effect=False](Float64(nxy) * Float64(n) / (Float64(nx) * Float64(ny)))
+        total += log(Float64(nxy) * Float64(n) / (Float64(nx) * Float64(ny)))
     return max(Float64(0), total / Float64(n))
 
 

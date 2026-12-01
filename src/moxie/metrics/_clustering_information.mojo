@@ -9,7 +9,7 @@ from moxie.metrics._clustering import (
     _cluster_index,
 )
 from numax.core.compensated import Compensated
-from numax.core.libm import log
+from std.math import log
 from numojo import Item, NDArray, Shape, zeros
 
 comptime _Sum = Compensated[DType.float64, 1]

@@ -6,7 +6,7 @@ from std.iter import downcast
 from std.math import inf, isnan
 
 import numojo as nm
-from numax.core.libm import log
+from std.math import log
 from numojo import Item, NDArray, Shape, Strides
 
 from moxie._labels import (

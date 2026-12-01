@@ -16,7 +16,7 @@ Kernel evaluation always computes in Float64 (see docs/api.md).
 """
 from numojo import NDArray, Shape, zeros
 from std.collections import Dict
-from std.math import abs, cos, isfinite, isinf, pi, sin, sqrt, tanh
+from std.math import abs, cos, isfinite, isinf, pi, sin, sqrt, tanh, log
 from std.memory import ArcPointer, Layout, alloc
 from std.reflection.type_info import _unqualified_type_name
 
@@ -35,7 +35,6 @@ from moxie.gaussian_process._kernel_math import (
     empty_gradient,
     euclidean_from_squared,
     fexp,
-    flog,
     fpow,
     fill,
     format_g3,
@@ -1160,19 +1159,19 @@ struct Kernel(KernelContract, Equatable, Writable):
             return
         if k == _Kind.RATIONAL_QUADRATIC:
             if not node.bounds2.is_fixed:
-                out.append(flog(node.value2))
+                out.append(log(node.value2))
             if not node.bounds.is_fixed:
-                out.append(flog(node.values[0]))
+                out.append(log(node.values[0]))
             return
         if k == _Kind.EXP_SINE_SQUARED:
             if not node.bounds.is_fixed:
-                out.append(flog(node.values[0]))
+                out.append(log(node.values[0]))
             if not node.bounds2.is_fixed:
-                out.append(flog(node.value2))
+                out.append(log(node.value2))
             return
         if not node.bounds.is_fixed:
             for v in node.values:
-                out.append(flog(v))
+                out.append(log(v))
 
     def _theta_list(self) -> List[Float64]:
         var out = List[Float64]()
@@ -1209,8 +1208,8 @@ struct Kernel(KernelContract, Equatable, Writable):
             if spec.fixed:
                 continue
             for i in range(spec.n_elements):
-                rows.append(flog(spec.bounds.unsafe_get(2 * i)))
-                rows.append(flog(spec.bounds.unsafe_get(2 * i + 1)))
+                rows.append(log(spec.bounds.unsafe_get(2 * i)))
+                rows.append(log(spec.bounds.unsafe_get(2 * i + 1)))
 
     def bounds(self) raises -> Dense64:
         """Log-transformed bounds `(n_dims, 2)`; `(0, 2)` when nothing is free."""
@@ -1346,7 +1345,7 @@ struct Kernel(KernelContract, Equatable, Writable):
             var K = _pairwise_matrix(node, gamma_value, X, Y, same)
             var G = empty_gradient(n)
             if want_grad and not node.bounds.is_fixed:
-                var theta0 = flog(gamma_value)
+                var theta0 = log(gamma_value)
                 var f0 = _pairwise_matrix(node, fexp(theta0), X, Y, same)
                 var f1 = _pairwise_matrix(node, fexp(theta0 + _FD_EPSILON), X, Y, same)
                 G = zeros[DType.float64](Shape(n, m, 1))
@@ -1388,7 +1387,7 @@ struct Kernel(KernelContract, Equatable, Writable):
                     var dist = dp[unsafe_offset=i]
                     if not node.bounds2.is_fixed:
                         g[unsafe_offset = i * width + col] = kv * (
-                            -alpha * flog(b) + dist / (2.0 * (ls * ls) * b)
+                            -alpha * log(b) + dist / (2.0 * (ls * ls) * b)
                         )
                         col += 1
                     if not node.bounds.is_fixed:
@@ -1455,7 +1454,7 @@ struct Kernel(KernelContract, Equatable, Writable):
             # sklearn: forward differences of clone_with_theta(theta)(X).
             var theta0 = List[Float64]()
             for v in ls:
-                theta0.append(flog(v))
+                theta0.append(log(v))
             var width = len(theta0)
             var G = zeros[DType.float64](Shape(n, n, width))
             var base_scale = List[Float64]()

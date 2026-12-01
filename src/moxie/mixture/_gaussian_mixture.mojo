@@ -18,7 +18,7 @@ Mojo adaptations (see docs/mixture/gaussian/api.md):
   `convergence_warning_` (empty when none).
 """
 from numojo import NDArray, Shape, zeros
-from std.math import sqrt, abs
+from std.math import sqrt, abs, log
 from moxie._random import RandomState, check_random_state
 from moxie.base import FitPredictor
 from moxie.mixture._base import MixtureDensity, InformationCriteria
@@ -34,7 +34,6 @@ from moxie.mixture._precision import (
 from moxie.mixture._responsibilities import (
     log_responsibilities, logsumexp_rows, exp_array, mean_vector, argmax_rows,
 )
-from moxie.mixture._scalar_math import log64
 
 
 struct GaussianState[dtype: DType](Copyable, Movable):
@@ -127,7 +126,7 @@ struct GaussianEngine[dtype_: DType](MixtureEMModel, Copyable):
     def estimate_log_weights(self) raises -> NDArray[Self.dtype]:
         var out = self.state.weights.copy()
         for j in range(out.size):
-            out.unsafe_set(j, log64(Float64(out.unsafe_get(j))).cast[Self.dtype]())
+            out.unsafe_set(j, log(Float64(out.unsafe_get(j))).cast[Self.dtype]())
         return out^
 
     def m_step(mut self, x: NDArray[Self.dtype], log_resp: NDArray[Self.dtype]) raises:
@@ -536,7 +535,7 @@ struct GaussianMixture[dtype: DType = DType.float64](MixtureDensity, FitPredicto
         """Bayesian information criterion: -2 log L + p log n."""
         var mean_log_likelihood = self.score(X)
         var n = Float64(X.shape[0])
-        return -2.0 * mean_log_likelihood * n + Float64(self._n_parameters()) * log64(n)
+        return -2.0 * mean_log_likelihood * n + Float64(self._n_parameters()) * log(n)
 
     def aic(self, X: Self.Input) raises -> Float64:
         """Akaike information criterion: -2 log L + 2 p."""

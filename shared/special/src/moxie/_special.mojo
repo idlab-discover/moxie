@@ -1,6 +1,7 @@
 """CPU regularized lower incomplete gamma; scalar Float32/Float64 contract."""
 from std.math import expm1, isfinite, isnan, lgamma
-from numax.core.libm import exp, log
+from numax.core.libm import exp
+from std.math import log
 
 
 def _log1pmx(t: Float64) -> Float64:

@@ -8,7 +8,7 @@ log-theta gradient, hyperparameters by L-BFGS-B with optional random restarts.
 All numerical work uses Float64 (see docs/api.md for Float32 input).
 """
 from numojo import NDArray, Shape, zeros
-from std.math import isfinite, isnan, pi, sqrt
+from std.math import isfinite, isnan, pi, sqrt, log
 from std.sys import stderr
 from std.utils import Variant
 
@@ -30,7 +30,7 @@ from moxie.gaussian_process._plumbing import (
     validate_uncertainty,
 )
 from moxie.gaussian_process._algebra import CholeskyAlgebra, identity
-from moxie.gaussian_process._kernel_math import as_dense64, flog
+from moxie.gaussian_process._kernel_math import as_dense64
 from moxie.gaussian_process._optimization import (
     LBFGSBOptimizer,
     check_restart_bounds,
@@ -121,12 +121,12 @@ def log_marginal_likelihood_of[K: KernelContract](
     var total: Float64 = 0.0
     var log_diag: Float64 = 0.0
     for i in range(n):
-        log_diag += flog(L.unsafe_get(i * n + i))
+        log_diag += log(L.unsafe_get(i * n + i))
     for k in range(t):
         var fit: Float64 = 0.0
         for i in range(n):
             fit += y_train.unsafe_get(i * t + k) * alpha.unsafe_get(i * t + k)
-        total += -0.5 * fit - log_diag - Float64(n) / 2.0 * flog(2.0 * pi)
+        total += -0.5 * fit - log_diag - Float64(n) / 2.0 * log(2.0 * pi)
     if not eval_gradient:
         return LikelihoodResult(value=total, gradient=None)
     if not evaluation.gradient:

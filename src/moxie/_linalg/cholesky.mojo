@@ -1,7 +1,7 @@
 """Unblocked Cholesky factors, with canonical lower-triangular storage."""
 from numojo import NDArray, Shape, zeros
-from std.math import sqrt, isfinite
-from ._math import log
+from std.math import sqrt, isfinite, log
+
 from ._determinant import SignedLogDet
 from ._storage import (
     NumericalError,

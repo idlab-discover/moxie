@@ -1,6 +1,6 @@
 # Adapted from sklearn/multioutput.py; BSD-3-Clause, see LICENSES/scikit-learn.txt.
 """Dense multioutput estimators with independently cloned component models."""
-from numax.core.libm import log
+from std.math import log
 import numojo as nm
 from numojo import NDArray, Shape, Item
 from std.builtin.sort import sort

@@ -16,7 +16,7 @@ guard) maximum-likelihood lambdas, then the family StandardScaler.
 See docs/api/quantiles.md for adaptations, memory and tolerances.
 """
 from moxie._feature_metadata import FeatureNamesOut as NativeFeatureNamesOut
-from std.math import isnan, isinf, abs, inf
+from std.math import isnan, isinf, abs, inf, log
 from numojo import NDArray, Shape, NDArrayStrides
 from moxie._random import RandomState, check_random_state
 from moxie.base import ConfigurableTransformOutput, LabeledTransformer
@@ -28,7 +28,7 @@ from moxie.preprocessing._common import (
     check_names_length, feature_names_in, check_writable,
 )
 from moxie.preprocessing._special_math import (
-    flog, fexp, fpow, flog1p, fexpm1, sign, ndtr, ndtri, boxcox, inv_boxcox,
+    fexp, fpow, flog1p, fexpm1, sign, ndtr, ndtri, boxcox, inv_boxcox,
     lambertw_m1, pairwise_sum, variance, logsumexp, logdiffexp, sort_prefix,
     linear_percentile, InterpTable, F64_EPS, F32_EPS,
 )
@@ -575,7 +575,7 @@ def yeo_johnson_inverse[d: DType](x: Scalar[d], lmbda: Scalar[d]) -> Scalar[d]:
 
 def _log_var(mut logx: NDArray[DType.float64], count: Int, mut scratch: NDArray[DType.float64]) raises -> Float64:
     """SciPy `_log_var`: log of the variance of exp(logx), overwriting `logx`."""
-    var log_n = flog(Float64(count))
+    var log_n = log(Float64(count))
     var logmean = logsumexp(logx, count, scratch) - log_n
     for i in range(count):
         logx.unsafe_set(i, 2 * logdiffexp(logx.unsafe_get(i), logmean))
@@ -618,26 +618,26 @@ struct _YeoJohnsonLLF(ScalarObjective):
             if abs(lmb) < F64_EPS:
                 for i in range(n):
                     self.work.unsafe_set(i, flog1p(self.data.unsafe_get(i)))
-                logvar = flog(variance(self.work, n, self.scratch))
+                logvar = log(variance(self.work, n, self.scratch))
             else:
                 for i in range(n):
                     self.work.unsafe_set(i, lmb * flog1p(self.data.unsafe_get(i)))
-                logvar = _log_var(self.work, n, self.scratch) - 2 * flog(abs(lmb))
+                logvar = _log_var(self.work, n, self.scratch) - 2 * log(abs(lmb))
         elif self.all_neg:
             if abs(lmb - 2) < F64_EPS:
                 for i in range(n):
                     self.work.unsafe_set(i, flog1p(-self.data.unsafe_get(i)))
-                logvar = flog(variance(self.work, n, self.scratch))
+                logvar = log(variance(self.work, n, self.scratch))
             else:
                 for i in range(n):
                     self.work.unsafe_set(i, (2 - lmb) * flog1p(-self.data.unsafe_get(i)))
-                logvar = _log_var(self.work, n, self.scratch) - 2 * flog(abs(2 - lmb))
+                logvar = _log_var(self.work, n, self.scratch) - 2 * log(abs(2 - lmb))
         else:
             for i in range(n):
                 self.work.unsafe_set(i, yeo_johnson[DType.float64](self.data.unsafe_get(i), lmb))
             var sigma = variance(self.work, n, self.scratch)
             if sigma >= 2.2250738585072014e-308:
-                logvar = flog(sigma)
+                logvar = log(sigma)
             else:
                 logvar = -inf[DType.float64]()
         var llf = (-Float64(n) / 2) * logvar + (lmb - 1) * self.signed_log
@@ -660,18 +660,18 @@ struct _BoxCoxLLF(ScalarObjective):
         self.work = _flat_view(work)
         self.scratch = _flat_view(scratch)
         for i in range(count):
-            self.logdata.unsafe_set(i, flog(data.unsafe_get(i)))
+            self.logdata.unsafe_set(i, log(data.unsafe_get(i)))
         self.log_sum = pairwise_sum(self.logdata, 0, count)
 
     def __call__(mut self, lmb: Float64) raises -> Float64:
         var n = self.count
         var logvar: Float64
         if lmb == 0:
-            logvar = flog(variance(self.logdata, n, self.scratch))
+            logvar = log(variance(self.logdata, n, self.scratch))
         else:
             for i in range(n):
                 self.work.unsafe_set(i, lmb * self.logdata.unsafe_get(i))
-            logvar = _log_var(self.work, n, self.scratch) - 2 * flog(abs(lmb))
+            logvar = _log_var(self.work, n, self.scratch) - 2 * log(abs(lmb))
         var res = (lmb - 1) * self.log_sum - Float64(n) / 2 * logvar
         return -res
 
@@ -710,9 +710,9 @@ def _yeo_johnson_lambda[d: DType](mut column: NDArray[DType.float64], count: Int
         eps = F64_EPS
         tiny = 2.2250738585072014e-308
         big = 1.7976931348623157e308
-    var log_eps = _rd[d](flog(eps))
-    var log_tiny_float = _rd[d](_rd[d](_rd[d](flog(tiny)) - log_eps) / 2)
-    var log_max_float = _rd[d](_rd[d](_rd[d](flog(big)) + log_eps) / 2)
+    var log_eps = _rd[d](log(eps))
+    var log_tiny_float = _rd[d](_rd[d](_rd[d](log(tiny)) - log_eps) / 2)
+    var log_max_float = _rd[d](_rd[d](_rd[d](log(big)) + log_eps) / 2)
     var lb = _rd[d](log_tiny_float / log1p_max_x)
     var ub = _rd[d](log_max_float / log1p_max_x)
     if all_neg:
@@ -767,7 +767,7 @@ def _box_cox_lambda[d: DType](mut column: NDArray[DType.float64], count: Int, mu
     if abs(boxcox(x_treme, res)) > ymax:
         # SciPy _boxcox_inv_lmbda(x_treme, ymax * sign(x_treme - 1)) in dtype scalars.
         var y = _rd[d](ymax * sign(_rd[d](x_treme - 1)))
-        var log_x = _rd[d](flog(x_treme))
+        var log_x = _rd[d](log(x_treme))
         var inv_y = _rd[d](-1 / y)
         var z = _rd[d](_rd[d](-_rd[d](fpow(x_treme, inv_y)) * log_x) / y)
         var num = lambertw_m1(z)

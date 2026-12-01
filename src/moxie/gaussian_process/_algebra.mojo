@@ -4,11 +4,12 @@ Adapts the validated mojo-linalg Cholesky and triangular solves to the family
 `PositiveDefiniteAlgebra` contract: lower factors, `(n, r)` right-hand sides,
 owned results, explicit failures, no jitter and no inverse fallback.
 """
+from std.math import log
 from numojo import Shape, zeros
 from moxie._linalg import NumericalError, cholesky, triangular_solve
 
 from moxie.gaussian_process._plumbing import Dense64, PositiveDefiniteAlgebra
-from moxie.gaussian_process._kernel_math import flog
+
 
 
 def _describe(error: NumericalError, operation: String) -> Error:
@@ -78,7 +79,7 @@ struct CholeskyAlgebra(Copyable, Movable, PositiveDefiniteAlgebra):
         var s0 = Int(lower.strides[0])
         var s1 = Int(lower.strides[1])
         for i in range(n):
-            total += flog(Float64(lower.unsafe_get(i * (s0 + s1))))
+            total += log(Float64(lower.unsafe_get(i * (s0 + s1))))
         return 2.0 * total
 
 

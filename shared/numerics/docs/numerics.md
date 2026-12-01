@@ -45,7 +45,7 @@ Concurrent mutation and overlapping in-place operations are not approved.
 | `moxie._dense.row_squared_norms` | Matrix-only fused squared norms; no matrix-sized intermediate; Float64 products/accumulation, input-dtype output |
 | Two-dimensional matrix multiplication | Adopted as a correctness-tested baseline for finite rank-2 inputs: Gram and rectangular products pass; throughput is below NumPy on measured large cases |
 | Vector/batched matrix products | Outside the approved rank-2 subset: vector-vector `@` returns a `(1, 1)` matrix rather than a NumPy scalar (contract-tested); general batch broadcasting is not promised |
-| `numojo.dot` | Excluded: vectors yield elementwise products instead of a reduced scalar |
+| `numojo.dot` | Not adopted: since NuMojo 0.12 a vector dot reduces to a 0-D scalar like NumPy (contract-tested); no Moxie caller needs it yet |
 | `solve`, inverse, unpivoted LU | Excluded as general solvers: a nonsingular zero-pivot case produces NaNs |
 | Variance/ddof | Excluded: validates ddof against unrelated dimensions; do not infer sklearn variance semantics |
 | NuMojo random sampling | Excluded for estimator random_state: caller-seeded API unavailable and sampling reseeds internally |
@@ -64,11 +64,25 @@ RNG or sparse API returns a placeholder result.
 
 ## Scalar transcendental imports
 
-Mojo 1.0 `std.math.exp`, `log` and `pow` can lose roughly 1e-10 relative
-accuracy in Float64. Numax `core.libm.exp` and `log` provide dedicated
-Float64 implementations and delegate other dtypes to the standard library.
-Use `numax.core.libm.exp(Float64)` and `numax.core.libm.log(Float64)` for
-CPU scalar Float64 calculations. The
+Measured on Mojo 1.2.0 (2026-12-01, x86-64 Linux, `-O3`) against NumPy/SciPy
+on glibc over about 8,000 Float64 points per function, spanning subnormals to
+1e300 plus dense grids near 1 (method: bit-exact grids, ulp distance):
+
+| `std.math` Float64 | Max error | Use |
+| --- | --- | --- |
+| `log`, `log1p`, `log10`, `expm1` | 1 ulp | call `std.math` directly |
+| `erf` | 2 ulp (same as Numax) | call `std.math` directly |
+| `exp` | 2.6e6 ulp (3e-10 relative); wrong for subnormal results | LLVM `llvm.exp` intrinsic or Numax `core.libm.exp` |
+| `pow` / `**` | 1.5e6 ulp (2e-10 relative) | `moxie._dense.pow_float64` |
+| `erfc` | 255 ulp up to x = 20; 1e-2 relative in the subnormal tail | not used |
+| `lgamma` | 204 ulp near its root at 2 (2.6e-14 relative) | not used |
+
+Float32 `log` is within 3 ulp (identical to Numax); Float32 `exp` is also off.
+Mojo 1.2 made `log` accurate (it was off by up to 2e7 ulp on 1.0); `exp` and
+`pow` were not fixed. So `log`-family and `erf` wrappers are gone, and the
+remaining `exp` callers keep `numax.core.libm.exp` or the LLVM intrinsic.
+`tools/check_std_math_precision.py` rejects direct `std.math` `exp`/`pow`
+imports in production code. The
 [shared validation](../../special/docs/special.md#scalar-float64-exp-and-log)
 requires agreement within one ULP of the rounded reference on its finite test
 cases and checks signed zeros, infinities, NaNs and subnormal boundaries.

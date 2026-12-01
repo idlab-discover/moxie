@@ -2,7 +2,7 @@
 
 MT19937, legacy distribution and sklearn sampling adaptations: see LICENSES.
 """
-from std.math import sqrt, floor, abs, copysign, isfinite
+from std.math import sqrt, floor, abs, copysign, isfinite, log
 from std.sys import llvm_intrinsic, stderr
 from std.random import Random as Philox
 from std.time import perf_counter_ns
@@ -639,7 +639,7 @@ def entropy_state() raises -> RandomState:
 
 def _log(x: Float64) -> Float64:
     # Standard compiler primitive: CPU lowering uses the platform math runtime.
-    return llvm_intrinsic["llvm.log", Float64, has_side_effect=False](x)
+    return log(x)
 
 
 def _exp(x: Float64) -> Float64:

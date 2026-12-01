@@ -3,7 +3,7 @@
 """Regression and classification loss operations for histogram gradient boosting."""
 
 from std.builtin.sort import sort
-from std.math import floor, isfinite, isnan, nan
+from std.math import floor, isfinite, isnan, nan, log
 from std.sys import llvm_intrinsic
 
 from numojo import NDArray, Shape
@@ -18,10 +18,6 @@ comptime _Vector = NDArray[DType.float64]
 
 def _exp(x: Float64) -> Float64:
     return llvm_intrinsic["llvm.exp", Float64, has_side_effect=False](x)
-
-
-def _log(x: Float64) -> Float64:
-    return llvm_intrinsic["llvm.log", Float64, has_side_effect=False](x)
 
 
 def _weighted_mean(values: _Vector, weights: Optional[_Vector]) raises -> Float64:
@@ -147,7 +143,7 @@ struct _RegressionLoss(Copyable, Movable):
         if self._uses_log_link():
             # sklearn clips the prediction to ten Float64 epsilons.
             comptime lower_bound = Float64(10.0 * 2.220446049250313e-16)
-            return _log(lower_bound if mean < lower_bound else mean)
+            return log(lower_bound if mean < lower_bound else mean)
         return mean
 
     def inverse_link(self, raw_prediction: Float64) -> Float64:
@@ -261,9 +257,9 @@ def _log1pexp(x: Float64) -> Float64:
         var tail = _exp(x)
         var shifted = 1 + tail
         # Compensate for rounding in 1 + tail before taking the log.
-        return tail if shifted == 1 else _log(shifted) * (tail / (shifted - 1))
+        return tail if shifted == 1 else log(shifted) * (tail / (shifted - 1))
     if x <= 18:
-        return _log(1 + _exp(x))
+        return log(1 + _exp(x))
     if x <= 33.3:
         return x + _exp(-x)
     return x
@@ -320,7 +316,7 @@ struct _ClassificationLoss(Copyable, Movable):
             var prior = _weighted_mean(y, weights)
             if not isnan(prior):
                 prior = prior.clamp(10 * eps, 1 - 10 * eps)
-            baseline.unsafe_set(0, _log(prior / (1 - prior)))
+            baseline.unsafe_set(0, log(prior / (1 - prior)))
             return baseline^
 
         var total = numpy_sum(weights.value()) if weights else Float64(y.size)
@@ -337,10 +333,10 @@ struct _ClassificationLoss(Copyable, Movable):
             baseline.unsafe_set(k, prior if isnan(prior) else prior.clamp(eps, 1 - eps))
         var logs = _Vector(Shape(self._n_classes))
         for k in range(self._n_classes):
-            logs.unsafe_set(k, _log(baseline.unsafe_get(k)))
+            logs.unsafe_set(k, log(baseline.unsafe_get(k)))
         var geometric_mean = _exp(numpy_sum(logs) / Float64(self._n_classes))
         for k in range(self._n_classes):
-            baseline.unsafe_set(k, _log(baseline.unsafe_get(k) / geometric_mean))
+            baseline.unsafe_set(k, log(baseline.unsafe_get(k) / geometric_mean))
         return baseline^
 
     def _shifted_exponentials(
@@ -410,7 +406,7 @@ struct _ClassificationLoss(Copyable, Movable):
                 values.unsafe_set(i, _log1pexp(prediction) - target * prediction)
             else:
                 var peak, total = self._shifted_exponentials(raw, i, exps)
-                values.unsafe_set(i, (_log(total) + peak) - _get(raw, i, Int(target)))
+                values.unsafe_set(i, (log(total) + peak) - _get(raw, i, Int(target)))
         return _weighted_mean(values, weights)
 
     def predict_proba(self, raw: _Vector) raises -> _Vector:

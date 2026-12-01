@@ -34,7 +34,7 @@ from moxie.metadata_routing import (
 )
 from moxie.utils.validation import check_is_fitted
 from moxie.warnings import FitWarning
-from numax.core.libm import log
+from std.math import log
 from numojo import NDArray, array, empty
 
 

@@ -8,7 +8,7 @@ from std.sys import stderr
 from moxie._dense import pow_float64
 from moxie.metrics._classification import _Weights
 from moxie.metrics._confusion import _validate_weights
-from numax.core.libm import log
+from std.math import log
 from numojo import NDArray, Shape
 
 comptime _Output = NDArray[DType.float64]

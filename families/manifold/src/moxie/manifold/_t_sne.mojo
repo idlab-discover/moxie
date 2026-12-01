@@ -7,7 +7,8 @@ from std.math import abs, asin, cos, sin, sqrt, isfinite, inf, nan
 from std.utils import Variant
 from std.sys import num_logical_cores
 from max.algorithm import parallelize
-from numax.core.libm import exp, log
+from numax.core.libm import exp
+from std.math import log
 from moxie._dense import pow_float64, row_squared_norms
 from moxie._feature_metadata import FeatureNamesOut, InputFeatureCount
 from moxie._multiclass_contracts import PairwiseInput

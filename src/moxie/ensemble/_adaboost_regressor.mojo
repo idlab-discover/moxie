@@ -7,7 +7,8 @@ from std.math import isfinite
 
 import numojo as nm
 from numojo import Item, NDArray, Shape
-from numax.core.libm import exp, log
+from numax.core.libm import exp
+from std.math import log
 
 from moxie._dense import pow_float64
 from moxie._random import RandomState, check_random_state

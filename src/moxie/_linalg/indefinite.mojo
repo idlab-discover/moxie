@@ -1,7 +1,7 @@
 """Scalar Bunch–Parlett symmetric complete-pivoting LDL.T factors."""
 from numojo import NDArray, Shape, zeros
-from std.math import abs, isfinite
-from ._math import log
+from std.math import abs, isfinite, log
+
 from ._determinant import SignedLogDet
 from ._storage import NumericalError, square_order, check_triangle, rhs_columns, check_rhs_finite
 from ._spectral import get, put, identity

@@ -1,6 +1,7 @@
 # Gallery fixture adapted from scikit-learn; authors: scikit-learn developers.
 # SPDX-License-Identifier: BSD-3-Clause
 """Structured GP contracts and native values for the pinned sklearn oracle."""
+from std.math import log
 from numojo import NDArray, Shape, zeros
 from std.testing import assert_almost_equal, assert_equal, assert_false, assert_raises
 
@@ -10,7 +11,7 @@ from moxie.gaussian_process import (
     StructuredGaussianProcessRegressor,
 )
 from moxie.gaussian_process.kernels import Hyperparameter
-from moxie.gaussian_process._kernel_math import fexp, flog
+from moxie.gaussian_process._kernel_math import fexp
 from moxie.gaussian_process._plumbing import Dense64
 
 # The pinned gallery's sequence kernel, with the derivative in log coordinates.
@@ -43,14 +44,14 @@ struct SequenceKernel(KernelContract):
     def theta(self) raises -> Dense64:
         var theta = zeros[DType.float64](Shape(0 if self.fixed else 1))
         if not self.fixed:
-            theta.unsafe_set(0, flog(self.similarity))
+            theta.unsafe_set(0, log(self.similarity))
         return theta^
 
     def bounds(self) raises -> Dense64:
         var bounds = zeros[DType.float64](Shape(0 if self.fixed else 1, 2))
         if not self.fixed:
-            bounds.unsafe_set(0, flog(0.1))
-            bounds.unsafe_set(1, flog(0.9))
+            bounds.unsafe_set(0, log(0.1))
+            bounds.unsafe_set(1, log(0.9))
         return bounds^
 
     def set_theta(mut self, theta: Dense64) raises:

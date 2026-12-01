@@ -1,7 +1,7 @@
 # Adapted from scikit-learn; BSD-3-Clause, see algorithms/c_svm/SCIKIT_LEARN_LICENSE.
 """Dense kernel estimators using the family LIBSVM engine."""
 import numojo as nm
-from numax.core.libm import log
+from std.math import log
 from moxie.compose._table import ColumnTable
 from moxie.base import ClassifierClasses, NumericClassifierClasses, WeightedSupervisedEstimator
 from moxie._feature_metadata import InputFeatureCount

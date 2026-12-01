@@ -4,7 +4,7 @@
 from numojo import NDArray
 from std.builtin.sort import sort
 from std.math import abs, isfinite
-from numax.core.libm import log
+from std.math import log
 from moxie.neighbors._distance import metric_power
 
 comptime _Point = SIMD[DType.float32, 4]

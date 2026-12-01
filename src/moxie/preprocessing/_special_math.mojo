@@ -21,18 +21,12 @@ locked NumPy 2.5.3 / SciPy 1.18.1):
 * `pairwise_sum` (and `pairwise_sum_in` for Float32) reproduce NumPy's
   `add.reduce` order exactly.
 """
-from std.math import sqrt, isnan, isinf, abs, inf, nan, floor, expm1
+from std.math import sqrt, isnan, isinf, abs, inf, nan, floor, expm1, log
 from std.sys import llvm_intrinsic
 from numojo import NDArray, Shape, NDArrayStrides
 
 comptime F64_EPS = 2.220446049250313e-16
 comptime F32_EPS = 1.1920928955078125e-07
-
-
-@always_inline
-def flog(x: Float64) -> Float64:
-    """Natural logarithm via the platform math runtime (libm quality)."""
-    return llvm_intrinsic["llvm.log", Float64, has_side_effect=False](x)
 
 
 @always_inline
@@ -57,7 +51,7 @@ def flog1p(x: Float64) -> Float64:
     var u = 1.0 + x
     if u == 1.0:
         return x
-    return flog(u) * (x / (u - 1.0))
+    return log(u) * (x / (u - 1.0))
 
 
 @always_inline
@@ -167,8 +161,8 @@ def ndtri(y0: Float64) -> Float64:
         var y2 = y * y
         var x = y + y * (y2 * _polevl(y2, P0) / _p1evl(y2, Q0))
         return x * 2.50662827463100050242e0
-    var x = sqrt(-2.0 * flog(y))
-    var x0 = x - flog(x) / x
+    var x = sqrt(-2.0 * log(y))
+    var x0 = x - log(x) / x
     var z = 1.0 / x
     var x1: Float64
     if x < 8.0:
@@ -190,12 +184,12 @@ def ndtri(y0: Float64) -> Float64:
 
 
 def boxcox(x: Float64, lmbda: Float64) -> Float64:
-    var lx = flog(x)
+    var lx = log(x)
     if abs(lmbda) < 1e-19:
         return lx
     if lmbda * lx < 709.78:
         return fexpm1(lmbda * lx) / lmbda
-    return sign(lmbda) * fexp(lmbda * lx - flog(abs(lmbda))) - 1.0 / lmbda
+    return sign(lmbda) * fexp(lmbda * lx - log(abs(lmbda))) - 1.0 / lmbda
 
 
 def inv_boxcox(y: Float64, lmbda: Float64) -> Float64:
@@ -204,7 +198,7 @@ def inv_boxcox(y: Float64, lmbda: Float64) -> Float64:
     var t = lmbda * y
     if isinf(t):
         # Overflowing lambda * y: SciPy's log-space branch.
-        return fexp((flog(sign(lmbda) * (y - 1.0 / lmbda)) + flog(abs(lmbda))) / lmbda)
+        return fexp((log(sign(lmbda) * (y - 1.0 / lmbda)) + log(abs(lmbda))) / lmbda)
     return fexp(flog1p(t) / lmbda)
 
 
@@ -216,17 +210,17 @@ def lambertw_m1(z: Float64) raises -> Float64:
     """
     if not (z < 0.0 and z >= -0.36787944117144233):
         raise Error("ValueError: lambertw(k=-1) requires -1/e <= z < 0")
-    var target = flog(-z)
+    var target = log(-z)
     var w: Float64
     if z < -0.3:
         # Branch-point series: w ~ -1 - sqrt(2 (1 + e z)).
         w = -1.0 - sqrt(2.0 * (1.0 + 2.718281828459045 * z))
     else:
-        w = target - flog(-target)
+        w = target - log(-target)
     if not (w < -1.0):
         w = -1.0 - 1e-8
     for _ in range(100):
-        var f = w + flog(-w) - target
+        var f = w + log(-w) - target
         var step = f / (1.0 + 1.0 / w)
         var next = w - step
         if next >= -1.0:
@@ -314,11 +308,11 @@ def logsumexp(values: NDArray[DType.float64], count: Int, mut scratch: NDArray[D
     var s = pairwise_sum(scratch, 0, count)
     if s != 0:
         s = s / m
-    var out = flog1p(s) + flog(m) + a_max
+    var out = flog1p(s) + log(m) + a_max
     if isnan(out) or isinf(out):
         for i in range(count):
             scratch.unsafe_set(i, fexp(values.unsafe_get(i)))
-        out = flog(pairwise_sum(scratch, 0, count))
+        out = log(pairwise_sum(scratch, 0, count))
     return out
 
 
@@ -335,15 +329,15 @@ def logdiffexp(x: Float64, y: Float64) -> Float64:
         var s = Float64(0.0) + (-fexp(y - x))
         if s < -1:
             s = -s - 2
-        out = flog1p(s) + flog(1.0) + a_max
+        out = flog1p(s) + log(1.0) + a_max
     else:
         # m = -1; s = exp(x - y) / -1; the sign is carried separately.
         var s = (fexp(x - y) + Float64(-0.0)) / -1.0
         if s < -1:
             s = -s - 2
-        out = flog1p(s) + flog(1.0) + a_max
+        out = flog1p(s) + log(1.0) + a_max
     if isnan(out) or isinf(out):
-        out = flog(abs(fexp(x) - fexp(y)))
+        out = log(abs(fexp(x) - fexp(y)))
     return out
 
 

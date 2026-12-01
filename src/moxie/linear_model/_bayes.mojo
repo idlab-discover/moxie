@@ -1,7 +1,7 @@
 # Adapted from scikit-learn sklearn/linear_model/_bayes.py.
 # Authors: scikit-learn developers. SPDX-License-Identifier: BSD-3-Clause
 """Dense Bayesian ridge regression with empirical-Bayes precision updates."""
-from numax.core.libm import log
+from std.math import log
 from numojo import NDArray, Shape, zeros
 from std.math import abs, isfinite, sqrt
 from std.utils import Variant

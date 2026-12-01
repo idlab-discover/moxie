@@ -3,7 +3,7 @@
 Behavior follows sklearn.random_projection; see docs/random_projection/api.md for the native
 storage contract and THIRD_PARTY_NOTICES for source attributions.
 """
-from std.math import isfinite, sqrt
+from std.math import isfinite, sqrt, log
 from std.utils import Variant
 from moxie.base import (
     FitTransformer,
@@ -18,7 +18,6 @@ from numojo import NDArray
 from ._projection.matrix import ProjectionMatrix, project, project_dense, validate_dense
 from moxie._random import RandomState, check_random_state
 from ._projection.linalg import pseudoinverse
-from ._projection.math import log64
 
 
 trait RandomProjector(
@@ -64,7 +63,7 @@ def _validate_jl_counts(n_samples: List[Float64]) raises:
 
 def _jl_bound(n_samples: Float64, eps: Float64) raises -> Int:
     var denominator = eps * eps / 2.0 - eps * eps * eps / 3.0
-    var bound = 4.0 * log64(n_samples) / denominator
+    var bound = 4.0 * log(n_samples) / denominator
     comptime int_limit = 9223372036854775808.0
     if not isfinite(bound) or bound < -int_limit or bound >= int_limit:
         raise Error("ValueError: JL bound exceeds the native Int range")

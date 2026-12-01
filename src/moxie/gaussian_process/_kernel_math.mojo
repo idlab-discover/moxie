@@ -4,7 +4,7 @@ All helpers operate on owned, C-contiguous Float64 NuMojo matrices produced by
 `as_dense64`. They allocate only their result arrays and accumulate in Float64.
 """
 from numojo import NDArray, Shape, zeros
-from std.math import abs, gamma, isfinite, isnan, sqrt
+from std.math import abs, gamma, isfinite, isnan, sqrt, log
 from std.sys import llvm_intrinsic
 
 from moxie._linalg import bessel_kv
@@ -13,18 +13,13 @@ from moxie.gaussian_process._plumbing import Dense64
 
 
 @always_inline
+@always_inline
 def fexp(x: Float64) -> Float64:
-    """Correctly rounded-quality exp (libm via LLVM); std.math.exp is less accurate."""
+    """libm exp via LLVM. Mojo 1.2 `std.math.exp` is still up to ~3e-10
+    relative off (measured against NumPy on glibc); `std.math.log` is not."""
     return llvm_intrinsic["llvm.exp", Float64, has_side_effect=False](x)
 
 
-@always_inline
-def flog(x: Float64) -> Float64:
-    """libm-quality natural logarithm; std.math.log is less accurate."""
-    return llvm_intrinsic["llvm.log", Float64, has_side_effect=False](x)
-
-
-@always_inline
 def fpow(x: Float64, y: Float64) -> Float64:
     """libm-quality power (numpy `**` semantics for float operands)."""
     return llvm_intrinsic["llvm.pow", Float64, has_side_effect=False](x, y)
@@ -318,7 +313,7 @@ def format_g3(x: Float64) -> String:
         return "0" if not (1.0 / x < 0) else "-0"
     var sign = String("-") if x < 0 else String("")
     var v = abs(x)
-    var exponent = Int(flog(v) / flog(10.0))
+    var exponent = Int(log(v) / log(10.0))
     if Float64(10.0) ** exponent > v:
         exponent -= 1
     if Float64(10.0) ** (exponent + 1) <= v:

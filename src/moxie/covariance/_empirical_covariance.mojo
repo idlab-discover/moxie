@@ -10,8 +10,8 @@ All reductions accumulate in Float64; array results keep the input dtype.
 """
 import numojo as nm
 from numojo import NDArray, Shape
-from std.math import sqrt, isfinite, abs
-from std.sys import llvm_intrinsic, stderr
+from std.math import sqrt, isfinite, abs, log
+from std.sys import stderr
 from moxie._linalg import symmetric_pinv, symmetric_slogdet, symmetric_eigh, qr
 from moxie.covariance._base import CovarianceEstimator
 from moxie.covariance._engines import CenteredData, CovarianceEngine
@@ -24,12 +24,6 @@ comptime _SIMD_WIDTH = 8
 # ---------------------------------------------------------------------------
 # Scalar helpers
 # ---------------------------------------------------------------------------
-
-
-@always_inline
-def libm_log(x: Float64) -> Float64:
-    """Natural logarithm through the platform libm (std.math.log is less accurate)."""
-    return llvm_intrinsic["llvm.log", Float64, has_side_effect=False](x)
 
 
 def machine_epsilon[dtype: DType]() -> Float64:
@@ -279,7 +273,7 @@ def fast_logdet[dtype: DType](a: NDArray[dtype]) raises -> Float64:
                     return -Float64.MAX * 2.0
                 if diagonal < 0:
                     sign = -sign
-                logabsdet += libm_log(abs(diagonal))
+                logabsdet += log(abs(diagonal))
                 for j in range(i):
                     if permutation[j] > permutation[i]:
                         sign = -sign

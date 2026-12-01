@@ -1,9 +1,9 @@
 """Dense Bernoulli RBM kernels. Adapted from sklearn _rbm.py (BSD-3-Clause)."""
 from std.algorithm import vectorize
-from std.sys import llvm_intrinsic, simd_width_of
+from std.sys import simd_width_of
 from numax.core.libm import exp
 from numojo import NDArray, Shape, zeros
-from std.math import abs, isfinite
+from std.math import abs, isfinite, log
 from std.memory import bitcast
 from std.time import perf_counter_ns
 from moxie.neural_network._base import RBMTransformer
@@ -28,7 +28,7 @@ def _softplus[dtype: DType](x: SIMD[dtype, 1]) -> SIMD[dtype, 1]:
     var y = 1 + e
     var tail = e
     if y != 1:
-        tail = llvm_intrinsic["llvm.log.f64", Float64](y) * (e / (y - 1))
+        tail = log(y) * (e / (y - 1))
     return max(x, 0) + SIMD[dtype, 1](tail)
 
 

@@ -9,7 +9,7 @@ from the Fourier transform of the kernel signature at spacing `interval`:
 for j = 1 .. sample_steps-1. Zeros map to zeros (no log(0) is evaluated).
 """
 from numojo import NDArray, Shape, zeros
-from std.math import sqrt, cos, sin, isfinite
+from std.math import sqrt, cos, sin, isfinite, log
 from std.sys import llvm_intrinsic
 from moxie._kernel_features import FeatureMapState, validate_matrix, additive_width
 from moxie._kernel_approximation_contracts import KernelFeatureMap
@@ -18,11 +18,8 @@ from moxie._feature_metadata import FeatureNamesOut, InputFeatureCount
 comptime PI = 3.14159265358979323846
 
 
-# Mojo 1.0's std.math.log (Float64) and cosh are polynomial approximations that
-# measured up to ~1.7e7 and ~1e5 ulp away from libm/NumPy; cos, sin and sqrt
-# are exact. The LLVM intrinsics lower to the platform libm, matching NumPy.
-def _log[dtype: DType](x: Scalar[dtype]) -> Scalar[dtype]:
-    return llvm_intrinsic["llvm.log", Scalar[dtype]](x)
+# Mojo 1.2's std.math.log is within 1 ulp of libm (Float64), but std.math.exp
+# is not, so cosh is built from the LLVM exp intrinsic (platform libm, as NumPy).
 
 
 def _cosh(x: Float64) -> Float64:
@@ -161,7 +158,7 @@ struct AdditiveChi2Sampler[dtype: DType = DType.float64](
                 if x == 0:
                     continue
                 result.unsafe_set(out_row + f, sqrt(x * typed_interval))
-                var log_step = typed_interval * _log(x)
+                var log_step = typed_interval * log(x)
                 var step = Float64(2 * x * typed_interval)
                 for j in range(1, steps):
                     var factor = sqrt(step / cosh_step[j])

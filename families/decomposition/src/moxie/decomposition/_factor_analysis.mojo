@@ -14,7 +14,7 @@ from moxie.compose._table import ColumnTable
 from moxie.warnings import FitWarning
 from ._base import DecompositionTransformer
 from ._contracts import validate_matrix
-from ._matrix import libm_log as log
+from std.math import log
 from ._matrix import (get2, set2, get1, set1, as_float64, identity, column_means, column_variances,
     subtract_row, frobenius_squared, seeded_state, feature_names, symmetric_inverse, symmetric_logdet)
 from ._svd_engine import randomized_svd, dense_svd

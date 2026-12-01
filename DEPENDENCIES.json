@@ -296,9 +296,6 @@
         "moxie._projection.linalg": {
           "file": "src/moxie/_projection/linalg.mojo"
         },
-        "moxie._projection.math": {
-          "file": "src/moxie/_projection/math.mojo"
-        },
         "moxie._nb_bernoulli": {
           "file": "src/moxie/_nb_bernoulli.mojo"
         },

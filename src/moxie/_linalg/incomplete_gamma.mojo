@@ -9,8 +9,8 @@ Inverses use Halley iterations on the non-small tail, started from the
 Wilson-Hilferty approximation (a > 1) or the small-shape power law (a <= 1).
 Chi-squared quantities follow from chi2.cdf(x, k) = P(k/2, x/2).
 """
-from std.math import abs, isfinite, isnan, lgamma, sqrt
-from ._math import exp, log
+from std.math import abs, isfinite, isnan, lgamma, sqrt, log
+from ._math import exp
 from ._storage import NumericalError
 
 comptime _EPSILON: Float64 = 2.220446049250313e-16

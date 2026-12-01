@@ -19,7 +19,7 @@ is a List of one (Dirichlet distribution) or two (Dirichlet process) arrays;
 tied `degrees_of_freedom_` has shape (1,); resolved scalar priors are Float64.
 """
 from numojo import NDArray, Shape, zeros
-from std.math import abs, isfinite
+from std.math import abs, isfinite, log
 from std.utils.numerics import inf
 from moxie._linalg.special_gamma import digamma, gammaln, betaln
 from moxie._random import RandomState, check_random_state
@@ -34,7 +34,7 @@ from moxie.mixture._precision import (
 )
 from moxie.mixture._responsibilities import log_responsibilities, logsumexp_rows, exp_array, mean_vector, argmax_rows
 from moxie.mixture._gaussian_mixture import sample_gaussian_mixture
-from moxie.mixture._scalar_math import log64, exp64
+from moxie.mixture._scalar_math import exp64
 
 comptime LOG_2: Float64 = 0.6931471805599453094172321214581765680755
 
@@ -273,7 +273,7 @@ struct BayesianEngine[dtype_: DType](MixtureEMModel, Copyable):
         var correction = List[Float64](length=k, fill=0.0)
         for j in range(k):
             var dof = self._dof(j)
-            shift[j] = rounded[Self.dtype](0.5 * Float64(d) * log64(dof))
+            shift[j] = rounded[Self.dtype](0.5 * Float64(d) * log(dof))
             var psi = 0.0
             for f in range(d):
                 psi += rounded[Self.dtype](digamma(rounded[Self.dtype](0.5 * (dof - Float64(f)))))
@@ -295,7 +295,7 @@ struct BayesianEngine[dtype_: DType](MixtureEMModel, Copyable):
         var count = 1 if kind == "tied" else k
         for j in range(count):
             var dof = self._dof(j)
-            var log_det_precision = rounded[Self.dtype](log_det[j] - rounded[Self.dtype](0.5 * Float64(d) * log64(dof)))
+            var log_det_precision = rounded[Self.dtype](log_det[j] - rounded[Self.dtype](0.5 * Float64(d) * log(dof)))
             var gammas = 0.0
             for f in range(d):
                 gammas += gammaln(rounded[Self.dtype](0.5 * (dof - Float64(f))))
@@ -323,7 +323,7 @@ struct BayesianEngine[dtype_: DType](MixtureEMModel, Copyable):
             entropy += rounded[Self.dtype](exp64(value)) * value
         var log_precision = 0.0
         for j in range(k):
-            log_precision += log64(_get(self.state.mean_precision, j))
+            log_precision += log(_get(self.state.mean_precision, j))
         return -entropy - log_wishart - log_norm_weight - 0.5 * Float64(d) * log_precision
 
     def get_state(self) raises -> Self.State:

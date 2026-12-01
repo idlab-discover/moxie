@@ -6,7 +6,7 @@ mixtures, topic models). `gammaln` delegates to the standard library `lgamma`;
 psi function. Behavior at poles and infinities follows SciPy 1.18
 (`scipy.special.digamma`, `gammaln`, `betaln`), which consumers compare with.
 """
-from std.math import lgamma, tan, floor, isnan, isinf
+from std.math import lgamma, tan, floor, isnan, isinf, log
 from std.sys.intrinsics import llvm_intrinsic
 from std.utils.numerics import inf, nan
 
@@ -19,7 +19,7 @@ def _log(x: Float64) -> Float64:
     # The pinned stdlib `std.math.log` Float64 polynomial is only accurate to
     # about 1e-10 relative (probe: log(10.1) off by 2.3e-10); the LLVM
     # intrinsic lowers to the platform libm and is correctly rounded in tests.
-    return llvm_intrinsic["llvm.log", Float64, has_side_effect=False](x)
+    return log(x)
 
 
 def digamma(x: Float64) -> Float64:

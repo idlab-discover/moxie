@@ -7,7 +7,7 @@ from std.sys import stderr
 from moxie._labels import StringTarget, type_of_target
 from moxie.metrics._classification import _Weights, _check_rows
 from moxie.metrics._confusion import _Label, _numeric_labels, _validate_weights
-from numax.core.libm import log
+from std.math import log
 from numojo import Item, NDArray, Shape, zeros
 
 

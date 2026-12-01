@@ -4,7 +4,7 @@
 
 from std.math import abs, isfinite, isnan, nan
 
-from numax.core.libm import log
+from std.math import log
 from numojo import NDArray, Shape, zeros
 
 from moxie.utils.validation import check_is_fitted

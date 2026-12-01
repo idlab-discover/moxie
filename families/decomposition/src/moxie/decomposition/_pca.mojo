@@ -7,8 +7,7 @@ goes through the platform libm as NumPy does.
 """
 from std.utils import Variant
 from std.memory import bitcast
-from std.math import abs, isfinite, isnan, sqrt, lgamma
-from std.sys import llvm_intrinsic
+from std.math import abs, isfinite, isnan, sqrt, lgamma, log
 from numojo import NDArray, Shape, zeros, mean
 from ._pca_backend import PCABackend, RuntimePCABackend
 from moxie.base import UnsupervisedScorer
@@ -40,11 +39,6 @@ def _sqrt(x: Float64) -> Float64:
     return sqrt(x)
 
 
-def _log(x: Float64) -> Float64:
-    """Platform libm log; std.math.log is off by up to ~1e-10 (see _matrix.libm_log)."""
-    return llvm_intrinsic["llvm.log", Float64, has_side_effect=False](x)
-
-
 def _get[dtype: DType](a: NDArray[dtype], i: Int, j: Int) raises -> Float64:
     return Float64(a.unsafe_get(i * Int(a.strides[0]) + j * Int(a.strides[1])))
 
@@ -62,29 +56,29 @@ def _infer_dimension[dtype: DType](spectrum: NDArray[dtype], n_samples: Int) rai
     for rank in range(1, n):
         if Float64(spectrum.unsafe_get(rank - 1)) < 1e-15:
             continue
-        var pu = -Float64(rank) * _log(2.0)
+        var pu = -Float64(rank) * log(2.0)
         for i in range(1, rank + 1):
             var v = Float64(n - i + 1) / 2
-            pu += lgamma(v) - _log(pi) * v
+            pu += lgamma(v) - log(pi) * v
         var pl: Float64 = 0
         for i in range(rank):
-            pl += _log(Float64(spectrum.unsafe_get(i)))
+            pl += log(Float64(spectrum.unsafe_get(i)))
         pl *= -Float64(n_samples) / 2
         var noise: Float64 = 0
         for i in range(rank, n):
             noise += Float64(spectrum.unsafe_get(i))
         noise = max(1e-15, noise / Float64(n - rank))
-        var pv = -_log(noise) * Float64(n_samples * (n - rank)) / 2
+        var pv = -log(noise) * Float64(n_samples * (n - rank)) / 2
         var m = Float64(n * rank) - Float64(rank) * Float64(rank + 1) / 2
-        var pp = _log(2 * pi) * (m + Float64(rank)) / 2
+        var pp = log(2 * pi) * (m + Float64(rank)) / 2
         var pa: Float64 = 0
         for i in range(rank):
             var si = Float64(spectrum.unsafe_get(i))
             for j in range(i + 1, n):
                 var sj = Float64(spectrum.unsafe_get(j))
                 var adjusted = sj if j < rank else noise
-                pa += _log((si - sj) * (1 / adjusted - 1 / si)) + _log(Float64(n_samples))
-        var ll = pu + pl + pv + pp - pa / 2 - Float64(rank) * _log(Float64(n_samples)) / 2
+                pa += log((si - sj) * (1 / adjusted - 1 / si)) + log(Float64(n_samples))
+        var ll = pu + pl + pv + pp - pa / 2 - Float64(rank) * log(Float64(n_samples)) / 2
         if ll > best_ll:
             best_ll = ll
             best = rank
@@ -450,7 +444,7 @@ struct PCA[dtype: DType = DType.float64, Backend: PCABackend = RuntimePCABackend
         var weighted = Self.Backend.matmul(centered, precision)
         var result = zeros[Self.dtype](Shape(X.shape[0]))
         var logdet = determinant[1] if determinant[0] > 0 else -bitcast[DType.float64](UInt64(0x7ff0000000000000))
-        var constant = Float64(self.n_features_in_) * _log(2 * 3.14159265358979323846) - logdet
+        var constant = Float64(self.n_features_in_) * log(2 * 3.14159265358979323846) - logdet
         for i in range(X.shape[0]):
             var squared: Float64 = 0
             for j in range(self.n_features_in_): squared += _get(centered, i, j) * _get(weighted, i, j)

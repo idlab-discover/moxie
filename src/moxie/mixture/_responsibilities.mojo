@@ -8,10 +8,10 @@ Raw logits are never exponentiated without the shift. An all -inf row yields
 Arithmetic is Float64; results are stored in the array dtype.
 """
 from numojo import NDArray, Shape, zeros
-from std.math import isfinite, isnan
+from std.math import isfinite, isnan, log
 from std.utils.numerics import nan
 from moxie.mixture._contracts import ResponsibilityEngine
-from moxie.mixture._scalar_math import log64, exp64, log1p64
+from moxie.mixture._scalar_math import exp64, log1p64
 
 
 def _check_matrix[dtype: DType](x: NDArray[dtype], operation: String) raises:
@@ -43,7 +43,7 @@ def _row_logsumexp[dtype: DType](x: NDArray[dtype], row: Int, columns: Int, s0: 
             total += exp64(value - shift)
     if total != 0.0:
         total /= multiplicity
-    return log1p64(total) + log64(multiplicity) + maximum
+    return log1p64(total) + log(multiplicity) + maximum
 
 
 def logsumexp_rows[dtype: DType](x: NDArray[dtype]) raises -> NDArray[dtype]:

@@ -15,7 +15,8 @@ from moxie._random import RandomState
 from moxie.compose._table import ColumnTable
 from ._base import DecompositionTransformer
 from ._contracts import validate_matrix
-from ._matrix import libm_exp as exp, libm_log as log
+from ._matrix import libm_exp as exp
+from std.math import log
 from ._matrix import get2, set2, get1, set1, contiguous, seeded_state, feature_names, machine_epsilon
 
 

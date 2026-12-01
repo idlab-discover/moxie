@@ -1,7 +1,7 @@
 """Dense KMeans and weighted greedy seeding, adapted from sklearn (BSD-3-Clause)."""
 import numojo as nm
 from std.math import max, min, isfinite
-from numax.core.libm import log
+from std.math import log
 from moxie._dense import row_squared_norms
 from moxie._feature_metadata import FeatureNamesOut
 from moxie._random import RandomState, check_random_state

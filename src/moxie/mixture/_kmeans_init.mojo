@@ -19,10 +19,11 @@ largest distances are assigned in descending order, ties by lower index.
 Distances use -2 x.c + |x|^2 + |c|^2 (clipped at 0) in Float64, as the reference
 does for Float64 and via its Float32 upcast path.
 """
+from std.math import log
 from numojo import NDArray, Shape, zeros
 from moxie._random import RandomState
 from moxie.mixture._gaussian_kernels import Matrix, rounded
-from moxie.mixture._scalar_math import log64
+
 
 comptime KMEANS_MAX_ITER = 300
 comptime KMEANS_TOL = 1e-4
@@ -81,7 +82,7 @@ def kmeans_plusplus_indices[dtype: DType](X: NDArray[dtype], n_clusters: Int, mu
     if n_clusters < 1 or n < n_clusters:
         raise Error(String("ValueError: n_samples=", n, " should be >= n_clusters=", n_clusters, "."))
     var norms = _row_norms(X, xv)
-    var trials = 2 + Int(log64(Float64(n_clusters)))
+    var trials = 2 + Int(log(Float64(n_clusters)))
     var indices = List[Int]()
     var first = _uniform_weight_choice[dtype](n, rng)
     indices.append(first)

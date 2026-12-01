@@ -3,13 +3,13 @@
 """Binary Laplace posterior and likelihood (GPML Algorithms 3.1, 3.2, 5.1)."""
 
 from numojo import Shape, zeros
-from numax.core.libm import erf
-from std.collections import InlineArray
+from std.math import erf, log
+from std.collections import Array
 from std.math import abs, inf, nan, sqrt
 
 from ._algebra import CholeskyAlgebra
 from ._gpr import LikelihoodResult, _covariance_copy
-from ._kernel_math import fexp, flog
+from ._kernel_math import fexp
 from ._plumbing import Dense64, KernelContract, LikelihoodObjective, ObjectiveEvaluation
 from .kernels import Kernel
 
@@ -84,7 +84,7 @@ def _posterior_mode(
             var z = fexp(-abs(margin))
             var sum = 1.0 + z
             # Correct the rounding of 1 + z, including when it rounds to one.
-            var log_one_plus_z = flog(sum) + (z - (sum - 1.0)) / sum
+            var log_one_plus_z = log(sum) + (z - (sum - 1.0)) / sum
             loss += max(0.0, margin) + log_one_plus_z
         var next_value = (
             -0.5 * penalty - loss - 0.5 * algebra.log_determinant(factor)

@@ -2,15 +2,10 @@
 # Copyright the scikit-learn developers. BSD-3-Clause; LICENSES/scikit-learn.txt.
 """Native weighted tree criteria on the family-owned dense records."""
 import numojo as nm
-from std.math import isfinite
-from std.sys import llvm_intrinsic
+from std.math import isfinite, log
 from moxie.tree._records import (TrainingData, CriterionConfig, Indices, Values,
     ChildImpurities, validate_training_layout, validate_range)
 from moxie.tree._engine_api import Criterion
-
-def log(x: Float64) -> Float64:
-    # Same native compiler primitive validated by the pinned RNG owner.
-    return llvm_intrinsic["llvm.log", Float64, has_side_effect=False](x)
 
 # MAE weighted-median machinery, ported with the same operation order from the
 # pinned sklearn: _criterion.pyx (MAE, precompute_absolute_errors, compute_ranks),

@@ -20,7 +20,7 @@ def check[dtype: DType](n: Int, d: Int, h: Int, batch: Int) raises:
     comptime if dtype == DType.float64:
         var online = BernoulliRBM[dtype](h, batch_size=batch, random_state=42)
         for step in range(2):
-            online.partial_fit(X)
+            _ = online.partial_fit(X)
             emit("online_weights", online.components_)
             emit("online_transform", online.transform(X))
 

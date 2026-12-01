@@ -1,20 +1,26 @@
-"""Synthetic probes for incremental delegation, cluster identity, and tags."""
+"""Frozen incremental, identity, tag and inspection delegation contracts."""
+import numojo as nm
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
 from moxie.base import (
-    clone, IncrementalRegressor, IncrementalClassifier, IncrementalTransformer,
+    clone, IncrementalRegressor, WeightedIncrementalRegressor,
+    IncrementalClassifier, IncrementalTransformer, FeatureImportancesProvider,
     ClusterIdentity, ClusterMixin, FitTransformer,
     EstimatorTags, EstimatorTagsProvider, InputTags, get_tags, is_clusterer,
 )
 from moxie.frozen import FrozenEstimator, is_clusterer as frozen_is_clusterer
+from moxie.multiclass import PairwiseInput, pairwise_input
+from moxie.svm import SVC
+from moxie.tree import DecisionTreeClassifier
 from moxie.utils.validation import check_is_fitted
 
 
-struct RegressorProbe(IncrementalRegressor):
+struct RegressorProbe(WeightedIncrementalRegressor):
     comptime Params = Int
     comptime Input = Int
     comptime Target = Int
     comptime Prediction = Int
     comptime SampleWeight = Int
+    comptime PartialFitWeight = Int64
     var state: Int
 
     def __init__(out self):
@@ -62,6 +68,22 @@ struct RegressorProbe(IncrementalRegressor):
             raise Error("invalid target")
         self.state += X + y
         return self
+
+    def partial_fit[
+        origin: MutOrigin,
+        x_origin: ImmOrigin,
+        y_origin: ImmOrigin,
+        weight_origin: ImmOrigin,
+    ](
+        ref[origin] self,
+        ref[x_origin] X: Int,
+        ref[y_origin] y: Int,
+        *,
+        ref[weight_origin] sample_weight: Self.PartialFitWeight,
+    ) raises -> ref[self] Self:
+        if sample_weight < 0:
+            raise Error("invalid update weight")
+        return self.partial_fit(X, y * Int(sample_weight))
 
     def predict(self, X: Int) raises -> Int:
         check_is_fitted(self)
@@ -210,6 +232,76 @@ def update[E: IncrementalRegressor](
     _ = estimator.partial_fit(X, y)
 
 
+def update_weighted[E: WeightedIncrementalRegressor](
+    mut estimator: E, X: E.Input, y: E.Target, weights: E.PartialFitWeight,
+) raises -> E.Prediction:
+    return estimator.partial_fit(X, y, sample_weight=weights).predict(X)
+
+
+def check_weighted_regression() raises:
+    var regression = FrozenEstimator(RegressorProbe())
+    var shared = clone(regression)
+    var params = regression.get_params()
+    var nested = FrozenEstimator(shared.copy())
+    assert_false(regression.__sklearn_is_fitted__())
+    assert_equal(update_weighted(nested, 2, 3, Int64(4)), 14)
+    assert_equal(regression.predict(0), 14)
+    assert_equal(params.estimator().state, 14)
+    _ = regression.partial_fit(1, 2, sample_weight=Int64(3))
+    with assert_raises(contains="invalid update weight"):
+        _ = shared.partial_fit(1, 2, sample_weight=Int64(-1))
+    assert_equal(shared.predict(0), 21)
+    print("weighted_regression_state", shared.predict(0))
+
+
+def check_configured_capabilities() raises:
+    var frozen = FrozenEstimator(SVC(kernel="precomputed", probability=False))
+    var nested = FrozenEstimator(clone(frozen))
+    assert_false(frozen.__sklearn_is_fitted__())
+    assert_true(pairwise_input(frozen))
+    assert_true(pairwise_input(nested))
+    assert_false(nested.has_predict_proba())
+    print("pairwise_before_fit", Int(pairwise_input(frozen)))
+    print("pairwise_nested", Int(pairwise_input(nested)))
+    print("probability_disabled", Int(nested.has_predict_proba()))
+    _ = frozen.set_params(estimator=SVC(kernel="linear", probability=True))
+    assert_false(pairwise_input(frozen))
+    assert_true(pairwise_input(nested))
+    assert_true(frozen.has_predict_proba())
+    assert_false(nested.has_predict_proba())
+    print("pairwise_replaced", Int(pairwise_input(frozen)))
+    print("probability_enabled", Int(frozen.has_predict_proba()))
+
+
+def importances[E: FeatureImportancesProvider](estimator: E) raises -> E.FeatureImportances:
+    return estimator.get_feature_importances()
+
+
+def check_feature_importances() raises:
+    var tree = DecisionTreeClassifier(max_depth=1, random_state=0)
+    var frozen = FrozenEstimator(clone(tree))
+    with assert_raises(contains="NotFittedError"):
+        _ = importances(frozen)
+    var X = nm.zeros[DType.float32](nm.Shape(6, 2))
+    var y = nm.zeros[DType.float64](nm.Shape(6))
+    for row in range(6):
+        X[nm.Item(row, 0)] = Float32(row)
+        X[nm.Item(row, 1)] = Float32(row % 2)
+        y[nm.Item(row)] = 10.0 if row < 3 else 20.0
+    _ = tree.fit(X, y)
+    _ = frozen.set_params(estimator=tree^)
+    var shared = FrozenEstimator(clone(frozen))
+    var result = importances(shared)
+    assert_equal(result.shape, nm.Shape(2))
+    assert_equal(result[nm.Item(0)], 1.0)
+    assert_equal(result[nm.Item(1)], 0.0)
+    result[nm.Item(0)] = -1.0
+    var current = importances(frozen)
+    assert_equal(current[nm.Item(0)], 1.0)
+    print("feature_importance_first", Int(current[nm.Item(0)]))
+    print("feature_importance_second", Int(current[nm.Item(1)]))
+
+
 def main() raises:
     comptime assert conforms_to(FrozenEstimator[RegressorProbe], IncrementalRegressor)
     comptime assert conforms_to(FrozenEstimator[ClassifierProbe], IncrementalClassifier)
@@ -221,6 +313,13 @@ def main() raises:
     comptime assert not conforms_to(
         FrozenEstimator[RegressorProbe], EstimatorTagsProvider
     )
+    comptime assert not conforms_to(FrozenEstimator[ClusterProbe], WeightedIncrementalRegressor)
+    comptime assert not conforms_to(FrozenEstimator[RegressorProbe], PairwiseInput)
+    comptime assert not conforms_to(FrozenEstimator[RegressorProbe], FeatureImportancesProvider)
+
+    check_weighted_regression()
+    check_configured_capabilities()
+    check_feature_importances()
 
     var regression = FrozenEstimator(RegressorProbe())
     var shared = clone(regression)

@@ -24,6 +24,7 @@ from moxie.base import (
     DecisionFunction,
     EstimatorTags,
     EstimatorTagsProvider,
+    FeatureImportancesProvider,
     get_tags,
     SampleScorer,
     DensityMixin,
@@ -31,12 +32,14 @@ from moxie.base import (
     WeightedSupervisedEstimator,
     WeightedUnsupervisedEstimator,
     WeightedIncrementalClassifier,
+    WeightedIncrementalRegressor,
     IncrementalClassifier,
     IncrementalRegressor,
     IncrementalTransformer,
     ClusterIdentity,
 )
 from moxie._feature_metadata import FeatureNamesOut, InputFeatureCount
+from moxie._multiclass_contracts import PairwiseInput
 from moxie._pipeline import (
     _PredictCopyRoutingPipeline, _ProjectionCopyPipeline,
     _InferenceCopyRoutingPipeline, _ProbabilityCopyRoutingPipeline,
@@ -160,6 +163,7 @@ struct FrozenEstimator[E: BaseEstimator & Deinitable](
     DecisionFunction where conforms_to(E, DecisionFunction),
     DensityMixin where conforms_to(E, DensityMixin),
     EstimatorTagsProvider where conforms_to(E, EstimatorTagsProvider),
+    FeatureImportancesProvider where conforms_to(E, FeatureImportancesProvider),
     FeatureNamesOut where conforms_to(E, FeatureNamesOut),
     FitMetadataRequestProvider where conforms_to(E, FitMetadataRequestProvider),
     FitScoreMetadataRequestProvider where conforms_to(
@@ -205,6 +209,7 @@ struct FrozenEstimator[E: BaseEstimator & Deinitable](
     NamedColumnTransformers where conforms_to(E, NamedColumnTransformers),
     NumericClassifierClasses where conforms_to(E, NumericClassifierClasses),
     OutlierMixin where conforms_to(E, OutlierMixin),
+    PairwiseInput where conforms_to(E, PairwiseInput),
     PartialFitClassesRequestProvider where conforms_to(E, PartialFitClassesRequestProvider),
     PartialFitMetadataRequestProvider where conforms_to(E, PartialFitMetadataRequestProvider),
     PipelineSteps where conforms_to(E, PipelineSteps),
@@ -225,6 +230,7 @@ struct FrozenEstimator[E: BaseEstimator & Deinitable](
     UnsupervisedEstimator where conforms_to(E, UnsupervisedEstimator),
     UnsupervisedScorer where conforms_to(E, UnsupervisedScorer),
     WeightedIncrementalClassifier where conforms_to(E, WeightedIncrementalClassifier),
+    WeightedIncrementalRegressor where conforms_to(E, WeightedIncrementalRegressor),
     WeightedSupervisedEstimator where conforms_to(
         E, WeightedSupervisedEstimator
     ),
@@ -245,10 +251,17 @@ struct FrozenEstimator[E: BaseEstimator & Deinitable](
     comptime FitWeight where conforms_to(
         Self.E, WeightedUnsupervisedEstimator
     ) = Self.E.FitWeight
+    comptime FeatureImportances where conforms_to(
+        Self.E, FeatureImportancesProvider
+    ) = Self.E.FeatureImportances
     comptime Params = FrozenParams[Self.E]
-    comptime PartialFitWeight where conforms_to(
+    comptime PartialFitWeight = Self.E.PartialFitWeight if conforms_to(
         Self.E, WeightedIncrementalClassifier
-    ) = Self.E.PartialFitWeight
+    ) else (
+        Self.E.PartialFitWeight if conforms_to(
+            Self.E, WeightedIncrementalRegressor
+        ) else NoneType
+    )
     comptime Prefix where conforms_to(Self.E, PipelineSteps) = Self.E.Prefix
     comptime Final where conforms_to(Self.E, PipelineSteps) = Self.E.Final
     comptime ClassLabelDType where conforms_to(
@@ -380,6 +393,10 @@ struct FrozenEstimator[E: BaseEstimator & Deinitable](
         var tags = get_tags(self._estimator[])
         tags._skip_test = True
         return tags
+
+    def pairwise_input(self) -> Bool where conforms_to(Self.E, PairwiseInput):
+        """Report whether the child's current configuration consumes pairwise input."""
+        return self._estimator[].pairwise_input()
 
     def get_metadata_routing(self) -> SampleWeightRequest where conforms_to(
         Self.E, FitMetadataRequestProvider
@@ -521,6 +538,26 @@ struct FrozenEstimator[E: BaseEstimator & Deinitable](
         ref[origin] self,
         ref[x_origin] X: Self.Input,
         ref[y_origin] y: Self.Target,
+        *,
+        ref[weight_origin] sample_weight: Self.PartialFitWeight,
+    ) raises -> ref[self] Self where conforms_to(Self.E, WeightedIncrementalRegressor):
+        """Forward a weighted update to the shared regressor."""
+        _ = self._estimator[].partial_fit(
+            X,
+            rebind[Self.E.Target](y),
+            sample_weight=rebind[Self.E.PartialFitWeight](sample_weight),
+        )
+        return self
+
+    def partial_fit[
+        origin: MutOrigin,
+        x_origin: ImmOrigin,
+        y_origin: ImmOrigin,
+        weight_origin: ImmOrigin,
+    ](
+        ref[origin] self,
+        ref[x_origin] X: Self.Input,
+        ref[y_origin] y: Self.Target,
         classes: Optional[Self.Classes] = None,
         *,
         ref[weight_origin] sample_weight: Self.PartialFitWeight,
@@ -530,7 +567,7 @@ struct FrozenEstimator[E: BaseEstimator & Deinitable](
             X,
             rebind[Self.E.Target](y),
             rebind[Optional[Self.E.Classes]](classes),
-            sample_weight=sample_weight,
+            sample_weight=rebind[Self.E.PartialFitWeight](sample_weight),
         )
         return self
 
@@ -1005,6 +1042,12 @@ struct FrozenEstimator[E: BaseEstimator & Deinitable](
         self, X: Self.Input
     ) raises -> Self.SampleScores where conforms_to(Self.E, SampleScorer):
         return self._estimator[].score_samples(X)
+
+    def get_feature_importances(
+        self,
+    ) raises -> Self.FeatureImportances where conforms_to(Self.E, FeatureImportancesProvider):
+        """Return the child's owned feature importances in input order."""
+        return self._estimator[].get_feature_importances()
 
     def get_feature_names_out(
         self, input_features: Optional[List[String]] = None

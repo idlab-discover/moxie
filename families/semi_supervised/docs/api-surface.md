@@ -400,6 +400,9 @@ availability check.
 Use it for pipelines ending in an integer-label `SelfTrainingClassifier`
 with the locked Mojo compiler, which can leave the generic label default
 unresolved in this composition.
+If the compiler also leaves the target representation unresolved, construct
+`SelfTrainingClassifier[type_of(base), integer_sentinel=True](base^)`
+for a `List[Int]` target with the `-1` sentinel.
 
 Use `adapt_integral_classifier` to preserve the native integral label dtype of
 a base that declares `NumericClassifierClasses`, such as a
@@ -475,7 +478,8 @@ from moxie.semi_supervised import ClassifierAdapter, SelfTrainingClassifier
 
 # X has five Float64 feature rows.
 var estimator = make_pipeline(StandardScaler(), GaussianNB[StringDomain]())
-var model = SelfTrainingClassifier(ClassifierAdapter(estimator^))
+var base = ClassifierAdapter[type_of(estimator), String](estimator^)
+var model = SelfTrainingClassifier(base^)
 var y: List[Optional[String]] = [String("z"), String("z"), String("-1"), String("-1"), None]
 _ = model.fit(X, y)
 ```
@@ -530,21 +534,25 @@ raises at fit when the base declares precomputed pairwise input, including
 KNN with `metric="precomputed"`.
 
 `ClassifierAdapter` infers `Bool` from a native Boolean target array such
-as the one used by `GaussianNB[NumericDomain[DType.bool]]`.
-Use `adapt_boolean_classifier(base^)` for a base with `List[Bool]` or
-`List[Optional[Bool]]` targets and a fitted class getter. Examples include
-`LinearDiscriminantAnalysis[DType.float64, Bool]` and a Boolean
-`SelfTrainingClassifier` used as the base of a second wrapper.
+as the one used by `GaussianNB[NumericDomain[DType.bool]]` or
+`LogisticRegression[label_dtype=DType.bool]`.
+Use `adapt_boolean_classifier(base^)` for Boolean lists and tagged lists
+when the base exposes ordered classes through `ClassifierClasses` or is another
+`SelfTrainingClassifier`. The helper fixes the label type for the locked Mojo
+compiler. If a native probability predictor exposes ordered classes separately,
+pass `adapt_boolean_classifier(base^, read_classes)`. The reader returns the
+base's target type in probability-column order and is retained when cloned.
 Fit the wrapper or its pipeline with `List[Optional[Bool]]`, using `None`
 for unlabeled rows. `False` and `True` are both ordinary class labels.
 Prediction returns `List[Bool]` and
 `get_classes()` returns present entries in a `List[Optional[Bool]]`.
 The scoped parity runner (`python tools/parity.py --boolean-labels` from
-the family directory) compares these pipelines with pinned scikit-learn. The
-oracle uses `0` and `1` for classes and `-1` for unlabeled rows. Boolean
+the family directory) compares direct and pipeline fits with pinned scikit-learn.
+The oracle uses `0` and `1` for classes and `-1` for unlabeled rows. Boolean
 classes, predictions and iteration state match exactly after decoding.
-Probability assertions allow 2e-9 absolute error for GaussianNB and 1e-10
-for LDA to account for rounding in the fitted calculations.
+Probability assertions allow 2e-9 absolute error for GaussianNB and graph
+propagation, 1e-10 for LDA, and 2e-5 for logistic regression to account for
+rounding in the fitted calculations and logistic solver stopping differences.
 
 A native `DecisionTreeClassifier` also returns a list of probability matrices
 and a list of fitted class vectors. Use the same single-output class reader
@@ -598,9 +606,11 @@ order, Float64 probabilities, and fitted probability availability. For
 tagged integer targets use
 `ClassifierAdapter[type_of(inner), Int, tagged_targets=True](inner^)`.
 
-The adapter infers `String` from a `List[String]` or `StringTarget` target. Use
-`List[Optional[String]]` to fit the self-training wrapper. `None` denotes an
-unlabeled row, so the string `"-1"` can be used as a class label.
+Use `List[Optional[String]]` to fit a string-label self-training wrapper.
+`None` denotes an unlabeled row, so the string `"-1"` can be used as a class
+label. The adapter can infer `String` from a string target type. Specify
+`ClassifierAdapter[Estimator, String]` when Mojo 1.0 leaves the inferred
+target type unresolved.
 
 ```mojo
 from moxie.discriminant_analysis import LinearDiscriminantAnalysis
@@ -612,7 +622,7 @@ def read_classes(estimator: Estimator) -> List[String]:
     return estimator.classes_.copy()
 
 # In a raising function with five Float64 feature rows:
-var base = ClassifierAdapter(Estimator(), read_classes)
+var base = ClassifierAdapter[Estimator, String](Estimator(), read_classes)
 var model = SelfTrainingClassifier(base^)
 var y: List[Optional[String]] = [String("z"), String("z"), String("-1"), String("-1"), None]
 _ = model.fit(X, y)

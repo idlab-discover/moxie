@@ -160,12 +160,22 @@ struct ClassifierAdapter[
         conforms_to(Self.E, _SelfTrainingProbability)
         and not conforms_to(Self.E, ClassifierClasses & ProbabilityPredictor)
     ):
-        self = Self(
+        self = Self._from_self_training(estimator^, has_predict_log_proba)
+
+    @staticmethod
+    def _from_self_training(
+        var estimator: Self.E,
+        has_predict_log_proba: _AvailabilityCheck[Self.E],
+    ) -> Self where Self.probability_dtype == DType.float64 and conforms_to(
+        Self.E, _SelfTrainingProbability
+    ):
+        var adapter = Self(
             estimator^, Self._self_training_classes, Self._self_training_probabilities,
             has_predict_proba=Self._native_probability_check,
             has_predict_log_proba=has_predict_log_proba,
         )
-        self._probability_threshold = Self._self_training_threshold
+        adapter._probability_threshold = Self._self_training_threshold
+        return adapter^
 
     def __init__(
         out self, var estimator: Self.E, read_classes: _ClassReader[Self.E], *,
@@ -498,7 +508,28 @@ def adapt_boolean_classifier[
     E: ClassifierClasses & ProbabilityPredictor & Copyable & Deinitable,
 ](var estimator: E) -> ClassifierAdapter[E, Bool, tagged_targets=True]:
     """Adapt a classifier using Boolean labels and None for unlabeled rows."""
-    return ClassifierAdapter[E, Bool, tagged_targets=True](estimator^)
+    comptime Adapter = ClassifierAdapter[E, Bool, tagged_targets=True]
+    # The explicit reader disambiguates the constructors on Mojo 1.0.
+    return Adapter(estimator^, Adapter._ordered_classes)
+
+
+def adapt_boolean_classifier[
+    E: _SelfTrainingProbability & Copyable & Deinitable,
+](var estimator: E) -> ClassifierAdapter[E, Bool, tagged_targets=True] where (
+    not conforms_to(E, ClassifierClasses & ProbabilityPredictor)
+):
+    """Adapt nested Boolean self-training with optional prediction and scoring."""
+    comptime Adapter = ClassifierAdapter[E, Bool, tagged_targets=True]
+    return Adapter._from_self_training(estimator^, Adapter._native_log_probability_check)
+
+
+def adapt_boolean_classifier[
+    E: SupervisedEstimator & ProbabilityPredictor & Copyable & Deinitable,
+](
+    var estimator: E, read_classes: _ClassReader[E],
+) -> ClassifierAdapter[E, Bool, tagged_targets=True]:
+    """Use a fitted Boolean class reader and None for unlabeled rows."""
+    return ClassifierAdapter[E, Bool, tagged_targets=True](estimator^, read_classes)
 
 
 def adapt_floating_classifier[

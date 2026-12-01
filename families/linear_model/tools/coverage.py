@@ -18,10 +18,10 @@ def report():
                  and any(isinstance(t, ast.Name) and t.id == '__all__' for t in node.targets))
     package = ROOT / 'builds/deps/moxie/linear_model/__init__.mojo'
     exports = {}
-    for line in package.read_text().splitlines():
-        if line.startswith('from '):
-            _, module, _, symbol = line.split()
-            exports[symbol] = module
+    for node in ast.parse(package.read_text(), filename=str(package)).body:
+        if isinstance(node, ast.ImportFrom):
+            for symbol in node.names:
+                exports[symbol.asname or symbol.name] = node.module
     rows = []
     for name in sorted(names):
         module = exports.get(name)

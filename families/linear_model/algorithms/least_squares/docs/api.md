@@ -49,7 +49,7 @@ Prediction is the family `linear_decision`; `score` is the family R2.
 - `positive=True, fit_intercept=False` with Float32: sklearn keeps NNLS's float64
   `coef_`; here `coef_` has the input dtype.
 - NNLS iteration exhaustion raises `RuntimeError` like scipy.
-- Scalar `sample_weight` is not accepted; pass a `(n,)` array.
+- A nonnegative scalar `sample_weight` expands to a sample vector in the input dtype.
 
 ## Performance baseline
 
@@ -59,6 +59,5 @@ On the Ryzen 9 5950X host (single thread) native OLS fits take 1.3 ms (200x10),
 the scalar Jacobi SVD on the full tall matrix is the bottleneck (a QR
 preconditioning step is the known next optimization). NNLS fits are within 3-6x.
 
-`fit(..., sample_weight=2.0)` accepts a scalar nonnegative weight and expands it
-to a vector in the input dtype. Regression `score` rejects nonfinite targets
-and zero-total score weights before computing R2.
+Regression `score` rejects nonfinite targets and zero-total score weights before
+computing R2.

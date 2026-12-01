@@ -37,14 +37,6 @@ def iterations(n_iter: Optional[List[Int]]) raises -> NDArray[DType.float64]:
     return a^
 
 
-def labels(fx: Fixture, key: String) raises -> NDArray[DType.int64]:
-    var source = fx.array[DType.float64](key)
-    var result = nm.zeros[DType.int64](source.shape)
-    for i in range(source.size):
-        result.unsafe_set(i, Int64(Int(source.unsafe_get(i))))
-    return result^
-
-
 def class_weight_of(fx: Fixture) raises -> Optional[ClassWeight]:
     var text = fx.text("class_weight")
     if text == "none":
@@ -73,7 +65,8 @@ def run[dtype: DType](fx: Fixture) raises:
         if result.intercept:
             out.add("intercept", result.intercept.value())
     elif kind == "ridge":
-        var model = Ridge[dtype](alpha_of(fx), fit_intercept=fx.flag("fit_intercept"), max_iter=max_iter_of(fx), tol=fx.number("tol"), solver=fx.text("solver"), positive=fx.flag("positive"), random_state=random_state)
+        var model = Ridge[dtype](alpha_of(fx), fit_intercept=fx.flag("fit_intercept"), max_iter=max_iter_of(fx), tol=fx.number("tol"), solver=fx.text("solver"), positive=fx.flag("positive"))
+        _ = model.set_params(copy_X=False, random_state=random_state)
         if fx.has("sw"):
             model.fit(X, fx.array[dtype]("y"), sample_weight=fx.array[dtype]("sw"))
         else:
@@ -85,31 +78,35 @@ def run[dtype: DType](fx: Fixture) raises:
         var Z = fx.array[dtype]("Z")
         out.add("pred", model.predict(Z))
         out.scalar("score", model.score(Z, fx.array[dtype]("yz")))
+    elif fx.flag("boolean"):
+        run_classifier[dtype, DType.bool](fx, X, random_state, out)
     else:
-        var model = RidgeClassifier[dtype](alpha_of(fx), fit_intercept=fx.flag("fit_intercept"), max_iter=max_iter_of(fx), tol=fx.number("tol"), class_weight=class_weight_of(fx), solver=fx.text("solver"), positive=fx.flag("positive"), random_state=random_state)
-        var y = labels(fx, "y")
-        if fx.has("sw"):
-            model.fit(X, y, sample_weight=fx.array[dtype]("sw"))
-        else:
-            model.fit(X, y)
-        out.add("coef", model.coef_)
-        out.add("intercept", model.intercept_)
-        out.add("n_iter", iterations(model.n_iter_))
-        out.integer("solver", solver_code(model.solver_))
-        var Z = fx.array[dtype]("Z")
-        var classes = model.classes_.copy()
-        var c = nm.zeros[DType.float64](Shape(classes.shape[0]))
-        for i in range(classes.shape[0]):
-            c.unsafe_set(i, Float64(classes.unsafe_get(i)))
-        out.add("classes", c)
-        out.add("decision", model.decision_function(Z))
-        var predicted = model.predict(Z)
-        var p = nm.zeros[DType.float64](predicted.shape)
-        for i in range(predicted.size):
-            p.unsafe_set(i, Float64(predicted.unsafe_get(i)))
-        out.add("pred", p)
-        out.scalar("score", model.score(Z, labels(fx, "yz")))
+        run_classifier[dtype, DType.int64](fx, X, random_state, out)
     out.emit()
+
+
+def run_classifier[dtype: DType, label_dtype: DType](
+    fx: Fixture, X: NDArray[dtype], random_state: Optional[Int], mut out: ResultLine,
+) raises:
+    var model = RidgeClassifier[dtype, label_dtype](
+        alpha_of(fx), fit_intercept=fx.flag("fit_intercept"), max_iter=max_iter_of(fx),
+        tol=fx.number("tol"), class_weight=class_weight_of(fx), solver=fx.text("solver"),
+        positive=fx.flag("positive"), random_state=random_state,
+    )
+    var y = fx.array[label_dtype]("y")
+    if fx.has("sw"):
+        _ = model.fit(X, y, sample_weight=fx.array[dtype]("sw"))
+    else:
+        _ = model.fit(X, y)
+    out.add("coef", model.coef_)
+    out.add("intercept", model.intercept_)
+    out.add("n_iter", iterations(model.n_iter_))
+    out.integer("solver", solver_code(model.solver_))
+    var Z = fx.array[dtype]("Z")
+    out.add("classes", model.get_classes())
+    out.add("decision", model.decision_function(Z))
+    out.add("pred", model.predict(Z))
+    out.scalar("score", model.score(Z, fx.array[label_dtype]("yz")))
 
 
 def main() raises:

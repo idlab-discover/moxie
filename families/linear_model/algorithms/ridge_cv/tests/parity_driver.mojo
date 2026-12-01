@@ -73,7 +73,7 @@ def run[dtype: DType](case_data: Fixture) raises:
     result.emit()
 
 
-def run_classifier[dtype: DType](case_data: Fixture) raises:
+def run_classifier[dtype: DType, label_dtype: DType = DType.int64](case_data: Fixture) raises:
     var class_weight = Optional[ClassWeight](None)
     if case_data.has("class_weight"):
         if case_data.text("class_weight") == "balanced":
@@ -84,7 +84,7 @@ def run_classifier[dtype: DType](case_data: Fixture) raises:
             values[3] = 1.7
             class_weight = ClassWeight.explicit(values^)
     var x = case_data.array[dtype]("x")
-    var y = case_data.array[DType.int64]("y")
+    var y = case_data.array[label_dtype]("y")
     var alphas = case_data.arrays["alphas"].values.copy()
     var scoring = Optional[String](None)
     if case_data.has("scoring"):
@@ -92,7 +92,7 @@ def run_classifier[dtype: DType](case_data: Fixture) raises:
     var scorer = Optional[ClassifierValidationScorer](None)
     if case_data.has("callable"):
         scorer = ClassifierValidationScorer(0.5, False)
-    var model = RidgeClassifierCV[dtype, DType.int64, ClassifierValidationScorer](
+    var model = RidgeClassifierCV[dtype, label_dtype, ClassifierValidationScorer](
         ScalarOrVector(alphas^), fit_intercept=case_data.flag("intercept"),
         class_weight=class_weight^, store_cv_results=case_data.flag("store"),
         cv=read_cv(case_data, x.shape[0]), scoring=scoring^, scorer=scorer^,
@@ -126,7 +126,12 @@ def main() raises:
     for line in fixture_lines():
         var case_data = Fixture(line)
         try:
-            if case_data.has("classifier"):
+            if case_data.has("boolean"):
+                if case_data.bits == 32:
+                    run_classifier[DType.float32, DType.bool](case_data)
+                else:
+                    run_classifier[DType.float64, DType.bool](case_data)
+            elif case_data.has("classifier"):
                 if case_data.bits == 32:
                     run_classifier[DType.float32](case_data)
                 else:

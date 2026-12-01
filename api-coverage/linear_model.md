@@ -34,7 +34,7 @@ Every “Missing” row identifies an implementation dependency or work item.
 | `LassoLarsIC` | Dense | `_least_angle.py` → `_lasso_lars_ic.mojo` | AIC/BIC paths with supplied or estimated noise variance. | LI |
 | `LinearRegression` | Dense | `_base.py` → `_least_squares.mojo` | Weighted OLS and NNLS, single/multioutput, rank and singular values for OLS. Scalar fit weights expand. Target solves are sequential; `n_jobs=0` follows the reference's NNLS matrix-target validation. | LS |
 | `LogisticRegression` | Dense, partial | `_logistic.py` → `_logistic.mojo`, `_logistic_solver.mojo`, `_linear_loss.mojo`, `_sag.mojo` | All eight solver names within the pinned binary/multinomial and penalty matrix. Solver-specific dtype, condition/fallback, iteration and warning differences are in the child API. Fit/score weight requests work through native pipelines. Feature names, text labels, Python callbacks/warnings and verbose logging remain unavailable through this typed interface. | G |
-| `LogisticRegressionCV` | Dense, partial | `_logistic.py` → `_logistic_cv.mojo` | All eight dense solvers, explicit/count C grids, ratio search, refit or averaged folds, modern arrays and a legacy snapshot. Named classification, probability and numeric-label scorers plus a typed callable. The Python scorer/splitter metadata graph has no equivalent here; add typed routing for scorer and splitter arguments before claiming it. Audit new registry names against the pinned registry before adding them. | GC |
+| `LogisticRegressionCV` | Dense, partial | `_logistic.py` → `_logistic_cv.mojo` | All eight dense solvers, explicit/count C grids, ratio search, refit or averaged folds, modern arrays and a legacy snapshot. Named classification, probability and numeric-label scorers plus a typed callable. The Python scorer/splitter metadata graph has no equivalent here; add typed routing for scorer and splitter arguments before claiming it. The 58 pinned scorer names are represented in the dispatch surface. Score domains remain metric-specific (for example, sample averaging needs multilabel targets). | GC |
 | `MultiTaskElasticNet` | Dense | `_coordinate_descent.py` → `_multitask.mojo`, `_cd_fast.mojo` | Weighted block-coordinate updates for matrix targets, cyclic/random selection, warm starts and static paths. | M |
 | `MultiTaskElasticNetCV` | Dense | `_coordinate_descent.py` → `_coordinate_cv.mojo` | Matrix targets, alpha/ratio grids and task-averaged weighted validation MSE with refit. Gram and positivity are outside the multi-task solver contract. | CC |
 | `MultiTaskLasso` | Dense | `_coordinate_descent.py` → `_multitask.mojo`, `_cd_fast.mojo` | Matrix-target block updates and paths with ratio 1. | M |
@@ -47,10 +47,10 @@ Every “Missing” row identifies an implementation dependency or work item.
 | `PoissonRegressor` | Missing | `_glm/glm.py` | Add half-Poisson loss, log link, deviance scoring and solver dispatch. Logistic's loss infrastructure covers classification today. | — |
 | `QuantileRegressor` | Missing | `_quantile.py` | Needs a native linear-program solver with an explicit feasibility/tolerance contract. The reference invokes SciPy HiGHS. | — |
 | `RANSACRegressor` | Missing | `_ransac.py` | Build a typed base-estimator wrapper with seeded subset selection, stopping rules, callbacks and final inlier refit. | — |
-| `Ridge` | Dense | `_ridge.py` → `_ridge.mojo`, `_sag.mojo` | Dense Cholesky/SVD/LSQR/CG, positive L-BFGS-B and SAG/SAGA. Keyword `set_params` currently omits `copy_X` and `random_state`; the record handles both. | R |
+| `Ridge` | Dense | `_ridge.py` → `_ridge.mojo`, `_sag.mojo` | Dense Cholesky/SVD/LSQR/CG, positive L-BFGS-B and SAG/SAGA. Keyword updates accept every constructor field, including `copy_X` and `random_state`. | R |
 | `RidgeCV` | Dense, partial | `_ridge.py` → `_ridge_cv.mojo`, `_linear_cv.mojo` | SVD/eigen LOO with optional stored results and per-target alphas, plus explicit folds. Named or typed callable regression scoring. Direct weights work; typed arbitrary splitter/scorer metadata forwarding remains open. | RC |
-| `RidgeClassifier` | Dense, partial | `_ridge.py` → `_ridge.mojo`, `_ridge_labels.mojo` | Sorted integer-valued numeric labels and multilabel indicators, class/sample weights, margins and accuracy. Text and Boolean target specializations remain open; see part 11. | R |
-| `RidgeClassifierCV` | Dense, partial | `_ridge.py` → `_ridge_cv.mojo`, `_ridge_labels.mojo` | LOO/explicit folds, class/sample weights, named or typed callable scorers with the available response methods. Shares RidgeClassifier's label boundary and RidgeCV's metadata boundary. | RC |
+| `RidgeClassifier` | Dense, partial | `_ridge.py` → `_ridge.mojo`, `_ridge_labels.mojo` | Sorted integer-valued numeric or Boolean labels, numeric multilabel indicators, class/sample weights, margins and accuracy. Boolean targets are vectors or single columns because `classes_` uses the label dtype and multilabel class indices can need more than two values. Text labels remain open. | R |
+| `RidgeClassifierCV` | Dense, partial | `_ridge.py` → `_ridge_cv.mojo`, `_ridge_labels.mojo` | LOO/explicit folds, class/sample weights, named or typed callable scorers with the available response methods. Supports Boolean vectors and single-column targets in LOO and fold modes. Shares RidgeClassifier's multilabel/text boundary and RidgeCV's metadata boundary. | RC |
 | `SGDClassifier` | Missing | `_stochastic_gradient.py`, `_sgd_fast.pyx.tp` | Port plain/averaged SGD, loss and schedule matrix, class/weight handling, early stopping and incremental fit with matching probability availability. | — |
 | `SGDOneClassSVM` | Missing | `_stochastic_gradient.py`, `_sgd_fast.pyx.tp` | Port the shared SGD updates and one-class offset/loss/decision contract. | — |
 | `SGDRegressor` | Missing | `_stochastic_gradient.py`, `_sgd_fast.pyx.tp` | Port regression losses, schedules, averaging, stopping and incremental fit through the shared SGD engine. | — |
@@ -125,7 +125,7 @@ dense implementation from remaining acceptance work.
 
 | Part | Disposition and current evidence | Follow-up |
 | --- | --- | --- |
-| 1. LogisticRegression / LogisticRegressionCV | Dense estimators, child checks, eight solver names, Boolean labels and ordinary logistic weight routing are integrated. See G/GC and `notebooks/linear_model/plot_logistic_multinomial.ipynb`. The current calibration, digits search, digits RFE and frozen gallery notebooks use native logistic regression. | Add broader typed metadata routing for CV, reconcile residual scorer/label gaps and audit any remaining substituting gallery cells in their owning families. Gallery execution in this pass is unverified. |
+| 1. LogisticRegression / LogisticRegressionCV | Dense estimators, child checks, eight solver names, Boolean labels and ordinary logistic weight routing are integrated. See G/GC and `notebooks/linear_model/plot_logistic_multinomial.ipynb`. Native logistic regression is used in the [mixed-column pipeline](../notebooks/compose/plot_column_transformer_mixed_types.ipynb), [digits search](../notebooks/cross_family/plot_digits_pipe.ipynb), [digits RFE](../notebooks/feature_selection/plot_rfe_digits.ipynb), [frozen estimator](../notebooks/frozen/plot_frozen_examples.ipynb) and [calibration curve](../notebooks/naive_bayes/plot_calibration_curve.ipynb) notebooks. | Add typed scorer/splitter routing for CV and string labels. The gallery notebooks were inspected as source; this pass validates the scoped native composition instead of executing the notebook harness. |
 | 2. RidgeCV / RidgeClassifierCV | Dense LOO and explicit-fold modes, named and callable scoring, result arrays and refit are integrated. RC replaces the historical placeholder. `notebooks/compose/plot_transformed_target.ipynb` now uses native RidgeCV. | Extend typed routing for CV scorer/splitter metadata and add reference cases for those interactions when the owner contract exists. |
 | 3. Coordinate paths and CV | Both paths, static path methods, LassoCV/ElasticNetCV and both multi-task CV estimators are integrated. C/CC/M cover single and multi-task targets. | Keep the held-out loss tolerance on the wide Float32 Gram fixture explicit. Examine the native Gram coefficient discrepancy on the same prepared data before tightening it. |
 | 4. SGD, Perceptron, passive-aggressive | Shared `moxie._random` is available and consumed by the coordinate and average-gradient engines. `shared/sgd_engine/tests/{rng_probe.mojo,rng_parity.py}` are prerequisites. The six public estimators remain missing. | Build plain/averaged SGD, loss/schedule selection and incremental lifecycle, using the existing RNG and differential oracle strategy. SAG/SAGA use a different update rule. |
@@ -133,9 +133,9 @@ dense implementation from remaining acceptance work.
 | 6. Robust regressors | All four remain missing. Available dependency primitives cover bounded optimization and seeded RNG. | Implement Huber joint scale, RANSAC typed subestimator trials, Theil–Sen spatial median, then decide the native LP owner/contract for QuantileRegressor. |
 | 7. LARS | Both functions and five estimators are integrated with dense active-set paths, endpoint fitting, fold selection and IC. See L/LC/LI. | Sparse support follows the shared storage deferral. No fresh gallery or full estimator matrix rerun in this pass. |
 | 8. ARDRegression | Missing from exports and `_bayes.mojo`; the existing Lasso/ElasticNet gallery retains an ARD gap. | Implement feature precisions, pruning and covariance branches; extend B and replace the gallery gap after differential checks. |
-| 9. Remaining branches | Random coordinate selection, supplied/computed Gram, complete keyword updates for ElasticNet/Lasso, dense Ridge SAG/SAGA and `ridge_regression(return_intercept=True)` with SAG are integrated. See C/R. | Preserve explicit deviations for Gram fallback and SGD-style stopping diagnostics. Ridge's own keyword omissions are a separate gap. |
-| 10. OMP and multi-task | All eight names in the tracker part are integrated, including Gram/design functions, OMP CV and both multi-task CV variants. See O/M/CC. | Close the stale “Multi-task CV remains open” note in `algorithms/multitask/docs/api.md`; the current implementations live in `_coordinate_cv.mojo`. |
-| 11. Persistence and labels | No linear model opts into `ModelSchema`. Ridge classification remains array-based with integer-valued numeric labels and explicit integer weight keys; only the logistic estimators handle Boolean label arrays today. | Start opt-in archive work with LinearRegression/Ridge and fitted/unfitted validation. Extend the Ridge label codec to Boolean, then agree on a typed string target/weight representation with the shared labels and classifier owners. |
+| 9. Remaining branches | Random coordinate selection, supplied/computed Gram, complete keyword updates for ElasticNet/Lasso, dense Ridge SAG/SAGA and `ridge_regression(return_intercept=True)` with SAG are integrated. See C/R. | Preserve explicit deviations for Gram fallback and stochastic stopping diagnostics. Ridge's separate keyword omissions were fixed in this pass. |
+| 10. OMP and multi-task | All eight names in the tracker part are integrated, including Gram/design functions, OMP CV and both multi-task CV variants. See O/M/CC. | The multi-task child API now links to the CV implementation contract. For sparse input, follow the shared storage deferral. |
+| 11. Persistence and labels | No linear model opts into `ModelSchema`. Ridge and logistic classification support Boolean vectors or single columns and integer-valued numeric labels. Explicit class-weight keys are Int, including 0/1 for Boolean classes. | Start opt-in archive work with LinearRegression/Ridge and fitted/unfitted validation. Reuse the shared `StringTarget` and encoder in `shared/labels/docs/labels.md`; the family still needs typed string classifier targets, decoded predictions and class-weight keys. |
 | 12. Composition observations | `BaseEstimator.Params` now requires `Copyable & Deinitable` in `src/moxie/base.mojo`. Linear model traits and current typed fold consumers use the shared contract. The old compiler inference crash and generic scorer workaround are historical; candidate/metric score axes belong to model_selection. | Keep compiler and scoring observations with tracker #3. The old concrete adapter crash was not reproduced in this pass; use the generic helper in the OLS/Ridge notebook if needed. |
 
 ## Validation and PR reconciliation
@@ -143,20 +143,44 @@ dense implementation from remaining acceptance work.
 - Current inspection checked the reference revision and clean status, named
   imports in the Moxie public namespace, tracked sources and tests, and current
   Git ancestry. The older 7-of-44 claim and the RidgeCV placeholder description
-  are stale. The family coverage script currently expects single-line imports
-  and fails on assembled multiline imports. Compute coverage from the live
-  namespace with multiline-aware parsing before treating it as a stable gate.
-- No native test or gallery has been rerun at the time of this initial map.
-  The historical initial checks and notebooks are in
+  are stale. `python families/linear_model/tools/coverage.py` verified the
+  assembled namespace's 30 exports and all 44 reference names. The mapper now
+  accepts the source namespace's multiline imports and returned the same report
+  for those and the existing generated single-line imports.
+- The root namespace ownership gate passed. The native
+  `algorithms/logistic/tests/composition.mojo` passed through that namespace,
+  covering eight solver compositions with StandardScaler and independent
+  fit/score sample-weight routing in both dtypes. A private copy of the root
+  assembly manifest pointed its Snappy binary asset at a private copy from the
+  locked environment because the checked-in manifest expects a worktree-local
+  environment. Source projects and license assets kept their original paths.
+- `python families/linear_model/tools/check.py ridge_cv-test` compiled the
+  child contracts and parity driver, then passed both dtype contracts.
+  `ridge_cv-parity-only` passed 300 RidgeCV fits, 120 RidgeClassifierCV
+  fits, 56 expected rejections and 9,204 explicit leave-one-out refits.
+  New cases covered weighted Boolean targets in both selection modes.
+- The Ridge child runner built `algorithms/ridge/tests/contracts.mojo`
+  and `parity_driver.mojo`, then ran the contracts and `parity.py`.
+  Contracts passed and the pinned oracle matched all 197 cases within the
+  child tolerances. The fixtures covered the new keyword updates and
+  Boolean class weighting. The existing wide Float32 SAG case took 37
+  epochs versus 36 in scikit-learn, within the accepted stopping difference.
+  Both Ridge runs used the locked Mojo 1.0.0/MAX 26.5.0 environment with
+  `-O1 --fp-mode=contract=off`.
+- The historical initial checks and notebooks are in
   `output/family-verification/results/linear_model.md`. The November
   reports cover later implementations and overrides. For example, 08-057
   reports 542 logistic fits, 48 input rejections, one expected line-search
   failure and the two-dtype native routing composition. Those numbers belong
   to that delivery. The absent 08-042 result has no report evidence.
+  The scoped reruns cover the changed Ridge APIs and the ticket-tip
+  logistic composition. The other children and gallery notebooks retain their
+  historical evidence. Use the exact child paths above and their documented
+  check commands to refresh that evidence for wider acceptance.
 - The supplied open implementation PR list was empty. Tracker #8 is the
   administrative record. The clean, detached `moxie-ticket-08` head
   `442b099c` is an ancestor of the audited worktree. Its final routing code
   and test are in `_logistic.mojo` and
   `algorithms/logistic/tests/composition.mojo`. The family source diff
-  against that ticket head is empty. There was no unique interrupted patch
-  to transfer or reconcile.
+  between `47157e5f` and that ticket head was empty. There was no unique
+  interrupted patch to transfer or reconcile.

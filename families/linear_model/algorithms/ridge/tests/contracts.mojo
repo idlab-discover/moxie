@@ -149,7 +149,7 @@ def stochastic_contracts[dtype: DType]() raises:
     assert_almost_equal(Float64(fitted.intercept.value().unsafe_get(0)), 35.0 / 6.0, atol=1e-4)
 
     var model = Ridge[dtype](solver="saga", random_state=17, max_iter=2)
-    _ = model.fit(X, y, sample_weight=0.5)
+    _ = model.set_params(copy_X=False, random_state=0).fit(X, y, sample_weight=0.5)
     var first = model.coef_.unsafe_get(0)
     assert_equal(model.solver_, "saga")
     assert_equal(model.n_iter_.value()[0], 2)
@@ -157,7 +157,12 @@ def stochastic_contracts[dtype: DType]() raises:
     assert_equal(model.coef_.unsafe_get(0), first)
     var copied = clone(model)
     assert_false(copied.__sklearn_is_fitted__())
-    assert_equal(copied.get_params().random_state.value(), 17)
+    assert_equal(copied.get_params().random_state.value(), 0)
+    assert_false(copied.get_params().copy_X)
+    var params = copied.get_params()
+    params.random_state = None
+    _ = copied.set_params(params)
+    assert_false(Bool(copied.get_params().random_state))
     _ = model.set_params(solver=Optional(String("cholesky")))
     _ = model.fit(X, y)
     assert_false(Bool(model.n_iter_))
@@ -256,6 +261,11 @@ def classifier() raises:
     keyword.fit(X3, y3)
     assert_equal(keyword.solver_, "svd")
     assert_true(abs(keyword.decision_function(X3).unsafe_get(0) - before.unsafe_get(0)) > 1e-3)
+
+    var boolean_labels = indicator.astype[DType.bool]()
+    var boolean_model = RidgeClassifier[DType.float64, DType.bool]()
+    with assert_raises(contains="use an integer dtype for multilabel indicators"):
+        _ = boolean_model.fit(X, boolean_labels)
 
 
 def main() raises:

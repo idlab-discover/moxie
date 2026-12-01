@@ -340,6 +340,13 @@ struct KNNImputer[
         self._fit(Self._promote_discrete_input(X), y)
         return self
 
+    def fit_named[input_dtype: DType](
+        mut self, X: nm.NDArray[input_dtype], feature_names: List[String],
+        y: Optional[Self.Target] = None,
+    ) raises where Self.dtype == DType.float64 and _discrete_input_dtype[input_dtype]:
+        """Fit from integer or Boolean data and retain explicit feature names."""
+        self.fit_named(Self._promote_discrete_input(X), feature_names, y)
+
     def transform[input_dtype: DType](
         self, X: nm.NDArray[input_dtype],
     ) raises -> Self.Transformed where Self.dtype == DType.float64 and _discrete_input_dtype[input_dtype]:

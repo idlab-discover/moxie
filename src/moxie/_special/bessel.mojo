@@ -10,7 +10,7 @@ The reciprocal gamma factors of Temme's series use the Taylor series of
 from std.math import abs, isinf, isnan, sin, sinh, sqrt, log
 from std.sys import llvm_intrinsic
 from std.utils.numerics import inf
-from ._storage import NumericalError
+from moxie._linalg._storage import NumericalError
 
 comptime _PI = 3.14159265358979323846264338327950288
 comptime _EPS = 1.0e-16

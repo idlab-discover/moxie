@@ -11,8 +11,9 @@ import scipy
 import mpmath as mp
 from scipy.special import gammainc
 
-ROOT = Path(__file__).resolve().parents[1]
-SKLEARN = ROOT.parents[2] / 'scikit-learn'
+ROOT = Path(__file__).resolve().parents[2]
+BUILD = ROOT/'builds/tests/_special'
+SKLEARN = ROOT.parent / 'scikit-learn'
 REVISION = '4358542a1bd39af2e7e1cbace8b9fed067473c5b'
 SEED = 723619
 
@@ -20,10 +21,10 @@ SEED = 723619
 def native(a, x, bits=64):
     dtype = np.float64 if bits == 64 else np.float32
     a, x = np.broadcast_arrays(np.asarray(a,dtype=dtype), np.asarray(x,dtype=dtype))
-    path = ROOT/'builds/fixtures.txt'
+    path = BUILD/'fixtures.txt'
     path.write_text(''.join(f'{bits} {float(ai):.17g} {float(xi):.17g}\n'
                             for ai,xi in zip(a.flat,x.flat)))
-    lines = subprocess.check_output([ROOT/'builds/driver',path],text=True).splitlines()
+    lines = subprocess.check_output([BUILD/'driver',path],text=True).splitlines()
     assert len(lines) == a.size
     failures = [(float(ai),float(xi),s) for ai,xi,s in zip(a.flat,x.flat,lines)
                 if 'Error' in s]
@@ -126,9 +127,9 @@ def main():
             np.testing.assert_allclose(actual,expected,rtol=3e-13,atol=3e-14)
     report['sklearn']={'revision':REVISION,'source_sha256':source_hash,'sample_cases':12,
                        'scope':'actual sample method, replacing only the gamma call; no native estimator claim'}
-    (ROOT/'builds/parity.json').write_text(json.dumps(report,indent=2)+'\n')
+    (BUILD/'parity.json').write_text(json.dumps(report,indent=2)+'\n')
     print("PASS", {bits: data["count"] for bits,data in report["cases"].items()},
-          "scalar cases; 12 sklearn sample cases; details: builds/parity.json")
+          "scalar cases; 12 sklearn sample cases; details: builds/tests/_special/parity.json")
 
 
 if __name__ == '__main__':

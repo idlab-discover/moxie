@@ -292,19 +292,10 @@ No performance claim follows from the migration checks.
 
 ## Numerical ownership and consumer migration
 
-`DEPENDENCIES.json` reads the tested numerical sources live from
-`../.worktrees/mojo-linalg-mixture`, branch `feat/mixture-digamma`, whose migration
-baseline is `314f0b1`. This is provenance, not a source pin. The assembler maps
-the needed factorization closure and `special_gamma` into
-`moxie._linalg`. Source files remain owned by the numerical checkout;
-Moxie does not vendor them. The ownership check verifies their assembled bytes.
-
-Moxie's existing `moxie._linalg` namespace still comes from the covariance
-worktree. Its Cholesky and indefinite-factor logarithms differ from mixture's
-version. The private namespace prevents collisions or silent substitution.
-Shared `RandomState` sampling continues using the existing `moxie._linalg` SVD.
-At migration, its `svd`, `_spectral` and `_storage` files are byte-identical to
-the mixture checkout, preserving that tested sampling implementation.
+Factorizations come from the vendored `moxie._linalg` (mojo-linalg, whose
+`feat/mixture-digamma` branch at `314f0b1` supplied the mixture closure) and
+the gamma-family functions from `moxie._special` ([special functions](../utils/special.md)).
+Shared `RandomState` sampling uses the same `moxie._linalg` SVD.
 Mixture imports Cholesky, triangular solve, symmetric eigendecomposition and
 `NumericalError`; Bayesian additionally uses digamma, gammaln and betaln.
 Numax does not replace these kernels during this migration. Local k-means++ and

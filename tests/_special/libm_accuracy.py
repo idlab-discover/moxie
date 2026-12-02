@@ -8,7 +8,8 @@ import struct
 import subprocess
 
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
+BUILD = ROOT / "builds/tests/_special"
 SEED = 723619
 
 
@@ -25,12 +26,12 @@ def around(value):
 
 
 def check(operation, inputs, reference, ulps):
-    fixture = ROOT / "builds/libm_inputs.txt"
+    fixture = BUILD / "libm_inputs.txt"
     fixture.write_text("".join(
         f"{operation} {struct.unpack('>q', struct.pack('>d', x))[0]}\n"
         for x in inputs
     ))
-    output = subprocess.check_output([ROOT / "builds/libm_driver", fixture], text=True)
+    output = subprocess.check_output([BUILD / "libm_driver", fixture], text=True)
     results = output.splitlines()
     assert len(results) == len(inputs)
     worst = 0

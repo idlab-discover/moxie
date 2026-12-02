@@ -99,7 +99,7 @@ def target_roots() -> dict[str, list[Path]]:
     roots: dict[str, list[Path]] = {'core': []}
     for base in ('tests', 'families', 'shared'):
         for folder in sorted((ROOT / base).iterdir()):
-            if folder.is_dir() and not folder.name.startswith(('.', '_')) and folder.name != 'compile_fail':
+            if folder.is_dir() and not folder.name.startswith(('.', '__')) and folder.name != 'compile_fail':
                 if base == 'shared' and folder.name == 'assembly':
                     continue
                 roots.setdefault(folder.name, []).append(folder)

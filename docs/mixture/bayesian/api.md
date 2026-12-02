@@ -49,5 +49,5 @@ in-place fit, `Error` prefixes, stderr ConvergenceWarning):
   Moxie returns Float32 arrays from `predict_proba` and `score_samples`.
   The pinned reference returns Float64 for these arrays in the scaled
   pipeline cases.
-digamma is `moxie._linalg.special_gamma.digamma`; gammaln wraps stdlib `lgamma`;
+digamma is `moxie._special.digamma`; gammaln wraps stdlib `lgamma`;
 betaln is gammaln-based (SciPy's extreme-ratio asymptotic branch is absent).

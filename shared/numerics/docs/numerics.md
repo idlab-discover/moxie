@@ -83,7 +83,7 @@ Mojo 1.2 made `log` accurate (it was off by up to 2e7 ulp on 1.0); `exp` and
 remaining `exp` callers keep `numax.core.libm.exp` or the LLVM intrinsic.
 `tools/check_std_math_precision.py` rejects direct `std.math` `exp`/`pow`
 imports in production code. The
-[shared validation](../../special/docs/special.md#scalar-float64-exp-and-log)
+[shared validation](../../../docs/utils/special.md#scalar-float64-exp-and-log)
 requires agreement within one ULP of the rounded reference on its finite test
 cases and checks signed zeros, infinities, NaNs and subnormal boundaries.
 Check caller-specific edge semantics and pinned scikit-learn parity when
@@ -134,7 +134,7 @@ Keep commands, flags, versions, hardware and raw results under ignored
 - [RNG](../../../docs/utils/random.md): `moxie.utils._random`.
 - [Covariance solves](../../linalg/docs/linalg.md): `moxie._linalg`.
 - [Labels](../../../docs/utils/multiclass.md): `moxie.utils.multiclass`.
-- [Special functions](../../special/docs/special.md): `moxie._special`.
+- [Special functions](../../../docs/utils/special.md): `moxie._special`.
 - [Categorical columns](../../../docs/categorical.md): `moxie._categorical`.
 - [Assembly](../../assembly/docs/assembly.md): one composed namespace.
 

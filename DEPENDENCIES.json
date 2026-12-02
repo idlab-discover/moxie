@@ -790,6 +790,15 @@
         },
         "moxie.utils.multiclass": {
           "file": "src/moxie/utils/multiclass.mojo"
+        },
+        "moxie._special.incomplete_gamma": {
+          "file": "src/moxie/_special/incomplete_gamma.mojo"
+        },
+        "moxie._special.gamma": {
+          "file": "src/moxie/_special/gamma.mojo"
+        },
+        "moxie._special.bessel": {
+          "file": "src/moxie/_special/bessel.mojo"
         }
       },
       "assets": {
@@ -810,7 +819,8 @@
         "licenses/random-MT19937.txt": "LICENSES/MT19937.txt",
         "licenses/random-NumPy-distributions.md": "LICENSES/NumPy-distributions.md",
         "licenses/random-NumPy-random.md": "LICENSES/NumPy-random.md",
-        "licenses/random-NumPy.txt": "LICENSES/NumPy.txt"
+        "licenses/random-NumPy.txt": "LICENSES/NumPy.txt",
+        "licenses/fdlibm.txt": "LICENSES/fdlibm.txt"
       },
       "exports": {
         "packages": {
@@ -1324,7 +1334,18 @@
             "VotingRegressor": "moxie.ensemble._voting",
             "VotingRegressorParams": "moxie.ensemble._voting"
           },
-          "moxie.ensemble._hist_gradient_boosting": {}
+          "moxie.ensemble._hist_gradient_boosting": {},
+          "moxie._special": {
+            "gammainc": "moxie._special.incomplete_gamma",
+            "gammaincc": "moxie._special.incomplete_gamma",
+            "gammaincinv": "moxie._special.incomplete_gamma",
+            "gammainccinv": "moxie._special.incomplete_gamma",
+            "digamma": "moxie._special.gamma",
+            "gammaln": "moxie._special.gamma",
+            "betaln": "moxie._special.gamma",
+            "bessel_kv": "moxie._special.bessel",
+            "bessel_kv_scaled": "moxie._special.bessel"
+          }
         },
         "schema": 1
       }
@@ -2013,25 +2034,6 @@
             "NoNCACallback": "moxie.neighbors._nca"
           }
         }
-      }
-    },
-    {
-      "id": "special",
-      "path": "shared/special",
-      "modules": {
-        "moxie._special": {
-          "file": "src/moxie/_special.mojo"
-        }
-      },
-      "assets": {
-        "licenses/fdlibm.txt": "LICENSES/fdlibm.txt",
-        "licenses/special-sklearn.txt": "LICENSES/scikit-learn.txt"
-      },
-      "exports": {
-        "packages": {
-          "moxie": {}
-        },
-        "schema": 1
       }
     },
     {
@@ -3145,9 +3147,6 @@
         "moxie._linalg.fft": {
           "file": "src/moxie/_linalg/fft.mojo"
         },
-        "moxie._linalg.incomplete_gamma": {
-          "file": "src/moxie/_linalg/incomplete_gamma.mojo"
-        },
         "moxie._linalg.indefinite": {
           "file": "src/moxie/_linalg/indefinite.mojo"
         },
@@ -3156,12 +3155,6 @@
         },
         "moxie._linalg.qr": {
           "file": "src/moxie/_linalg/qr.mojo"
-        },
-        "moxie._linalg.special": {
-          "file": "src/moxie/_linalg/special.mojo"
-        },
-        "moxie._linalg.special_gamma": {
-          "file": "src/moxie/_linalg/special_gamma.mojo"
         },
         "moxie._linalg.svd": {
           "file": "src/moxie/_linalg/svd.mojo"
@@ -3207,12 +3200,6 @@
             "fft_plan": "moxie._linalg.fft",
             "fft": "moxie._linalg.fft",
             "ifft": "moxie._linalg.fft",
-            "gammainc": "moxie._linalg.incomplete_gamma",
-            "gammaincc": "moxie._linalg.incomplete_gamma",
-            "gammaincinv": "moxie._linalg.incomplete_gamma",
-            "gammainccinv": "moxie._linalg.incomplete_gamma",
-            "bessel_kv": "moxie._linalg.special",
-            "bessel_kv_scaled": "moxie._linalg.special",
             "LinearOperator": "moxie._linalg.krylov",
             "DenseOperator": "moxie._linalg.krylov",
             "CGResult": "moxie._linalg.krylov",

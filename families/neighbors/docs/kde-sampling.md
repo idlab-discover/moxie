@@ -20,10 +20,8 @@ Tophat sampling follows scikit-learn's Gaussian-radius transformation through
 `moxie._special.gammainc` and `moxie._dense.row_squared_norms`. The unit-ball
 radius is the gamma probability in one dimension. In higher dimensions,
 Numax Float64 exp and log compute its dim-th root, including at probability zero.
-The family manifests declare the live special-function owner
-(`../../shared/special`) and Numax (`../../../numax`) sources and licenses with the
-compatible Mojo 1.0.0 / MAX 26.5.0 toolchain, and consume the shared RNG
-normalization interface from current Moxie HEAD.
+`moxie._special` is part of the core tree ([special functions](../../../docs/utils/special.md));
+Numax comes from the Pixi environment.
 
 The native contracts and `tests/parity_kde_sampling.py` compare 216 configurations
 against the pinned local sklearn `KernelDensity.sample` method using NumPy and

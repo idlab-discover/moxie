@@ -102,7 +102,7 @@ Children consume current local sources; see [development policy](docs/family-dev
 | RNG/normalization | [random](docs/utils/random.md) |
 | Classification labels/groups | [labels](docs/utils/multiclass.md) |
 | Covariance solves | [linalg](shared/linalg/docs/linalg.md) |
-| Incomplete gamma | [special](shared/special/docs/special.md) |
+| Special functions | [special](docs/utils/special.md) |
 | Nullable categorical features | [categorical](docs/categorical.md) |
 | Model persistence | [serialization](docs/serialization.md) |
 

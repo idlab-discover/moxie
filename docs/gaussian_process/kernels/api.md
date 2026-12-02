@@ -91,7 +91,7 @@ See [native model files](../../serialization.md) for the format.
   Fixed hyperparameters contribute no columns.
 - Matern nu in {0.5, 1.5, 2.5, inf} uses closed forms and analytic gradients;
   other nu uses `2^(1-nu)/Gamma(nu) (sqrt(2nu) d)^nu K_nu(sqrt(2nu) d)` with the
-  native `moxie._linalg.bessel_kv` and, like sklearn, a 1e-10 forward-difference
+  native `moxie._special.bessel_kv` and, like sklearn, a 1e-10 forward-difference
   gradient. PairwiseKernel gradients are the same forward difference in log gamma.
 - WhiteKernel cross-covariance is zero even for identical rows.
 - CompoundKernel: covariance `(n, m, k)`, gradient `(n, n, p, k)` for self

@@ -17,4 +17,4 @@ from moxie._multiclass_ovr import (
 from moxie._multiclass_output_code import OutputCodeClassifier, OutputCodeParams
 
 from moxie._multiclass_labels import StringLabels
-from moxie._labels import StringTarget
+from moxie.utils.multiclass import StringTarget

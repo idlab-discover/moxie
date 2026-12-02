@@ -3,7 +3,7 @@ from numojo import NDArray, Shape, Item, zeros
 from moxie.model_selection._indices import IndexArray, IndexSplit, SplitCursor, validate_indices
 from moxie.utils._random import RandomState
 from moxie.model_selection._base import CrossValidator
-from moxie._labels import StringTarget, encode_column, type_of_target
+from moxie.utils.multiclass import StringTarget, encode_column, type_of_target
 
 
 def _sorted_codes[dtype: DType](y: NDArray[dtype], column: Int = 0) raises -> IndexArray:

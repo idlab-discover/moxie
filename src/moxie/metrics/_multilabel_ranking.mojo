@@ -4,7 +4,7 @@
 from std.builtin.sort import sort
 from std.math import inf, isfinite, min
 
-from moxie._labels import _numeric_dtype, type_of_target
+from moxie.utils.multiclass import _numeric_dtype, type_of_target
 from moxie.metrics._classification import _Weights, _check_rows
 from moxie.metrics._ranking import _RankedSample
 from numojo import Item, NDArray

@@ -1,7 +1,7 @@
 """Dense univariate statistics. Formulas follow pinned sklearn (BSD-3-Clause)."""
 import numojo as nm
 from std.math import sqrt, isnan, isinf, isfinite
-from moxie._labels import StringTarget, encode_column
+from moxie.utils.multiclass import StringTarget, encode_column
 from moxie.warnings import FitWarning
 from moxie._dense import sum_axis2d, row_squared_norms
 from moxie.feature_selection._contracts import ScoreResult

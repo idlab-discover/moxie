@@ -335,11 +335,11 @@ and a CV adapter.
 | `metadata_routing.get_routing_for_object` | Open | Typed provider getters expose snapshots. No dynamic getter for arbitrary estimators and routers. |
 | `metadata_routing.process_routing` | Partial | [metadata_routing.mojo](../src/moxie/metadata_routing.mojo). Concrete compositions resolve and validate per-method requests. No general graph traversal helper. |
 | `metaestimators.available_if` | Partial | [base.mojo](../src/moxie/base.mojo). Conditional traits and explicit availability methods cover selected capabilities. No dynamic descriptor. |
-| `multiclass.check_classification_targets` | Partial | [_labels.mojo](../shared/labels/src/moxie/_labels.mojo), [labels parity](../shared/labels/tests/parity.py). Private dense labels and indicator validation. No Python object/sparse adaptation. |
-| `multiclass.class_distribution` | Open | [_labels.mojo](../shared/labels/src/moxie/_labels.mojo) encodes columns. No exposed per-output class-prior/weight calculation. |
-| `multiclass.is_multilabel` | Partial | [_labels.mojo](../shared/labels/src/moxie/_labels.mojo), [labels parity](../shared/labels/tests/parity.py). Query target kind internally. No public predicate and the native target representation is narrower. |
-| `multiclass.type_of_target` | Partial | [_labels.mojo](../shared/labels/src/moxie/_labels.mojo), [labels parity](../shared/labels/tests/parity.py). Private typed dense inputs. Sklearn's input_name/raise_unknown, Python object and sparse paths are absent. |
-| `multiclass.unique_labels` | Partial | [_labels.mojo](../shared/labels/src/moxie/_labels.mojo), [labels parity](../shared/labels/tests/parity.py). Per-column domains exist privately. No public variadic sorted union or mixed-kind checks. |
+| `multiclass.check_classification_targets` | Partial | [_labels.mojo](../src/moxie/utils/multiclass.mojo), [labels parity](../tests/utils/multiclass/parity.py). Private dense labels and indicator validation. No Python object/sparse adaptation. |
+| `multiclass.class_distribution` | Open | [_labels.mojo](../src/moxie/utils/multiclass.mojo) encodes columns. No exposed per-output class-prior/weight calculation. |
+| `multiclass.is_multilabel` | Partial | [_labels.mojo](../src/moxie/utils/multiclass.mojo), [labels parity](../tests/utils/multiclass/parity.py). Query target kind internally. No public predicate and the native target representation is narrower. |
+| `multiclass.type_of_target` | Partial | [_labels.mojo](../src/moxie/utils/multiclass.mojo), [labels parity](../tests/utils/multiclass/parity.py). Private typed dense inputs. Sklearn's input_name/raise_unknown, Python object and sparse paths are absent. |
+| `multiclass.unique_labels` | Partial | [_labels.mojo](../src/moxie/utils/multiclass.mojo), [labels parity](../tests/utils/multiclass/parity.py). Per-column domains exist privately. No public variadic sorted union or mixed-kind checks. |
 | `murmurhash3_32` | Open | No public integer/string/bytes MurmurHash API. Validate seed, signedness and byte-order parity with a native implementation. |
 | `parallel.Parallel` | Open | No public joblib equivalent. Native tasks need an explicit execution and configuration propagation contract. |
 | `parallel.delayed` | Open | No joblib-compatible deferred task wrapper. Design with an execution API. |

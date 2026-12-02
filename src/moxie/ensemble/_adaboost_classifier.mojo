@@ -9,7 +9,7 @@ from numojo import Item, NDArray, Shape
 from numax.core.libm import exp
 from std.math import log
 
-from moxie._labels import NumericEncoding, StringEncoding, StringTarget, encode_column
+from moxie.utils.multiclass import NumericEncoding, StringEncoding, StringTarget, encode_column
 from moxie.utils._random import RandomState, check_random_state
 from moxie.base import (
     ClassifierClasses,

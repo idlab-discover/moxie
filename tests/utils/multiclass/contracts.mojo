@@ -1,4 +1,4 @@
-from moxie._labels import StringTarget, encode_column, type_of_target, check_classification_targets, owned_target
+from moxie.utils.multiclass import StringTarget, encode_column, type_of_target, check_classification_targets, owned_target
 from numojo import NDArray, Shape, Item
 import numojo as nm
 from std.testing import assert_equal, assert_true, assert_raises

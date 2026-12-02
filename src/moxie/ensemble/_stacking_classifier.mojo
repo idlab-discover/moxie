@@ -6,7 +6,7 @@ from std.iter import downcast
 
 from numojo import Item, NDArray, Shape
 
-from moxie._labels import NumericEncoding, StringEncoding, StringTarget, encode_column
+from moxie.utils.multiclass import NumericEncoding, StringEncoding, StringTarget, encode_column
 from moxie.base import (
     ClassifierClasses,
     ClassifierMixin,

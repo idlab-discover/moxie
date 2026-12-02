@@ -2,7 +2,7 @@
 from std.math import nan
 from std.testing import assert_raises
 
-from moxie._labels import StringTarget
+from moxie.utils.multiclass import StringTarget
 from moxie.metrics import jaccard_score, jaccard_score_raw
 from numojo import Shape, Strides, array
 

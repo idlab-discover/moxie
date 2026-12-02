@@ -306,7 +306,7 @@ SequentialFeatureSelector. Training and prediction remain in the adopted tree
 modules. No classifier algorithm is copied into feature selection.
 
 ```mojo
-from moxie._labels import StringTarget
+from moxie.utils.multiclass import StringTarget
 from moxie.tree import DecisionTreeClassifier
 from moxie.feature_selection import DecisionTreeClassifierImportance, DenseSupervisedCV, RFECV, SequentialCV
 

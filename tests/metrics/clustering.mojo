@@ -3,7 +3,7 @@
 from std.math import inf, nan
 from std.testing import assert_equal, assert_true
 
-from moxie._labels import StringTarget
+from moxie.utils.multiclass import StringTarget
 from moxie.metrics import adjusted_rand_score, fowlkes_mallows_score
 from moxie.metrics import pair_confusion_matrix, rand_score
 from moxie.metrics.cluster import contingency_matrix

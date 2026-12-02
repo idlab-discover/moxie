@@ -1,6 +1,6 @@
 """Actual DummyClassifier predictions and class responses, including String labels."""
 from moxie.dummy import DummyClassifier as _DummyClassifier, Label
-from moxie._labels import StringTarget
+from moxie.utils.multiclass import StringTarget
 from moxie.model_selection import TypedScorer, DefaultCVAdapter, StringPredictionAdapter, ClassPredictionAdapter, ClassResponse, CVClassPrediction, cross_val_predict, encode_prediction_target, KFold, GroupKFold, StratifiedKFold, IndexArray, IndexSplit, SplitLabels, check_cv
 from moxie.model_selection._split import _rows
 from numojo import NDArray, Shape, Item, zeros

@@ -3,7 +3,7 @@
 
 from std.math import isnan, sqrt
 
-from moxie._labels import StringTarget, encode_column
+from moxie.utils.multiclass import StringTarget, encode_column
 from numojo import Item, NDArray, Shape, zeros
 
 

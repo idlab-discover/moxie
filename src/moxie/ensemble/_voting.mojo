@@ -9,7 +9,7 @@ from std.time import perf_counter_ns
 import numojo as nm
 from numojo import Item, NDArray, Shape
 
-from moxie._labels import StringTarget, encode_column
+from moxie.utils.multiclass import StringTarget, encode_column
 from moxie.base import (
     ClassifierClasses,
     ClassifierMixin,

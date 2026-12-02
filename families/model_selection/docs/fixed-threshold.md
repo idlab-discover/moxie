@@ -88,7 +88,7 @@ The wrapper also preserves rank-one `StringTarget` classes and predictions for
 `GaussianNB[StringDomain]` with Float32 or Float64 responses.
 
 ```mojo
-from moxie._labels import StringTarget
+from moxie.utils.multiclass import StringTarget
 from moxie.model_selection import FixedThresholdClassifier
 from moxie.naive_bayes import GaussianNB, StringDomain
 

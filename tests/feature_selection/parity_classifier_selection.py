@@ -112,7 +112,7 @@ def main(start_case=0, selector=None):
         if number < start_case:
             continue
         dt, strings, name = case['dtype'], case['strings'], case['selector']
-        lines = ['import numojo as nm', 'from moxie._labels import StringTarget',
+        lines = ['import numojo as nm', 'from moxie.utils.multiclass import StringTarget',
                  'from moxie.tree import DecisionTreeClassifier',
                  'from moxie.feature_selection import DecisionTreeClassifierImportance, DenseSupervisedCV, SelectFromModel, RFE, RFECV, SequentialFeatureSelector, SequentialCV, SequentialCount, FeatureCount, RFECVResults',
                  'from moxie.base import clone, Predictor, ProbabilityPredictor, LogProbabilityPredictor, DecisionFunction, SupervisedEstimator',

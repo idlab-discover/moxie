@@ -7,7 +7,7 @@ Implemented groups:
 
 - All fifteen splitter classes, `check_cv`, and dense `train_test_split`.
   Splitters accept Boolean, Int32, Int64, Float32, Float64 and String
-  stratification labels and groups through the shared `moxie._labels` encoder.
+  stratification labels and groups through the shared `moxie.utils.multiclass` encoder.
   Split any number of arrays via a collection or apply a reusable partition to
   mixed-dtype arrays and typed lists.
 - Typed `ParameterGrid` and `ParameterSampler`, including mixed distributions.

@@ -4,7 +4,7 @@ The family assembles concrete splitter implementations from `algorithms/splitter
 All fifteen assigned splitter classes plus `check_cv` and dense `train_test_split`
 have native implementations for Boolean, Int32, Int64, Float32, Float64 and
 String labels and groups. Non-Int64 labels arrive through `SplitLabels`,
-which is encoded by the shared `moxie._labels` owner. See the child's
+which is encoded by the shared `moxie.utils.multiclass` owner. See the child's
 [scope](../algorithms/splitters/docs/scope.md) for constructor/default contracts,
 mutable RNG overloads, eager random cursors, supported ranks/dtypes and the
 label differences that the Mojo language forces.

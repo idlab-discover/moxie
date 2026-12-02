@@ -6,14 +6,14 @@
 Labels are target-only (`fit(y)`), typed by a label kind: `StringLabels`
 (`List[String]`) or `NumericLabels[dtype]` (`NDArray[int64/float32/float64]`).
 Sorted class domains and target kinds come from the shared engine
-`moxie._labels`; this module adds sklearn's NaN/infinity rules for
+`moxie.utils.multiclass`; this module adds sklearn's NaN/infinity rules for
 LabelEncoder, class lookup by value and the binarization semantics.
 See docs/api/labels.md.
 """
 from std.math import isnan, isfinite
 from std.sys import size_of
 from numojo import NDArray
-from moxie._labels import StringTarget, encode_column, type_of_target as _engine_type_of_target
+from moxie.utils.multiclass import StringTarget, encode_column, type_of_target as _engine_type_of_target
 from moxie.preprocessing._contracts import LabelTransformer
 from moxie.preprocessing._common import at, at1, matrix, vector, check_fitted, dtype_name
 from moxie.preprocessing._validation import require_dense_output

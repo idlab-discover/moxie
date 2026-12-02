@@ -3,7 +3,7 @@
 from std.math import inf, nan
 from std.testing import assert_equal, assert_true
 
-from moxie._labels import StringTarget
+from moxie.utils.multiclass import StringTarget
 from moxie.metrics import (
     adjusted_mutual_info_score,
     completeness_score,

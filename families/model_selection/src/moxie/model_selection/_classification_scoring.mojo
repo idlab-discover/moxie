@@ -2,7 +2,7 @@
 from std.builtin.sort import sort
 from std.iter import downcast
 
-from moxie._labels import StringTarget
+from moxie.utils.multiclass import StringTarget
 from moxie.base import ClassifierClasses, DecisionFunction, Predictor, ProbabilityPredictor
 from moxie.metrics._brier import brier_score_loss, d2_brier_score
 from moxie.metrics._classification import accuracy_score

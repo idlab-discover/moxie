@@ -1,6 +1,6 @@
 from moxie._nb_gaussian import GaussianNB
 from moxie._naive_bayes_dense import NumericDomain
-from moxie._labels import encode_column
+from moxie.utils.multiclass import encode_column
 from moxie.model_selection._validation import IncrementalCVAdapter, learning_curve
 from moxie.model_selection import TypedScorer, IndexArray, IndexSplit, KFold
 from moxie.model_selection._split import _rows

@@ -2,7 +2,7 @@
 from std.math import nan
 from std.testing import assert_equal, assert_raises
 
-from moxie._labels import StringTarget
+from moxie.utils.multiclass import StringTarget
 from moxie.metrics import multilabel_confusion_matrix
 from numojo import Item, NDArray, Shape, Strides, array, zeros
 

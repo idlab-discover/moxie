@@ -1,4 +1,5 @@
-from moxie._labels import encode_column
+# expect-error: labels support Boolean, Int32, Int64, Float32 and Float64
+from moxie.utils.multiclass import encode_column
 from numojo import Shape
 import numojo as nm
 

@@ -4,7 +4,7 @@
 from std.collections import Set
 from std.utils import Variant
 from numojo import Item, NDArray
-from ._labels import StringTarget, encode_column
+from .utils.multiclass import StringTarget, encode_column
 from ._naive_bayes_dense import NumericDomain
 from .base import ClassifierClasses, SupervisedScorer
 from .metadata_routing import (

@@ -4,7 +4,7 @@ from std.builtin.sort import sort
 from std.math import isfinite, isinf, isnan, nan, sqrt
 from std.sys import stderr
 
-from moxie._labels import StringTarget, type_of_target
+from moxie.utils.multiclass import StringTarget, type_of_target
 from moxie.metrics._classification import _Weights, _check_rows
 from numojo import Item, NDArray, Shape, zeros
 

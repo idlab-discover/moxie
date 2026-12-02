@@ -3,7 +3,7 @@
 from std.math import inf, nan
 from std.testing import assert_equal, assert_raises
 
-from moxie._labels import StringTarget
+from moxie.utils.multiclass import StringTarget
 from moxie.utils._random import RandomState, seed_global_random_state
 from moxie.metrics import silhouette_score
 from moxie.metrics.cluster import silhouette_samples

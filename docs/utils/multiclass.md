@@ -1,6 +1,9 @@
-# Shared dense labels
+# Dense labels (`moxie.utils.multiclass`)
 
-Import the private engine from `moxie._labels`. It provides class identity and
+Import from `moxie.utils.multiclass` (`src/moxie/utils/multiclass.mojo`), the
+counterpart of `sklearn.utils.multiclass`: `type_of_target` and
+`check_classification_targets`, plus the class-domain encoders
+(`StringTarget`, `NumericEncoding`, `StringEncoding`, `encode_column`). It provides class identity and
 validation shared by classifiers and splitters, not a public `LabelEncoder` or
 `LabelBinarizer` estimator. Those remain preprocessing work.
 
@@ -16,7 +19,7 @@ Numeric target storage, class arrays, indices and counts use NuMojo; temporary
 Lists are sorting/lookup workspaces, not a second numerical array interface.
 
 ```mojo
-from moxie._labels import StringTarget, encode_column
+from moxie.utils.multiclass import StringTarget, encode_column
 
 var labels = StringTarget(["z", "a", "z"])
 var encoded = encode_column(labels)
@@ -86,15 +89,14 @@ with this engine; column IDs must not substitute for its row keys.
 
 ## Consumption and checks
 
-The owner is `shared/labels`; its module is `moxie._labels`. Use the existing
-`shared/assembly/tools/consume.py` with current local sources under the
-[live-source policy](../../../docs/family-development.md). `EXPORTS.json` keeps
-the package root empty. Pixi locks specify compatible Mojo/MAX; NuMojo supplies
-numeric storage. Runtime remains pure Mojo.
+The module is part of the core tree and listed in the root `DEPENDENCIES.json`;
+follow the [live-source policy](../family-development.md). The Pixi lock
+specifies compatible Mojo/MAX; NuMojo supplies numeric storage. Runtime remains
+pure Mojo.
 
-Run `pixi install --locked`, `pixi run build`, `pixi run test`, and
-`pixi run parity`. Two isolated consumers cover classifier decoding and splitter
-first-appearance encoding. Parity executes original local sklearn target-kind
+Tests live in `tests/utils/multiclass/`. Run `pixi run test utils`,
+`pixi run test-fail utils` (unsupported dtype rejection) and
+`pixi run parity labels`. Parity executes original local sklearn target-kind
 and unique function bodies with NumPy dense-array plumbing, then compares native
 results exactly, including Int32 and Int64 extremes, strings, fractions and
 empty shapes.

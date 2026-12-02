@@ -3,7 +3,7 @@
 from std.math import inf, nan
 from std.testing import assert_equal, assert_raises
 
-from moxie._labels import StringTarget
+from moxie.utils.multiclass import StringTarget
 from moxie.metrics import DetCurve, PrecisionRecallCurve, RocCurve
 from moxie.metrics import auc, average_precision_score, average_precision_score_raw
 from moxie.metrics import det_curve, precision_recall_curve

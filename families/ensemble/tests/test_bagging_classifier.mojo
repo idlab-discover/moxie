@@ -10,7 +10,7 @@ from std.testing import (
 from std.utils import Variant
 
 from numojo import Item, NDArray, Shape, Strides, zeros
-from moxie._labels import StringTarget, encode_column
+from moxie.utils.multiclass import StringTarget, encode_column
 from moxie.base import (
     ClassifierClasses,
     DecisionFunction,

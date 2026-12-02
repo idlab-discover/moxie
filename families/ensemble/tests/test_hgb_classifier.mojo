@@ -7,7 +7,7 @@ from std.testing import (
     assert_true,
 )
 
-from moxie._labels import StringTarget
+from moxie.utils.multiclass import StringTarget
 from moxie.base import WeightedSupervisedEstimator, clone
 from moxie.ensemble import HistGradientBoostingClassifier
 from moxie.pipeline import make_pipeline

@@ -2,7 +2,7 @@
 from std.math import inf
 from std.testing import assert_raises
 
-from moxie._labels import StringTarget
+from moxie.utils.multiclass import StringTarget
 from moxie.metrics import class_likelihood_ratios
 from numojo import Shape, Strides, array
 

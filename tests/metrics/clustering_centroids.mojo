@@ -3,7 +3,7 @@
 from std.math import inf, nan
 from std.testing import assert_true
 
-from moxie._labels import StringTarget
+from moxie.utils.multiclass import StringTarget
 from moxie.metrics import calinski_harabasz_score
 from moxie.metrics.cluster import davies_bouldin_score
 from numojo import Item, NDArray, NDArrayStrides, Shape, zeros

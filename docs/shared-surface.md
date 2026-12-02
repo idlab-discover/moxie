@@ -29,7 +29,7 @@ individual APIs and remaining gaps against the reference revision in
 | `check_is_fitted(estimator, attributes=None, *, msg=None, all_or_any=all)` | `moxie.utils.check_is_fitted(estimator, msg=None)` | Calls `__sklearn_is_fitted__`. The message begins with `NotFittedError:`. Pass `msg=String("Fit %(name)s first.")` for a custom message. |
 | `shuffle`, `resample` | none; `RandomState.permutation`/`shuffle` give the same index stream for one array | Deferred |
 | `compute_class_weight`, `compute_sample_weight` | family-private helpers (ensemble, linear_model) | Deferred as public functions |
-| `check_array`, `check_X_y`, `column_or_1d`, `check_consistent_length`, `type_of_target`, `unique_labels` | family validation helpers; `moxie._labels.type_of_target` | Deferred as public functions; each estimator validates its typed inputs |
+| `check_array`, `check_X_y`, `column_or_1d`, `check_consistent_length`, `type_of_target`, `unique_labels` | family validation helpers; `moxie.utils.multiclass.type_of_target` | Deferred as public functions; each estimator validates its typed inputs |
 | tags, `metadata_routing` | `moxie.base.get_tags`, `moxie.metadata_routing` | Optional typed tag and per-method request contracts in [interfaces](interfaces.md). |
 | `Bunch`, `all_estimators`, `estimator_html_repr`, `murmurhash3_32`, `gen_batches`, `gen_even_slices` | none | Deferred |
 

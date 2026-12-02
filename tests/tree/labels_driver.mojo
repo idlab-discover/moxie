@@ -1,5 +1,5 @@
 import numojo as nm
-from moxie._labels import StringTarget
+from moxie.utils.multiclass import StringTarget
 from moxie.tree._classes import BaseDecisionTree
 from moxie.tree._records import TreeTable, TreeColumn
 

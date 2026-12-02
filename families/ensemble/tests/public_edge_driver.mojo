@@ -3,7 +3,7 @@ import numojo as nm
 from moxie.ensemble import RandomForestClassifier, RandomForestRegressor, ExtraTreesClassifier, ExtraTreesRegressor
 from moxie.tree._classes import FeatureCount, ClassWeight, ClassWeightMap
 from moxie.ensemble._sampling import MaxSamples
-from moxie._labels import StringTarget
+from moxie.utils.multiclass import StringTarget
 from moxie.utils._random import RandomState
 
 comptime F = nm.NDArray[DType.float32]

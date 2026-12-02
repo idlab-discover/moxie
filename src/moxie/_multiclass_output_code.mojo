@@ -2,7 +2,7 @@
 """Random output-code classification over numeric or string class labels."""
 from numojo import NDArray, Shape, Item
 import numojo as nm
-from moxie._labels import StringTarget
+from moxie.utils.multiclass import StringTarget
 from moxie._multiclass_labels import MulticlassLabels, NumericLabels, StringLabels, _column_target_warnings
 from std.iter import downcast
 from std.math import isfinite, inf

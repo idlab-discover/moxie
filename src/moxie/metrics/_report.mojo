@@ -3,7 +3,7 @@
 """Text and typed dictionary reports for dense classification."""
 from std.sys import stderr
 
-from moxie._labels import StringTarget
+from moxie.utils.multiclass import StringTarget
 from moxie.metrics._classification import _Weights
 from moxie.metrics._confusion import _Label, _numeric_labels
 from moxie.metrics._precision_recall import (

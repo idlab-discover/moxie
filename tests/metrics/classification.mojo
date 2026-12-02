@@ -1,7 +1,7 @@
 """Dense classification contracts and native output for the sklearn oracle."""
 from std.testing import assert_equal, assert_raises
 
-from moxie._labels import StringTarget
+from moxie.utils.multiclass import StringTarget
 from moxie.metrics import accuracy_score, balanced_accuracy_score, confusion_matrix
 from moxie.metrics import hamming_loss, zero_one_loss
 from numojo import Item, NDArray, NDArrayStrides, Shape, ones, zeros

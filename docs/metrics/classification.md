@@ -20,11 +20,11 @@ fraction of mismatched entries, so it can differ from zero-one loss on
 multilabel targets.
 
 The two targets use the same representation and dtype. Use `List[Int]`,
-`List[String]`, `moxie._labels.StringTarget`, or a NuMojo `NDArray` of
+`List[String]`, `moxie.utils.multiclass.StringTarget`, or a NuMojo `NDArray` of
 Boolean, Int32, Int64, Float32, or Float64. Numeric labels must be finite and
 integral. A vector and a single-column matrix can be paired inside the same
 representation. Numeric multilabel indicators must have matching widths and
-pass the shared [label validation](../../shared/labels/docs/labels.md).
+pass the shared [label validation](../utils/multiclass.md).
 NuMojo array inputs can be strided. Inputs are borrowed for the call.
 
 `sample_weight` is an optional rank-one `NDArray[DType.float64]` containing
@@ -542,7 +542,7 @@ separate inputs for the joint and marginal counts. Its `count_nonzero`
 reduces an entire tensor. The existing tallies avoid materializing a
 class-square table or an indicator-sized temporary for the count reduction.
 
-The implementation reuses `moxie._labels.type_of_target` for numeric target
+The implementation reuses `moxie.utils.multiclass.type_of_target` for numeric target
 validation. Numax `not_equal` produces a separate mask on its row-major
 tensor interface. Numax `count_nonzero` produces one global count through a
 host copy. The native reduction reads the existing strided NuMojo arrays

@@ -3,7 +3,7 @@
 from numojo import Item, NDArray, Shape
 from std.testing import assert_equal, assert_false, assert_raises, assert_true
 
-from moxie._labels import StringTarget
+from moxie.utils.multiclass import StringTarget
 from moxie.base import EstimatorTagsProvider, SupervisedEstimator, clone, get_tags
 from moxie.calibration import (
     CalibratedClassifierCV,

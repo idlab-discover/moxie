@@ -1,9 +1,9 @@
 # Adapted from scikit-learn multiclass.py; BSD-3-Clause, see LICENSES/multiclass-scikit-learn.txt.
-"""Family label dispatch; class domains and mappings belong to shared moxie._labels."""
+"""Family label dispatch; class domains and mappings belong to shared moxie.utils.multiclass."""
 from numojo import NDArray, Shape, Item
 import numojo as nm
 from std.math import isfinite, isnan, isinf
-from moxie._labels import StringTarget, StringEncoding, NumericEncoding, encode_column, type_of_target, check_classification_targets
+from moxie.utils.multiclass import StringTarget, StringEncoding, NumericEncoding, encode_column, type_of_target, check_classification_targets
 from moxie.preprocessing._label import label_binarize
 from moxie._multiclass_binary import mean_accuracy
 from moxie.warnings import FitWarning

@@ -7,7 +7,7 @@ strided and offset views, and the existing Float64 nested Lists.
 
 ```mojo
 from moxie.naive_bayes import GaussianNB, StringDomain
-from moxie._labels import StringTarget
+from moxie.utils.multiclass import StringTarget
 import numojo as nm
 
 var X = nm.ones[DType.float32](nm.Shape(4, 2))

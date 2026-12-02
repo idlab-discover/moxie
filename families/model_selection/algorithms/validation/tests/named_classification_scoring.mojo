@@ -1,4 +1,4 @@
-from moxie._labels import StringTarget
+from moxie.utils.multiclass import StringTarget
 from moxie.base import Predictor
 from moxie.model_selection import Accuracy, F1Macro, PrecisionMacro, RecallMacro
 from moxie.model_selection._classification_scoring import get_scorer

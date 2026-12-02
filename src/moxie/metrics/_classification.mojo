@@ -2,7 +2,7 @@
 """Agreement metrics on dense classification targets."""
 from std.math import isfinite
 
-from moxie._labels import StringTarget, type_of_target
+from moxie.utils.multiclass import StringTarget, type_of_target
 from numojo import Item, NDArray
 
 comptime _Weights = Optional[NDArray[DType.float64]]

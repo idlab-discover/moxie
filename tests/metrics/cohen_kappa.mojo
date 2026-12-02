@@ -2,7 +2,7 @@
 from std.math import inf, nan
 from std.testing import assert_raises
 
-from moxie._labels import StringTarget
+from moxie.utils.multiclass import StringTarget
 from moxie.metrics import cohen_kappa_score
 from numojo import Shape, Strides, array, zeros
 

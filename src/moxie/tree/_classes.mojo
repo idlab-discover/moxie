@@ -6,7 +6,7 @@ from std.math import isfinite, sqrt, ceil
 from std.utils import Variant
 from moxie.base import BaseEstimator, FeatureImportancesProvider, InputEstimator, Predictor, SupervisedEstimator, SupervisedScorer, WeightedSupervisedEstimator
 from moxie.tree._dense_api import DenseDecisionTreeClassifierAPI, DenseDecisionTreeRegressorAPI, DenseTreeInspection
-from moxie._labels import StringTarget, LabelIndex, encode_column, type_of_target
+from moxie.utils.multiclass import StringTarget, LabelIndex, encode_column, type_of_target
 from moxie._categorical import NumericCategories, StringCategories, categorical_column
 from moxie.utils._random import RandomState, entropy_state
 from moxie.tree._records import (Features, Values, TreeData, Indices, TrainingData,

@@ -2,7 +2,7 @@
 import numojo as nm
 from std.utils import Variant
 from moxie._feature_metadata import FeatureNamesOut
-from moxie._labels import StringTarget
+from moxie.utils.multiclass import StringTarget
 from moxie.base import ConfigurableTransformOutput, FitTransformer, LabeledTransformer
 from moxie.compose._table import ColumnTable
 from moxie.warnings import FitWarning

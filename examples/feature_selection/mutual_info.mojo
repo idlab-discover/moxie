@@ -1,6 +1,6 @@
 """Rank a nonlinear signal and select features using mutual information."""
 import numojo as nm
-from moxie._labels import StringTarget
+from moxie.utils.multiclass import StringTarget
 from moxie.feature_selection import mutual_info_regression, MutualInfoScorer, SelectKBest
 
 

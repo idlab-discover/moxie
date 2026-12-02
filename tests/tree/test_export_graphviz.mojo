@@ -2,7 +2,7 @@ import numojo as nm
 from std.testing import assert_equal, assert_true, assert_raises
 from moxie.tree import DecisionTreeClassifier, DecisionTreeRegressor, export_graphviz
 from moxie.tree._export import _dot_number
-from moxie._labels import StringTarget
+from moxie.utils.multiclass import StringTarget
 
 
 def main() raises:

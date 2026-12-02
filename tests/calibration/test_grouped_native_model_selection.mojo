@@ -10,7 +10,7 @@ from moxie.calibration import (
     GroupedCalibratedNumericCVAdapter, GroupedCalibratedStringCVAdapter,
     GroupedCalibrationMetadata,
 )
-from moxie._labels import StringTarget
+from moxie.utils.multiclass import StringTarget
 from moxie.model_selection import (
     CVResult, DefaultCVAdapter, ErrorPolicy, GroupKFold, SplitLabels,
     cross_val_predict, cross_val_score, cross_validate, select_rows,

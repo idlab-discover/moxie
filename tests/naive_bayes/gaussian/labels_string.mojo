@@ -1,5 +1,5 @@
 import numojo as nm
-from moxie._labels import StringTarget
+from moxie.utils.multiclass import StringTarget
 from moxie._naive_bayes_dense import prepare_batch
 from std.testing import assert_equal
 

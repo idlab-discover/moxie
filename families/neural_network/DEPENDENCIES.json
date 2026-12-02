@@ -49,24 +49,6 @@
       }
     },
     {
-      "id": "labels",
-      "path": "../../shared/labels",
-      "modules": {
-        "moxie._labels": {
-          "file": "src/moxie/_labels.mojo"
-        }
-      },
-      "assets": {
-        "licenses/labels-sklearn.txt": "LICENSES/scikit-learn.txt"
-      },
-      "exports": {
-        "schema": 1,
-        "packages": {
-          "moxie": {}
-        }
-      }
-    },
-    {
       "id": "moxie",
       "path": "../..",
       "modules": {
@@ -90,6 +72,9 @@
         },
         "moxie.utils._random": {
           "file": "src/moxie/utils/_random.mojo"
+        },
+        "moxie.utils.multiclass": {
+          "file": "src/moxie/utils/multiclass.mojo"
         }
       },
       "assets": {

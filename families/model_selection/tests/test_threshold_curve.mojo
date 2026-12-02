@@ -1,7 +1,7 @@
 from std.math import inf, nan
 from std.testing import assert_equal, assert_raises
 
-from moxie._labels import StringTarget
+from moxie.utils.multiclass import StringTarget
 from moxie.linear_model import LogisticRegression
 from moxie.metrics._classification import accuracy_score
 from moxie.metrics._confusion import balanced_accuracy_score

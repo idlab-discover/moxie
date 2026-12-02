@@ -1,7 +1,7 @@
 # Adapted from scikit-learn; authors: scikit-learn developers.
 # SPDX-License-Identifier: BSD-3-Clause
 """Dense featurewise mutual information (Kraskov/Ross/contingency estimates)."""
-from moxie._labels import StringTarget
+from moxie.utils.multiclass import StringTarget
 from moxie.feature_selection._univariate_scores import _class_codes
 import numojo as nm
 from max.algorithm import parallelize

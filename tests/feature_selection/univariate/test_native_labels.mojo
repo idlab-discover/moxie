@@ -1,7 +1,7 @@
 import numojo as nm
 from std.math import nan, inf
 from std.testing import assert_equal, assert_raises
-from moxie._labels import StringTarget
+from moxie.utils.multiclass import StringTarget
 from moxie.feature_selection import f_classif, chi2, mutual_info_classif, mutual_info_regression, MutualInfoScorer, BuiltinScorer, SelectKBest, SelectionParameter, DiscreteFeatures
 
 

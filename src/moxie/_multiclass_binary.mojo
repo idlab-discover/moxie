@@ -2,7 +2,7 @@
 """Binary-component helpers shared by the multiclass meta-estimators."""
 from numojo import NDArray, Shape, Item
 import numojo as nm
-from moxie._labels import StringTarget
+from moxie.utils.multiclass import StringTarget
 from max.algorithm import parallelize
 from std.sys import num_logical_cores
 from std.utils import Variant

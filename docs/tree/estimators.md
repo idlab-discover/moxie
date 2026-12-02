@@ -21,7 +21,7 @@ type in predictions and `classes_`:
   same-dtype NuMojo targets, classes and predictions. Int64 labels never pass
   through Float64; adjacent integers above `2**53` remain distinct.
 - `DecisionTreeClassifier[string_labels=True]()` (also ExtraTreeClassifier):
-  `moxie._labels.StringTarget` targets/predictions and string lists in `classes_`.
+  `moxie.utils.multiclass.StringTarget` targets/predictions and string lists in `classes_`.
 
 The feature and label types are compile-time parameters. A specialization
 uses the same types for each fit. For type annotations or `conforms_to`, add
@@ -180,7 +180,7 @@ identities through lookup, then represents category codes in Float32. This
 native table is a Mojo adaptation of dataframe metadata.
 
 ```mojo
-from moxie._labels import StringTarget
+from moxie.utils.multiclass import StringTarget
 from moxie._categorical import categorical_column
 from moxie.tree import DecisionTreeClassifier, TreeTable, TreeColumn
 

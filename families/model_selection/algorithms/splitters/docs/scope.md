@@ -31,7 +31,7 @@ Rank-one Int64 `IndexArray` labels and groups keep their original signatures.
 Boolean, Int32, Float32, and Float64 NuMojo arrays and String labels are accepted
 through implicit conversion to `SplitLabels`, including for `check_cv`,
 `groups=` and `train_test_split(stratify=...)`. Encoding comes from the shared
-`moxie._labels` owner (moxie `shared/labels`). Splitters see labels only through
+`moxie.utils.multiclass` owner (`src/moxie/utils/multiclass.mojo`). Splitters see labels only through
 equality, sorted order and first appearance, so `SplitLabels` passes sorted-rank
 Int64 codes to the same Int64 implementations and the folds match sklearn exactly.
 

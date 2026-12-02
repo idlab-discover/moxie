@@ -160,11 +160,11 @@ Moxie's shared label encoders:
 | `NumericDomain[DType.bool]` | Boolean NDArray, with false before true in fitted classes |
 | `NumericDomain[dtype]` with a signed or unsigned 8-, 16-, 32- or 64-bit integer dtype | NDArray of that dtype, preserving integer identity and ordering, including UInt64 values above the Int64 range |
 | `NumericDomain[DType.float32]` or `NumericDomain[DType.float64]` | NDArray of the selected dtype, with finite integral labels |
-| `StringDomain` | `moxie._labels.StringTarget` |
+| `StringDomain` | `moxie.utils.multiclass.StringTarget` |
 
 ```mojo
 from moxie.naive_bayes import CategoricalNB, StringDomain
-from moxie._labels import StringTarget
+from moxie.utils.multiclass import StringTarget
 
 var X: List[List[Float64]] = [[0.0, 1.0], [1.0, 0.0]]
 var y = StringTarget(["cat", "dog"])

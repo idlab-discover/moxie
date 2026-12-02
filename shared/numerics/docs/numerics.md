@@ -133,7 +133,7 @@ Keep commands, flags, versions, hardware and raw results under ignored
 
 - [RNG](../../../docs/utils/random.md): `moxie.utils._random`.
 - [Covariance solves](../../linalg/docs/linalg.md): `moxie._linalg`.
-- [Labels](../../labels/docs/labels.md): `moxie._labels`.
+- [Labels](../../../docs/utils/multiclass.md): `moxie.utils.multiclass`.
 - [Special functions](../../special/docs/special.md): `moxie._special`.
 - [Categorical columns](../../../docs/categorical.md): `moxie._categorical`.
 - [Assembly](../../assembly/docs/assembly.md): one composed namespace.

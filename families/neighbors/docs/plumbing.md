@@ -218,5 +218,5 @@ transform with the real estimator. See [NCA](nca.md).
 Public tree structs delegate to SpatialTree, preserving inferred built-in
 constructors while adding typed callable BallTree metrics. Search, geometry and
 selection remain implemented once in the shared engine. ClassificationTargets
-at the KNN owner adapts shared moxie._labels domains for all family classifiers
+at the KNN owner adapts shared moxie.utils.multiclass domains for all family classifiers
 and NCA. Labels and RNG are consumed live from Moxie HEAD.

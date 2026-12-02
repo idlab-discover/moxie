@@ -42,7 +42,7 @@ scorer is unavailable; the standalone functions accept mutable streams.
 The standalone functions require `mut X` because `copy=False` can modify it.
 Targets are borrowed and preserved. Features use Float32 or Float64. Regression targets use Float32 or Float64;
 classification targets also accept exact Int64 arrays and native
-`moxie._labels.StringTarget`. Numeric classification labels must be integral.
+`moxie.utils.multiclass.StringTarget`. Numeric classification labels must be integral.
 Standalone functions and `MutualInfoScorer` parameterize feature and target
 dtypes independently. Python objects and implicit coercion are unavailable.
 Targets may be rank one or a single-column matrix. Both dtypes support strided
@@ -112,7 +112,7 @@ Native label examples for selector adapters:
 var numeric = MutualInfoScorer[DType.float32, DType.float64](random_state=7)
 # Exact integer class identities, even above 2**53.
 var integers = MutualInfoScorer[DType.float32, DType.int64](random_state=7)
-# Import StringTarget from moxie._labels.
+# Import StringTarget from moxie.utils.multiclass.
 var strings = MutualInfoScorer[DType.float32, target_type=StringTarget](random_state=7)
 # Native list labels shared with a classifier in a Pipeline.
 var string_list = MutualInfoScorer[target_type=List[String]](random_state=7)

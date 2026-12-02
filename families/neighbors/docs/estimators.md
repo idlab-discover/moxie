@@ -12,7 +12,7 @@ in their algorithm owners and are composed through explicit export manifests.
 
 Use `Estimator[DType.float64]` (the default) or `[DType.float32]` with NuMojo
 arrays. Feature matrices are rank two; target arrays are rank one or rank two.
-Classification uses the shared `moxie._labels` domains. KNN/radius classifiers
+Classification uses the shared `moxie.utils.multiclass` domains. KNN/radius classifiers
 accept a third type parameter `Y` (default `NDArray[dtype]`): choose
 `NDArray[DType.int64]`, either floating dtype, or `StringTarget`. For example,
 `KNeighborsClassifier[DType.float32, Metric[DType.float32], StringTarget](3)`

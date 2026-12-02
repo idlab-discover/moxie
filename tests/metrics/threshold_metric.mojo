@@ -3,7 +3,7 @@
 from std.math import inf, nan
 from std.testing import assert_equal, assert_raises
 
-from moxie._labels import StringTarget
+from moxie.utils.multiclass import StringTarget
 from moxie.metrics import ThresholdMetric, accuracy_score, metric_at_thresholds
 from numojo import Item, NDArray, NDArrayStrides, Shape, array
 

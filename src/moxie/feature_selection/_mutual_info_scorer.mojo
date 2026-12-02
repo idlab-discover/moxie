@@ -1,6 +1,6 @@
 """Configured mutual-information callable for the univariate selectors."""
 import numojo as nm
-from moxie._labels import StringTarget
+from moxie.utils.multiclass import StringTarget
 from moxie.feature_selection._contracts import ScoreResult
 from moxie.feature_selection._univariate_selection import ConfiguredScorer, _int_list_target
 from moxie.feature_selection._mutual_info import DiscreteFeatures, mutual_info_classif, mutual_info_regression

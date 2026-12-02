@@ -15,8 +15,9 @@ import warnings
 import numpy as np
 from scipy.sparse import issparse
 
-ROOT = Path(__file__).resolve().parents[1]
-SKLEARN = ROOT.parents[2] / 'scikit-learn'
+ROOT = Path(__file__).resolve().parents[3]
+BUILD = ROOT / 'builds/tests/utils/multiclass'
+SKLEARN = ROOT.parent / 'scikit-learn'
 REVISION = '4358542a1bd39af2e7e1cbace8b9fed067473c5b'
 FILES = ['sklearn/utils/multiclass.py', 'sklearn/utils/_encode.py',
          'sklearn/utils/tests/test_multiclass.py', 'sklearn/utils/tests/test_encode.py',
@@ -68,7 +69,7 @@ def values(xs, dtype):
     return 'List[' + dtype + ']()' if not len(xs) else '[' + ', '.join(literal(x, dtype) for x in xs) + ']'
 
 
-HEADER = '''from moxie._labels import StringTarget, encode_column, type_of_target
+HEADER = '''from moxie.utils.multiclass import StringTarget, encode_column, type_of_target
 from numojo import Shape, Item
 import numojo as nm
 from std.testing import assert_equal, assert_raises
@@ -180,11 +181,12 @@ def main():
             count += 1
         parts.append('\n'.join(body) + '\n\n')
     parts.append('def main() raises:\n' + ''.join(f'    case_{i}()\n' for i in range(len(cases))) + f'    print("PASS {len(cases)} target-kind cases and {count} exact column-domain comparisons")\n')
-    source = ROOT / 'builds/parity.mojo'
+    BUILD.mkdir(parents=True, exist_ok=True)
+    source = BUILD / 'parity.mojo'
     source.write_text(''.join(parts))
-    subprocess.run(['mojo', 'build', '-O3', '-I', str(ROOT/'builds/deps'), str(source), '-o', str(ROOT/'builds/parity')], check=True)
-    subprocess.run([ROOT/'builds/parity'], check=True)
-    (ROOT/'builds/parity-report.json').write_text(json.dumps(dict(reference=REVISION,
+    subprocess.run(['mojo', 'build', '-O3', '-I', str(ROOT/'builds/deps'), str(source), '-o', str(BUILD/'parity')], check=True)
+    subprocess.run([BUILD/'parity'], check=True)
+    (BUILD/'parity-report.json').write_text(json.dumps(dict(reference=REVISION,
         target_cases=len(cases), column_cases=count, numpy=np.__version__,
         source_hashes={f: hashlib.sha256((SKLEARN/f).read_bytes()).hexdigest() for f in FILES}), indent=2)+'\n')
 

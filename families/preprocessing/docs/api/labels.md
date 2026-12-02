@@ -2,7 +2,7 @@
 
 Conventions: [api.md](../api.md). Source: `src/moxie/preprocessing/_label.mojo`.
 Sorted class domains and target kinds come from the shared label engine
-`moxie._labels` ([labels.md](../../../../shared/labels/docs/labels.md)).
+`moxie.utils.multiclass` ([labels.md](../../../../docs/utils/multiclass.md)).
 
 | Name | Native signature |
 | --- | --- |

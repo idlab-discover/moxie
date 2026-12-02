@@ -5,7 +5,7 @@ from std.iter import downcast
 from std.math import isfinite
 from std.reflection import reflect
 
-from moxie._labels import StringTarget
+from moxie.utils.multiclass import StringTarget
 from moxie.base import ClassifierClasses, DecisionFunction, ProbabilityAvailability, ProbabilityPredictor
 from moxie.metrics._classification import _Weights
 from moxie.metrics._confusion import _Label, _numeric_labels

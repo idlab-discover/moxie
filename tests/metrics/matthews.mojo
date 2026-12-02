@@ -3,7 +3,7 @@
 from std.math import inf
 from std.testing import assert_equal, assert_raises
 
-from moxie._labels import StringTarget
+from moxie.utils.multiclass import StringTarget
 from moxie.metrics import matthews_corrcoef
 from numojo import Shape, Strides, array
 

@@ -1,6 +1,6 @@
 """Shared native-label CV contracts, instantiated separately to bound compilation."""
 import numojo as nm
-from moxie._labels import StringTarget
+from moxie.utils.multiclass import StringTarget
 from moxie.feature_selection import DenseSupervisedCV, DecisionTreeClassifierImportance
 from moxie.tree import DecisionTreeClassifier
 from std.testing import assert_equal, assert_true, assert_false, assert_raises

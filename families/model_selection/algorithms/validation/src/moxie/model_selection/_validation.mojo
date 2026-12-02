@@ -6,7 +6,7 @@ from moxie.model_selection._indices import IndexArray, IndexSplit, SplitCursor
 from moxie.model_selection._results import ScoreTable, FitStatus, ErrorPolicy
 from numojo import NDArray, Shape, Item, zeros, mean
 from moxie.model_selection._split import KFold, SplitLabels, _rows, select_rows
-from moxie._labels import encode_column, StringTarget
+from moxie.utils.multiclass import encode_column, StringTarget
 from moxie.utils._random import RandomState
 from std.builtin.sort import sort
 from std.collections import Set

@@ -4,7 +4,7 @@ from std.math import nan
 from std.sys import argv
 from std.testing import assert_equal, assert_false, assert_raises, assert_true
 
-from moxie._labels import StringTarget
+from moxie.utils.multiclass import StringTarget
 from moxie.metrics import RocCurveDisplay
 from moxie.naive_bayes import GaussianNB, NumericDomain, StringDomain
 from moxie.svm import SVC

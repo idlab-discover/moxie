@@ -54,7 +54,7 @@ ADABOOST_CASES = tuple(
 
 HEADER = """\
 import numojo as nm
-from moxie._labels import StringTarget
+from moxie.utils.multiclass import StringTarget
 from moxie.base import ClassifierMixin, DecisionFunction, NumericClassifierClasses, ProbabilityPredictor, RegressorMixin, WeightedSupervisedEstimator, clone
 from moxie.ensemble import AdaBoostClassifier, AdaBoostRegressor, ExtraTreesClassifier, ExtraTreesRegressor, GradientBoostingClassifier, GradientBoostingRegressor, RandomForestClassifier, RandomForestRegressor
 from moxie.feature_selection import DenseFeatureImportance, DenseSupervisedCV, FeatureCount, ForestImportance, RFE, RFECV, SelectFromModel, SequentialCV

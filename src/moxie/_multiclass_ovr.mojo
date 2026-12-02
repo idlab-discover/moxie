@@ -2,7 +2,7 @@
 """One-vs-the-rest classification over dense labels or multilabel indicators."""
 from numojo import NDArray, Shape, Item
 import numojo as nm
-from moxie._labels import StringTarget
+from moxie.utils.multiclass import StringTarget
 from std.collections import Set
 from std.iter import downcast
 from moxie._multiclass_labels import MulticlassLabels, NumericLabels, StringLabels

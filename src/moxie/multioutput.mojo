@@ -13,7 +13,7 @@ from moxie.base import (BaseEstimator, SupervisedEstimator, Predictor, Probabili
     DecisionFunction, LogProbabilityPredictor, IncrementalClassifier, IncrementalRegressor,
     WeightedSupervisedEstimator, WeightedIncrementalClassifier, WeightedIncrementalRegressor,
     ClassifierClasses, ClassifierMixin, EstimatorTags, EstimatorTagsProvider, InputTags, TargetTags, clone)
-from moxie._labels import StringTarget, encode_column
+from moxie.utils.multiclass import StringTarget, encode_column
 from moxie.dummy import Label
 from moxie.compose._table import ColumnTable
 from moxie.metadata_routing import (

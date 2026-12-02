@@ -129,7 +129,7 @@ sklearn uses integer column indices and integer indicator predictions even
 for floating-point indicator inputs. Sparse targets remain unsupported.
 
 Fit validates the target like `LabelBinarizer` (via
-`moxie._labels`): continuous, NaN, multioutput and out-of-int64-range float
+`moxie.utils.multiclass`): continuous, NaN, multioutput and out-of-int64-range float
 labels raise `ValueError`. An `(n, 1)` column target is accepted and flattened.
 State is committed only after every component fits; a failed fit leaves the
 previous model intact (sklearn may leave partial state).

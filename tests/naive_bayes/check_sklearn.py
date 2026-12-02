@@ -74,7 +74,7 @@ def literal(value):
 lines = ['''import numojo as nm
 from std.math import isfinite, isnan
 from std.testing import assert_true, assert_equal, assert_raises
-from moxie._labels import StringTarget
+from moxie.utils.multiclass import StringTarget
 from moxie._naive_bayes_dense import dense_from_lists, NumericDomain, StringDomain
 from moxie.naive_bayes import GaussianNB, MultinomialNB, ComplementNB, BernoulliNB, CategoricalNB
 from moxie.base import clone

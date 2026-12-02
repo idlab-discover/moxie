@@ -2,7 +2,7 @@
 import numojo as nm
 from moxie.base import ClassifierMixin, LogProbabilityPredictor, WeightedSupervisedEstimator
 from moxie.tree import DecisionTreeClassifier
-from moxie._labels import StringTarget
+from moxie.utils.multiclass import StringTarget
 from ._model_importance import SelectionClassLabels
 
 

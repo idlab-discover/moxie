@@ -60,7 +60,7 @@ cost three independent O(p) Float64 arrays for contiguous vectors. No speed clai
 `CategoryVocabulary` is implemented by `_vocabulary.FeatureVocabulary`, the
 family category engine used by the encoders ([encoders](api/encoders.md)).
 `LabelTransformer` is implemented by LabelEncoder, LabelBinarizer and
-MultiLabelBinarizer ([labels](api/labels.md)) over the shared `moxie._labels`
+MultiLabelBinarizer ([labels](api/labels.md)) over the shared `moxie.utils.multiclass`
 engine, with label-only canonicalization kept in `_label`. The
 other traits in `_contracts` remain signature probes.
 

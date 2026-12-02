@@ -8,7 +8,7 @@ from std.testing import (
     assert_true,
 )
 
-from moxie._labels import StringTarget
+from moxie.utils.multiclass import StringTarget
 from moxie.base import NumericClassifierClasses, ProbabilityAvailability, clone
 from moxie.ensemble import RandomForestClassifier, VotingClassifier
 from moxie.pipeline import make_pipeline

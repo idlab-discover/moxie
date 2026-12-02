@@ -24,7 +24,7 @@ from ._calibration_estimator import (
     _numeric_array_dtype,
     validate_integral_labels,
 )
-from ._labels import StringTarget, encode_column
+from .utils.multiclass import StringTarget, encode_column
 from ._naive_bayes_dense import NumericDomain
 from .base import (
     ClassifierClasses,

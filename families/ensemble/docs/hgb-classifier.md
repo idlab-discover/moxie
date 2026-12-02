@@ -5,7 +5,7 @@ log-loss models from numerical NuMojo arrays. Feature rows may contain NaNs
 and may be strided. Features and numerical labels default to Float64. Use
 `feature_dtype=DType.float32` for Float32 features, or set `label_dtype` to
 Float32 or Int64 to preserve those label types. Select `string_labels=True`
-for `moxie._labels.StringTarget` inputs and predictions. A rank-one target or
+for `moxie.utils.multiclass.StringTarget` inputs and predictions. A rank-one target or
 a single target column supplies one label per sample.
 
 ```mojo

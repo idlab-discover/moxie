@@ -13,7 +13,7 @@ def main() raises:
 ```
 
 Each partition is a rank-one NuMojo `NDArray` of Int32, Int64, Float32, or Float64,
-a rank-one `moxie._labels.StringTarget`, a `List[Int]`, or a `List[String]`.
+a rank-one `moxie.utils.multiclass.StringTarget`, a `List[Int]`, or a `List[String]`.
 The two partitions may use different representations and must have equal
 length. Strided numeric inputs are supported. Finite floating-point labels
 are grouped by exact equality, including signed zeros. Grouping fractional

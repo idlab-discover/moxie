@@ -51,7 +51,7 @@ Native adaptations:
   `ScoreResult` with Float64 rank-1 scores and p-values. Other two-output scorers
   also return `ScoreResult`; `r_regression` returns only an array.
 - Classification targets accept Float32, Float64, exact Int64 arrays, and native
-  `moxie._labels.StringTarget`, independently of feature dtype.
+  `moxie.utils.multiclass.StringTarget`, independently of feature dtype.
 
 Library execution is pure Mojo. NuMojo owns storage; approved shared reductions
 and rank-2 products compute statistics. Scalar probability tails use standard
@@ -104,7 +104,7 @@ their existing support. String multioutput targets are rejected.
 All six selectors use the same scorer adapter:
 
 ```mojo
-from moxie._labels import StringTarget
+from moxie.utils.multiclass import StringTarget
 from moxie.feature_selection import BuiltinScorer, SelectKBest, SelectionParameter
 
 # X is a Float32 matrix with four rows.

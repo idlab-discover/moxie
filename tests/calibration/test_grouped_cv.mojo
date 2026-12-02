@@ -3,7 +3,7 @@
 import numojo as nm
 from std.testing import assert_equal, assert_false, assert_raises, assert_true
 from moxie._categorical import categorical_column
-from moxie._labels import StringTarget
+from moxie.utils.multiclass import StringTarget
 from moxie.base import clone
 from moxie.calibration import (
     CalibratedClassifierCV, CalibratedNumericClassifierCV,

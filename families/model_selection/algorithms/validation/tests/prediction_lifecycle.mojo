@@ -1,6 +1,6 @@
 """Capability probes for decision shapes and class ordering, not estimators."""
 from moxie.base import BaseEstimator
-from moxie._labels import encode_column
+from moxie.utils.multiclass import encode_column
 from moxie.model_selection import ClassPredictionAdapter, TypedScorer, ClassResponse, CVClassPrediction, cross_val_predict, encode_prediction_target, IndexArray, IndexSplit, KFold
 from moxie.model_selection._validation import _align_class_response
 from moxie.model_selection._split import _rows

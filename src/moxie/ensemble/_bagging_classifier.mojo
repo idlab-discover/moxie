@@ -9,7 +9,7 @@ import numojo as nm
 from std.math import log
 from numojo import Item, NDArray, Shape, Strides
 
-from moxie._labels import (
+from moxie.utils.multiclass import (
     NumericEncoding,
     StringEncoding,
     StringTarget,

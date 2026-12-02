@@ -4,7 +4,7 @@
 
 from numojo import NDArray, Shape, zeros
 from moxie._feature_metadata import InputFeatureCount
-from moxie._labels import NumericEncoding, check_classification_targets, encode_column
+from moxie.utils.multiclass import NumericEncoding, check_classification_targets, encode_column
 from moxie.utils._random import RandomState
 from moxie.base import (
     ClassifierClasses, WeightedIncrementalClassifier, WeightedIncrementalRegressor,

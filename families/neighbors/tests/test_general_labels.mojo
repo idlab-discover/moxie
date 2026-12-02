@@ -1,6 +1,6 @@
 import numojo as nm
 from std.testing import assert_equal, assert_true, assert_raises
-from moxie._labels import StringTarget
+from moxie.utils.multiclass import StringTarget
 from moxie.neighbors import KNeighborsClassifier, RadiusNeighborsClassifier, NearestCentroid, NeighborhoodComponentsAnalysis, NoNCACallback
 from moxie.neighbors._distance import Metric
 from moxie.base import clone

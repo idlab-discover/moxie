@@ -4,7 +4,7 @@
 from std.builtin.sort import sort
 from std.math import isfinite, min
 
-from moxie._labels import _numeric_dtype
+from moxie.utils.multiclass import _numeric_dtype
 from moxie.metrics._classification import _Weights, _check_rows
 from moxie.metrics._ranking import _RankedSample, _check_ranking_weights
 from std.math import log

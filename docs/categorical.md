@@ -3,7 +3,7 @@
 Contract version **1**, experimental. Import `CategoricalColumn`,
 `StringCategories`, `NumericCategories`, and `categorical_column` from
 `moxie._categorical`. This is shared native storage for feature columns, not
-an estimator or a replacement for classification targets in `moxie._labels`.
+an estimator or a replacement for classification targets in `moxie.utils.multiclass`.
 
 The reference is scikit-learn at
 `4358542a1bd39af2e7e1cbace8b9fed067473c5b`, particularly

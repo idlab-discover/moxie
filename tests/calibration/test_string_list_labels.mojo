@@ -2,7 +2,7 @@
 """Exercise native string-list children through the public string calibrator."""
 import numojo as nm
 from std.testing import assert_equal, assert_raises
-from moxie._labels import StringTarget
+from moxie.utils.multiclass import StringTarget
 from moxie.base import ClassifierClasses, clone
 from moxie.calibration import CalibratedStringClassifierCV
 from moxie.calibration_serialization import (

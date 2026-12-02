@@ -40,7 +40,7 @@ TrainingData owns handles to X `(n_samples,n_features)`, y
 `(n_features,)`. None weights means unit weights. Signs are -1,0,+1. Category
 count -1 denotes numerical; nonnegative counts denote encoded categories,
 including zero for an all-missing column. Engine boundaries receive rank-2
-Float32 X and Float64 y. Classifiers use shared `moxie._labels` to encode
+Float32 X and Float64 y. Classifiers use shared `moxie.utils.multiclass` to encode
 string/Int64/Float32/Float64 labels into class IDs before this boundary, and
 decode predictions into their original type afterward. Class domains never
 pass through Float64. Native TreeTable feature names and dtype masks belong to

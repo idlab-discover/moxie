@@ -10,7 +10,7 @@ from numax.core.libm import exp
 from std.math import log
 from numojo import NDArray, Shape, Strides, full, zeros
 
-from moxie._labels import StringTarget, encode_column
+from moxie.utils.multiclass import StringTarget, encode_column
 from moxie.utils._random import RandomState, check_random_state
 from moxie.base import (
     ClassifierClasses,

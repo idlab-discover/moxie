@@ -2,7 +2,7 @@
 import numojo as nm
 from numojo import NDArray, Shape, Item
 from std.math import isfinite, isnan, min
-from moxie._labels import (
+from moxie.utils.multiclass import (
     NumericEncoding, StringEncoding, StringTarget, check_classification_targets,
     encode_column, _array, _codes, _find, _index, _numeric_column, _string_column,
     _unique,
@@ -47,7 +47,7 @@ def owned_snapshot[dtype: DType](X: NDArray[dtype]) raises -> NDArray[dtype]:
 
 
 trait ClassDomain(Copyable, Deinitable):
-    """Sorted classes_ for one target kind, adapting `moxie._labels` encodings.
+    """Sorted classes_ for one target kind, adapting `moxie.utils.multiclass` encodings.
 
     Naive Bayes is single-output. Built-in array targets can be vectors or
     single-column matrices. Classes and decoded labels are always vectors.

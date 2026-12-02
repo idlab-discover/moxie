@@ -4,7 +4,7 @@ from std.testing import (
     TestSuite, assert_equal, assert_false, assert_raises, assert_true,
 )
 
-from moxie._labels import StringTarget
+from moxie.utils.multiclass import StringTarget
 from moxie.base import DecisionFunction, ProbabilityPredictor, clone
 from moxie.ensemble import StackingCV, StackingClassifier
 from moxie.linear_model import LogisticRegression

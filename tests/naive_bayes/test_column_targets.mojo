@@ -3,7 +3,7 @@ import numojo as nm
 from numojo import Item, NDArray, NDArrayStrides, Shape
 from std.testing import assert_equal, assert_false, assert_raises
 
-from moxie._labels import StringTarget
+from moxie.utils.multiclass import StringTarget
 from moxie._naive_bayes_dense import dense_from_lists
 from moxie.base import ClassifierClasses, WeightedIncrementalClassifier, clone
 from moxie.naive_bayes import (

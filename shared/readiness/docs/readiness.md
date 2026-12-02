@@ -19,7 +19,7 @@ Coverage: Float32/Float64 copies/views, reductions/norms; weighted class counts;
 integer/Unicode fixture labels; seeded uniform/stratified two-output draws;
 empty/singleton/batched outputs; repeated/advancing RNG streams. Fixtures check
 all 624 MT words and position. General label handling belongs to
-[labels](../../labels/docs/labels.md), not fixture mapping loops.
+[labels](../../../docs/utils/multiclass.md), not fixture mapping loops.
 
 Parity executes original sklearn `class_distribution`, `check_random_state`,
 Dummy `predict`/`predict_proba` bodies at revision

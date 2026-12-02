@@ -2,7 +2,7 @@
 """An owned confusion matrix and a native SVG heatmap."""
 from std.math import isfinite
 
-from moxie._labels import StringTarget
+from moxie.utils.multiclass import StringTarget
 from moxie.base import ClassifierMixin
 from moxie.metrics._classification import _Weights
 from moxie.metrics._confusion import (

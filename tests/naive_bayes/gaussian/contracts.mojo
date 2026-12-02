@@ -4,7 +4,7 @@ from numojo import Shape, Item
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
 from moxie.base import clone
 from moxie.naive_bayes import GaussianNB, NumericDomain, StringDomain
-from moxie._labels import StringTarget
+from moxie.utils.multiclass import StringTarget
 from moxie._naive_bayes_dense import dense_from_lists, log_normalize, exp_normalize
 from std.math import isnan
 

@@ -3,7 +3,7 @@
 
 from std.math import isfinite
 
-from moxie._labels import StringTarget, _find, _unique
+from moxie.utils.multiclass import StringTarget, _find, _unique
 from moxie.metrics._classification import _Weights, _check_rows
 from moxie.metrics._confusion import _Label, _numeric_labels, _validate_weights
 from numojo import Item, NDArray

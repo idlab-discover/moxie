@@ -1,7 +1,7 @@
 """Neighbor classification adapters over the shared exact label domains."""
 import numojo as nm
 from std.math import isfinite
-from moxie._labels import StringTarget, encode_column, type_of_target
+from moxie.utils.multiclass import StringTarget, encode_column, type_of_target
 from moxie.neighbors._supervised import WeightedNeighbors, probabilities, at
 
 struct LabelOps[Y: Copyable & Deinitable]:

@@ -2,7 +2,7 @@
 import numojo as nm
 from numojo import Shape, Item
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
-from moxie._labels import StringTarget
+from moxie.utils.multiclass import StringTarget
 from moxie.naive_bayes import MultinomialNB, ComplementNB, BernoulliNB, CategoricalNB
 from moxie._naive_bayes_dense import ClassDomain, NumericDomain, StringDomain, dense_from_lists
 

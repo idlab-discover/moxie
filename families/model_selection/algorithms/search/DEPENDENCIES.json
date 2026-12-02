@@ -87,6 +87,9 @@
         },
         "moxie.utils._random": {
           "file": "src/moxie/utils/_random.mojo"
+        },
+        "moxie.utils.multiclass": {
+          "file": "src/moxie/utils/multiclass.mojo"
         }
       },
       "path": "../../../.."
@@ -123,24 +126,6 @@
       "id": "assembly",
       "modules": {},
       "path": "../../../../shared/assembly"
-    },
-    {
-      "id": "labels",
-      "modules": {
-        "moxie._labels": {
-          "file": "src/moxie/_labels.mojo"
-        }
-      },
-      "assets": {
-        "licenses/labels-sklearn.txt": "LICENSES/scikit-learn.txt"
-      },
-      "exports": {
-        "schema": 1,
-        "packages": {
-          "moxie": {}
-        }
-      },
-      "path": "../../../../shared/labels"
     },
     {
       "id": "model_selection",

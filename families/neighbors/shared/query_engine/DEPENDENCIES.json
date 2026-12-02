@@ -14,6 +14,9 @@
         },
         "moxie.utils._random": {
           "file": "src/moxie/utils/_random.mojo"
+        },
+        "moxie.utils.multiclass": {
+          "file": "src/moxie/utils/multiclass.mojo"
         }
       },
       "assets": {
@@ -135,22 +138,6 @@
             "NeighborWeights": "moxie.neighbors._query_engine",
             "BuiltinWeights": "moxie.neighbors._query_engine"
           }
-        }
-      }
-    },
-    {
-      "id": "labels",
-      "path": "../../../../shared/labels",
-      "modules": {
-        "moxie._labels": {
-          "file": "src/moxie/_labels.mojo"
-        }
-      },
-      "assets": {},
-      "exports": {
-        "schema": 1,
-        "packages": {
-          "moxie": {}
         }
       }
     },

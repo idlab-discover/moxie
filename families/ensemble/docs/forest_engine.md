@@ -70,7 +70,7 @@ Classification members are trained on Float64 class codes `0..K-1` per output,
 exactly as sklearn forests train on `np.unique(..., return_inverse=True)`. So
 `base.estimators_[i].classes_` hold codes, as in sklearn, and probability
 columns follow the sorted class order. The public estimator owns the label
-vocabulary: it encodes `y` (`moxie._labels.encode_column`) and maps argmax
+vocabulary: it encodes `y` (`moxie.utils.multiclass.encode_column`) and maps argmax
 codes back to labels.
 
 `ForestClassWeight` is one of the following:

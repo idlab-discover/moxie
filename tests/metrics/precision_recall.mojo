@@ -2,7 +2,7 @@
 from std.math import inf, nan
 from std.testing import assert_raises
 
-from moxie._labels import StringTarget
+from moxie.utils.multiclass import StringTarget
 from moxie.metrics import AveragedClassificationScores, ClassificationScores
 from moxie.metrics import f1_score, fbeta_score, precision_recall_fscore_support
 from moxie.metrics import precision_score, recall_score

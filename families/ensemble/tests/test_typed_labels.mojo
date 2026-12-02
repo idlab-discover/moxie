@@ -8,7 +8,7 @@ label dtype.
 import numojo as nm
 from std.testing import assert_equal, assert_true, assert_raises
 from moxie.base import clone
-from moxie._labels import StringTarget
+from moxie.utils.multiclass import StringTarget
 from moxie.ensemble import RandomForestClassifier, ExtraTreesClassifier
 from moxie.tree._classes import TypedClassWeight
 

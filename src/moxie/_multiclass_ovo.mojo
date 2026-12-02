@@ -3,7 +3,7 @@
 """One-vs-one classification over numeric or string class labels."""
 from numojo import NDArray, Shape, Item
 import numojo as nm
-from moxie._labels import StringTarget
+from moxie.utils.multiclass import StringTarget
 from std.collections import Set
 from std.iter import downcast
 from moxie._multiclass_labels import (

@@ -1,6 +1,6 @@
 from std.testing import assert_equal, assert_false, assert_raises, assert_true
 
-from moxie._labels import StringTarget
+from moxie.utils.multiclass import StringTarget
 from moxie.utils._random import RandomState
 from moxie.base import clone
 from moxie.frozen import FrozenEstimator

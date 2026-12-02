@@ -6,7 +6,7 @@ from moxie.model_selection._indices import IndexArray
 from moxie.model_selection._split import _rows, SplitLabels
 from ._sequential import SequentialAdapter
 from ._univariate_scores import _validate_y
-from moxie._labels import StringTarget
+from moxie.utils.multiclass import StringTarget
 
 
 def _split_list_labels[Label: Copyable & Deinitable](y: List[Label]) raises -> SplitLabels:

@@ -1,6 +1,6 @@
 """Native contracts and deterministic sklearn input for fixed thresholds."""
 
-from moxie._labels import StringTarget
+from moxie.utils.multiclass import StringTarget
 from moxie.base import (
     ClassifierClasses, ClassifierMixin, DecisionFunction, NumericClassifierClasses,
     ProbabilityPredictor, WeightedSupervisedEstimator, clone,

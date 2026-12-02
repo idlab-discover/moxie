@@ -4,7 +4,7 @@
 multinomial log loss or binary exponential loss. It accepts dense Float64
 features by default and converts them once to the Float32 representation used
 by the tree builder. Choose a feature or numeric label dtype at compile time.
-Use `string_labels=True` with `moxie._labels.StringTarget` for strings.
+Use `string_labels=True` with `moxie.utils.multiclass.StringTarget` for strings.
 
 ```mojo
 from moxie.ensemble import GradientBoostingClassifier

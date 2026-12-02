@@ -21,7 +21,7 @@ _ = model.set_params(warm_start=True, n_estimators=150).fit(X, y)
 The default input is a NuMojo Float32 feature matrix. Regression targets are Float64,
 with single or multiple outputs. Classification labels are Float64 by default;
 select Int64 or Float32 labels with `label_dtype`, or strings with
-`string_labels=True` (a `moxie._labels.StringTarget`), as for the trees:
+`string_labels=True` (a `moxie.utils.multiclass.StringTarget`), as for the trees:
 `RandomForestClassifier[label_dtype=DType.int64](...)` or
 `ExtraTreesClassifier[string_labels=True](...)`. Numeric labels must be
 integral, `classes_` is sorted in the label type, and `predict` returns that

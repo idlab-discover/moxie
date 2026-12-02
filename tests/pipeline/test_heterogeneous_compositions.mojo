@@ -2,7 +2,7 @@
 from numojo import Item, NDArray, Shape, zeros
 from std.testing import assert_equal, assert_false, assert_raises
 
-from moxie._labels import StringTarget
+from moxie.utils.multiclass import StringTarget
 from moxie.base import ClassifierClasses, ClassifierMixin, clone
 from moxie.naive_bayes import GaussianNB, NumericDomain, StringDomain
 from moxie.pipeline import make_pipeline

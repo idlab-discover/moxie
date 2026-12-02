@@ -40,7 +40,7 @@ selects Float32 or Float64 explicitly. Integer storage is
 validated locally by `tests/test_input_compat.mojo`; floating numerical operation
 contracts at the external numerics owner remain unchanged.
 
-Class labels come from Moxie's shared `moxie._labels` (`moxie/shared/labels`,
+Class labels come from Moxie's shared `moxie.utils.multiclass` (`src/moxie/utils/multiclass.mojo`,
 consumed live from Moxie HEAD): sorted domains, Int64 codes, `type_of_target` and
 `check_classification_targets`. The family adds only single-output adapters
 implementing `ClassDomain`: `IntListDomain` for the preserved List[Int] target,

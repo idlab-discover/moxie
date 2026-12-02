@@ -6,7 +6,7 @@ from moxie.naive_bayes import (
     GaussianNB, MultinomialNB, ComplementNB, BernoulliNB, CategoricalNB,
     NaiveBayesClassifier, NumericDomain, StringDomain,
 )
-from moxie._labels import StringTarget
+from moxie.utils.multiclass import StringTarget
 from moxie._naive_bayes_dense import dense_from_lists
 from moxie.pipeline import make_pipeline
 from moxie.preprocessing import StandardScaler

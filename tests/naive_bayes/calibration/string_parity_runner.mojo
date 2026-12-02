@@ -2,7 +2,7 @@
 import numojo as nm
 from std.sys import argv
 from std.testing import assert_equal, assert_false, assert_raises
-from moxie._labels import StringTarget
+from moxie.utils.multiclass import StringTarget
 from moxie.base import ClassifierClasses, ProbabilityPredictor, clone
 from moxie.calibration import CalibratedStringClassifierCV
 from moxie.calibration_serialization import (

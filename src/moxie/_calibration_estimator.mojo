@@ -6,7 +6,7 @@ from std.math import isfinite
 from ._classifier_targets import NumericListTarget
 from ._calibration_algorithms import Array, vector
 from ._calibration_display import CalibrationDisplayEstimator
-from ._labels import StringEncoding, StringTarget
+from .utils.multiclass import StringEncoding, StringTarget
 from ._naive_bayes_dense import NumericDomain
 from ._pipeline_contracts import PipelineSteps
 from .base import (

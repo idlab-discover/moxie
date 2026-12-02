@@ -2,7 +2,7 @@
 from std.math import inf, nan
 from std.testing import assert_raises
 
-from moxie._labels import StringTarget
+from moxie.utils.multiclass import StringTarget
 from moxie.metrics import brier_score_loss, d2_brier_score
 from numojo import NDArray, NDArrayStrides, Shape, array
 

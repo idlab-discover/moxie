@@ -2,7 +2,7 @@ from std.testing import assert_equal, assert_false, assert_raises, assert_true
 from std.math import isnan
 from std.memory import bitcast
 from numojo import NDArrayStrides, Shape, Item, array
-from moxie._labels import StringTarget
+from moxie.utils.multiclass import StringTarget
 from moxie.compose import ColumnTable
 from moxie._naive_bayes_dense import ClassDomain, dense_from_lists
 from moxie.naive_bayes import IntListDomain, NumericDomain, StringDomain

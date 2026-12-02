@@ -49,7 +49,7 @@ from numojo import Shape, Item
 from std.math import isnan, isfinite
 from std.testing import assert_equal, assert_true
 from moxie.naive_bayes import GaussianNB, NumericDomain, StringDomain
-from moxie._labels import StringTarget
+from moxie.utils.multiclass import StringTarget
 from moxie._naive_bayes_dense import dense_from_lists, ClassDomain
 
 @no_inline

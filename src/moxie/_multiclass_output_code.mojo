@@ -12,6 +12,7 @@ from moxie.base import (
     RegressorMixin, SupervisedEstimator, clone,
 )
 from moxie.compose._table import ColumnTable
+from moxie.utils.validation import check_consistent_length, check_feature_names, not_fitted_error
 from moxie.metadata_routing import (
     FitGroupsRequestProvider, FitGroupsWeightRouter, FitWeightRouter,
     GroupsRequest, SampleWeightRequest,
@@ -25,10 +26,6 @@ from moxie._multiclass_ovr import (
     _validate_fit_metadata,
 )
 
-comptime _NOT_FITTED = (
-    "NotFittedError: This OutputCodeClassifier instance is not fitted yet."
-    " Call 'fit' with appropriate arguments before using this estimator."
-)
 
 
 @fieldwise_init
@@ -152,7 +149,7 @@ struct OutputCodeClassifier[
     ):
         """Return an independent snapshot in fitted class order."""
         if not self.__sklearn_is_fitted__():
-            raise Error(_NOT_FITTED)
+            raise not_fitted_error[Self]()
         comptime if Self.kind == StringLabels:
             return rebind_var[Self.Target](
                 StringTarget(rebind[List[String]](self.classes_))
@@ -426,8 +423,7 @@ struct OutputCodeClassifier[
         var workers = n_workers(self.n_jobs, n_columns)
         if X.ndim != 2 or X.shape[0] == 0 or X.shape[1] == 0:
             raise Error("ValueError: X must be a nonempty two-dimensional array")
-        if X.shape[0] != Self.kind.size(target):
-            raise Error("ValueError: X and y have inconsistent numbers of samples")
+        check_consistent_length(X.shape[0], Self.kind.size(target))
         var n_samples = Self.kind.size(target)
         var n_features = X.shape[1]
         var codes = Self.kind.codes(encoding)
@@ -464,9 +460,8 @@ struct OutputCodeClassifier[
 
     def _table_input(self, X: ColumnTable[Self.dtype]) raises -> Self.Input:
         if not self.__sklearn_is_fitted__():
-            raise Error(_NOT_FITTED)
-        if self.feature_names_in_ and X.schema().names != self.feature_names_in_.value():
-            raise Error("ValueError: feature names must match the names and order used during fit")
+            raise not_fitted_error[Self]()
+        check_feature_names(X.schema().names.copy(), self.feature_names_in_)
         return X._numeric_input()
 
     def predict(self, X: ColumnTable[Self.dtype]) raises -> Self.Prediction:
@@ -475,7 +470,7 @@ struct OutputCodeClassifier[
     def predict(self, X: Self.Input) raises -> Self.Prediction:
         """Euclidean nearest codeword, with the first class winning exact ties."""
         if not self._encoding:
-            raise Error(_NOT_FITTED)
+            raise not_fitted_error[Self]()
         if X.ndim != 2 or X.shape[0] == 0 or X.shape[1] == 0:
             raise Error("ValueError: X must be a nonempty two-dimensional array")
         var n_samples = X.shape[0]

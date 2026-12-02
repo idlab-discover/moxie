@@ -2,6 +2,7 @@
 """Binary-component helpers shared by the multiclass meta-estimators."""
 from numojo import NDArray, Shape, Item
 import numojo as nm
+from moxie.utils.validation import check_consistent_length
 from moxie.utils.multiclass import StringTarget
 from max.algorithm import parallelize
 from std.sys import num_logical_cores
@@ -201,11 +202,7 @@ def mean_accuracy[label: DType](
     sample_weight: Optional[NDArray[DType.float64]],
 ) raises -> Float64:
     """ClassifierMixin.score: accuracy_score, weighted by `sample_weight` when given."""
-    if truth.size != predicted.size:
-        raise Error(
-            String("ValueError: Found input variables with inconsistent numbers of samples: [",
-                   truth.size, ", ", predicted.size, "]")
-        )
+    check_consistent_length(truth.size, predicted.size)
     var correct: Float64 = 0.0
     var total: Float64 = 0.0
     for i in range(truth.size):
@@ -229,8 +226,7 @@ def mean_accuracy(
     truth: StringTarget, predicted: StringTarget,
     sample_weight: Optional[NDArray[DType.float64]],
 ) raises -> Float64:
-    if truth.rows() != predicted.rows():
-        raise Error("ValueError: Found input variables with inconsistent numbers of samples")
+    check_consistent_length(truth.rows(), predicted.rows())
     var matches = nm.zeros[DType.int64](Shape(truth.rows()))
     var expected = nm.full[DType.int64](Shape(truth.rows()), 1)
     for i in range(truth.rows()):

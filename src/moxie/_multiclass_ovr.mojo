@@ -31,6 +31,7 @@ from moxie.base import (
     clone,
 )
 from moxie.compose._table import ColumnTable
+from moxie.utils.validation import check_consistent_length, check_feature_names, not_fitted_error
 from moxie.warnings import FitWarning
 from moxie.metadata_routing import (
     FitGroupsRequestProvider, FitGroupsWeightRouter,
@@ -57,10 +58,6 @@ from moxie._multiclass_contracts import (
     MulticlassProbability,
 )
 
-comptime _NOT_FITTED = (
-    "NotFittedError: This OneVsRestClassifier instance is not fitted yet."
-    " Call 'fit' with appropriate arguments before using this estimator."
-)
 
 
 def _constant_label_warning(label: String, present: Bool) -> FitWarning:
@@ -348,7 +345,7 @@ struct OneVsRestClassifier[
     ):
         """Return an independent snapshot in fitted class order."""
         if not self.__sklearn_is_fitted__():
-            raise Error(_NOT_FITTED)
+            raise not_fitted_error[Self]()
         comptime if Self.kind == StringLabels:
             return rebind_var[Self.Target](
                 StringTarget(rebind[List[String]](self.classes_))
@@ -358,13 +355,13 @@ struct OneVsRestClassifier[
 
     def n_classes_(self) raises -> Int:
         if not self.__sklearn_is_fitted__():
-            raise Error(_NOT_FITTED)
+            raise not_fitted_error[Self]()
         return Self.kind.count(rebind[Self.kind.Classes](self.classes_))
 
     def multilabel_(self) raises -> Bool:
         """Whether the fitted target is a dense multilabel indicator matrix."""
         if not self.__sklearn_is_fitted__():
-            raise Error(_NOT_FITTED)
+            raise not_fitted_error[Self]()
         return self._multilabel
 
     # ----- fitting ---------------------------------------------------------
@@ -377,7 +374,7 @@ struct OneVsRestClassifier[
     ):
         """Return an independent copy of the fitted dense target binarizer."""
         if not self._label_binarizer:
-            raise Error(_NOT_FITTED)
+            raise not_fitted_error[Self]()
         return self._label_binarizer.value().copy()
 
     def _binarizer_from_classes(self, classes: Self.kind.Classes) raises -> Optional[Self.Binarizer]:
@@ -596,11 +593,7 @@ struct OneVsRestClassifier[
         var n_columns = 1 if n_classes <= 2 else n_classes
         # joblib.Parallel rejects n_jobs=0 after label binarization, before X reaches a component.
         var workers = n_workers(self.n_jobs, n_columns)
-        if X.ndim == 0 or X.shape[0] != n_samples:
-            raise Error(
-                String("ValueError: Found input variables with inconsistent numbers of samples: [",
-                       X.shape[0] if X.ndim > 0 else 0, ", ", n_samples, "]")
-            )
+        check_consistent_length(X.shape[0] if X.ndim > 0 else 0, n_samples)
         var n_features: Optional[Int] = None
         if X.ndim == 2:
             n_features = X.shape[1]
@@ -769,8 +762,7 @@ struct OneVsRestClassifier[
         if not first_call and len(self.estimators_) < n_columns:
             n_columns = len(self.estimators_)
         var workers = n_workers(self.n_jobs, n_columns)
-        if X.ndim == 0 or X.shape[0] != Y.shape[0]:
-            raise Error("ValueError: Found input variables with inconsistent numbers of samples")
+        check_consistent_length(X.shape[0] if X.ndim > 0 else 0, Y.shape[0])
         # A constant from ordinary fit has no partial_fit in sklearn either.
         if not first_call:
             for column in range(n_columns):
@@ -823,8 +815,7 @@ struct OneVsRestClassifier[
         var n_samples = y.shape[0]
         var n_labels = y.shape[1]
         var workers = n_workers(self.n_jobs, n_labels)
-        if X.ndim == 0 or X.shape[0] != n_samples:
-            raise Error("ValueError: Found input variables with inconsistent numbers of samples")
+        check_consistent_length(X.shape[0] if X.ndim > 0 else 0, n_samples)
         var n_features: Optional[Int] = None
         if X.ndim == 2:
             n_features = X.shape[1]
@@ -866,12 +857,11 @@ struct OneVsRestClassifier[
     # ----- inference -------------------------------------------------------
 
     def _check_feature_names(self, X: ColumnTable[Self.dtype]) raises:
-        if self.feature_names_in_ and X.schema().names != self.feature_names_in_.value():
-            raise Error("ValueError: feature names must match the names and order used during fit")
+        check_feature_names(X.schema().names.copy(), self.feature_names_in_)
 
     def _table_input(self, X: ColumnTable[Self.dtype]) raises -> Self.Input:
         if not self.__sklearn_is_fitted__():
-            raise Error(_NOT_FITTED)
+            raise not_fitted_error[Self]()
         self._check_feature_names(X)
         return X._numeric_input()
 
@@ -911,7 +901,7 @@ struct OneVsRestClassifier[
 
     def _n_samples(self, X: Self.Input) raises -> Int:
         if not self.__sklearn_is_fitted__():
-            raise Error(_NOT_FITTED)
+            raise not_fitted_error[Self]()
         if X.ndim == 0:
             raise Error("ValueError: Expected array-like input, got a scalar array")
         return X.shape[0]

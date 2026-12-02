@@ -151,7 +151,7 @@ def check_labels[
     with assert_raises(contains="rank-one"):
         _ = model.fit(X, matrix_target)
     var short_target = nm.zeros[DType.int64](nm.Shape(3))
-    with assert_raises(contains="target length"):
+    with assert_raises(contains="ValueError: Found input variables with inconsistent numbers of samples: [4, 3]"):
         _ = model.fit(X, short_target)
     comptime if not zero_one:
         y[nm.Item(0)] = 0

@@ -37,6 +37,9 @@ from moxie._multiclass_contracts import (
     MulticlassClassifier, MulticlassDecision, PairwiseInput, pairwise_input,
 )
 from moxie.compose._table import ColumnTable
+from moxie.utils.validation import (
+    check_consistent_length, check_feature_names, check_n_features, not_fitted_error,
+)
 from moxie.metadata_routing import (
     FitGroupsRequestProvider, FitGroupsWeightRouter, FitWeightRouter,
     GroupsRequest, PartialFitMetadataRequestProvider, SampleWeightRequest,
@@ -48,10 +51,6 @@ from moxie._multiclass_ovr import (
 from moxie.warnings import FitWarning
 
 comptime _NAME = "OneVsOneClassifier"
-comptime _NOT_FITTED = (
-    "NotFittedError: This OneVsOneClassifier instance is not fitted yet."
-    " Call 'fit' with appropriate arguments before using this estimator."
-)
 
 
 comptime _SupportsPairWeight[W: AnyType] = (
@@ -287,7 +286,7 @@ struct OneVsOneClassifier[
     ):
         """Return an independent snapshot in fitted class order."""
         if not self.__sklearn_is_fitted__():
-            raise Error(_NOT_FITTED)
+            raise not_fitted_error[Self]()
         comptime if Self.kind == StringLabels:
             return rebind_var[Self.Target](
                 StringTarget(rebind[List[String]](self.classes_))
@@ -297,7 +296,7 @@ struct OneVsOneClassifier[
 
     def n_classes_(self) raises -> Int:
         if not self._encoding:
-            raise Error(_NOT_FITTED)
+            raise not_fitted_error[Self]()
         return Self.kind.count(rebind[Self.kind.Classes](self.classes_))
 
     # ----- fitting ---------------------------------------------------------
@@ -557,11 +556,7 @@ struct OneVsOneClassifier[
         var target = self._flat_target(y)
         var warnings = _column_target_warnings(Self.kind.rank(y))
         var n_samples = X.shape[0]
-        if Self.kind.size(target) != n_samples:
-            raise Error(
-                String("ValueError: Found input variables with inconsistent numbers of samples: [",
-                       n_samples, ", ", Self.kind.size(target), "]")
-            )
+        check_consistent_length(n_samples, Self.kind.size(target))
         var target_kind = Self.kind.kind(target)
         if target_kind != "binary" and target_kind != "multiclass":
             raise Error(
@@ -751,8 +746,7 @@ struct OneVsOneClassifier[
             self._check_input(X)
         var target = self._flat_target(y)
         var warnings = _column_target_warnings(Self.kind.rank(y))
-        if Self.kind.size(target) != X.shape[0]:
-            raise Error("ValueError: Found input variables with inconsistent numbers of samples")
+        check_consistent_length(X.shape[0], Self.kind.size(target))
         # Validate discrete targets even if the declaration was valid.
         var target_kind = Self.kind.kind(target)
         if target_kind != "binary" and target_kind != "multiclass":
@@ -806,12 +800,11 @@ struct OneVsOneClassifier[
     # ----- inference -------------------------------------------------------
 
     def _check_feature_names(self, X: ColumnTable[Self.dtype]) raises:
-        if self.feature_names_in_ and X.schema().names != self.feature_names_in_.value():
-            raise Error("ValueError: feature names must match the names and order used during fit")
+        check_feature_names(X.schema().names.copy(), self.feature_names_in_)
 
     def _table_input(self, X: ColumnTable[Self.dtype]) raises -> Self.Input:
         if not self.__sklearn_is_fitted__():
-            raise Error(_NOT_FITTED)
+            raise not_fitted_error[Self]()
         self._check_feature_names(X)
         return X._numeric_input()
 
@@ -829,14 +822,9 @@ struct OneVsOneClassifier[
 
     def _check_input(self, X: Self.Input) raises:
         if not self._encoding:
-            raise Error(_NOT_FITTED)
+            raise not_fitted_error[Self]()
         _check_X(X)
-        var expected = self.n_features_in_.value()
-        if X.shape[1] != expected:
-            raise Error(
-                String("ValueError: X has ", X.shape[1], " features, but ", _NAME,
-                       " is expecting ", expected, " features as input.")
-            )
+        check_n_features[Self](X.shape[1], self.n_features_in_.value())
 
     @staticmethod
     def _accumulate_pair(

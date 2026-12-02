@@ -7,6 +7,7 @@ from moxie.utils._random import RandomState, check_random_state
 from moxie.metrics._clustering import _Partition, _cluster_index
 from moxie.neighbors._distance import Metric, at
 from numojo import Item, NDArray, Shape, zeros
+from moxie.utils.validation import check_consistent_length
 
 
 def _silhouette_metric[dtype: DType](
@@ -34,8 +35,7 @@ def _silhouette_partition[dtype: DType](
     if precomputed and X.shape[0] != X.shape[1]:
         raise Error("ValueError: precomputed distances must be square")
     var partition = _cluster_index(labels)
-    if X.shape[0] != partition.inverse.size:
-        raise Error("ValueError: X and labels have different sample counts")
+    check_consistent_length(X.shape[0], partition.inverse.size)
     for row in range(X.shape[0]):
         for column in range(X.shape[1]):
             if not isfinite(at(X, row, column)):

@@ -4,6 +4,7 @@ from std.math import isfinite
 
 from moxie.utils.multiclass import StringTarget, type_of_target
 from numojo import Item, NDArray
+from moxie.utils.validation import check_consistent_length
 
 comptime _Weights = Optional[NDArray[DType.float64]]
 
@@ -35,8 +36,7 @@ struct _Agreement:
 
 
 def _check_rows(rows: Int, predicted_rows: Int) raises:
-    if rows != predicted_rows:
-        raise Error("ValueError: inconsistent numbers of samples")
+    check_consistent_length(rows, predicted_rows)
     if rows == 0:
         raise Error("ValueError: classification metrics require at least one sample")
 

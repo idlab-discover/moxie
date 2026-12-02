@@ -10,6 +10,7 @@ from moxie.metrics._classification import _Weights
 from moxie.metrics._confusion import _validate_weights
 from std.math import log
 from numojo import NDArray, Shape
+from moxie.utils.validation import check_consistent_length
 
 comptime _Output = NDArray[DType.float64]
 comptime _EPSILON = Float64(2.220446049250313e-16)
@@ -46,8 +47,7 @@ def _check_targets[actual_dtype: DType, predicted_dtype: DType](
     var columns = _columns(y_true)
     if columns != _columns(y_pred):
         raise Error("ValueError: y_true and y_pred have different numbers of outputs")
-    if y_true.shape[0] != y_pred.shape[0]:
-        raise Error("ValueError: inconsistent numbers of samples")
+    check_consistent_length(y_true.shape[0], y_pred.shape[0])
     if y_true.shape[0] == 0:
         raise Error("ValueError: regression metrics require at least one sample")
     return columns

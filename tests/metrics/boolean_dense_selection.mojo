@@ -133,7 +133,7 @@ def check_arrays(X: Dense, y: BooleanList, weights: Dense) raises:
     assert_equal(predictions.shape.tolist(), [len(y), 2])
     emit("multilabel_predict", predictions)
     assert_false(model.__sklearn_is_fitted__())
-    with assert_raises(contains="inconsistent sample counts"):
+    with assert_raises(contains="ValueError: Found input variables with inconsistent numbers of samples: [12, 11]"):
         _ = adapter.default_cv(X, Labels(Shape(len(y) - 1)))
     with assert_raises(contains="rank-one or rank-two"):
         _ = adapter.default_cv(X, Labels(Shape(len(y), 1, 1)))

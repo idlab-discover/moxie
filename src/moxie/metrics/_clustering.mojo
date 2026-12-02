@@ -5,6 +5,7 @@ from std.math import isnan, sqrt
 
 from moxie.utils.multiclass import StringTarget, encode_column
 from numojo import Item, NDArray, Shape, zeros
+from moxie.utils.validation import check_consistent_length
 
 
 @fieldwise_init
@@ -52,8 +53,7 @@ def _cluster_index[Labels: Movable](labels: Labels) raises -> _Partition:
 
 
 def _check_partition_lengths(truth: _Partition, prediction: _Partition) raises:
-    if truth.inverse.size != prediction.inverse.size:
-        raise Error("ValueError: cluster label lengths differ")
+    check_consistent_length(truth.inverse.size, prediction.inverse.size)
 
 
 def _contingency(truth: _Partition, prediction: _Partition) raises -> NDArray[DType.int64]:

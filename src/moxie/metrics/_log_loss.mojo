@@ -9,6 +9,7 @@ from moxie.metrics._classification import _Weights, _check_rows
 from moxie.metrics._confusion import _Label, _numeric_labels, _validate_weights
 from std.math import log
 from numojo import Item, NDArray, Shape, zeros
+from moxie.utils.validation import check_consistent_length
 
 
 def _loss[
@@ -222,12 +223,12 @@ def _d2_undefined[prob_dtype: DType](
 ) raises -> Bool:
     if y_proba.ndim == 0:
         raise Error("ValueError: y_proba must be a vector or matrix")
-    if rows != y_proba.shape[0] or (
-        sample_weight and (
-            sample_weight.value().ndim == 0 or sample_weight.value().shape[0] != rows
-        )
-    ):
+    if sample_weight and sample_weight.value().ndim == 0:
         raise Error("ValueError: inconsistent numbers of samples")
+    if sample_weight:
+        check_consistent_length(rows, y_proba.shape[0], sample_weight.value().shape[0])
+    else:
+        check_consistent_length(rows, y_proba.shape[0])
     if rows >= 2:
         return False
     print(

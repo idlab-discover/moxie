@@ -5,6 +5,7 @@ from std.math import inf, isfinite, isnan, sqrt
 
 from moxie.metrics._clustering import _Partition, _cluster_index
 from numojo import Item, NDArray, Shape, zeros
+from moxie.utils.validation import check_consistent_length
 
 
 def _centroids[dtype: DType](
@@ -20,8 +21,7 @@ def _centroids[dtype: DType](
     var samples = X.shape[0]
     var features = X.shape[1]
     var clusters = partition.counts.size
-    if samples != partition.inverse.size:
-        raise Error("ValueError: X and labels have different sample counts")
+    check_consistent_length(samples, partition.inverse.size)
     if clusters < 2 or clusters >= samples:
         raise Error("ValueError: expected between 2 and n_samples - 1 clusters")
     if clusters > Int.MAX // 8 // features:

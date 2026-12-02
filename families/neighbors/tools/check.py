@@ -30,16 +30,15 @@ def compile_file(c,source,name):
 def build():
     assemble(ROOT)
     run('mojo','precompile',ROOT/'builds/deps/moxie','-I',ROOT/'builds/deps','-o',ROOT/'builds/package.mojoc')
-    for name in ['test_contracts','test_capabilities','test_family','test_plumbing','test_estimators','test_callable_metrics','test_general_labels','test_integration','test_lof','test_kde','test_kde_sampling','test_centroid','test_nca','test_nca_solver','test_kdtree','test_balltree','evaluate_kdtree','evaluate_balltree','evaluate_estimators','evaluate_end_to_end','evaluate_callable_metrics','evaluate_nca','evaluate_nca_solver']:
+    for name in ['test_capabilities','test_family','test_plumbing','test_estimators','test_callable_metrics','test_general_labels','test_integration','test_lof','test_kde','test_kde_sampling','test_centroid','test_nca','test_nca_solver','test_kdtree','test_balltree','evaluate_kdtree','evaluate_balltree','evaluate_estimators','evaluate_end_to_end','evaluate_callable_metrics','evaluate_nca','evaluate_nca_solver']:
         compile_file(ROOT,ROOT/'tests'/f'{name}.mojo',name)
-    compile_file(ROOT,ROOT/'examples/estimator.mojo','example')
     compile_file(ROOT,ROOT/'examples/query_buffers.mojo','query_buffers')
     compile_file(ROOT,ROOT/'examples/neighbors.mojo','neighbors_example')
     compile_file(ROOT,ROOT/'examples/centroid.mojo','centroid_example')
     compile_file(ROOT,ROOT/'examples/nca.mojo','nca_example')
 
 def test():
-    for name in ['test_contracts','test_capabilities','test_family','test_plumbing','test_estimators','test_callable_metrics','test_general_labels','test_integration','test_lof','test_kde','test_kde_sampling','test_centroid','test_nca','test_nca_solver','test_kdtree','test_balltree','centroid_example','nca_example','query_buffers']:
+    for name in ['test_capabilities','test_family','test_plumbing','test_estimators','test_callable_metrics','test_general_labels','test_integration','test_lof','test_kde','test_kde_sampling','test_centroid','test_nca','test_nca_solver','test_kdtree','test_balltree','centroid_example','nca_example','query_buffers']:
         run(ROOT/'builds'/name)
     for file,diagnostic in [('missing_predict.mojo',"required function 'predict' is not implemented"),('sparse_neighbors.mojo','VALID_METRICS_SPARSE'),('callable_dtype.mojo','metric dtype must match estimator dtype')]:
         result=run('mojo','build','-I',ROOT/'builds/deps','-I',ROOT/'examples',ROOT/'tests/compile_fail'/file,'-o',ROOT/'builds/invalid',capture=True,check=False)

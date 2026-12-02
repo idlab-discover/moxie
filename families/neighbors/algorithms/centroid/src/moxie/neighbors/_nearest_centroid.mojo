@@ -13,7 +13,8 @@ from moxie.base import (
 )
 from moxie.utils.extmath import sum_axis2d
 from moxie.neighbors._classification_targets import ClassificationTargets, LabelOps
-from moxie.neighbors._contracts import validate_matrix
+from moxie.neighbors._contracts import check_query_input, validate_matrix
+from moxie.utils.validation import check_array_shape, not_fitted_error
 from moxie.neighbors._distance import at, Metric
 from moxie.neighbors._supervised import target_snapshot, target_at, class_arrays, prediction_score
 
@@ -102,6 +103,7 @@ struct NearestCentroid[dtype: DType = DType.float64, Y: Copyable & Deinitable = 
         if p.shrink_threshold:
             if not isfinite(p.shrink_threshold.value()) or p.shrink_threshold.value() <= 0:
                 raise Error("ValueError: shrink_threshold must be positive and finite")
+        if X.ndim == 2: check_array_shape[Self](X.shape[0], X.shape[1])
         validate_matrix(X, training=True)
         var target = ClassificationTargets(y,X.shape[0])
         if target.outputs_2d:
@@ -201,8 +203,9 @@ struct NearestCentroid[dtype: DType = DType.float64, Y: Copyable & Deinitable = 
 
     def _scores(self, X: Self.Input, standardized: Bool) raises -> nm.NDArray[DType.float64]:
         if not self.__sklearn_is_fitted__():
-            raise Error("NotFittedError: NearestCentroid has not been fitted")
-        validate_matrix(X, expected_columns=self.n_features_in_)
+            raise not_fitted_error[Self]()
+        check_query_input[Self](X, self.n_features_in_)
+        validate_matrix(X)
         var compact = X.contiguous()
         var query = compact.astype[DType.float64]()
         var centers = self.centroids_.copy()
@@ -227,7 +230,7 @@ struct NearestCentroid[dtype: DType = DType.float64, Y: Copyable & Deinitable = 
 
     def predict(self, X: Self.Input) raises -> Self.Prediction:
         if not self.__sklearn_is_fitted__():
-            raise Error("NotFittedError: NearestCentroid has not been fitted")
+            raise not_fitted_error[Self]()
         var uniform = True
         var expected = Float64(1) / Float64(Self.Ops.rows(self.classes_))
         for c in range(Self.Ops.rows(self.classes_)):

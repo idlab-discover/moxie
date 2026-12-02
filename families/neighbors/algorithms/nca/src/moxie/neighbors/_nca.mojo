@@ -3,7 +3,8 @@ import numojo as nm
 from std.math import isnan
 from moxie.base import SupervisedEstimator, TransformerMixin, FitTransformer
 from moxie.utils._random import RandomState, entropy_state
-from moxie.neighbors._contracts import validate_matrix
+from moxie.neighbors._contracts import check_query_input, validate_matrix
+from moxie.utils.validation import check_array_shape, check_feature_names_in, not_fitted_error
 from moxie.neighbors._classification_targets import ClassificationTargets, LabelOps
 from moxie.neighbors._nca_math import (
     Matrix,
@@ -224,6 +225,7 @@ struct NeighborhoodComponentsAnalysis[
                 "ValueError: init must be auto, identity, random, pca, lda or a"
                 " matrix"
             )
+        if X.ndim == 2: check_array_shape[Self](X.shape[0], X.shape[1])
         validate_matrix(X, training=True)
         var n = X.shape[0]
         var d = X.shape[1]
@@ -309,11 +311,9 @@ struct NeighborhoodComponentsAnalysis[
 
     def transform(self, X: Self.Input) raises -> Self.Transformed:
         if not self.__sklearn_is_fitted__():
-            raise Error(
-                "NotFittedError: NeighborhoodComponentsAnalysis has not been"
-                " fitted"
-            )
-        validate_matrix(X, expected_columns=self.n_features_in_)
+            raise not_fitted_error[Self]()
+        check_query_input[Self](X, self.n_features_in_)
+        validate_matrix(X)
         var compact = X.contiguous()
         var data = compact.astype[DType.float64]()
         return data @ self.components_.T()
@@ -336,17 +336,11 @@ struct NeighborhoodComponentsAnalysis[
         self, input_features: Optional[List[String]] = None
     ) raises -> List[String]:
         if not self.__sklearn_is_fitted__():
-            raise Error(
-                "NotFittedError: NeighborhoodComponentsAnalysis has not been"
-                " fitted"
-            )
-        if (
-            input_features
-            and len(input_features.value()) != self.n_features_in_
-        ):
-            raise Error(
-                "ValueError: input_features length must equal n_features_in_"
-            )
+            raise not_fitted_error[Self]()
+        _ = check_feature_names_in(
+            input_features, Optional(self.n_features_in_), None,
+            generate_names=False,
+        )
         var names = List[String]()
         for i in range(self.components_.shape[0]):
             names.append("neighborhoodcomponentsanalysis" + String(i))

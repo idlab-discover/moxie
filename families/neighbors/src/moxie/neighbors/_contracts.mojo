@@ -2,6 +2,8 @@
 import numojo as nm
 from std.math import isfinite, isnan
 
+from moxie.utils.validation import check_array_shape, check_n_features
+
 
 def validate_matrix[dtype: DType](
     x: nm.NDArray[dtype], expected_columns: Int = -1,
@@ -25,6 +27,19 @@ def validate_matrix[dtype: DType](
                 raise Error("ValueError: input contains nonfinite values")
             if precomputed and value < 0:
                 raise Error("ValueError: precomputed distances must be nonnegative")
+
+
+def check_query_input[dtype: DType, //, E: AnyType](
+    x: nm.NDArray[dtype], n_features_in: Int,
+) raises:
+    """`validate_data(reset=False)` sample minimum and width for estimator `E`.
+
+    Rank, finiteness and precomputed checks stay with `validate_matrix`; a
+    precomputed fit records the training-sample count as its input width.
+    """
+    if x.ndim == 2:
+        check_array_shape[E](x.shape[0], x.shape[1])
+        check_n_features[E](x.shape[1], n_features_in)
 
 
 def fit_snapshot[dtype: DType](

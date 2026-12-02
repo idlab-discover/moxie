@@ -11,7 +11,8 @@ from moxie.metadata_routing import (
 )
 from moxie.neighbors._base import NeighborDensity
 from moxie.utils._random import RandomState, check_random_state
-from moxie.neighbors._contracts import fit_snapshot, validate_matrix
+from moxie.neighbors._contracts import check_query_input, fit_snapshot, validate_matrix
+from moxie.utils.validation import check_array_shape, not_fitted_error
 from moxie.neighbors._distance import at
 from moxie.neighbors._kde_sampling import sample_tophat
 from moxie.neighbors._kd_tree import KDTree, kd_eligible
@@ -132,6 +133,7 @@ struct KernelDensity[dtype: DType = DType.float64](
         if p.algorithm != "auto" and p.algorithm != "kd_tree" and p.algorithm != "ball_tree": raise Error("ValueError: invalid KDE algorithm")
         if p.leaf_size <= 0 or not isfinite(p.atol) or not isfinite(p.rtol) or p.atol < 0 or p.rtol < 0: raise Error("ValueError: invalid KDE tolerance or leaf size")
         if p.kernel != "gaussian" and p.kernel != "tophat" and p.kernel != "epanechnikov" and p.kernel != "exponential" and p.kernel != "linear" and p.kernel != "cosine": raise Error("ValueError: unknown kernel")
+        if X.ndim == 2: check_array_shape[Self](X.shape[0], X.shape[1])
         var snapshot = fit_snapshot(X)
         var bandwidth = p.bandwidth
         if p.bandwidth_rule == "scott": bandwidth = exp(log(Float64(X.shape[0]))*(-Float64(1)/Float64(X.shape[1]+4)))
@@ -167,8 +169,9 @@ struct KernelDensity[dtype: DType = DType.float64](
         return self
 
     def score_samples(self, X: nm.NDArray[Self.dtype]) raises -> nm.NDArray[DType.float64]:
-        if not self._X: raise Error("NotFittedError: KDE has not been fitted")
-        validate_matrix(X,self.n_features_in_)
+        if not self._X: raise not_fitted_error[Self]()
+        check_query_input[Self](X, self.n_features_in_)
+        validate_matrix(X)
         var stats = TreeStats()
         var output: nm.NDArray[DType.float64]
         if self._fit_method == "ball_tree":
@@ -189,7 +192,7 @@ struct KernelDensity[dtype: DType = DType.float64](
             return self.sample_with_rng(n_samples,rng[])
 
     def sample_with_rng(self, n_samples: Int, mut rng: RandomState) raises -> nm.NDArray[DType.float64]:
-        if not self._X: raise Error("NotFittedError: KDE has not been fitted")
+        if not self._X: raise not_fitted_error[Self]()
         if self._params.kernel != "gaussian" and self._params.kernel != "tophat": raise Error("NotImplementedError: sampling supports Gaussian and tophat kernels only")
         if n_samples < 0:
             raise Error("ValueError: n_samples must be nonnegative")

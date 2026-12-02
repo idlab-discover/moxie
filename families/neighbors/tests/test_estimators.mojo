@@ -21,7 +21,8 @@ def exercise[dtype: DType]() raises:
     assert_equal(neighbors.indices[0],1)
     assert_equal(nn.kneighbors(X=x, n_neighbors=1).indices[0], 0)
     var reg = KNeighborsRegressor[dtype](3,weights="distance")
-    with assert_raises(): _ = reg.predict(x.view())
+    with assert_raises(contains="NotFittedError: This KNeighborsRegressor instance is not fitted yet."):
+        _ = reg.predict(x.view())
     reg.fit(x,y)
     assert_equal(reg.kneighbors(x, 1).indices[0], 0)
     var pred = reg.predict(x.view())
@@ -30,6 +31,11 @@ def exercise[dtype: DType]() raises:
     clf.fit(x,y)
     assert_equal(clf.kneighbors(x, 1).indices[0], 0)
     var label = clf.predict(x.view())
+    # The public estimator, not the composed NearestNeighbors, owns the message.
+    with assert_raises(contains="ValueError: X has 2 features, but KNeighborsClassifier is expecting 1 features as input."):
+        _ = clf.predict(nm.zeros[dtype](nm.Shape(2, 2)))
+    with assert_raises(contains="ValueError: X has 2 features, but KNeighborsClassifier is expecting 1 features as input."):
+        _ = clf.kneighbors(nm.zeros[dtype](nm.Shape(2, 2)), 1)
     assert_equal(Float64(label.unsafe_get(0)),2)
     var probs = clf.predict_proba(x.view())
     assert_equal(Float64(probs[0].unsafe_get(0)),0.5)
@@ -147,7 +153,7 @@ def edge_cases[dtype: DType]() raises:
     for i in range(4): assert_equal(Float64(sp.unsafe_get(i)),Float64(i))
     for algorithm in ["brute", "kd_tree", "ball_tree"]:
         var model = NearestNeighbors[dtype](1, algorithm=algorithm)
-        with assert_raises(contains="NotFittedError"):
+        with assert_raises(contains="NotFittedError: This NearestNeighbors instance is not fitted yet."):
             _ = model.kneighbors(strided)
         _ = model.fit(strided)
         var direct = model.kneighbors(strided)
@@ -220,8 +226,8 @@ def keyword_params[dtype: DType]() raises:
     assert_equal(rr.get_params().neighbors.radius,1.5)
     assert_equal(rr.get_params().weights,"distance")
     var lof = LocalOutlierFactor[dtype](2)
-    with assert_raises(contains="NotFittedError"): _ = lof.kneighbors()
-    with assert_raises(contains="NotFittedError"): _ = lof.kneighbors(x)
+    with assert_raises(contains="NotFittedError: This LocalOutlierFactor instance is not fitted yet."): _ = lof.kneighbors()
+    with assert_raises(contains="NotFittedError: This LocalOutlierFactor instance is not fitted yet."): _ = lof.kneighbors(x)
     lof.fit(x)
     # Each novelty-gated method names itself, like sklearn's AttributeError.
     with assert_raises(contains="predict requires novelty=True"): _ = lof.predict(x)

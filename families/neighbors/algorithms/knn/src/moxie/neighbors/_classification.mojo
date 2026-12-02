@@ -9,6 +9,7 @@ from moxie.neighbors._contracts import DenseMetric, TopKResult, RadiusResult
 from moxie.neighbors._unsupervised import NearestNeighbors, NeighborParams
 from moxie.neighbors._query_engine import NeighborWeights, BuiltinWeights
 from moxie.neighbors._supervised import target_snapshot, target_at, class_arrays, weighted_neighbors, regression, probabilities, classified, prediction_score
+from moxie.utils.validation import check_array_shape, check_consistent_length, not_fitted_error
 
 @fieldwise_init
 struct KNeighborsClassifierParams[dtype: DType, M: DenseMetric & Deinitable = Metric[dtype], Y: Copyable & Deinitable = nm.NDArray[dtype], W: NeighborWeights & Deinitable = BuiltinWeights](Copyable, Movable):
@@ -105,6 +106,9 @@ struct KNeighborsClassifier[dtype: DType = DType.float64, M: DenseMetric & Deini
     def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: nm.NDArray[Self.dtype], ref[y_origin] y: Self.Y) raises -> ref[self] Self:
         if not self.weighting and self.weights != "uniform" and self.weights != "distance": raise Error("ValueError: invalid weights")
         if X.ndim != 2: raise Error("ValueError: X must be a matrix")
+        check_array_shape[Self](X.shape[0], X.shape[1])
+        if LabelOps[Self.Y].rank(y) == 1 or LabelOps[Self.Y].rank(y) == 2:
+            check_consistent_length(X.shape[0], LabelOps[Self.Y].rows(y))
         var target = ClassificationTargets(y,X.shape[0])
         var query = self._query.__sklearn_clone__()
         query.fit(X)
@@ -129,17 +133,20 @@ struct KNeighborsClassifier[dtype: DType = DType.float64, M: DenseMetric & Deini
 
     def kneighbors(self, X: Optional[nm.NDArray[Self.dtype]] = None,
                    n_neighbors: Optional[Int] = None, return_distance: Bool = True) raises -> TopKResult[Self.dtype]:
+        self._query._check_optional_query[Self](X)
         return self._query.kneighbors(X, n_neighbors, return_distance)
 
     def kneighbors(
         self, X: Self.Input,
         n_neighbors: Optional[Int] = None, return_distance: Bool = True,
     ) raises -> TopKResult[Self.dtype]:
+        self._query._check_query[Self](X)
         return self._query.kneighbors(X, n_neighbors, return_distance)
 
     def radius_neighbors(self, X: Optional[nm.NDArray[Self.dtype]] = None,
                          radius: Optional[Float64] = None, return_distance: Bool = True,
                          sort_results: Bool = False) raises -> RadiusResult[Self.dtype]:
+        self._query._check_optional_query[Self](X)
         return self._query.radius_neighbors(X, radius, return_distance, sort_results)
 
     def predict(self, X: Self.Input) raises -> Self.Prediction:
@@ -150,7 +157,8 @@ struct KNeighborsClassifier[dtype: DType = DType.float64, M: DenseMetric & Deini
         return self.predict_with_weights(X, BuiltinWeights(self.weights))
 
     def predict_with_weights[WeightFn: NeighborWeights](self, X: Optional[nm.NDArray[Self.dtype]], weighting: WeightFn) raises -> Self.Y:
-        if not self._y: raise Error("NotFittedError: estimator has not been fitted")
+        if not self._y: raise not_fitted_error[Self]()
+        self._query._check_optional_query[Self](X)
         var probs = self.predict_proba_with_weights(X, weighting)
         return self._y.value().predict(probs,self.outlier_label_)
 
@@ -162,7 +170,8 @@ struct KNeighborsClassifier[dtype: DType = DType.float64, M: DenseMetric & Deini
         return self.predict_proba_with_weights(X, BuiltinWeights(self.weights))
 
     def predict_proba_with_weights[WeightFn: NeighborWeights](self, X: Optional[nm.NDArray[Self.dtype]], weighting: WeightFn) raises -> List[nm.NDArray[DType.float64]]:
-        if not self._y: raise Error("NotFittedError: estimator has not been fitted")
+        if not self._y: raise not_fitted_error[Self]()
+        self._query._check_optional_query[Self](X)
         var rows = weighted_neighbors(self._query, X, False, weighting)
         return self._y.value().proba(rows,self.outlier_label_)
 

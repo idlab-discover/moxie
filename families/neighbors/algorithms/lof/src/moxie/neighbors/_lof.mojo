@@ -7,6 +7,7 @@ from moxie.neighbors._base import NoveltyDetector
 from moxie.neighbors._unsupervised import NearestNeighbors, NeighborParams
 from moxie.neighbors._distance import Metric
 from moxie.neighbors._contracts import DenseMetric, TopKResult
+from moxie.utils.validation import check_array_shape, not_fitted_error
 
 @fieldwise_init
 struct LOFParams[dtype: DType, M: DenseMetric & Deinitable = Metric[dtype]](Copyable, Movable):
@@ -130,6 +131,7 @@ struct LocalOutlierFactor[
         if self.contamination:
             var c = self.contamination.value()
             if not isfinite(c) or c <= 0 or c > 0.5: raise Error("ValueError: contamination must be in (0, 0.5]")
+        if X.ndim == 2: check_array_shape[Self](X.shape[0], X.shape[1])
         var query = self._query.__sklearn_clone__()
         query.fit(X)
         var requested = query.get_params().n_neighbors
@@ -185,20 +187,20 @@ struct LocalOutlierFactor[
     def kneighbors(self, X: Optional[nm.NDArray[Self.dtype]] = None,
                    n_neighbors: Optional[Int] = None, return_distance: Bool = True) raises -> TopKResult[Self.dtype]:
         """KNeighborsMixin.kneighbors on the fitted data; the default k is the n_neighbors parameter."""
-        if not self.__sklearn_is_fitted__(): raise Error("NotFittedError: LOF has not been fitted")
+        self._query._check_optional_query[Self](X)
         return self._query.kneighbors(X, n_neighbors, return_distance)
 
     def kneighbors(
         self, X: Self.Input,
         n_neighbors: Optional[Int] = None, return_distance: Bool = True,
     ) raises -> TopKResult[Self.dtype]:
-        if not self.__sklearn_is_fitted__():
-            raise Error("NotFittedError: LOF has not been fitted")
+        self._query._check_query[Self](X)
         return self._query.kneighbors(X, n_neighbors, return_distance)
 
     def score_samples(self, X: nm.NDArray[Self.dtype]) raises -> nm.NDArray[Self.dtype]:
         if not self.novelty: raise Error("AttributeError: score_samples requires novelty=True")
-        if not self.__sklearn_is_fitted__(): raise Error("NotFittedError: LOF has not been fitted")
+        if not self.__sklearn_is_fitted__(): raise not_fitted_error[Self]()
+        self._query._check_query[Self](X)
         var result = self._query.kneighbors(X, self.n_neighbors_)
         var density = Self._density(result,self._k_distance)
         return Self._scores(result,density,self._lrd)
@@ -221,7 +223,7 @@ struct LocalOutlierFactor[
         if not self.novelty:
             raise Error("AttributeError: predict requires novelty=True")
         if not self.__sklearn_is_fitted__():
-            raise Error("NotFittedError: LOF has not been fitted")
+            raise not_fitted_error[Self]()
         return self._training_labels()
 
     def fit_predict(

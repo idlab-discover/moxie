@@ -8,7 +8,8 @@ from moxie.neighbors._query_engine import BruteForce
 from moxie.neighbors._kd_tree import KDTree, kd_eligible
 from moxie.neighbors._ball_tree import BallTree, ball_eligible
 from moxie.neighbors._binary_tree import TreeStats
-from moxie.neighbors._contracts import DenseMetric, validate_k, validate_matrix
+from moxie.neighbors._contracts import DenseMetric, check_query_input, validate_k, validate_matrix
+from moxie.utils.validation import check_array_shape, not_fitted_error
 from moxie.neighbors._contracts import TopKResult, RadiusResult, validate_radius_options
 
 @fieldwise_init
@@ -118,16 +119,29 @@ struct NearestNeighbors[dtype: DType = DType.float64, M: DenseMetric & Deinitabl
     def __sklearn_is_fitted__(self) -> Bool:
         return self.n_samples_fit_ > 0
 
+    def _check_query[E: AnyType](self, X: Self.Input) raises:
+        """Fitted state and query width, reported for the public estimator `E`."""
+        if not self.__sklearn_is_fitted__():
+            raise not_fitted_error[E]()
+        check_query_input[E](X, self.n_features_in_)
+
+    def _check_optional_query[E: AnyType](self, X: Optional[Self.Input]) raises:
+        """`_check_query` when a query is given; fitted state alone otherwise."""
+        if not self.__sklearn_is_fitted__():
+            raise not_fitted_error[E]()
+        if X:
+            check_query_input[E](X.value(), self.n_features_in_)
+
     def fitted_algorithm(self) raises -> String:
         """Return the backend selected by the last successful fit."""
         if not self.__sklearn_is_fitted__():
-            raise Error("NotFittedError: NearestNeighbors is not fitted")
+            raise not_fitted_error[Self]()
         return self._fit_method.copy()
 
     def fitted_samples(self) raises -> Self.Input:
         """Return an independently owned copy in fitted sample order."""
         if not self.__sklearn_is_fitted__():
-            raise Error("NotFittedError: NearestNeighbors is not fitted")
+            raise not_fitted_error[Self]()
         if self._tree:
             return self._tree.value().data.copy()
         if self._ball:
@@ -143,6 +157,7 @@ struct NearestNeighbors[dtype: DType = DType.float64, M: DenseMetric & Deinitabl
         if p.algorithm != "auto" and p.algorithm != "brute" and p.algorithm != "kd_tree" and p.algorithm != "ball_tree":
             raise Error("ValueError: invalid algorithm")
         if p.n_jobs and p.n_jobs.value() == 0: raise Error("ValueError: n_jobs cannot be zero")
+        if X.ndim == 2: check_array_shape[Self](X.shape[0], X.shape[1])
         var m = p.resolved_metric()
         var engine = p.make_engine(m)
         var tree = Optional[KDTree[Self.dtype]](None)
@@ -184,6 +199,7 @@ struct NearestNeighbors[dtype: DType = DType.float64, M: DenseMetric & Deinitabl
     ) raises -> TopKResult[Self.dtype]:
         if X:
             return self.kneighbors(X.value(), n_neighbors, return_distance)
+        self._check_optional_query[Self](None)
         comptime assert Self.M.dtype == Self.dtype
         var k = n_neighbors.or_else(self._params.n_neighbors)
         if self._tree:
@@ -202,6 +218,7 @@ struct NearestNeighbors[dtype: DType = DType.float64, M: DenseMetric & Deinitabl
         n_neighbors: Optional[Int] = None, return_distance: Bool = True,
     ) raises -> TopKResult[Self.dtype]:
         """Query explicit rows by borrowing the feature array."""
+        self._check_query[Self](X)
         comptime assert Self.M.dtype == Self.dtype
         var k = n_neighbors.or_else(self._params.n_neighbors)
         if self._tree:
@@ -218,6 +235,7 @@ struct NearestNeighbors[dtype: DType = DType.float64, M: DenseMetric & Deinitabl
     def radius_neighbors(self, X: Optional[nm.NDArray[Self.dtype]] = None,
                          radius: Optional[Float64] = None, return_distance: Bool = True,
                          sort_results: Bool = False) raises -> RadiusResult[Self.dtype]:
+        self._check_optional_query[Self](X)
         comptime assert Self.M.dtype == Self.dtype
         var r = self._params.radius
         if radius: r = radius.value()

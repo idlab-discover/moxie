@@ -124,6 +124,9 @@ No fallback may silently change the chosen metric or requested backend.
 duplicate points. Explicit X, even when equal to fitted data, includes self.
 `validate_k` requires k>0 and k<=n_fit for explicit X, k<n_fit for None; it raises
 NotFittedError when n_fit<=0. Index availability is checked before allocation.
+Public estimators check fitted state and query width first, with scikit-learn's
+messages naming themselves (`NearestNeighbors._check_query[E]`,
+`check_query_input[E]`), so these backend errors are internal guards.
 Top-k outputs are nondecreasing in actual distance. Equal-distance neighbor
 selection/order is backend-dependent in sklearn; no global index tie-break is
 promised. Engines must be deterministic for fixed input/configuration and tests

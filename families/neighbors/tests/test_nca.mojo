@@ -81,7 +81,7 @@ def contracts[dtype: DType]() raises:
     assert_true(not params.warm_start)
     assert_true(not params.random_state)
     assert_equal(params.verbose, 0)
-    with assert_raises():
+    with assert_raises(contains="NotFittedError: This NeighborhoodComponentsAnalysis instance is not fitted yet."):
         _ = model.get_feature_names_out()
     with assert_raises():
         _ = model.fit_transform(x)
@@ -91,10 +91,10 @@ def contracts[dtype: DType]() raises:
     assert_equal(len(names), 3)
     assert_equal(names[0], "neighborhoodcomponentsanalysis0")
     var wrong_names: List[String] = ["a"]
-    with assert_raises():
+    with assert_raises(contains="ValueError: input_features should have length equal to number of features (3), got 1"):
         _ = model.get_feature_names_out(wrong_names.copy())
     var wrong = nm.zeros[dtype](nm.Shape(6, 2))
-    with assert_raises():
+    with assert_raises(contains="ValueError: X has 2 features, but NeighborhoodComponentsAnalysis is expecting 3 features as input."):
         _ = model.transform(wrong)
     var bad_y = nm.zeros[dtype](nm.Shape(5))
     with assert_raises():

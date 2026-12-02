@@ -8,6 +8,7 @@ from std.memory import bitcast
 from std.sys import llvm_intrinsic
 from moxie.utils._random import RandomState
 from moxie.neural_network._plumbing import LayerLayout, LayerTensors, validate_matrix
+from moxie.utils._libm import exp as _exp
 
 
 def allocate[dtype: DType](layout: LayerLayout) raises -> LayerTensors[dtype]:
@@ -104,10 +105,6 @@ def unpack[dtype: DType](packed: NDArray[DType.float64], mut params: LayerTensor
 
 
 # The locked std.math exp/log lose Float64 precision on these objectives.
-def _exp[dtype: DType](x: Scalar[dtype]) -> Scalar[dtype]:
-    return llvm_intrinsic["llvm.exp", Scalar[dtype], has_side_effect=False](x)
-
-
 def _array_exp[dtype: DType](x: Scalar[dtype]) -> Scalar[dtype]:
     """Evaluate the exponential used by NumPy-backed activations."""
     comptime if dtype == DType.float32:

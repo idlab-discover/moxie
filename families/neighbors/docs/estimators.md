@@ -261,7 +261,7 @@ validation, cloning, refitting, snapshots, scores, strides and empty neighborhoo
 
 Query/prediction tolerances are rtol=atol=2e-12 for Float64 and 3e-6 for Float32,
 reflecting native accumulation/output rounding. KDE, the spatial-tree kernel sums
-and NearestCentroid probabilities use Numax `core.libm` exp/log (fdlibm, within one
+and NearestCentroid probabilities use `moxie.utils._libm.exp` and `std.math.log` (within one
 ulp of glibc) instead of Mojo 1.0 `std.math` exp/log/pow, whose Float64 results were
 measured ~1e-10 relative off (KDE log densities then differed from sklearn by up to
 3e-9). Scott/Silverman bandwidths are `exp(log(n) * -1/(d+4))` in that libm. KDE

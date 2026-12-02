@@ -4,7 +4,6 @@
 
 from std.builtin.sort import sort
 from std.math import floor, isfinite, isnan, nan, log
-from std.sys import llvm_intrinsic
 
 from numojo import NDArray, Shape
 
@@ -12,12 +11,9 @@ from .._aggregation import _get
 from .._sampling import _at, check_sample_weight, numpy_sum
 from .binning import _Observation
 from .grower import _GrownTree
+from moxie.utils._libm import exp as _exp
 
 comptime _Vector = NDArray[DType.float64]
-
-
-def _exp(x: Float64) -> Float64:
-    return llvm_intrinsic["llvm.exp", Float64, has_side_effect=False](x)
 
 
 def _weighted_mean(values: _Vector, weights: Optional[_Vector]) raises -> Float64:

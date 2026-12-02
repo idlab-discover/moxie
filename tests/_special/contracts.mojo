@@ -1,6 +1,6 @@
 from std.testing import assert_equal, assert_true, assert_raises
 from std.math import sqrt
-from numax.core.libm import exp
+from moxie.utils._libm import exp
 from std.math import erf
 from moxie._special import gammainc
 

@@ -5,6 +5,7 @@ from std.math import sqrt, isfinite, tanh
 from std.sys import llvm_intrinsic
 from ._validation import validate, epsilon
 from ._promotion import FloatingArray
+from moxie.utils._libm import exp
 
 
 def validate_kernel(kernel: String) raises:
@@ -150,12 +151,12 @@ def pairwise[
                 )
                 if same_data and i == j:
                     distance = 0
-                value = llvm_intrinsic["llvm.exp", SIMD[dtype, 1]](
+                value = exp(
                     -SIMD[dtype, 1](g) * distance
                 )
             elif kernel == "laplacian":
                 value = SIMD[dtype, 1](
-                    llvm_intrinsic["llvm.exp", Float64](-g * l1)
+                    exp(-g * l1)
                 )
             elif kernel == "poly" or kernel == "polynomial":
                 var base = SIMD[dtype, 1](g) * dot
@@ -180,7 +181,7 @@ def pairwise[
                         Y.unsafe_get(j * yrs + k * ycs) / ny
                     )
             elif kernel == "chi2":
-                value = llvm_intrinsic["llvm.exp", SIMD[dtype, 1]](
+                value = exp(
                     SIMD[dtype, 1](g) * SIMD[dtype, 1](chi)
                 )
             elif kernel == "additive_chi2":

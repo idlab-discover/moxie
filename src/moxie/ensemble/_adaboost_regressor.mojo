@@ -7,10 +7,10 @@ from std.math import isfinite
 
 import numojo as nm
 from numojo import Item, NDArray, Shape
-from numax.core.libm import exp
+from moxie.utils._libm import exp
 from std.math import log
 
-from moxie.utils.extmath import pow_float64
+from moxie.utils._libm import pow_float64
 from moxie.utils._random import RandomState, check_random_state
 from moxie.base import FeatureImportancesProvider, RegressorMixin, WeightedSupervisedEstimator, clone
 from moxie.compose import ColumnTable

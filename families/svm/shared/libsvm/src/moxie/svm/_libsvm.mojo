@@ -5,7 +5,7 @@ reference Float64 optimizer / Float32 Q-column boundary.
 """
 import numojo as nm
 from std.math import abs, min, max, inf, isfinite
-from numax.core.libm import exp
+from moxie.utils._libm import exp
 from std.math import log
 from moxie.utils._random import RandomState
 from moxie.svm._cache import ColumnCache

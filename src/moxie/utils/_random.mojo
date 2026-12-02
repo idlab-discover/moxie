@@ -14,6 +14,7 @@ from std.utils import Variant
 import numojo as nm
 from numojo import NDArray, Shape, Item
 from moxie._linalg import svd, NumericalError
+from moxie.utils._libm import exp as _exp, pow_float64 as _pow
 
 
 def our_rand_r(mut state: UInt32) -> UInt32:
@@ -640,14 +641,6 @@ def entropy_state() raises -> RandomState:
 def _log(x: Float64) -> Float64:
     # Standard compiler primitive: CPU lowering uses the platform math runtime.
     return log(x)
-
-
-def _exp(x: Float64) -> Float64:
-    return llvm_intrinsic["llvm.exp", Float64, has_side_effect=False](x)
-
-
-def _pow(x: Float64, y: Float64) -> Float64:
-    return llvm_intrinsic["llvm.pow", Float64, has_side_effect=False](x, y)
 
 
 def _gamma_parameter(value: Float64) raises:

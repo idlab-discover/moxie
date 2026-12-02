@@ -5,7 +5,7 @@
 
 from std.math import abs, log1p, max
 from moxie._optimize import Objective
-from numax.core.libm import exp
+from moxie.utils._libm import exp
 from numojo import NDArray, Shape, zeros
 
 

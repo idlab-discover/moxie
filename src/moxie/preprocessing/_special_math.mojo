@@ -22,21 +22,11 @@ locked NumPy 2.5.3 / SciPy 1.18.1):
   `add.reduce` order exactly.
 """
 from std.math import sqrt, isnan, isinf, abs, inf, nan, floor, expm1, log
-from std.sys import llvm_intrinsic
 from numojo import NDArray, Shape, NDArrayStrides
+from moxie.utils._libm import exp as fexp, pow_float64 as fpow
 
 comptime F64_EPS = 2.220446049250313e-16
 comptime F32_EPS = 1.1920928955078125e-07
-
-
-@always_inline
-def fexp(x: Float64) -> Float64:
-    return llvm_intrinsic["llvm.exp", Float64, has_side_effect=False](x)
-
-
-@always_inline
-def fpow(x: Float64, y: Float64) -> Float64:
-    return llvm_intrinsic["llvm.pow", Float64, has_side_effect=False](x, y)
 
 
 @always_inline

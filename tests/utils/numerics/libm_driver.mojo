@@ -2,7 +2,7 @@
 
 from std.memory import bitcast
 from std.sys import argv
-from numax.core.libm import exp
+from moxie.utils._libm import exp
 from std.math import log
 
 

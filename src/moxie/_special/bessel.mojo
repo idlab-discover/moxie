@@ -8,9 +8,9 @@ The reciprocal gamma factors of Temme's series use the Taylor series of
 1/Gamma(z) (Abramowitz & Stegun 6.1.34), which stays accurate as mu -> 0.
 """
 from std.math import abs, isinf, isnan, sin, sinh, sqrt, log
-from std.sys import llvm_intrinsic
 from std.utils.numerics import inf
 from moxie._linalg._storage import NumericalError
+from moxie.utils._libm import exp as _exp
 
 comptime _PI = 3.14159265358979323846264338327950288
 comptime _EPS = 1.0e-16
@@ -23,11 +23,6 @@ comptime _EXP_UNDERFLOW = 700.0
 # polynomials (about 3e-11 relative error for Float64 log); these helpers lower
 # to the platform math runtime. std.math.sinh (via libm expm1), sin and sqrt
 # are accurate and are used directly.
-@always_inline
-def _exp(x: Float64) -> Float64:
-    return llvm_intrinsic["llvm.exp", Float64, has_side_effect=False](x)
-
-
 @always_inline
 def _cosh(x: Float64) -> Float64:
     var e = _exp(abs(x))

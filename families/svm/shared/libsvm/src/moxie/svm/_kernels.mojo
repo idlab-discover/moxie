@@ -1,14 +1,9 @@
 """Dense kernel composition over the accepted NuMojo operations."""
 import numojo as nm
 from std.math import tanh, isfinite
-from std.sys import llvm_intrinsic
 from moxie.utils.extmath import row_squared_norms
 from moxie.svm._contracts import Dense, KernelSpec, validate_matrix
-
-
-def _exp(x: Float64) -> Float64:
-    # Match LIBSVM's platform exponential, including signs of near-zero decisions.
-    return llvm_intrinsic["llvm.exp", Float64, has_side_effect=False](x)
+from moxie.utils._libm import exp as _exp
 
 
 def resolve_gamma(x: Dense, mode: String) raises -> Float64:

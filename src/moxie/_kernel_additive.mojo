@@ -10,10 +10,10 @@ for j = 1 .. sample_steps-1. Zeros map to zeros (no log(0) is evaluated).
 """
 from numojo import NDArray, Shape, zeros
 from std.math import sqrt, cos, sin, isfinite, log
-from std.sys import llvm_intrinsic
 from moxie._kernel_features import FeatureMapState, validate_matrix, additive_width
 from moxie._kernel_approximation_contracts import KernelFeatureMap
 from moxie._feature_metadata import FeatureNamesOut, InputFeatureCount
+from moxie.utils._libm import exp
 
 comptime PI = 3.14159265358979323846
 
@@ -23,7 +23,7 @@ comptime PI = 3.14159265358979323846
 
 
 def _cosh(x: Float64) -> Float64:
-    var e = llvm_intrinsic["llvm.exp", Float64](x)
+    var e = exp(x)
     return 0.5 * (e + 1.0 / e)
 
 

@@ -11,7 +11,7 @@ from moxie.metrics._confusion_display import _xml
 from moxie.metrics._ranking import _curve_positive, _det_curve, _int_default, _vector_rows
 from moxie.metrics._roc_display import _binary_display_response, _curve_frame, _text_labels
 from numax.core.plain import Plain
-from numax.core.libm import exp
+from moxie.utils._libm import exp
 from numax.special.erf import erfinv
 from numojo import Item, NDArray
 

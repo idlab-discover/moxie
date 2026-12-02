@@ -3,10 +3,9 @@
 """Dense binary and multiclass gradient boosting over native regression trees."""
 
 from std.math import inf, isfinite, nan
-from std.sys import llvm_intrinsic
 from std.utils import Variant
 
-from numax.core.libm import exp
+from moxie.utils._libm import exp
 from std.math import log
 from numojo import NDArray, Shape, Strides, full, zeros
 
@@ -104,12 +103,6 @@ struct GradientBoostingClassifierParams[
         )
 
 
-def _gradient_exp(x: Float64) -> Float64:
-    # The reference gradients use platform exp. A one-ULP difference can
-    # change the fitted split when two CART candidates have near-equal gains.
-    return llvm_intrinsic["llvm.exp", Float64, has_side_effect=False](x)
-
-
 @fieldwise_init
 struct _Loss(Copyable, Movable):
     var log_loss: _ClassificationLoss
@@ -149,13 +142,13 @@ struct _Loss(Copyable, Movable):
                 var value = raw.unsafe_get(i)
                 var gradient: Float64
                 if self.exponential:
-                    var tail = _gradient_exp(value)
+                    var tail = exp(value)
                     gradient = target / tail - (1 - target) * tail
                 elif value > -37:
-                    var tail = _gradient_exp(-value)
+                    var tail = exp(-value)
                     gradient = (target * tail - (1 - target)) / (1 + tail)
                 else:
-                    gradient = target - _gradient_exp(value)
+                    gradient = target - exp(value)
                 result.unsafe_set(i, gradient)
 
     def score(

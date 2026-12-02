@@ -3,7 +3,8 @@ import numojo as nm
 from std.math import nan, sqrt, cbrt, abs, max, min, isnan, isfinite, sin, cos, asin
 from moxie.neighbors._contracts import DenseMetric
 from moxie._linalg import covariance_inverse
-from moxie.utils.extmath import pow_float64, row_squared_norms, sum_axis2d
+from moxie.utils.extmath import row_squared_norms, sum_axis2d
+from moxie.utils._libm import pow_float64
 
 
 def metric_power(x: Float64, p: Float64) -> Float64:

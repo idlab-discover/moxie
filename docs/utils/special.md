@@ -114,24 +114,6 @@ fixture, 5e-13; regenerate with `incomplete_gamma_reference.py`) and
 `bessel_parity.py`. `mpmath` is a validation-only Pixi dependency.
 The raw deduplication comparison is kept under `docs/private/special/`.
 
-## Scalar Float64 exp and log
-
-Run `pixi run parity special` (which builds `builds/tests/_special/libm_driver`),
-then `pixi run python tests/_special/libm_accuracy.py`, to compile Numax `exp` and Mojo 1.2 `std.math.log` and
-compare their scalar CPU results with Python `decimal` at 100-digit precision,
-rounded to binary64. Input and output fixtures preserve the binary64 bit
-patterns, including signed zeros and subnormals. The one-ULP bound applies to
-the deterministic test cases, which cover representable neighbors of range
-reduction boundaries, values near one for `log`, random inputs and extreme
-magnitudes.
-
-The check also requires `exp(±0) = 1`, `exp(-inf) = +0`,
-`exp(+inf) = +inf`, `log(±0) = -inf`, `log(1) = +0`, and
-`log(+inf) = +inf`. NaN inputs and negative arguments to `log` produce
-NaN. The test checks underflow to zero and overflow to infinity at the
-sampled boundaries. This is CPU evidence for the scalar Float64 overloads. On 2026-12-01 (Mojo
-1.2.0) both passed: exp 10,409 values and log 10,249 values, max 1 ULP.
-
 ## Accuracy and references
 
 The parity suite covers shapes through 1e8, subnormal inputs, branch transitions,

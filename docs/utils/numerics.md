@@ -73,6 +73,14 @@ RNG or sparse API returns a placeholder result.
 
 ## Scalar transcendental imports
 
+`moxie.utils._libm` (`src/moxie/utils/_libm.mojo`) is the one scalar-libm
+module: `exp` (Float32/Float64 SIMD) and `pow_float64`, both lowered through
+LLVM's `llvm.exp`/`llvm.pow` intrinsics to the platform libm (glibc, as NumPy
+on this platform). Before 2026-12-02 the same role was split over
+`numax.core.libm.exp` (19 runtime modules), `moxie._linalg._math.exp`,
+`moxie._dense.pow_float64` and about a dozen private `llvm.exp`/`llvm.pow`
+wrappers; the wrappers now import from `_libm` under their old local names.
+
 Measured on Mojo 1.2.0 (2026-12-01, x86-64 Linux, `-O3`) against NumPy/SciPy
 on glibc over about 8,000 Float64 points per function, spanning subnormals to
 1e300 plus dense grids near 1 (method: bit-exact grids, ulp distance):
@@ -81,48 +89,62 @@ on glibc over about 8,000 Float64 points per function, spanning subnormals to
 | --- | --- | --- |
 | `log`, `log1p`, `log10`, `expm1` | 1 ulp | call `std.math` directly |
 | `erf` | 2 ulp (same as Numax) | call `std.math` directly |
-| `exp` | 2.6e6 ulp (3e-10 relative); wrong for subnormal results | LLVM `llvm.exp` intrinsic or Numax `core.libm.exp` |
-| `pow` / `**` | 1.5e6 ulp (2e-10 relative) | `moxie.utils.extmath.pow_float64` |
+| `exp` | 2.6e6 ulp (3e-10 relative); wrong for subnormal results | `moxie.utils._libm.exp` |
+| `pow` / `**` | 1.5e6 ulp (2e-10 relative) | `moxie.utils._libm.pow_float64` |
 | `erfc` | 255 ulp up to x = 20; 1e-2 relative in the subnormal tail | not used |
 | `lgamma` | 204 ulp near its root at 2 (2.6e-14 relative) | not used |
 
-Float32 `log` is within 3 ulp (identical to Numax); Float32 `exp` is also off.
-Mojo 1.2 made `log` accurate (it was off by up to 2e7 ulp on 1.0); `exp` and
-`pow` were not fixed. So `log`-family and `erf` wrappers are gone, and the
-remaining `exp` callers keep `numax.core.libm.exp` or the LLVM intrinsic.
-`tools/check_std_math_precision.py` rejects direct `std.math` `exp`/`pow`
-imports in production code. The
-[shared validation](special.md#scalar-float64-exp-and-log)
-requires agreement within one ULP of the rounded reference on its finite test
-cases and checks signed zeros, infinities, NaNs and subnormal boundaries.
-Check caller-specific edge semantics and pinned scikit-learn parity when
-migrating callers. The scalar tolerance does not determine the tolerance of
-an estimator or a composition.
+**Why the platform libm over Numax `exp` (2026-12-02).** Over 2,000,000
+inputs (half uniform in [-745, 745], half in [-20, 20]) Numax `core.libm.exp`
+and glibc `exp` differ in 190,930 Float64 results. On 3,000 of those checked
+against 200-bit mpmath, glibc is correctly rounded on 2,981 and Numax on 19.
+Numax's `exp` falls back to `std.math.exp` below Float64; in Float32 it
+differs from glibc `expf` on 871,522 of 2,000,000 inputs, including
+overflow/underflow classes. Raw data: `docs/private/libm/`.
 
-Use `moxie.utils.extmath.pow_float64(base, exponent)` for runtime scalar Float64
-powers on CPU. It uses [LLVM's power intrinsic](https://releases.llvm.org/18.1.4/docs/LangRef.html#llvm-pow-intrinsic),
-which follows the platform libm result semantics. Numax `core.libm` has no
-`pow` API. Composing rounded `log`, multiplication, and `exp` can amplify
-rounding error for large products and requires extra logic for negative bases
-and signed zero.
+Float32 `log` is within 3 ulp (identical to Numax). Mojo 1.2 made `log`
+accurate (it was off by up to 2e7 ulp on 1.0); `exp` and `pow` were not fixed.
+`tools/check_std_math_precision.py` rejects direct `std.math` `exp`/`pow`
+imports in production code. Check caller-specific edge semantics and pinned
+scikit-learn parity when migrating callers. The scalar tolerance does not
+determine the tolerance of an estimator or a composition. Kernel ridge's
+dtype-generic polynomial kernel still calls `llvm.pow` inline, and a few
+modules keep `llvm.log` wrappers; both compute the same libm result.
+
+Composing rounded `log`, multiplication and `exp` for powers amplifies
+rounding error for large products and needs extra logic for negative bases
+and signed zero, so `pow_float64` uses [LLVM's power intrinsic](https://releases.llvm.org/18.1.4/docs/LangRef.html#llvm-pow-intrinsic).
+Neighbors uses it for general Minkowski powers and ClassicalMDS for Minkowski
+dissimilarities; both verify against the pinned reference.
+
+### Pow accuracy probe
 
 Run `pixi run parity numerics` (which builds `builds/tests/utils/numerics/pow_driver`),
-then `pixi run python tests/utils/numerics/pow_accuracy.py`. The probe checks agreement within one ULP of
-the 100-digit Decimal reference rounded to Float64. It includes subnormal
-bases and results, representable exponents around underflow and overflow,
-and negative bases with integer exponents. Zero signs, infinities, and NaN
-classification are checked separately. This bound describes the sampled CPU
-results. Keep approximate floating-point flags disabled for numerical parity.
-Neighbors uses the shared primitive for general Minkowski powers and verifies
-weighted and unweighted queries against the pinned reference. ClassicalMDS
-uses it for Minkowski dissimilarities and verifies distances, eigenvalues and
-coordinates against the same reference.
+then `pixi run python tests/utils/numerics/pow_accuracy.py`. The probe checks
+agreement within one ULP of the 100-digit Decimal reference rounded to
+Float64. It includes subnormal bases and results, representable exponents
+around underflow and overflow, and negative bases with integer exponents.
+Zero signs, infinities, and NaN classification are checked separately. Keep
+approximate floating-point flags disabled for numerical parity.
 
-Run `python tools/check_std_math_precision.py` from the repository root to
-check production Mojo sources for direct `std.math` imports of `exp`, `log`
-and `pow`. K-means++ uses Numax `log` to calculate the default local-trial
-count. Pinned-reference tests check seed indices and RNG state on both sides
-of the trial-count boundaries.
+### Exp and log accuracy probe
+
+Run `pixi run parity special` (which builds `builds/tests/_special/libm_driver`),
+then `pixi run python tests/_special/libm_accuracy.py`, to compile Numax `exp` and Mojo 1.2 `std.math.log` and
+compare their scalar CPU results with Python `decimal` at 100-digit precision,
+rounded to binary64. Input and output fixtures preserve the binary64 bit
+patterns, including signed zeros and subnormals. The one-ULP bound applies to
+the deterministic test cases, which cover representable neighbors of range
+reduction boundaries, values near one for `log`, random inputs and extreme
+magnitudes.
+
+The check also requires `exp(±0) = 1`, `exp(-inf) = +0`,
+`exp(+inf) = +inf`, `log(±0) = -inf`, `log(1) = +0`, and
+`log(+inf) = +inf`. NaN inputs and negative arguments to `log` produce
+NaN. The test checks underflow to zero and overflow to infinity at the
+sampled boundaries. This is CPU evidence for the scalar Float64 overloads. On 2026-12-01 (Mojo
+1.2.0, then Numax `exp`) both passed: exp 10,409 values and log 10,249 values,
+max 1 ULP; rerun 2026-12-02 with `moxie.utils._libm.exp`: see below.
 
 ## Validation
 

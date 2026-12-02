@@ -6,7 +6,7 @@ from std.math import isfinite
 
 import numojo as nm
 from numojo import Item, NDArray, Shape
-from numax.core.libm import exp
+from moxie.utils._libm import exp
 from std.math import log
 
 from moxie.utils.multiclass import NumericEncoding, StringEncoding, StringTarget, encode_column

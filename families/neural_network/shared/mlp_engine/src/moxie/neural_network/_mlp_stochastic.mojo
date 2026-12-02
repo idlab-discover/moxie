@@ -17,6 +17,7 @@ from moxie.neural_network._mlp_engine import (
     validate_tensors,
 )
 from moxie.neural_network._plumbing import LayerLayout, LayerTensors, validate_matrix
+from moxie.utils._libm import pow_float64 as _pow
 
 
 struct OptimizerOptions(Copyable, Movable):
@@ -103,13 +104,6 @@ struct StochasticOptions(ImplicitlyCopyable, Movable):
 struct StochasticReport(ImplicitlyCopyable, Movable):
     var batch_size_clipped: Bool
     var iteration_limit: Bool
-
-
-def _pow(base: Float64, exponent: Float64) -> Float64:
-    # The locked std.math.pow loses precision for fractional exponents.
-    return llvm_intrinsic["llvm.pow", Float64, has_side_effect=False](
-        base, exponent,
-    )
 
 
 # These buffers are contiguous and their lengths agree by construction.

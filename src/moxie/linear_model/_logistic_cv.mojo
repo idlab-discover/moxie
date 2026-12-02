@@ -8,7 +8,7 @@ from std.math import isfinite
 from std.sys import num_logical_cores
 from std.utils import Variant
 
-from moxie.utils.extmath import pow_float64
+from moxie.utils._libm import pow_float64
 from moxie._feature_metadata import InputFeatureCount
 from moxie.utils._random import check_random_state
 from moxie.base import NumericClassifierClasses, WeightedSupervisedEstimator

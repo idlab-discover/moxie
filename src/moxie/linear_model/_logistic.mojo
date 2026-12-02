@@ -3,7 +3,7 @@
 """Dense binary and multinomial logistic regression."""
 
 from std.math import inf, isfinite
-from numax.core.libm import exp
+from moxie.utils._libm import exp
 from std.math import log
 from numojo import NDArray, Shape, full, zeros
 from moxie.utils._random import check_random_state

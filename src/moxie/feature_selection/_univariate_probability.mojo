@@ -4,7 +4,7 @@ from std.math import lgamma, isnan, isinf, nan
 # deep tails multiply the log by df/2, so use Numax's fdlibm transcriptions.
 # Callers pass x and its complement y = 1 - x separately so neither is formed
 # by cancellation.
-from numax.core.libm import exp
+from moxie.utils._libm import exp
 from std.math import log
 
 def _nonzero(x: Float64) -> Float64:

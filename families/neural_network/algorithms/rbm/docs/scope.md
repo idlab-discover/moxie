@@ -24,7 +24,7 @@ relative tolerance `2e-14` and zero absolute tolerance to catch loss of
 precision in small positive probabilities and small-magnitude free energies.
 
 Packed rows use SIMD for the conditional sigmoid, Bernoulli comparisons and
-parameter updates. The sigmoid applies Numax `core.libm.exp` to the negative
+parameter updates. The sigmoid applies `moxie.utils._libm.exp` to the negative
 absolute logit to preserve small probabilities and avoid exponential overflow.
 Numax `special.activations.sigmoid` uses `exp(-x)`, which can overflow for
 negative logits with a representable positive probability. Non-unit bias

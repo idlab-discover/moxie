@@ -1,10 +1,10 @@
 """NCA objective and initialization; sklearn BSD-3-Clause, LICENSES/sklearn.txt."""
 import numojo as nm
 from std.math import abs, sqrt, isfinite
-from std.sys import llvm_intrinsic
 from moxie._linalg.svd import svd, SVDFactor
 from moxie.utils.extmath import sum_axis2d
 from moxie.neighbors._distance import at, Metric
+from moxie.utils._libm import exp
 
 comptime Matrix = nm.NDArray[DType.float64]
 
@@ -146,9 +146,7 @@ def loss_gradient(
         for j in range(n):
             var value = Float64(0)
             if i != j:
-                value = llvm_intrinsic[
-                    "llvm.exp", Float64, has_side_effect=False
-                ](nearest - at(probabilities, i, j))
+                value = exp(nearest - at(probabilities, i, j))
             probabilities.unsafe_set(i * n + j, value)
             denominator += value
         var success = Float64(0)

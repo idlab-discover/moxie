@@ -3,7 +3,7 @@ import numojo as nm
 from std.utils import Variant
 from std.math import isfinite
 # Numax fdlibm exp/log (within one ulp): Mojo 1.0 std.math exp/log/pow are ~1e-10 relative in Float64.
-from numax.core.libm import exp
+from moxie.utils._libm import exp
 from std.math import log
 from moxie.base import WeightedUnsupervisedEstimator
 from moxie.metadata_routing import (

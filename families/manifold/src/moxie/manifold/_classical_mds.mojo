@@ -6,7 +6,8 @@ from std.math import sqrt, abs, isfinite, isinf, isnan
 from moxie.manifold._base import EmbeddingEstimator
 from moxie.manifold._plumbing import validate_matrix, validate_pairwise
 from moxie.manifold._t_sne import _distance
-from moxie.utils.extmath import pow_float64, sum_axis2d
+from moxie.utils.extmath import sum_axis2d
+from moxie.utils._libm import pow_float64
 from moxie._feature_metadata import InputFeatureCount
 from moxie._multiclass_contracts import PairwiseInput
 from moxie._linalg import leading_symmetric_eigenpairs

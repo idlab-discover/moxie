@@ -1,8 +1,8 @@
 """Flag direct std.math exp and pow imports in production Mojo.
 
 On Mojo 1.2 `std.math.exp` and `pow` are still up to ~3e-10 relative off the
-platform libm that NumPy uses (measured on float64); use the LLVM-intrinsic
-wrappers instead. `std.math.log` is within 1 ulp since 1.2 and is allowed.
+platform libm that NumPy uses (measured on float64); import `exp` and
+`pow_float64` from `moxie.utils._libm` instead. `std.math.log` is within 1 ulp since 1.2 and is allowed.
 """
 
 from pathlib import Path, PurePosixPath

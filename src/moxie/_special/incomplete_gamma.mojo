@@ -14,7 +14,7 @@ routines from mojo-linalg `feat/covariance-incomplete-gamma` (be27952).
 Comparison with SciPy that chose this P: `docs/utils/special.md`.
 """
 from std.math import abs, expm1, isfinite, isnan, lgamma, log, sqrt
-from moxie._linalg._math import exp
+from moxie.utils._libm import exp
 from moxie._linalg._storage import NumericalError
 
 comptime _EPSILON: Float64 = 2.220446049250313e-16

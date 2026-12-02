@@ -132,6 +132,9 @@
         },
         "moxie.utils.extmath": {
           "file": "src/moxie/utils/extmath.mojo"
+        },
+        "moxie.utils._libm": {
+          "file": "src/moxie/utils/_libm.mojo"
         }
       },
       "path": "../../../.."
@@ -344,9 +347,6 @@
       "modules": {
         "moxie._linalg._determinant": {
           "file": "src/moxie/_linalg/_determinant.mojo"
-        },
-        "moxie._linalg._math": {
-          "file": "src/moxie/_linalg/_math.mojo"
         },
         "moxie._linalg._spectral": {
           "file": "src/moxie/_linalg/_spectral.mojo"

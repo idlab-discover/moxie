@@ -7,20 +7,10 @@ array type; factorizations live in `_svd_engine` and mojo-linalg.
 """
 from numojo import NDArray, Shape, zeros
 from std.math import sqrt, log
-from std.sys import llvm_intrinsic
 from std.utils.numerics import inf
 from moxie._linalg import symmetric_indefinite, symmetric_slogdet
 from moxie.utils._random import RandomState, entropy_state
-
-
-@always_inline
-def libm_exp(x: Float64) -> Float64:
-    """Exponential through the platform libm, as NumPy rounds it.
-
-    Mojo 1.2 `std.math.exp` is still up to ~3e-10 relative off glibc (measured);
-    `std.math.log` is within 1 ulp, so only exp keeps a wrapper.
-    """
-    return llvm_intrinsic["llvm.exp", Float64, has_side_effect=False](x)
+from moxie.utils._libm import exp as libm_exp
 
 
 @always_inline

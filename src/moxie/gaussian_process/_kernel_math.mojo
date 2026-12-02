@@ -5,24 +5,11 @@ All helpers operate on owned, C-contiguous Float64 NuMojo matrices produced by
 """
 from numojo import NDArray, Shape, zeros
 from std.math import abs, gamma, isfinite, isnan, sqrt, log
-from std.sys import llvm_intrinsic
 
 from moxie._special import bessel_kv
 
 from moxie.gaussian_process._plumbing import Dense64
-
-
-@always_inline
-@always_inline
-def fexp(x: Float64) -> Float64:
-    """libm exp via LLVM. Mojo 1.2 `std.math.exp` is still up to ~3e-10
-    relative off (measured against NumPy on glibc); `std.math.log` is not."""
-    return llvm_intrinsic["llvm.exp", Float64, has_side_effect=False](x)
-
-
-def fpow(x: Float64, y: Float64) -> Float64:
-    """libm-quality power (numpy `**` semantics for float operands)."""
-    return llvm_intrinsic["llvm.pow", Float64, has_side_effect=False](x, y)
+from moxie.utils._libm import exp as fexp, pow_float64 as fpow
 
 
 def matern_general_values(

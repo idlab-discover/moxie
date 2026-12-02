@@ -18,6 +18,7 @@ from moxie.model_selection._indices import IndexArray, IndexSplit
 from moxie.model_selection._split import KFold, _rows
 from moxie.model_selection._evaluation import TypedScorer
 from moxie.model_selection._validation import CVAdapter, cross_val_score
+from moxie.utils._libm import pow_float64
 
 
 struct AlphaGrid(Copyable, Movable):
@@ -91,7 +92,7 @@ def _logspace(high: Float64, low: Float64, count: Int, interior: Bool = False) r
         var exponent = start + Float64(index) * step
         if not interior and index == total - 1 and total > 1:
             exponent = stop
-        result.append(llvm_intrinsic["llvm.pow", Float64, has_side_effect=False](Float64(10), exponent))
+        result.append(pow_float64(Float64(10), exponent))
     # NumPy's reversed initial logspace with one point picks the low endpoint.
     if count == 1 and not interior:
         result[0] = low

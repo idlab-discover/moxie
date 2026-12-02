@@ -1,6 +1,6 @@
 """Dense RBF affinity, shared by both graph estimators."""
 from std.math import isfinite, max
-from numax.core.libm import exp
+from moxie.utils._libm import exp
 from numojo import NDArray, Shape, zeros
 from moxie.utils.extmath import row_squared_norms
 from ._contracts import DenseAffinity, validate_features

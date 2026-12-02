@@ -1,4 +1,4 @@
-"""Compare the live Numax scalar kernels with high-precision decimal results."""
+"""Compare moxie.utils._libm exp and std.math log with high-precision decimal results."""
 
 from decimal import Decimal, localcontext
 import math
@@ -8,8 +8,8 @@ import struct
 import subprocess
 
 
-ROOT = Path(__file__).resolve().parents[2]
-BUILD = ROOT / "builds/tests/_special"
+ROOT = Path(__file__).resolve().parents[3]
+BUILD = ROOT / "builds/tests/utils/numerics"
 SEED = 723619
 
 

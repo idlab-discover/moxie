@@ -1,7 +1,7 @@
 """Tophat draws using sklearn's Gaussian-radius CDF transformation."""
 import numojo as nm
 from std.math import sqrt
-from numax.core.libm import exp
+from moxie.utils._libm import exp
 from std.math import log
 from moxie.utils.extmath import row_squared_norms
 from moxie.utils._random import RandomState

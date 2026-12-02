@@ -1,7 +1,7 @@
 """Dense Bernoulli RBM kernels. Adapted from sklearn _rbm.py (BSD-3-Clause)."""
 from std.algorithm import vectorize
 from std.sys import simd_width_of
-from numax.core.libm import exp
+from moxie.utils._libm import exp
 from numojo import NDArray, Shape, zeros
 from std.math import abs, isfinite, log
 from std.memory import bitcast

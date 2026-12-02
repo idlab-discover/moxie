@@ -1,7 +1,7 @@
 """Shared Naive Bayes validation; formulas retain sklearn attribution."""
 from std.math import isfinite
 import numojo as nm
-from numax.core.libm import exp as _libm_exp
+from moxie.utils._libm import exp as _libm_exp
 from std.math import log as _libm_log
 from moxie.base import IncrementalClassifier, LogProbabilityPredictor
 from moxie.metadata_routing import (

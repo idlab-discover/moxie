@@ -11,7 +11,7 @@ from std.math import isfinite, sqrt, abs
 # Numax fdlibm exp/log (within one ulp), re-exported for the family. Mojo 1.0 std.math.log
 # Float64 was off by up to ~1e-9 (log(0.707) by 1.2e-9) and std.math.exp by ~3e-13, which moved
 # intercepts, QDA log-determinants, log posteriors and probabilities (QDA predict_proba by 8e-10).
-from numax.core.libm import exp
+from moxie.utils._libm import exp
 from std.math import log
 from moxie._linalg import (
     NumericalError,

@@ -399,7 +399,7 @@ perplexity search and both optimizers run serially.
 
 Both methods use a Gaussian perplexity search, symmetrized pair probabilities
 and a Student t KL objective. Distances enter the perplexity search as Float32
-values, with Float64 probability arithmetic. Numax `core.libm.exp` and `log`
+values, with Float64 probability arithmetic. `moxie.utils._libm.exp` and `std.math.log`
 supply the Float64 elementary functions.
 
 Exact t-SNE uses quadratic memory, reuses condensed Student t weights and

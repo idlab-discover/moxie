@@ -2,7 +2,7 @@
 from std.math import ceil
 from std.utils import Variant
 import numojo as nm
-from .utils.extmath import pow_float64
+from moxie.utils._libm import pow_float64
 from ._calibration_algorithms import Array, vector, order
 from ._calibration_estimator import _cast_calibration_array
 

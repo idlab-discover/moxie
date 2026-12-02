@@ -75,7 +75,7 @@ also rejected. This is deliberately stricter than Python's mutable
 | `TransformOutputProvider` | `transform_output(X)` uses the child's selected container |
 | `SampleScorer`, `DensityMixin` | `score_samples`, estimator-specific density `score` |
 | `OutlierMixin` | Corresponding trait identity and inference methods |
-| `FeatureNamesOut` (`moxie._feature_metadata`) | `get_feature_names_out(input_features=None)`, so `Pipeline.get_feature_names_out` works through a frozen step |
+| `FeatureNamesOut` (`moxie.utils.validation`) | `get_feature_names_out(input_features=None)`, so `Pipeline.get_feature_names_out` works through a frozen step |
 | `InputFeatureCount` | `get_n_features_in()`, the native counterpart of delegated `n_features_in_` |
 | `FeatureImportancesProvider` | `get_feature_importances()` returns the child's owned importances in input feature order and raises if the child is unfitted |
 | `EstimatorTagsProvider` | `get_tags(frozen)` from `moxie.base` returns the child's native tags with `_skip_test=True` |

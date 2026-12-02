@@ -41,7 +41,7 @@ from moxie.base import (
     IncrementalTransformer,
     ClusterIdentity,
 )
-from moxie._feature_metadata import FeatureNamesOut, InputFeatureCount
+from moxie.utils.validation import FeatureNamesOut, InputFeatureCount
 from moxie._multiclass_contracts import PairwiseInput
 from moxie._pipeline import (
     _PredictCopyRoutingPipeline, _ProjectionCopyPipeline,

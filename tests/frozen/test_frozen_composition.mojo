@@ -7,7 +7,7 @@ inner estimator's feature metadata.
 import numojo as nm
 from std.testing import assert_equal, assert_false, assert_true, assert_raises
 from moxie.base import clone, BaseEstimator, ClassifierMixin
-from moxie._feature_metadata import InputFeatureCount
+from moxie.utils.validation import InputFeatureCount
 from moxie.frozen import FrozenEstimator
 from moxie.discriminant_analysis import LinearDiscriminantAnalysis
 from moxie.preprocessing import MinMaxScaler, StandardScaler

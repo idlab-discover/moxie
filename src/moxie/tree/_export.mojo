@@ -13,6 +13,7 @@ from moxie.tree._classes import BaseDecisionTree
 from moxie.tree._records import TREE_LEAF, SPLIT_NUMERIC
 from moxie.tree._tree import _go_left
 from moxie.utils._format import format_fixed
+from moxie.utils.validation import not_fitted_error
 from std.builtin.sort import sort
 
 comptime TreeliteModel = Model[DType.float64]
@@ -26,7 +27,7 @@ def export_treelite[classifier: Bool, extra: Bool, label_dtype: DType, string_la
     which the Treelite reference also rejects.
     """
     if not tree.__sklearn_is_fitted__():
-        raise Error("NotFittedError: call fit before export_treelite")
+        raise not_fitted_error[BaseDecisionTree[classifier, extra, label_dtype, string_labels, feature_dtype]]()
     ref data = tree.tree_
     var n_targets = tree.n_outputs_
     var max_classes = data.max_n_classes
@@ -123,7 +124,10 @@ def export_text[classifier: Bool, extra: Bool, label_dtype: DType, string_labels
     if max_depth < 0 or spacing < 1 or decimals < 0:
         raise Error("ValueError: max_depth/decimals must be nonnegative and spacing positive")
     if feature_names and len(feature_names.value()) != decision_tree.n_features_in_:
-        raise Error("ValueError: feature_names must match the fitted feature count")
+        raise Error(
+            "ValueError: feature_names must contain " + String(decision_tree.n_features_in_)
+            + " elements, got " + String(len(feature_names.value()))
+        )
     comptime if classifier:
         if class_names:
             if decision_tree.n_outputs_ != 1:
@@ -318,7 +322,10 @@ def export_graphviz[classifier: Bool, extra: Bool, label_dtype: DType, string_la
     if label != "all" and label != "root" and label != "none":
         raise Error("ValueError: label must be all, root or none")
     if feature_names and len(feature_names.value()) != decision_tree.n_features_in_:
-        raise Error("ValueError: feature_names must match the fitted feature count")
+        raise Error(
+            "ValueError: Length of feature_names, " + String(len(feature_names.value()))
+            + " does not match number of features, " + String(decision_tree.n_features_in_)
+        )
     ref data = decision_tree.tree_
     if class_names and data.n_outputs == 1 and data.n_classes[0] != 1 and len(class_names.value()) != data.n_classes[0]:
         raise Error("ValueError: class_names must match the fitted class count")
@@ -521,7 +528,10 @@ def plot_tree[classifier: Bool, extra: Bool, label_dtype: DType, string_labels: 
     if label != "all" and label != "root" and label != "none":
         raise Error("ValueError: label must be all, root or none")
     if feature_names and len(feature_names.value()) != decision_tree.n_features_in_:
-        raise Error("ValueError: feature_names must match the fitted feature count")
+        raise Error(
+            "ValueError: Length of feature_names, " + String(len(feature_names.value()))
+            + " does not match number of features, " + String(decision_tree.n_features_in_)
+        )
     ref data = decision_tree.tree_
     if class_names and data.n_outputs == 1 and data.n_classes[0] != 1 and len(class_names.value()) != data.n_classes[0]:
         raise Error("ValueError: class_names must match the fitted class count")

@@ -9,6 +9,10 @@ from moxie.tree._dense_api import DenseDecisionTreeClassifierAPI, DenseDecisionT
 from moxie.utils.multiclass import StringTarget, LabelIndex, encode_column, type_of_target
 from moxie._categorical import NumericCategories, StringCategories, categorical_column
 from moxie.utils._random import RandomState, entropy_state
+from moxie.utils.validation import (
+    EstimatorClassName, check_array_shape, check_consistent_length, check_feature_names,
+    check_n_features, not_fitted_error,
+)
 from moxie.tree._records import (Features, Values, TreeData, Indices, TrainingData,
     Mask, Constraints, CriterionConfig, SplitterConfig, BuilderConfig, PruningPath, TreeTable, StringColumn)
 from moxie.tree._criterion import log
@@ -82,21 +86,20 @@ struct TreeInputEncoder(Copyable, Movable, Defaultable):
     var _numeric_domains64: Optional[List[NumericCategories[DType.float64]]]
     var string_domains: List[Optional[StringCategories]]
 
+    # `E` is the public estimator named in scikit-learn's messages; callers that
+    # validate on behalf of an estimator pass it.
     def check_feature_names(self, names: Optional[List[String]]) raises:
-        if Bool(self.feature_names) and Bool(names):
-            if len(names.value()) != len(self.feature_names.value()):
-                raise Error("ValueError: feature names differ from fitted names")
-            for j in range(len(names.value())):
-                if names.value()[j] != self.feature_names.value()[j]:
-                    raise Error("ValueError: feature names must match fitted names and order")
+        check_feature_names(names, self.feature_names)
 
-    def check_encoded(self, X: Features) raises:
+    def check_encoded[E: AnyType = TreeInputEncoder](self, X: Features) raises:
         """Shape-only check for already encoded input, like sklearn check_input=False."""
-        self._check_shape(X)
+        self._check_shape[E](X)
 
-    def _check_shape[dtype: DType](self, X: nm.NDArray[dtype]) raises:
-        if X.ndim != 2 or X.shape[0] == 0 or X.shape[1] != self.n_features:
-            raise Error("ValueError: prediction requires nonempty X with fitted feature count")
+    def _check_shape[dtype: DType, //, E: AnyType](self, X: nm.NDArray[dtype]) raises:
+        if X.ndim != 2:
+            raise Error("ValueError: X must be a matrix")
+        check_array_shape[E](X.shape[0], X.shape[1])
+        check_n_features[E](X.shape[1], self.n_features)
 
     def _category_name(self, feature: Int, code: Int) raises -> String:
         if self._numeric_domains64:
@@ -115,18 +118,18 @@ struct TreeInputEncoder(Copyable, Movable, Defaultable):
             return -1
         return self.numeric_domains[feature].find(narrowed)
 
-    def encode[dtype: DType](self, X: nm.NDArray[dtype]) raises -> Features:
+    def encode[dtype: DType, //, E: AnyType = TreeInputEncoder](self, X: nm.NDArray[dtype]) raises -> Features:
         """Validate X and map categorical columns to fitted codes (unknown -> NaN)."""
         comptime assert dtype in (DType.float32, DType.float64), "tree features require Float32 or Float64"
         for domain in self.string_domains:
             if domain:
                 raise Error("ValueError: model fitted with string columns requires TreeTable input")
-        return self._encode_numeric(X)
+        return self._encode_numeric[E](X)
 
-    def encode(self, X: TreeTable) raises -> Features:
+    def encode[E: AnyType = TreeInputEncoder](self, X: TreeTable) raises -> Features:
         self.check_feature_names(X.feature_names)
-        if X.shape[1] != self.n_features or X.shape[0] == 0:
-            raise Error("ValueError: prediction requires nonempty X with fitted feature count")
+        check_array_shape[E](X.shape[0], X.shape[1])
+        check_n_features[E](X.shape[1], self.n_features)
         var matrix = nm.zeros[DType.float32](X.shape)
         for j in range(X.shape[1]):
             var strings = len(self.string_domains) != 0 and Bool(self.string_domains[j])
@@ -141,10 +144,10 @@ struct TreeInputEncoder(Copyable, Movable, Defaultable):
                 ref column = X._columns[j][Features]
                 for i in range(X.shape[0]):
                     matrix.unsafe_set(i * X.shape[1] + j, column.unsafe_get(i * Int(column.strides[0])))
-        return self._encode_numeric(matrix)
+        return self._encode_numeric[E](matrix)
 
-    def _encode_numeric[dtype: DType](self, X: nm.NDArray[dtype]) raises -> Features:
-        self._check_shape(X)
+    def _encode_numeric[dtype: DType, //, E: AnyType](self, X: nm.NDArray[dtype]) raises -> Features:
+        self._check_shape[E](X)
         var encoded = _float32_features(X, writable=Bool(self.is_categorical))
         for i in range(X.shape[0]):
             for j in range(X.shape[1]):
@@ -196,7 +199,7 @@ def check_sample_weight(sample_weight: Values, n: Int) raises:
     if not any_nonzero:
         raise Error("ValueError: sample weights must contain at least one nonzero number")
 
-struct BaseDecisionTree[classifier: Bool, extra: Bool = False, label_dtype: DType = DType.float64, string_labels: Bool = False, feature_dtype: DType = DType.float32](Copyable, BaseEstimator, FeatureImportancesProvider, InputEstimator, Predictor, SupervisedEstimator, SupervisedScorer, WeightedSupervisedEstimator, DenseTreeInspection, DenseDecisionTreeClassifierAPI where classifier, DenseDecisionTreeRegressorAPI where not classifier):
+struct BaseDecisionTree[classifier: Bool, extra: Bool = False, label_dtype: DType = DType.float64, string_labels: Bool = False, feature_dtype: DType = DType.float32](Copyable, BaseEstimator, FeatureImportancesProvider, InputEstimator, Predictor, SupervisedEstimator, SupervisedScorer, WeightedSupervisedEstimator, DenseTreeInspection, EstimatorClassName, DenseDecisionTreeClassifierAPI where classifier, DenseDecisionTreeRegressorAPI where not classifier):
     comptime Label = String if Self.string_labels else Scalar[Self.label_dtype]
     comptime ClassLabels = List[String] if Self.string_labels else nm.NDArray[Self.label_dtype]
     comptime WeightMap = Dict[Self.Label, Float64]
@@ -265,9 +268,15 @@ struct BaseDecisionTree[classifier: Bool, extra: Bool = False, label_dtype: DTyp
         return result^
     def __sklearn_is_fitted__(self) -> Bool:
         return self._fitted
+    @staticmethod
+    def name() -> String:
+        comptime prefix = "ExtraTree" if Self.extra else "DecisionTree"
+        comptime suffix = "Classifier" if Self.classifier else "Regressor"
+        return prefix + suffix
+
     def _ready(self) raises:
         if not self._fitted:
-            raise Error("NotFittedError: call fit before prediction or inspection")
+            raise not_fitted_error[Self]()
 
     def get_feature_importances(self) raises -> Self.FeatureImportances:
         self._ready()
@@ -547,13 +556,13 @@ struct BaseDecisionTree[classifier: Bool, extra: Bool = False, label_dtype: DTyp
         return self
 
     def _prepare_dense[dtype: DType](self, X: nm.NDArray[dtype], y: Self.Target, sample_weight: Optional[Values], names: Optional[List[String]] = None, dtypes: Optional[List[Bool]] = None) raises -> Self.Prepared:
-        if X.ndim != 2 or X.shape[0] <= 0 or X.shape[1] <= 0:
-            raise Error("ValueError: X must be a nonempty matrix")
+        if X.ndim != 2:
+            raise Error("ValueError: X must be a matrix")
+        check_array_shape[Self](X.shape[0], X.shape[1])
         var n = X.shape[0]
         var p = X.shape[1]
         var outputs = self._target_columns(y)
-        if self._target_rows(y) != n:
-            raise Error("ValueError: y must have one row per sample")
+        check_consistent_length(n, self._target_rows(y))
         if outputs <= 0:
             raise Error("ValueError: y requires at least one output")
         _ = self._build_settings(n, p)
@@ -799,11 +808,11 @@ struct BaseDecisionTree[classifier: Bool, extra: Bool = False, label_dtype: DTyp
 
     def _encode_X(self, X: TreeTable) raises -> Features:
         self._ready()
-        return self._encoder.encode(X)
+        return self._encoder.encode[Self](X)
 
     def _encode_X(self, X: Self.Input) raises -> Features:
         self._ready()
-        return self._encoder.encode(X)
+        return self._encoder.encode[Self](X)
 
     def input_encoder(self) raises -> TreeInputEncoder:
         """The fitted encoder; shared by every tree built from the same prepared input."""
@@ -814,17 +823,17 @@ struct BaseDecisionTree[classifier: Bool, extra: Bool = False, label_dtype: DTyp
     # matching sklearn's check_input=False; X must come from this tree's encoder.
     def apply_encoded(self, X: Features) raises -> Indices:
         self._ready()
-        self._encoder.check_encoded(X)
+        self._encoder.check_encoded[Self](X)
         return Tree().apply(self.tree_, X)
 
     def predict_encoded(self, X: Features) raises -> Self.Prediction:
         self._ready()
-        self._encoder.check_encoded(X)
+        self._encoder.check_encoded[Self](X)
         return self._predict(X)
 
     def predict_proba_encoded(self, X: Features) raises -> List[Values] where Self.classifier:
         self._ready()
-        self._encoder.check_encoded(X)
+        self._encoder.check_encoded[Self](X)
         return self._predict_proba(X)
     def apply(self, X: Self.Input, check_input: Bool = True) raises -> Indices:
         var encoded = self._encode_X(X)

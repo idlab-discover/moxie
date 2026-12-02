@@ -187,7 +187,7 @@ def main() raises:
         _ = unfitted.predict_encoded(X)
     with assert_raises(contains="NotFittedError"):
         _ = unfitted.input_encoder()
-    with assert_raises(contains="feature count"):
+    with assert_raises(contains="ValueError: X has 2 features, but DecisionTreeClassifier is expecting"):
         _ = counted.apply_encoded(nm.zeros[DType.float32](nm.Shape(2, 2)))
 
     # Build-only parameters may differ between members of one prepared input.

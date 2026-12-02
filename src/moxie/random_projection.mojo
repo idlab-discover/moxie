@@ -11,9 +11,11 @@ from moxie.base import (
     TransformerMixin,
     UnsupervisedEstimator,
 )
-from moxie.utils.validation import check_is_fitted
+from moxie.utils.validation import (
+    check_feature_names_in, check_is_fitted, check_n_features, estimator_name,
+)
 from moxie.warnings import FitWarning
-from moxie._feature_metadata import FeatureNamesOut, InputFeatureCount
+from moxie.utils.validation import FeatureNamesOut, InputFeatureCount
 from numojo import NDArray
 from ._projection.matrix import ProjectionMatrix, project, project_dense, validate_dense
 from moxie.utils._random import RandomState, check_random_state
@@ -237,18 +239,15 @@ def _sparse_from_rng[dtype: DType](
     )
 
 
-def _feature_names(
-    prefix: String,
+def _feature_names[E: AnyType](
     count: Int,
     features: Int,
     input_features: Optional[List[String]],
 ) raises -> List[String]:
-    if input_features:
-        if len(input_features.value()) != features:
-            raise Error(
-                "ValueError: input_features length differs from n_features_in_"
-            )
-    var names = List[String]()
+    """`ClassNamePrefixFeaturesOutMixin`: validate input names, emit `<name><i>`."""
+    _ = check_feature_names_in(input_features, features, None, generate_names=False)
+    var prefix = estimator_name[E]().lower()
+    var names = List[String](capacity=count)
     for i in range(count):
         names.append(prefix + String(i))
     return names^
@@ -404,14 +403,12 @@ struct GaussianRandomProjection[dtype: DType = DType.float64](
         """Dense input always gives a dense projection, as in sklearn."""
         check_is_fitted(self)
         validate_dense(X)
-        if X.shape[1] != self.n_features_in_:
-            raise Error("ValueError: feature count differs from fit")
+        check_n_features[Self](X.shape[1], self.n_features_in_)
         return project_dense(X, self.components_)
 
     def transform(self, X: Self.Matrix) raises -> Self.Matrix:
         check_is_fitted(self)
-        if X.cols != self.n_features_in_:
-            raise Error("ValueError: feature count differs from fit")
+        check_n_features[Self](X.cols, self.n_features_in_)
         return project(X, self.components_, dense_output=True)
 
     def fit_transform(
@@ -464,8 +461,7 @@ struct GaussianRandomProjection[dtype: DType = DType.float64](
         self, input_features: Optional[List[String]] = None
     ) raises -> List[String]:
         check_is_fitted(self)
-        return _feature_names(
-            "gaussianrandomprojection",
+        return _feature_names[Self](
             self.n_components_,
             self.n_features_in_,
             input_features,
@@ -646,14 +642,12 @@ struct SparseRandomProjection[dtype: DType = DType.float64](
         """Dense input always gives a dense projection, as in sklearn."""
         check_is_fitted(self)
         validate_dense(X)
-        if X.shape[1] != self.n_features_in_:
-            raise Error("ValueError: feature count differs from fit")
+        check_n_features[Self](X.shape[1], self.n_features_in_)
         return project_dense(X, self.components_)
 
     def transform(self, X: Self.Matrix) raises -> Self.Matrix:
         check_is_fitted(self)
-        if X.cols != self.n_features_in_:
-            raise Error("ValueError: feature count differs from fit")
+        check_n_features[Self](X.cols, self.n_features_in_)
         return project(X, self.components_, dense_output=self.dense_output)
 
     def fit_transform(
@@ -706,8 +700,7 @@ struct SparseRandomProjection[dtype: DType = DType.float64](
         self, input_features: Optional[List[String]] = None
     ) raises -> List[String]:
         check_is_fitted(self)
-        return _feature_names(
-            "sparserandomprojection",
+        return _feature_names[Self](
             self.n_components_,
             self.n_features_in_,
             input_features,

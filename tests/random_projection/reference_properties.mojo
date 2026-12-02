@@ -5,7 +5,7 @@ test_random_projection_numerical_consistency, and checks the shared
 feature-metadata traits used by generic composition code.
 """
 from std.testing import assert_equal, assert_true, assert_raises, TestSuite
-from moxie._feature_metadata import FeatureNamesOut, InputFeatureCount
+from moxie.utils.validation import FeatureNamesOut, InputFeatureCount
 from moxie.utils._random import RandomState
 from moxie.random_projection import (
     ProjectionMatrix,

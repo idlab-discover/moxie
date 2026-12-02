@@ -18,6 +18,10 @@ from moxie.base import (
 from moxie.metadata_routing import (
     FitScoreMetadataRequest, FitScoreMetadataRequestProvider, SampleWeightRequest,
 )
+from moxie.utils.validation import (
+    check_array_shape, check_consistent_length, check_feature_names, check_n_features,
+    not_fitted_error,
+)
 from moxie.warnings import FitWarning
 from moxie.compose._table import ColumnTable
 from ._label_propagation import GraphClassifier
@@ -308,6 +312,9 @@ struct SelfTrainingClassifier[
     def _fit(mut self, X: Self.Input, y: List[Optional[Self.Label]]) raises:
         self._fitted = False
         ref features = rebind[Self._DenseInput](X)
+        if features.ndim == 2:
+            check_array_shape[Self](features.shape[0], features.shape[1])
+            check_consistent_length(features.shape[0], len(y))
         validate_features(features, len(y))
         if not self.estimator:
             raise Error("ValueError: an explicit probabilistic estimator is required")
@@ -402,14 +409,15 @@ struct SelfTrainingClassifier[
 
     def _require_fitted(self) raises:
         if not self._fitted:
-            raise Error("NotFittedError: fit SelfTrainingClassifier first")
+            raise not_fitted_error[Self]()
 
     def _check(self, X: Self.Input) raises:
         self._require_fitted()
         ref features = rebind[Self._DenseInput](X)
+        if features.ndim == 2:
+            check_array_shape[Self](features.shape[0], features.shape[1])
         validate_features(features, features.shape[0] if features.ndim == 2 else 0)
-        if features.shape[1] != self.n_features_in_:
-            raise Error("ValueError: feature count differs from fit")
+        check_n_features[Self](features.shape[1], self.n_features_in_)
 
     def has_predict_proba(self) raises -> Bool:
         """Use the fitted adapter's capabilities once fitted."""
@@ -523,8 +531,7 @@ struct SelfTrainingClassifier[
     def _named_input[input_dtype: DType](self, X: ColumnTable[input_dtype]) raises -> NDArray[input_dtype]:
         comptime assert input_dtype == Self.dtype, "table dtype must match the adapter input"
         self._require_fitted()
-        if self.feature_names_in_ and self.feature_names_in_.value() != X.schema().names:
-            raise Error("ValueError: feature names must match the names and order used during fit")
+        check_feature_names(X.schema().names.copy(), self.feature_names_in_)
         return X._numeric_input()
 
     def predict_proba[input_dtype: DType](self, X: ColumnTable[input_dtype]) raises -> Self.Probabilities:

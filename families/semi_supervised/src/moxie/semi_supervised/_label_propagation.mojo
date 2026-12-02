@@ -12,6 +12,10 @@ from moxie.metadata_routing import (
     SampleWeightRequest,
     SampleWeightUpdate,
 )
+from moxie.utils.validation import (
+    EstimatorClassName, check_array_shape, check_consistent_length, check_feature_names,
+    check_n_features, not_fitted_error,
+)
 from moxie.warnings import FitWarning
 from ._base import SemiSupervisedClassifier
 from ._contracts import DenseAffinity, ClassEncoding, ZeroMassPolicy, integer_targets, validate_features
@@ -35,7 +39,8 @@ struct GraphClassifier[
     K: DenseAffinity & Copyable & Deinitable = RBFAffinity[dtype],
     L: Copyable & Comparable & Deinitable = Int,
 ](
-    SemiSupervisedClassifier, ClassifierClasses, FitScoreMetadataRequestProvider, Copyable, Movable,
+    SemiSupervisedClassifier, ClassifierClasses, FitScoreMetadataRequestProvider,
+    EstimatorClassName, Copyable, Movable,
 ):
     comptime Input = NDArray[Self.dtype]
     comptime Label = Self.L
@@ -143,6 +148,10 @@ struct GraphClassifier[
         cloned._score_request = self._score_request.copy()
         return cloned^
 
+    @staticmethod
+    def name() -> String:
+        return "LabelSpreading" if Self.spreading else "LabelPropagation"
+
     def __sklearn_is_fitted__(self) -> Bool:
         return self._fitted
 
@@ -176,6 +185,9 @@ struct GraphClassifier[
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: List[Optional[Self.L]]) raises -> ref[self] Self:
         self._fitted = False
+        if X.ndim == 2:
+            check_array_shape[Self](X.shape[0], X.shape[1])
+            check_consistent_length(X.shape[0], len(y))
         finite_features(X)
         validate_features(X, len(y))
         if not isfinite(self.gamma) or self.gamma < 0 or not isfinite(self.tol) or self.tol < 0 or self.max_iter < 1 or self.n_neighbors < 1:
@@ -298,19 +310,19 @@ struct GraphClassifier[
 
     def _require_fitted(self) raises:
         if not self._fitted:
-            raise Error("NotFittedError: fit the graph estimator first")
+            raise not_fitted_error[Self]()
 
     def _named_input(self, X: ColumnTable[Self.dtype]) raises -> Self.Input:
         self._require_fitted()
-        if self.feature_names_in_ and self.feature_names_in_.value() != X.schema().names:
-            raise Error("ValueError: feature names must match the names and order used during fit")
+        check_feature_names(X.schema().names.copy(), self.feature_names_in_)
         return X._numeric_input()
 
     def predict_proba(self, X: Self.Input) raises -> Self.Probabilities:
         self._require_fitted()
+        if X.ndim == 2:
+            check_array_shape[Self](X.shape[0], X.shape[1])
         finite_features(X)
-        if X.shape[1] != self.n_features_in_:
-            raise Error("ValueError: feature count differs from fit")
+        check_n_features[Self](X.shape[1], self.n_features_in_)
         var affinity = self._affinity(self.X_, X)
         var result = affinity.T() @ self.label_distributions_
         return RowNormalizer().normalize(result, ZeroMassPolicy.IEEE_DIVIDE)
@@ -329,11 +341,10 @@ struct GraphClassifier[
 
     def score(self, X: Self.Input, y: Self.Target, sample_weight: Optional[Self.SampleWeight] = None) raises -> Float64:
         var predicted = self.predict(X)
-        if len(y) != len(predicted):
-            raise Error("ValueError: target length mismatch")
         if sample_weight:
-            if len(sample_weight.value()) != len(y):
-                raise Error("ValueError: sample_weight length mismatch")
+            check_consistent_length(len(y), len(predicted), len(sample_weight.value()))
+        else:
+            check_consistent_length(len(y), len(predicted))
         var correct = Float64(0)
         var total = Float64(0)
         for i in range(len(y)):

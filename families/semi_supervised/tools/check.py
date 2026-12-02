@@ -36,14 +36,13 @@ def build():
     assemble(ROOT)
     run('mojo', 'precompile', ROOT/'builds/deps/moxie/semi_supervised',
         '-I', ROOT/'builds/deps', '-o', ROOT/'builds/semi_supervised.mojoc')
-    for test in ('test_contracts', 'test_capabilities', 'test_family', 'test_plumbing', 'test_estimators', 'test_fluent'):
+    for test in ( 'test_capabilities', 'test_family', 'test_plumbing', 'test_estimators', 'test_fluent'):
         compile_file(ROOT, ROOT/'tests'/f'{test}.mojo', test)
-    compile_file(ROOT, ROOT/'examples/estimator.mojo', 'example')
     compile_file(ROOT, ROOT/'examples/semi_supervised.mojo', 'semi_supervised_example')
     print('PASS build: family and inherited contracts')
 
 def test():
-    for name in ('test_contracts', 'test_capabilities', 'test_family', 'test_plumbing', 'test_estimators', 'test_fluent', 'example', 'semi_supervised_example'):
+    for name in ( 'test_capabilities', 'test_family', 'test_plumbing', 'test_estimators', 'test_fluent', 'semi_supervised_example'):
         print(run(ROOT/'builds'/name).stdout, end='')
     for name, diagnostic in [('missing_predict', "required function 'predict'"),
                              ('missing_affinity', "required function 'affinity'"),

@@ -6,9 +6,7 @@ from moxie.utils.extmath import row_squared_norms
 from ._contracts import DenseAffinity, validate_features
 
 def finite_features[dtype: DType](X: NDArray[dtype]) raises:
-    if X.ndim != 2:
-        raise Error("ValueError: expected rank-2 features")
-    validate_features(X, X.shape[0])
+    validate_features(X, X.shape[0] if X.ndim == 2 else 0)
     for i in range(X.shape[0]):
         for j in range(X.shape[1]):
             if not isfinite(X.unsafe_get(i * Int(X.strides[0]) + j * Int(X.strides[1]))):

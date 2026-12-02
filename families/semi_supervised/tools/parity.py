@@ -1322,7 +1322,7 @@ def named_input_cases(training, logistic, pandas):
         ]
         for method in ('predict', 'predict_proba', 'predict_log_proba', 'decision_function', 'score'):
             args = f'invalid, {ints(truth)}' if method == 'score' else 'invalid'
-            lines += ['        with assert_raises(contains="feature names"):',
+            lines += ['        with assert_raises(contains="ValueError: The feature names should match those that were passed during fit."):',
                       f'            _ = model.{method}({args})']
         lines += [
             '    var mixed = table.copy()',
@@ -1408,11 +1408,11 @@ def named_graph_cases(graph, pandas):
                 '    var reordered = ColumnTable(X, ["width", "length"])',
                 '    var renamed = ColumnTable(X, ["length", "depth"])',
                 f'    for invalid in List[ColumnTable[DType.{dtype}]]([reordered^, renamed.copy()]):',
-                '        with assert_raises(contains="feature names"):',
+                '        with assert_raises(contains="ValueError: The feature names should match those that were passed during fit."):',
                 '            _ = model.predict(invalid)',
-                '        with assert_raises(contains="feature names"):',
+                '        with assert_raises(contains="ValueError: The feature names should match those that were passed during fit."):',
                 '            _ = model.predict_proba(invalid)',
-                '        with assert_raises(contains="feature names"):',
+                '        with assert_raises(contains="ValueError: The feature names should match those that were passed during fit."):',
                 f'            _ = model.score(invalid, {ints(truth)})',
                 '    var tagged: List[Optional[Int]] = [7, 7, 3, 3, None, None]',
                 '    var mixed = table.copy()',
@@ -1662,7 +1662,9 @@ def calibrated_numeric_pipeline_cases(training, calibration, nb, *, svc=None):
             '    with assert_raises(contains="requires a label for every row"):',
             '        _ = pipe.score(X, missing)',
             f'    var invalid = List[Optional[{scalar}]]()',
-            '    with assert_raises(contains="matching target rows"):',
+            '    with assert_raises(',
+            f'        contains="ValueError: Found input variables with inconsistent numbers of samples: [{len(X)}, 0]"',
+            '    ):',
             '        _ = pipe.estimator.fit(X, invalid)',
         ]
         yield name, '\n'.join(lines)

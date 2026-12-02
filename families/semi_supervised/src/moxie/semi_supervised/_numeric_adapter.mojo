@@ -3,6 +3,7 @@
 from std.iter import downcast
 from numojo import Item, NDArray, Shape
 from moxie.utils.multiclass import StringTarget
+from moxie.utils.validation import not_fitted_error
 from moxie._multiclass_contracts import pairwise_input
 from moxie.base import (
     ClassifierClasses,
@@ -325,7 +326,7 @@ struct ClassifierAdapter[
 
     def classes(self) raises -> List[Self.Label]:
         if not self.estimator.__sklearn_is_fitted__():
-            raise Error("NotFittedError: fit the base classifier first")
+            raise not_fitted_error[Self.E]()
         return Self._labels(self._read_classes(self.estimator))
 
     def predict(

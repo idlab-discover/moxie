@@ -26,9 +26,9 @@ def reject_document(document: String) raises -> String:
 def test_configuration_and_lifecycle() raises:
     var model = CountVectorizer()
     var train: List[String] = ["New York new", "York City", "new place"]
-    with assert_raises(contains="NotFittedError"):
+    with assert_raises(contains="NotFittedError: Vocabulary not fitted or provided"):
         _ = model.transform(train)
-    with assert_raises(contains="NotFittedError"):
+    with assert_raises(contains="NotFittedError: Vocabulary not fitted or provided"):
         _ = model.get_feature_names_out()
     _ = model.fit(train)
     assert_true(model.__sklearn_is_fitted__())

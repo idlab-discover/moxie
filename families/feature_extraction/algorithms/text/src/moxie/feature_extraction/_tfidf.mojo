@@ -7,8 +7,9 @@ from std.math import abs, inf, isfinite, sqrt
 from std.sys import llvm_intrinsic
 
 from numojo import NDArray, Shape, zeros
-from moxie._feature_metadata import FeatureNamesOut, InputFeatureCount
-from moxie.utils.validation import FittedState
+from moxie.utils.validation import (
+    FeatureNamesOut, FittedState, InputFeatureCount, check_array_shape,
+)
 from moxie.feature_extraction._base import FeatureExtractor
 
 
@@ -109,8 +110,7 @@ struct TfidfTransformer[dtype: DType = DType.float64](
         return self._state.is_fitted()
 
     def n_features_in_(self) raises -> Int:
-        if not self._state.is_fitted():
-            raise Error("NotFittedError: call fit before reading n_features_in_")
+        self._state.check_fitted[Self]()
         return self._state.n_features_in_.value()
 
     def get_n_features_in(self) raises -> Int:
@@ -126,14 +126,14 @@ struct TfidfTransformer[dtype: DType = DType.float64](
             raise Error("ValueError: idf_ must be a nonempty rank-one array")
         var columns = values.shape[0]
         if self._state.is_fitted():
-            self._state.check_features(columns)
+            self._state.check_n_features[Self](columns)
         var idf = zeros[Self.output_dtype](Shape(columns))
         var stride = Int(values.strides[0])
         for column in range(columns):
             idf.unsafe_set(column, values.unsafe_get(column * stride))
         self._idf = idf^
         if not self._state.is_fitted():
-            self._state.n_features_in_ = columns
+            self._state.record_fit(columns)
 
     def _check_norm(self) raises:
         if self.norm and self.norm.value() != "l1" and self.norm.value() != "l2":
@@ -141,8 +141,9 @@ struct TfidfTransformer[dtype: DType = DType.float64](
 
     @staticmethod
     def _check_shape(X: Self.Input) raises:
-        if X.ndim != 2 or X.shape[0] == 0 or X.shape[1] == 0:
-            raise Error("ValueError: expected a rank-two matrix with samples and features")
+        if X.ndim != 2:
+            raise Error("ValueError: expected a rank-two matrix")
+        check_array_shape[Self](X.shape[0], X.shape[1])
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin](
         ref[origin] self, ref[x_origin] X: Self.Input,
@@ -177,7 +178,7 @@ struct TfidfTransformer[dtype: DType = DType.float64](
                 weights.unsafe_set(column, weight)
             idf = weights^
         self._idf = idf^
-        self._state.record_fit(rows, columns)
+        self._state.record_fit(columns)
         return self
 
     def transform(self, X: Self.Input) raises -> Self.Transformed:
@@ -189,7 +190,7 @@ struct TfidfTransformer[dtype: DType = DType.float64](
         self._check_norm()
         Self._check_shape(X)
         var columns = X.shape[1]
-        self._state.check_features(columns)
+        self._state.check_n_features[Self](columns)
         var row_stride = Int(X.strides[0])
         var column_stride = Int(X.strides[1])
         var result = zeros[Self.output_dtype](Shape(X.shape[0], columns))
@@ -231,12 +232,4 @@ struct TfidfTransformer[dtype: DType = DType.float64](
     def get_feature_names_out(
         self, input_features: Optional[List[String]] = None
     ) raises -> List[String]:
-        var columns = self.n_features_in_()
-        if input_features:
-            if len(input_features.value()) != columns:
-                raise Error("ValueError: input_features length differs from fitted feature count")
-            return input_features.value().copy()
-        var names = List[String](capacity=columns)
-        for column in range(columns):
-            names.append(String("x", column))
-        return names^
+        return self._state.feature_names_in[Self](input_features)

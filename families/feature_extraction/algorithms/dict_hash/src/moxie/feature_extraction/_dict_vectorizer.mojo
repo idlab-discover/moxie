@@ -4,6 +4,7 @@ from std.builtin.sort import sort as sort_keys
 from std.math import isfinite, trunc
 from numojo import NDArray, Shape, zeros
 from moxie.feature_extraction._base import FeatureExtractor
+from moxie.utils.validation import not_fitted_error
 from moxie.feature_extraction._mapping import OrderedVocabulary, category_key, FeatureNames
 from moxie.feature_extraction._validation import require_dense_output
 
@@ -216,7 +217,7 @@ struct DictVectorizer[dtype: DType = DType.float64](FeatureExtractor, FeatureNam
 
     def _check(self) raises:
         if not self._fitted:
-            raise Error("NotFittedError: DictVectorizer is not fitted")
+            raise not_fitted_error[Self]()
 
     def _keys(self, entry: FeatureEntry) raises -> List[FeatureKey]:
         var result = List[FeatureKey]()

@@ -7,7 +7,7 @@ from std.collections import Set
 from std.io import FileHandle
 
 from numojo import NDArray
-from moxie._feature_metadata import FeatureNamesOut
+from moxie.utils.validation import FeatureNamesOut
 from moxie.feature_extraction._base import FeatureExtractor
 from moxie.feature_extraction._count_vectorizer import (
     CountVectorizer,
@@ -166,7 +166,7 @@ struct TfidfVectorizer[
 
     def _check_fitted(self) raises:
         if not self.__sklearn_is_fitted__():
-            raise Error("NotFittedError: the TF-IDF vectorizer is not fitted")
+            raise Error("NotFittedError: The TF-IDF vectorizer is not fitted")
 
     def _fit[
         Document: Movable, //,

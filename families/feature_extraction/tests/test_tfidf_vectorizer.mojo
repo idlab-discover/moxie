@@ -10,7 +10,7 @@ from numojo import NDArray, NDArrayStrides, Shape, zeros
 def test_fit_and_refit() raises:
     var docs: List[String] = ["Tea tea", "Coffee and tea", "coffee"]
     var model = TfidfVectorizer(stop_words=String("english"), norm=None)
-    with assert_raises(contains="NotFittedError"):
+    with assert_raises(contains="NotFittedError: The TF-IDF vectorizer is not fitted"):
         _ = model.transform(docs)
     with assert_raises(contains="NotFittedError"):
         _ = model.idf_()

@@ -9,7 +9,7 @@ from std.math import isfinite
 from std.utils import Variant
 
 from numojo import NDArray, Shape, zeros
-from moxie._feature_metadata import FeatureNamesOut
+from moxie.utils.validation import FeatureNamesOut
 from moxie.feature_extraction._base import FeatureExtractor
 from moxie.feature_extraction._text_analysis import (
     DEFAULT_TOKEN_PATTERN, DocumentAnalyzer, DocumentPreprocessor, DocumentTokenizer,
@@ -332,7 +332,7 @@ struct CountVectorizer[
     def _configured_vocabulary(self) raises -> _Vocabulary:
         if not self._params.vocabulary.isa[NoneType]():
             return _fixed_vocabulary(self._params.vocabulary)
-        raise Error("NotFittedError: CountVectorizer vocabulary is unavailable")
+        raise Error("NotFittedError: Vocabulary not fitted or provided")
 
     def _activate_fixed_vocabulary(mut self) raises:
         if not self._vocabulary:

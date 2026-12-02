@@ -11,9 +11,9 @@ from moxie.preprocessing import Normalizer
 def test_estimator_state() raises:
     var X = ones[DType.float64](Shape(3, 2))
     var model = TfidfTransformer(norm=None, smooth_idf=False)
-    with assert_raises(contains="NotFittedError"):
+    with assert_raises(contains="NotFittedError: This TfidfTransformer instance is not fitted yet."):
         _ = model.transform(X)
-    with assert_raises(contains="NotFittedError"):
+    with assert_raises(contains="NotFittedError: This TfidfTransformer instance is not fitted yet."):
         _ = model.get_feature_names_out()
     with assert_raises(contains="AttributeError"):
         _ = model.idf_()
@@ -22,7 +22,7 @@ def test_estimator_state() raises:
     assert_equal(model.get_feature_names_out(), ["x0", "x1"])
     var names: List[String] = ["b", "a"]
     assert_equal(model.get_feature_names_out(names.copy()), names)
-    with assert_raises():
+    with assert_raises(contains="ValueError: input_features should have length equal to number of features (2), got 1"):
         var wrong_names: List[String] = ["a"]
         _ = model.get_feature_names_out(wrong_names^)
     var weights = model.idf_()
@@ -42,7 +42,7 @@ def test_estimator_state() raises:
     _ = model.set_params(norm=None)
     assert_false(Bool(model.get_params().norm))
     var smaller = ones[DType.float64](Shape(2, 1))
-    with assert_raises(contains="feature count"):
+    with assert_raises(contains="ValueError: X has 1 features, but TfidfTransformer is expecting 2 features as input."):
         _ = model.transform(smaller)
     _ = model.fit(smaller)
     assert_true(model.__sklearn_is_fitted__())
@@ -57,9 +57,9 @@ def test_invalid_inputs() raises:
     _ = model.fit(X)
     with assert_raises(contains="rank-two"):
         _ = model.fit(zeros[DType.float64](Shape(2)))
-    with assert_raises(contains="rank-two"):
+    with assert_raises(contains="ValueError: Found array with 0 feature(s) (shape=(2, 0)) while a minimum of 1 is required by TfidfTransformer."):
         _ = model.fit(zeros[DType.float64](Shape(2, 0)))
-    with assert_raises(contains="rank-two"):
+    with assert_raises(contains="ValueError: Found array with 0 sample(s) (shape=(0, 2)) while a minimum of 1 is required by TfidfTransformer."):
         _ = model.transform(zeros[DType.float64](Shape(0, 2)))
     X.unsafe_set(0, nan[DType.float64]())
     with assert_raises(contains="nonfinite count"):

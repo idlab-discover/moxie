@@ -44,7 +44,7 @@ def check[dtype: DType]() raises:
     assert_equal(model.inverse_transform(empty).shape, Shape(0, 5))
     with assert_raises(contains="inverse_transform expects 2 columns"):
         _ = model.inverse_transform(zeros[dtype](Shape(0, 3)))
-    with assert_raises(contains="insufficient samples"):
+    with assert_raises(contains="ValueError: Found array with 0 sample(s) (shape=(0, 5)) while a minimum of 1 is required by NMF."):
         _ = model.transform(zeros[dtype](Shape(0, 5)))
     var copy = clone(model)
     assert_false(copy.__sklearn_is_fitted__())
@@ -79,7 +79,7 @@ def check[dtype: DType]() raises:
     assert_equal(mb.inverse_transform(empty).shape, Shape(0, 5))
     with assert_raises(contains="inverse_transform expects 2 columns"):
         _ = mb.inverse_transform(zeros[dtype](Shape(0, 3)))
-    with assert_raises(contains="insufficient samples"):
+    with assert_raises(contains="ValueError: Found array with 0 sample(s) (shape=(0, 5)) while a minimum of 1 is required by MiniBatchNMF."):
         _ = mb.transform(zeros[dtype](Shape(0, 5)))
     var online = MiniBatchNMF[dtype](2, batch_size=5, random_state=0)
     online.partial_fit(x)

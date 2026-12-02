@@ -2,8 +2,11 @@
 from numojo import NDArray, Shape, zeros, mean, sum
 from ._base import InvertibleDecomposition, IncrementalDecomposition
 from moxie.compose._table import ColumnTable
-from moxie._feature_metadata import FeatureNamesOut, InputFeatureCount
-from ._contracts import validate_matrix
+from moxie.utils.validation import (
+    FeatureNamesOut, InputFeatureCount, check_feature_names, check_feature_names_in,
+    check_n_features, not_fitted_error,
+)
+from ._contracts import validate_input, validate_matrix
 from ._pca_backend import PCABackend, RuntimePCABackend
 from ._pca import _get, _set, _sqrt, _pca_transform, _pca_inverse_transform, _pca_get_covariance
 from ._svd_engine import svd_flip
@@ -88,7 +91,7 @@ struct IncrementalPCA[
         return Bool(self.components_)
 
     def _check(self) raises:
-        if not self.components_: raise Error("NotFittedError: IncrementalPCA has not been fitted")
+        if not self.components_: raise not_fitted_error[Self]()
 
     def _validate_params(self) raises:
         if self.n_components and self.n_components.value() < 1:
@@ -99,7 +102,7 @@ struct IncrementalPCA[
     def partial_fit[origin: MutOrigin, x_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Self.Input, y: Optional[Self.Target] = None) raises -> ref[self] Self:
         if not self.copy_input: raise Error("ValueError: copy=False requires partial_fit_inplace")
         # Only a batch is copied, never the entire fit input.
-        validate_matrix(X)
+        validate_input[Self](X)
         var batch = zeros[Self.dtype](Shape(X.shape[0], X.shape[1]))
         for i in range(X.shape[0]):
             for j in range(X.shape[1]): _set(batch, i, j, _get(X, i, j))
@@ -132,15 +135,21 @@ struct IncrementalPCA[
 
     def _update(mut self, mut X: Self.Input) raises:
         self._validate_params()
-        validate_matrix(X)
+        validate_input[Self](X)
         var n = X.shape[0]
         var p = X.shape[1]
         var old = self.n_samples_seen_
+        if old:
+            check_n_features[Self](p, self.n_features_in_)
         var k = self.n_components.value() if self.n_components else (self.n_components_ if old else min(n, p))
         if k > p or (old == 0 and k > n):
             raise Error("ValueError: n_components exceeds features or first batch rows")
-        if old and (p != self.n_features_in_ or k != self.n_components_):
-            raise Error("ValueError: features and n_components must stay fixed across partial_fit")
+        if old and k != self.n_components_:
+            raise Error(
+                "ValueError: Number of input features has changed from "
+                + String(self.n_components_) + " to " + String(k)
+                + " between calls to partial_fit! Try setting n_components to a fixed value."
+            )
         var rows = n + k + 1 if old else n
         var augmented = zeros[Self.dtype](Shape(rows, p))
         Self.Backend.validate_fit(augmented)
@@ -228,7 +237,7 @@ struct IncrementalPCA[
 
     def _fit_batches(mut self, X: Self.Input) raises:
         self._validate_params()
-        validate_matrix(X)
+        validate_input[Self](X)
         var fresh = self.__sklearn_clone__()
         fresh.batch_size_ = self.batch_size.value() if self.batch_size else 5 * X.shape[1]
         var start = 0
@@ -279,13 +288,12 @@ struct IncrementalPCA[
 
     def transform(self, X: Self.Input) raises -> Self.Transformed:
         self._check()
-        validate_matrix(X)
-        if X.shape[1] != self.n_features_in_: raise Error("ValueError: feature count mismatch")
+        validate_input[Self](X)
+        check_n_features[Self](X.shape[1], self.n_features_in_)
         return _pca_transform[Self.dtype, Self.Backend](X, self.components_.value(), self.mean_.value(), self.explained_variance_.value(), self.whiten)
 
     def _check_feature_names(self, names: List[String]) raises:
-        if self.feature_names_in_ and names != self.feature_names_in_.value():
-            raise Error("ValueError: The feature names should match those that were passed during fit.")
+        check_feature_names(names.copy(), self.feature_names_in_)
 
     def transform(self, X: ColumnTable[Self.dtype]) raises -> Self.Transformed:
         self._check()
@@ -312,11 +320,9 @@ struct IncrementalPCA[
 
     def get_feature_names_out(self, input_features: Optional[List[String]] = None) raises -> List[String]:
         self._check()
-        if input_features:
-            if self.feature_names_in_ and input_features.value() != self.feature_names_in_.value():
-                raise Error("ValueError: input_features is not equal to feature_names_in_")
-            if len(input_features.value()) != self.n_features_in_:
-                raise Error("ValueError: input_features length mismatch")
+        _ = check_feature_names_in(
+            input_features, self.n_features_in_, self.feature_names_in_, generate_names=False,
+        )
         var names = List[String]()
         for i in range(self.n_components_): names.append("incrementalpca" + String(i))
         return names^

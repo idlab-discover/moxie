@@ -4,10 +4,10 @@
 
 from numojo import NDArray, Shape, zeros
 from std.math import ceildiv, isfinite, sqrt
-from moxie._feature_metadata import FeatureNamesOut, InputFeatureCount
+from moxie.utils.validation import FeatureNamesOut, FittedState, InputFeatureCount
 from moxie.utils._random import RandomState
 from ._base import IncrementalDecomposition, InvertibleDecomposition
-from ._contracts import validate_matrix
+from ._contracts import validate_input, validate_matrix
 from ._dictionary import _objective, _update_atoms
 from ._matrix import contiguous, feature_names, get1, get2, seeded_state, set2
 from ._sparse_coding import (
@@ -196,6 +196,7 @@ struct MiniBatchDictionaryLearning[dtype: DType = DType.float64](
     var _stats: _OnlineDictionaryStats[Self.dtype]
     var n_iter_: Int
     var n_features_in_: Int
+    var _state: FittedState
 
     def __init__(
         out self, n_components: Optional[Int] = None, *,
@@ -245,6 +246,7 @@ struct MiniBatchDictionaryLearning[dtype: DType = DType.float64](
         self._stats = _OnlineDictionaryStats[Self.dtype](0, 0, RandomState(0), "")
         self.n_iter_ = 0
         self.n_features_in_ = 0
+        self._state = FittedState()
 
     def get_params(self, deep: Bool = True) raises -> Self.Params:
         return Self.Params(
@@ -400,12 +402,12 @@ struct MiniBatchDictionaryLearning[dtype: DType = DType.float64](
         )
 
     def __sklearn_is_fitted__(self) -> Bool:
-        return self.n_features_in_ > 0
+        return self._state.is_fitted()
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin](
         ref[origin] self, ref[x_origin] X: Self.Input, y: Optional[Self.Target] = None,
     ) raises -> ref[self] Self:
-        validate_matrix(X)
+        validate_input[Self](X)
         self._validate_params()
         var rows = X.shape[0]
         var features = X.shape[1]
@@ -451,13 +453,14 @@ struct MiniBatchDictionaryLearning[dtype: DType = DType.float64](
         self.n_steps_ = completed
         self.n_iter_ = ceildiv(completed, batches)
         self.n_features_in_ = features
+        self._state.record_fit(features)
         return self
 
     def partial_fit[origin: MutOrigin, x_origin: ImmOrigin](
         ref[origin] self, ref[x_origin] X: Self.Input, y: Optional[Self.Target] = None,
     ) raises -> ref[self] Self:
         """Learn from the entire supplied mini-batch in input order."""
-        validate_matrix(X)
+        validate_input[Self](X)
         self._validate_params()
         if not self.__sklearn_is_fitted__():
             var stats = self._new_stats(X.shape[1])
@@ -469,9 +472,9 @@ struct MiniBatchDictionaryLearning[dtype: DType = DType.float64](
             self.components_ = dictionary^
             self._stats = stats^
             self.n_features_in_ = X.shape[1]
+            self._state.record_fit(X.shape[1])
         else:
-            if X.shape[1] != self.n_features_in_:
-                raise Error("ValueError: mini-batch has a different feature count")
+            self._state.check_n_features[Self](X.shape[1])
             if self.n_steps_ == Int.MAX:
                 raise Error("ValueError: total mini-batch count overflow")
             _ = self._stats.update(
@@ -486,7 +489,9 @@ struct MiniBatchDictionaryLearning[dtype: DType = DType.float64](
         return self.transform(X)
 
     def transform(self, X: Self.Input) raises -> Self.Transformed:
-        _ = self.get_n_features_in()
+        self._state.check_fitted[Self]()
+        validate_input[Self](X)
+        self._state.check_n_features[Self](X.shape[1])
         var code = sparse_encode(
             X, self.components_, algorithm=self.transform_algorithm,
             alpha=self.transform_alpha.or_else(self.alpha), n_jobs=self.n_jobs,
@@ -500,8 +505,7 @@ struct MiniBatchDictionaryLearning[dtype: DType = DType.float64](
         return reconstruct_code(X, self.components_, self.split_sign)
 
     def get_n_features_in(self) raises -> Int:
-        if not self.__sklearn_is_fitted__():
-            raise Error("NotFittedError: MiniBatchDictionaryLearning must be fitted first")
+        self._state.check_fitted[Self]()
         return self.n_features_in_
 
     def get_feature_names_out(

@@ -11,11 +11,14 @@ from std.math import abs, isfinite, isnan, sqrt, lgamma, log
 from numojo import NDArray, Shape, zeros, mean
 from ._pca_backend import PCABackend, RuntimePCABackend
 from moxie.base import UnsupervisedScorer
-from moxie._feature_metadata import FeatureNamesOut, InputFeatureCount
+from moxie.utils.validation import (
+    FeatureNamesOut, InputFeatureCount, check_feature_names, check_feature_names_in,
+    check_n_features, not_fitted_error,
+)
 from moxie.compose._table import ColumnTable
 from moxie.utils._random import entropy_state, RandomState
 from ._base import InvertibleDecomposition
-from ._contracts import validate_matrix
+from ._contracts import validate_input, validate_matrix
 from ._svd_engine import randomized_svd, svd_flip, center_matrix, truncated_svd
 
 comptime ComponentCount = Variant[Int, Float64, String, NoneType]
@@ -196,16 +199,15 @@ struct PCA[dtype: DType = DType.float64, Backend: PCABackend = RuntimePCABackend
 
     def _check(self) raises:
         if not self.components_:
-            raise Error("NotFittedError: PCA has not been fitted")
+            raise not_fitted_error[Self]()
 
     def _check_input(self, X: Self.Input) raises:
         self._check()
-        validate_matrix(X)
-        if X.shape[1] != self.n_features_in_:
-            raise Error("ValueError: X has the wrong feature count")
+        validate_input[Self](X)
+        check_n_features[Self](X.shape[1], self.n_features_in_)
 
     def _fit(mut self, mut X: Self.Input) raises -> Self.Transformed:
-        validate_matrix(X)
+        validate_input[Self](X)
         Self.Backend.validate_fit(X)
         var n = X.shape[0]
         var p = X.shape[1]
@@ -410,8 +412,7 @@ struct PCA[dtype: DType = DType.float64, Backend: PCABackend = RuntimePCABackend
 
     def _check_feature_names(self, X: ColumnTable[Self.dtype]) raises:
         self._check()
-        if self.feature_names_in_ and X.schema().names != self.feature_names_in_.value():
-            raise Error("ValueError: The feature names should match those that were passed during fit.")
+        check_feature_names(X.schema().names.copy(), self.feature_names_in_)
 
     def transform(self, X: ColumnTable[Self.dtype]) raises -> Self.Transformed:
         self._check_feature_names(X)
@@ -473,11 +474,9 @@ struct PCA[dtype: DType = DType.float64, Backend: PCABackend = RuntimePCABackend
 
     def get_feature_names_out(self, input_features: Optional[List[String]] = None) raises -> List[String]:
         self._check()
-        if input_features:
-            if self.feature_names_in_ and input_features.value() != self.feature_names_in_.value():
-                raise Error("ValueError: input_features is not equal to feature_names_in_")
-            if len(input_features.value()) != self.n_features_in_:
-                raise Error("ValueError: input_features length differs from n_features_in_")
+        _ = check_feature_names_in(
+            input_features, self.n_features_in_, self.feature_names_in_, generate_names=False,
+        )
         var names = List[String]()
         for i in range(self.n_components_): names.append("pca" + String(i))
         return names^

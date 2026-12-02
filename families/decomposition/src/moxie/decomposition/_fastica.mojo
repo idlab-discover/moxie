@@ -11,11 +11,13 @@ from std.utils import Variant
 from moxie._linalg import symmetric_eigh, svd
 from moxie.base import UnsupervisedEstimator
 from moxie.warnings import FitWarning
-from moxie._feature_metadata import FeatureNamesOut, InputFeatureCount
+from moxie.utils.validation import (
+    FeatureNamesOut, InputFeatureCount, check_feature_names, check_n_features, not_fitted_error,
+)
 from moxie.utils._random import RandomState
 from moxie.compose._table import ColumnTable
 from ._base import InvertibleDecomposition
-from ._contracts import validate_matrix
+from ._contracts import validate_input, validate_matrix
 from ._matrix import libm_exp as exp
 from ._matrix import get2, set2, get1, set1, contiguous, subtract_row, identity, seeded_state, feature_names, machine_epsilon
 from ._svd_engine import dense_svd
@@ -364,7 +366,7 @@ struct FastICA[dtype: DType = DType.float64](
         var names: Optional[List[String]] = None,
     ) raises -> Optional[NDArray[Self.dtype]]:
         self._validate_params()
-        validate_matrix(X, min_samples=2)
+        validate_input[Self](X, ensure_min_samples=2)
         var alpha = self._alpha()
         var mode = _whitening_mode(self.whiten)
         var whitening = mode != "false"
@@ -507,14 +509,12 @@ struct FastICA[dtype: DType = DType.float64](
 
     def _check(self) raises:
         if not self.components_:
-            raise Error("NotFittedError: This FastICA instance is not fitted yet. Call 'fit' first.")
+            raise not_fitted_error[Self]()
 
     def _transform_input(self, X: Self.Input) raises -> Self.Input:
         self._check()
-        validate_matrix(X)
-        if X.shape[1] != self.n_features_in_:
-            raise Error("ValueError: X has " + String(X.shape[1]) + " features, but FastICA is expecting "
-                + String(self.n_features_in_) + " features as input.")
+        validate_input[Self](X)
+        check_n_features[Self](X.shape[1], self.n_features_in_)
         if self.mean_:
             return subtract_row(X, self.mean_.value())
         return contiguous(X)
@@ -530,8 +530,7 @@ struct FastICA[dtype: DType = DType.float64](
     def transform(self, X: ColumnTable[Self.dtype], copy: Bool = True) raises -> Self.Transformed:
         """Project numeric columns in schema order without mutating the table."""
         self._check()
-        if self.feature_names_in_ and X.schema().names != self.feature_names_in_.value():
-            raise Error("ValueError: The feature names should match those that were passed during fit.")
+        check_feature_names(X.schema().names.copy(), self.feature_names_in_)
         return self.transform(X._numeric_input())
 
     def transform_inplace(self, mut X: Self.Input) raises -> Self.Transformed:
@@ -571,10 +570,10 @@ struct FastICA[dtype: DType = DType.float64](
 
     def get_feature_names_out(self, input_features: Optional[List[String]] = None) raises -> List[String]:
         self._check()
-        if Bool(input_features) and Bool(self.feature_names_in_):
-            if input_features.value() != self.feature_names_in_.value():
-                raise Error("ValueError: input_features is not equal to feature_names_in_")
-        return feature_names("fastica", self.components_.value().shape[0], input_features, self.n_features_in_)
+        return feature_names(
+            "fastica", self.components_.value().shape[0], input_features,
+            self.n_features_in_, self.feature_names_in_,
+        )
 
     def set_output(mut self, *, transform: Optional[String] = None) raises:
         if transform and transform.value() != "default":

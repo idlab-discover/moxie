@@ -7,13 +7,15 @@ from numojo import NDArray, Shape, zeros
 from std.math import sqrt, isfinite
 from std.utils import Variant
 from moxie.base import UnsupervisedEstimator
-from moxie._feature_metadata import FeatureNamesOut, InputFeatureCount
+from moxie.utils.validation import (
+    FeatureNamesOut, InputFeatureCount, check_feature_names, check_n_features, not_fitted_error,
+)
 from moxie.compose._table import ColumnTable
 from moxie._kernel_ridge._kernels import pairwise, validate_kernel
 from moxie._linalg import cholesky
 from moxie._linalg import SymmetricEigenpairs, leading_symmetric_eigenpairs
 from ._base import InvertibleDecomposition
-from ._contracts import validate_matrix
+from ._contracts import validate_input, validate_matrix
 from ._matrix import get2, set2, get1, set1, contiguous, column_means, seeded_state, feature_names
 from ._svd_engine import randomized_svd
 
@@ -236,7 +238,7 @@ struct KernelPCA[dtype: DType = DType.float64](
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Self.Input, y: Optional[Self.Target] = None) raises -> ref[self] Self:
         var power = self._validate()
-        validate_matrix(X)
+        validate_input[Self](X)
         var n = X.shape[0]
         var k = min(n, self.n_components.value()) if self.n_components else n
         var gamma = self.gamma.value() if self.gamma else 1.0 / Float64(X.shape[1])
@@ -333,15 +335,14 @@ struct KernelPCA[dtype: DType = DType.float64](
 
     def transform(self, X: ColumnTable[Self.dtype]) raises -> Self.Transformed:
         if not self.__sklearn_is_fitted__():
-            raise Error("NotFittedError: KernelPCA is not fitted")
-        if self.feature_names_in_ and X.schema().names != self.feature_names_in_.value():
-            raise Error("ValueError: The feature names should match those that were passed during fit.")
+            raise not_fitted_error[Self]()
+        check_feature_names(X.schema().names.copy(), self.feature_names_in_)
         return self.transform(X._numeric_input())
 
     def transform(self, X: Self.Input) raises -> Self.Transformed:
-        if not self.eigenvalues_: raise Error("NotFittedError: KernelPCA is not fitted")
-        validate_matrix(X)
-        if X.shape[1] != self.n_features_in_: raise Error("ValueError: wrong feature count")
+        if not self.eigenvalues_: raise not_fitted_error[Self]()
+        validate_input[Self](X)
+        check_n_features[Self](X.shape[1], self.n_features_in_)
         var kernel = pairwise(X, self.X_fit_.value(), self.kernel, self.gamma_, self.degree, self.coef0)
         var centered = self._center(kernel)
         var n = self.eigenvectors_.value().shape[0]
@@ -373,7 +374,7 @@ struct KernelPCA[dtype: DType = DType.float64](
 
     def inverse_transform(self, X: Self.Transformed) raises -> Self.Input:
         if not self.fit_inverse_transform: raise Error("NotFittedError: The fit_inverse_transform parameter was not set to True when instantiating and hence the inverse transform is not available.")
-        if not self.dual_coef_: raise Error("NotFittedError: inverse map is not fitted")
+        if not self.dual_coef_: raise not_fitted_error[Self]()
         validate_matrix(X)
         if X.shape[1] != self.X_transformed_fit_.value().shape[1]: raise Error("ValueError: wrong component count")
         var kernel = pairwise(X, self.X_transformed_fit_.value(), self.kernel, self.gamma_, self.degree, self.coef0)
@@ -386,11 +387,11 @@ struct KernelPCA[dtype: DType = DType.float64](
         return self.n_features_in_
 
     def get_feature_names_out(self, input_features: Optional[List[String]] = None) raises -> List[String]:
-        if not self.eigenvalues_: raise Error("NotFittedError: KernelPCA is not fitted")
-        if Bool(input_features) and Bool(self.feature_names_in_):
-            if input_features.value() != self.feature_names_in_.value():
-                raise Error("ValueError: input_features is not equal to feature_names_in_")
-        return feature_names("kernelpca", self.eigenvalues_.value().size, input_features, self.n_features_in_)
+        if not self.eigenvalues_: raise not_fitted_error[Self]()
+        return feature_names(
+            "kernelpca", self.eigenvalues_.value().size, input_features,
+            self.n_features_in_, self.feature_names_in_,
+        )
 
     def set_output(mut self, *, transform: Optional[String] = None) raises:
         if transform and transform.value() != "default": raise Error("NotImplementedError: native array output only")

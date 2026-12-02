@@ -8,9 +8,9 @@ from moxie.utils.extmath import row_squared_norms
 from moxie.linear_model._cd_fast import coordinate_descent_gram
 from moxie.linear_model._least_angle import least_angle_gram_codes
 from moxie.linear_model._omp import omp_gram_codes
-from moxie._feature_metadata import FeatureNamesOut, InputFeatureCount
+from moxie.utils.validation import FeatureNamesOut, FittedState, InputFeatureCount, not_fitted_error
 from ._base import InvertibleDecomposition
-from ._contracts import validate_matrix
+from ._contracts import validate_input, validate_matrix
 from ._matrix import get1, get2, set2, contiguous, feature_names
 
 
@@ -224,6 +224,7 @@ struct SparseCoder[dtype: DType = DType.float64](
     var transform_max_iter: Int
     var n_components_: Int
     var n_features_in_: Int
+    var _state: FittedState
 
     def __init__(out self, dictionary: NDArray[Self.dtype], *,
         transform_algorithm: String = "omp",
@@ -244,6 +245,7 @@ struct SparseCoder[dtype: DType = DType.float64](
         self.transform_max_iter = transform_max_iter.copy()
         self.n_components_ = 0
         self.n_features_in_ = 0
+        self._state = FittedState()
 
     def get_params(self, deep: Bool = True) raises -> Self.Params:
         return Self.Params(self.dictionary.copy(), self.transform_algorithm.copy(), self.transform_n_nonzero_coefs.copy(), self.transform_alpha.copy(), self.split_sign.copy(), self.n_jobs.copy(), self.positive_code.copy(), self.transform_max_iter.copy())
@@ -284,7 +286,7 @@ struct SparseCoder[dtype: DType = DType.float64](
         return result^
 
     def __sklearn_is_fitted__(self) -> Bool:
-        return self.n_features_in_ > 0
+        return self._state.is_fitted()
 
     def _validate(self) raises:
         validate_matrix(self.dictionary)
@@ -295,17 +297,24 @@ struct SparseCoder[dtype: DType = DType.float64](
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Self.Input, y: Optional[Self.Target] = None) raises -> ref[self] Self:
         self._validate()
-        validate_matrix(X)
-        if X.shape[1] != self.dictionary.shape[1]: raise Error("ValueError: wrong feature count")
+        validate_input[Self](X)
+        if X.shape[1] != self.dictionary.shape[1]:
+            raise Error(
+                "ValueError: Dictionary and X have different numbers of features:"
+                + "dictionary.shape: (" + String(self.dictionary.shape[0]) + ", "
+                + String(self.dictionary.shape[1]) + ") X.shape: (" + String(X.shape[0])
+                + ", " + String(X.shape[1]) + ")"
+            )
         self.n_features_in_ = X.shape[1]
+        self._state.record_fit(X.shape[1])
         self.n_components_ = self.dictionary.shape[0]
         return self
 
     def transform(self, X: Self.Input) raises -> Self.Transformed:
         self._validate()
         # Let sparse_encode validate the rank before accessing any missing axis.
-        if X.ndim == 2 and self.n_features_in_ > 0 and X.shape[1] != self.n_features_in_:
-            raise Error("ValueError: wrong feature count")
+        if X.ndim == 2 and self._state.is_fitted():
+            self._state.check_n_features[Self](X.shape[1])
         var code = sparse_encode(X, self.dictionary, algorithm=self.transform_algorithm,
             alpha=self.transform_alpha, n_nonzero_coefs=self.transform_n_nonzero_coefs,
             max_iter=self.transform_max_iter, n_jobs=self.n_jobs, positive=self.positive_code)
@@ -329,7 +338,7 @@ struct SparseCoder[dtype: DType = DType.float64](
         return self.n_features_in_
 
     def get_feature_names_out(self, input_features: Optional[List[String]] = None) raises -> List[String]:
-        if self.n_components_ == 0: raise Error("NotFittedError: fit before requesting output names")
+        if self.n_components_ == 0: raise not_fitted_error[Self]()
         return feature_names("sparsecoder", self.n_components_, input_features, self.n_features_in_)
 
     def set_output(mut self, *, transform: Optional[String] = None) raises:

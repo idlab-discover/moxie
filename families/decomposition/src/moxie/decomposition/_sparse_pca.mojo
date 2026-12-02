@@ -6,9 +6,9 @@ from moxie._linalg import cholesky, least_squares, svd
 from numojo import NDArray, Shape, zeros
 from std.math import isfinite, sqrt
 from moxie.utils.extmath import row_squared_norms
-from moxie._feature_metadata import FeatureNamesOut, InputFeatureCount
+from moxie.utils.validation import FeatureNamesOut, FittedState, InputFeatureCount
 from ._base import InvertibleDecomposition
-from ._contracts import validate_matrix
+from ._contracts import validate_input, validate_matrix
 from ._dictionary import dict_learning
 from ._matrix import feature_names, get1, get2, machine_epsilon, set2, subtract_row
 from ._online_dictionary import MiniBatchDictionaryLearning, _OnlineDictionaryCallback
@@ -119,6 +119,7 @@ struct SparsePCA[dtype: DType = DType.float64](
     var mean_: Self.Input
     var n_components_: Int
     var n_features_in_: Int
+    var _state: FittedState
     var n_iter_: Int
     var error_: List[Float64]
 
@@ -150,6 +151,7 @@ struct SparsePCA[dtype: DType = DType.float64](
         self.mean_ = zeros[Self.dtype](Shape(0))
         self.n_components_ = 0
         self.n_features_in_ = 0
+        self._state = FittedState()
         self.n_iter_ = 0
         self.error_ = List[Float64]()
 
@@ -238,12 +240,13 @@ struct SparsePCA[dtype: DType = DType.float64](
         )
 
     def __sklearn_is_fitted__(self) -> Bool:
-        return self.n_features_in_ > 0
+        return self._state.is_fitted()
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin](
         ref[origin] self, ref[x_origin] X: Self.Input, y: Optional[Self.Target] = None,
     ) raises -> ref[self] Self:
         _check_ridge_alpha(self.ridge_alpha)
+        validate_input[Self](X)
         var centered_and_mean = center_matrix(X)
         var count = self.n_components.or_else(X.shape[1])
         var transposed = centered_and_mean[0].T()
@@ -268,6 +271,7 @@ struct SparsePCA[dtype: DType = DType.float64](
         self.mean_ = centered_and_mean[1].copy()
         self.n_components_ = count
         self.n_features_in_ = X.shape[1]
+        self._state.record_fit(X.shape[1])
         return self
 
     def fit_transform(mut self, X: Self.Input, y: Optional[Self.Target] = None) raises -> Self.Transformed:
@@ -275,7 +279,9 @@ struct SparsePCA[dtype: DType = DType.float64](
         return self.transform(X)
 
     def transform(self, X: Self.Input) raises -> Self.Transformed:
-        _ = self.get_n_features_in()
+        self._state.check_fitted[Self]()
+        validate_input[Self](X)
+        self._state.check_n_features[Self](X.shape[1])
         return _ridge_projection(X, self.components_, self.mean_, self.ridge_alpha)
 
     def inverse_transform(self, X: Self.Transformed) raises -> Self.Input:
@@ -283,8 +289,7 @@ struct SparsePCA[dtype: DType = DType.float64](
         return _reconstruct(X, self.components_, self.mean_)
 
     def get_n_features_in(self) raises -> Int:
-        if not self.__sklearn_is_fitted__():
-            raise Error("NotFittedError: SparsePCA must be fitted first")
+        self._state.check_fitted[Self]()
         return self.n_features_in_
 
     def get_feature_names_out(self, input_features: Optional[List[String]] = None) raises -> List[String]:
@@ -340,6 +345,7 @@ struct MiniBatchSparsePCA[dtype: DType = DType.float64](
     var mean_: Self.Input
     var n_components_: Int
     var n_features_in_: Int
+    var _state: FittedState
     var n_iter_: Int
 
     def __init__(out self, n_components: Optional[Int] = None, *,
@@ -374,6 +380,7 @@ struct MiniBatchSparsePCA[dtype: DType = DType.float64](
         self.mean_ = zeros[Self.dtype](Shape(0))
         self.n_components_ = 0
         self.n_features_in_ = 0
+        self._state = FittedState()
         self.n_iter_ = 0
 
     def get_params(self, deep: Bool = True) raises -> Self.Params:
@@ -473,12 +480,13 @@ struct MiniBatchSparsePCA[dtype: DType = DType.float64](
         )
 
     def __sklearn_is_fitted__(self) -> Bool:
-        return self.n_features_in_ > 0
+        return self._state.is_fitted()
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin](
         ref[origin] self, ref[x_origin] X: Self.Input, y: Optional[Self.Target] = None,
     ) raises -> ref[self] Self:
         _check_ridge_alpha(self.ridge_alpha)
+        validate_input[Self](X)
         var centered_and_mean = center_matrix(X)
         var count = self.n_components.or_else(X.shape[1])
         var transposed = centered_and_mean[0].T()
@@ -497,6 +505,7 @@ struct MiniBatchSparsePCA[dtype: DType = DType.float64](
         self.mean_ = centered_and_mean[1].copy()
         self.n_components_ = count
         self.n_features_in_ = X.shape[1]
+        self._state.record_fit(X.shape[1])
         return self
 
     def fit_transform(mut self, X: Self.Input, y: Optional[Self.Target] = None) raises -> Self.Transformed:
@@ -504,7 +513,9 @@ struct MiniBatchSparsePCA[dtype: DType = DType.float64](
         return self.transform(X)
 
     def transform(self, X: Self.Input) raises -> Self.Transformed:
-        _ = self.get_n_features_in()
+        self._state.check_fitted[Self]()
+        validate_input[Self](X)
+        self._state.check_n_features[Self](X.shape[1])
         return _ridge_projection(X, self.components_, self.mean_, self.ridge_alpha)
 
     def inverse_transform(self, X: Self.Transformed) raises -> Self.Input:
@@ -512,8 +523,7 @@ struct MiniBatchSparsePCA[dtype: DType = DType.float64](
         return _reconstruct(X, self.components_, self.mean_)
 
     def get_n_features_in(self) raises -> Int:
-        if not self.__sklearn_is_fitted__():
-            raise Error("NotFittedError: MiniBatchSparsePCA must be fitted first")
+        self._state.check_fitted[Self]()
         return self.n_features_in_
 
     def get_feature_names_out(self, input_features: Optional[List[String]] = None) raises -> List[String]:

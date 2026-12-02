@@ -68,7 +68,7 @@ def check[dtype: DType]() raises:
     ref resumed = snapshot.components_.value()
     for index in range(expected.shape[0] * expected.shape[1]):
         assert_equal(resumed.unsafe_get(index), expected.unsafe_get(index))
-    with assert_raises(contains="trained with feature size 8"):
+    with assert_raises(contains="ValueError: X has 5 features, but LatentDirichletAllocation is expecting 8 features as input."):
         online.partial_fit(zeros[dtype](Shape(2, 5)))
     with assert_raises(contains="LatentDirichletAllocation is expecting 8"):
         _ = online.transform(zeros[dtype](Shape(2, 5)))
@@ -78,7 +78,8 @@ def check[dtype: DType]() raises:
     var nonfinite = x.copy()
     nonfinite.unsafe_set(0, inf[dtype]())
     rejects(LatentDirichletAllocation[dtype](2), nonfinite, "input must be finite")
-    rejects(LatentDirichletAllocation[dtype](2), zeros[dtype](Shape(0, 8)), "insufficient samples")
+    rejects(LatentDirichletAllocation[dtype](2), zeros[dtype](Shape(0, 8)),
+        "ValueError: Found array with 0 sample(s) (shape=(0, 8)) while a minimum of 1 is required by LatentDirichletAllocation.")
     rejects(LatentDirichletAllocation[dtype](2, n_jobs=2), x, "supports n_jobs=None or 1 only")
     rejects(LatentDirichletAllocation[dtype](2, n_jobs=0), x, "supports n_jobs=None or 1 only")
     var sequential = LatentDirichletAllocation[dtype](2, n_jobs=1, random_state=0)

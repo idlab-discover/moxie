@@ -127,9 +127,9 @@ def estimator_contracts[dtype: DType]() raises:
     assert_equal(model.get_feature_names_out(), [String("dictionarylearning0"), "dictionarylearning1"])
     with assert_raises(contains="wrong code component count"):
         _ = model.inverse_transform(training)
-    with assert_raises(contains="different feature counts"):
+    with assert_raises(contains="ValueError: X has 4 features, but DictionaryLearning is expecting 2 features as input."):
         _ = model.transform(split)
-    with assert_raises(contains="input_features should have length"):
+    with assert_raises(contains="ValueError: input_features should have length equal to number of features (2), got 1"):
         var names: List[String] = ["x"]
         _ = model.get_feature_names_out(names^)
 

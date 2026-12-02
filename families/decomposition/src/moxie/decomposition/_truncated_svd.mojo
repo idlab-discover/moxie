@@ -7,9 +7,11 @@ from numojo import NDArray, Shape, zeros
 from std.math import isfinite
 from moxie.base import UnsupervisedEstimator
 from moxie.compose._table import ColumnTable
-from moxie._feature_metadata import FeatureNamesOut, InputFeatureCount
+from moxie.utils.validation import (
+    FeatureNamesOut, InputFeatureCount, check_feature_names, check_n_features, not_fitted_error,
+)
 from ._base import InvertibleDecomposition
-from ._contracts import validate_matrix
+from ._contracts import validate_input, validate_matrix
 from ._matrix import get2, set2, get1, set1, column_variances, seeded_state, feature_names
 from ._svd_engine import randomized_svd, svd_flip, truncated_svd
 
@@ -153,11 +155,9 @@ struct TruncatedSVD[dtype: DType = DType.float64](
     def fit_transform(mut self, X: Self.Input, y: Optional[Self.Target] = None) raises -> Self.Transformed:
         """Fit on X (n_samples, n_features >= 2) and return X projected on components_."""
         self._validate_params()
-        validate_matrix(X)
+        validate_input[Self](X, ensure_min_features=2)
         var n = X.shape[0]
         var p = X.shape[1]
-        if p < 2:
-            raise Error("ValueError: TruncatedSVD requires at least 2 features, got " + String(p))
         var rng = seeded_state(self.random_state, "TruncatedSVD")
         var u: NDArray[Self.dtype]
         var sigma: NDArray[Self.dtype]
@@ -211,21 +211,18 @@ struct TruncatedSVD[dtype: DType = DType.float64](
 
     def _check(self) raises:
         if not self.components_:
-            raise Error("NotFittedError: This TruncatedSVD instance is not fitted yet. Call 'fit' first.")
+            raise not_fitted_error[Self]()
 
     def transform(self, X: Self.Input) raises -> Self.Transformed:
         """Project X (n, n_features_in_) onto components_: X @ components_.T."""
         self._check()
-        validate_matrix(X)
-        if X.shape[1] != self.n_features_in_:
-            raise Error("ValueError: X has " + String(X.shape[1]) + " features, but TruncatedSVD is expecting "
-                + String(self.n_features_in_) + " features as input.")
+        validate_input[Self](X)
+        check_n_features[Self](X.shape[1], self.n_features_in_)
         return X @ self.components_.value().T()
 
     def transform(self, X: ColumnTable[Self.dtype]) raises -> Self.Transformed:
         self._check()
-        if self.feature_names_in_ and X.schema().names != self.feature_names_in_.value():
-            raise Error("ValueError: The feature names should match those that were passed during fit.")
+        check_feature_names(X.schema().names.copy(), self.feature_names_in_)
         return self.transform(X._numeric_input())
 
     def inverse_transform(self, X: Self.Transformed) raises -> Self.Input:
@@ -245,10 +242,10 @@ struct TruncatedSVD[dtype: DType = DType.float64](
 
     def get_feature_names_out(self, input_features: Optional[List[String]] = None) raises -> List[String]:
         self._check()
-        if Bool(self.feature_names_in_) and Bool(input_features):
-            if input_features.value() != self.feature_names_in_.value():
-                raise Error("ValueError: input_features is not equal to feature_names_in_")
-        return feature_names("truncatedsvd", self.components_.value().shape[0], input_features, self.n_features_in_)
+        return feature_names(
+            "truncatedsvd", self.components_.value().shape[0], input_features,
+            self.n_features_in_, self.feature_names_in_,
+        )
 
     def set_output(mut self, *, transform: Optional[String] = None) raises:
         if transform and transform.value() != "default":

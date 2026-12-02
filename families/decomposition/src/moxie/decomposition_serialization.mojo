@@ -661,6 +661,8 @@ struct SparsePCASchema[dtype: DType = DType.float64](ModelSchema):
         if has_v:
             model.V_init = _read_matrix_init[Self.dtype](archive, "V_init")
         state.read_arrays(archive, model.components_, model.mean_)
+        if state.features > 0:
+            model._state.record_fit(state.features)
         model.n_features_in_ = state.features
         model.n_components_ = state.rank
         model.n_iter_ = state.iterations
@@ -724,6 +726,8 @@ struct MiniBatchSparsePCASchema[dtype: DType = DType.float64](ModelSchema):
             batch_size=batch_size, verbose=verbose, shuffle=shuffle, n_jobs=jobs,
             method=method, random_state=seed, tol=tol, max_no_improvement=patience)
         state.read_arrays(archive, model.components_, model.mean_)
+        if state.features > 0:
+            model._state.record_fit(state.features)
         model.n_features_in_ = state.features
         model.n_components_ = state.rank
         model.n_iter_ = state.iterations
@@ -1537,6 +1541,8 @@ struct SparseCoderSchema[dtype: DType = DType.float64](ModelSchema):
         var model = Self.Model(dictionary, transform_algorithm=algorithm,
             transform_n_nonzero_coefs=nonzero, transform_alpha=alpha,
             split_sign=split, n_jobs=jobs, positive_code=positive, transform_max_iter=max_iter)
+        if features > 0:
+            model._state.record_fit(features)
         model.n_features_in_ = features
         model.n_components_ = atoms
         return model^
@@ -1645,6 +1651,7 @@ struct DictionaryLearningSchema[dtype: DType = DType.float64](ModelSchema):
             model.dict_init = _read_matrix_init[Self.dtype](archive, "dict_init")
         if features > 0:
             model.components_ = _read_dense_array[Self.dtype](archive, "components_", [atoms, features])
+            model._state.record_fit(features)
         model.n_features_in_ = features
         model.n_iter_ = iterations
         model.error_ = history^
@@ -1789,6 +1796,7 @@ struct MiniBatchDictionaryLearningSchema[dtype: DType = DType.float64](ModelSche
             model.components_ = _read_dense_array[Self.dtype](archive, "components_", [atoms, features])
             model._stats.gram = _read_dense_array[Self.dtype](archive, "gram", [atoms, atoms])
             model._stats.cross = _read_dense_array[Self.dtype](archive, "cross", [atoms, features])
+            model._state.record_fit(features)
         reader.finish()
         model.n_features_in_ = features
         model.n_steps_ = steps

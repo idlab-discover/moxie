@@ -24,11 +24,11 @@ def contracts[dtype: DType]() raises:
         random_state=42, tol=0, max_no_improvement=None,
     )
     assert_false(model.__sklearn_is_fitted__())
-    with assert_raises(contains="NotFittedError: MiniBatchDictionaryLearning"):
+    with assert_raises(contains="NotFittedError: This MiniBatchDictionaryLearning instance is not fitted yet."):
         _ = model.transform(x)
-    with assert_raises(contains="NotFittedError: MiniBatchDictionaryLearning"):
+    with assert_raises(contains="NotFittedError: This MiniBatchDictionaryLearning instance is not fitted yet."):
         _ = model.inverse_transform(x)
-    with assert_raises(contains="NotFittedError: MiniBatchDictionaryLearning"):
+    with assert_raises(contains="NotFittedError: This MiniBatchDictionaryLearning instance is not fitted yet."):
         _ = model.get_feature_names_out()
 
     _ = model.fit(x)
@@ -61,7 +61,7 @@ def contracts[dtype: DType]() raises:
     assert_equal(independent.n_iter_, 0)
     _ = independent.partial_fit(x)
     assert_equal(independent.n_steps_, 2)
-    with assert_raises(contains="different feature count"):
+    with assert_raises(contains="ValueError: X has 3 features, but MiniBatchDictionaryLearning is expecting 4 features as input."):
         _ = independent.partial_fit(zeros[dtype](Shape(1, 3)))
     assert_equal(independent.n_steps_, 2)
     independent.components_ = zeros[dtype](Shape(1, 4))

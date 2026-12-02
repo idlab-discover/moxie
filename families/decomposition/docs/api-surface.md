@@ -31,7 +31,7 @@ exact dtypes, defaults, validation, clone and unsupported settings. Python
 reflection, metadata routing and pandas output are not implemented.
 
 Every implemented estimator declares the shared `FeatureNamesOut` and
-`InputFeatureCount` traits (`moxie._feature_metadata`), so it works as a
+`InputFeatureCount` traits (`moxie.utils.validation`), so it works as a
 `moxie.pipeline` `Pipeline` transformer and as a `FeatureUnion`/`make_union`
 branch, with sklearn's `<step>__<name>` output names and `n_features_in_()`
 delegation; `get_n_features_in()` raises before fit. Call

@@ -47,7 +47,7 @@ def check_batch[dtype: DType](X: NDArray[dtype]) raises:
     assert_equal(model.get_feature_names_out()[1], "sparsepca1")
     with assert_raises(contains="length equal"):
         _ = model.get_feature_names_out(List[String](["only"]))
-    with assert_raises(contains="feature count"):
+    with assert_raises(contains="ValueError: X has 2 features, but SparsePCA is expecting 3 features as input."):
         _ = model.transform(zeros[dtype](Shape(1, 2)))
     with assert_raises(contains="component count"):
         _ = model.inverse_transform(X)

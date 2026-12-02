@@ -76,7 +76,7 @@ def check[dtype: DType]() raises:
     rejects(FactorAnalysis[dtype](2, copy=False), x, "copy=False requires fit_inplace")
     with assert_raises(contains="FactorAnalysis is expecting 4"):
         _ = model.transform(zeros[dtype](Shape(3, 5)))
-    with assert_raises(contains="insufficient samples"):
+    with assert_raises(contains="ValueError: Found array with 0 sample(s) (shape=(0, 4)) while a minimum of 1 is required by FactorAnalysis."):
         model.fit(zeros[dtype](Shape(0, 4)))
     assert_equal(model.noise_variance_.value().unsafe_get(0), first)
 
@@ -174,7 +174,7 @@ def warnings[dtype: DType]() raises:
     assert_equal(legacy.score(x), model.score(x))
 
     _ = model.set_params(max_iter=2, tol=1e6)
-    with assert_raises(contains="insufficient samples"):
+    with assert_raises(contains="ValueError: Found array with 0 sample(s) (shape=(0, 4)) while a minimum of 1 is required by FactorAnalysis."):
         _ = model.fit(zeros[dtype](Shape(0, 4)))
     assert_equal(len(model.fit_warnings), 1)
     _ = model.fit(x)
@@ -223,7 +223,7 @@ def named_inputs[dtype: DType]() raises:
     invalid.add_strings("text", List[String](length=12, fill="a"))
     with assert_raises(contains="numeric"):
         _ = model.fit(invalid)
-    with assert_raises(contains="insufficient samples"):
+    with assert_raises(contains="ValueError: Found array with 0 sample(s) (shape=(0, 4)) while a minimum of 1 is required by FactorAnalysis."):
         _ = model.fit(ColumnTable(zeros[dtype](Shape(0, 4)), other_names))
     assert_equal(model.feature_names_in_.value(), names)
     assert_equal(model.score(table), model.score(x))

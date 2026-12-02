@@ -10,11 +10,13 @@ from numojo import NDArray, Shape, zeros
 from std.math import lgamma, abs, isfinite
 from std.utils.numerics import nan
 from moxie.base import UnsupervisedScorer
-from moxie._feature_metadata import FeatureNamesOut, InputFeatureCount
+from moxie.utils.validation import (
+    FeatureNamesOut, InputFeatureCount, check_feature_names, check_n_features, not_fitted_error,
+)
 from moxie.utils._random import RandomState
 from moxie.compose._table import ColumnTable
 from ._base import DecompositionTransformer
-from ._contracts import validate_matrix
+from ._contracts import validate_input, validate_matrix
 from ._matrix import libm_exp as exp
 from std.math import log
 from ._matrix import get2, set2, get1, set1, contiguous, seeded_state, feature_names, machine_epsilon
@@ -295,7 +297,7 @@ struct LatentDirichletAllocation[dtype: DType = DType.float64](
             raise Error("ValueError: LatentDirichletAllocation verbose must be >= 0")
 
     def _check_counts(self, X: Self.Input, whom: String) raises -> NDArray[Self.dtype]:
-        validate_matrix(X, nonnegative=False)
+        validate_input[Self](X)
         for i in range(X.shape[0]):
             for j in range(X.shape[1]):
                 if get2(X, i, j) < 0:
@@ -395,9 +397,7 @@ struct LatentDirichletAllocation[dtype: DType = DType.float64](
         var x = self._check_counts(X, "LatentDirichletAllocation.partial_fit")
         if not self.components_:
             self._init_latent_vars(x.shape[1])
-        if x.shape[1] != self.components_.value().shape[1]:
-            raise Error("ValueError: The provided data has " + String(x.shape[1])
-                + " dimensions while the model was trained with feature size " + String(self.components_.value().shape[1]) + ".")
+        check_n_features[Self](x.shape[1], self.n_features_in_)
         var start = 0
         while start < x.shape[0]:
             var stop = min(x.shape[0], start + self.batch_size)
@@ -417,12 +417,11 @@ struct LatentDirichletAllocation[dtype: DType = DType.float64](
         return self
 
     def _check_feature_names(self, names: List[String]) raises:
-        if Bool(self.feature_names_in_) and names != self.feature_names_in_.value():
-            raise Error("ValueError: The feature names should match those that were passed during fit.")
+        check_feature_names(names.copy(), self.feature_names_in_)
 
     def _require_fitted(self) raises:
         if not self.components_:
-            raise Error("NotFittedError: This LatentDirichletAllocation instance is not fitted yet. Call 'fit' first.")
+            raise not_fitted_error[Self]()
 
     def _named_input(self, X: ColumnTable[Self.dtype]) raises -> Self.Input:
         self._require_fitted()
@@ -433,9 +432,7 @@ struct LatentDirichletAllocation[dtype: DType = DType.float64](
     def _check_fitted_input(self, X: Self.Input, whom: String) raises -> NDArray[Self.dtype]:
         self._require_fitted()
         var x = self._check_counts(X, whom)
-        if x.shape[1] != self.n_features_in_:
-            raise Error("ValueError: X has " + String(x.shape[1]) + " features, but LatentDirichletAllocation is expecting "
-                + String(self.n_features_in_) + " features as input.")
+        check_n_features[Self](x.shape[1], self.n_features_in_)
         return x^
 
     def transform(self, X: Self.Input) raises -> Self.Transformed:
@@ -532,9 +529,10 @@ struct LatentDirichletAllocation[dtype: DType = DType.float64](
 
     def get_feature_names_out(self, input_features: Optional[List[String]] = None) raises -> List[String]:
         self._require_fitted()
-        if Bool(input_features) and Bool(self.feature_names_in_) and input_features.value() != self.feature_names_in_.value():
-            raise Error("ValueError: input_features is not equal to feature_names_in_")
-        return feature_names("latentdirichletallocation", self.components_.value().shape[0], input_features, self.n_features_in_)
+        return feature_names(
+            "latentdirichletallocation", self.components_.value().shape[0], input_features,
+            self.n_features_in_, self.feature_names_in_,
+        )
 
     def set_output(mut self, *, transform: Optional[String] = None) raises:
         if transform and transform.value() != "default":

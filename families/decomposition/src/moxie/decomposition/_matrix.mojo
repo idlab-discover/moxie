@@ -10,6 +10,7 @@ from std.math import sqrt, log
 from std.utils.numerics import inf
 from moxie._linalg import symmetric_indefinite, symmetric_slogdet
 from moxie.utils._random import RandomState, entropy_state
+from moxie.utils.validation import check_feature_names_in
 from moxie.utils._libm import exp as libm_exp
 
 
@@ -118,11 +119,14 @@ def machine_epsilon[dtype: DType]() -> Float64:
     return 2.220446049250313e-16
 
 
-def feature_names(prefix: String, count: Int, input_features: Optional[List[String]], n_features_in: Int) raises -> List[String]:
+def feature_names(
+    prefix: String, count: Int, input_features: Optional[List[String]], n_features_in: Int,
+    feature_names_in: Optional[List[String]] = None,
+) raises -> List[String]:
     """sklearn ClassNamePrefixFeaturesOutMixin names, validating input names."""
-    if input_features and len(input_features.value()) != n_features_in:
-        raise Error("ValueError: input_features should have length equal to n_features_in_ ("
-            + String(n_features_in) + "), got " + String(len(input_features.value())))
+    _ = check_feature_names_in(
+        input_features, n_features_in, feature_names_in, generate_names=False,
+    )
     var names = List[String]()
     for i in range(count):
         names.append(prefix + String(i))

@@ -95,7 +95,7 @@ def check_named[dtype: DType]() raises:
     mixed.add_strings("label", ["a", "b", "a", "c", "b"])
 
     var model = KernelPCA[dtype](2, kernel="rbf")
-    with assert_raises(contains="NotFittedError: KernelPCA"):
+    with assert_raises(contains="NotFittedError: This KernelPCA instance is not fitted yet."):
         _ = model.transform(table)
     var projected = model.fit(table).transform(table)
     assert_equal(model.feature_names_in_.value(), names)

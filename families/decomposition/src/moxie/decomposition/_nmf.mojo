@@ -10,11 +10,13 @@ from numojo import NDArray, Shape, zeros
 from std.math import sqrt, abs, isfinite
 from std.utils import Variant
 from moxie.base import UnsupervisedEstimator
-from moxie._feature_metadata import FeatureNamesOut, InputFeatureCount
+from moxie.utils.validation import (
+    FeatureNamesOut, InputFeatureCount, check_feature_names, check_n_features, not_fitted_error,
+)
 from moxie.utils._random import RandomState
 from moxie.warnings import FitWarning
 from ._base import InvertibleDecomposition
-from ._contracts import validate_matrix
+from ._contracts import validate_input, validate_matrix
 from std.math import log
 from ._matrix import get2, set2, get1, set1, contiguous, seeded_state, feature_names
 from ._svd_engine import randomized_svd
@@ -560,8 +562,8 @@ def _check_w_h[dtype: DType](config: NMFConfig, X: NDArray[dtype], W: Optional[N
     return initialize_nmf(X, k, config.init, config.random_state)
 
 
-def _validate_input[dtype: DType](X: NDArray[dtype], beta: Float64, whom: String) raises:
-    validate_matrix(X)
+def _validate_input[dtype: DType, //, E: AnyType](X: NDArray[dtype], beta: Float64, whom: String) raises:
+    validate_input[E](X)
     var smallest: Float64 = get2(X, 0, 0)
     for i in range(X.shape[0]):
         for j in range(X.shape[1]):
@@ -696,7 +698,7 @@ struct NMF[dtype: DType = DType.float64](InvertibleDecomposition, UnsupervisedEs
         var beta = _beta_value(self.beta_loss)
         if self.solver != "mu" and beta != 2:
             raise Error("ValueError: Invalid beta_loss parameter: solver 'cd' does not handle beta_loss other than 'frobenius'")
-        _validate_input(X, beta, "NMF (input X)")
+        _validate_input[Self](X, beta, "NMF (input X)")
         var x = contiguous(X)
         var k = config.resolve_components(x.shape[1])
         var factors = _check_w_h(config, x, W, H, update_H, k, self.solver)
@@ -747,15 +749,13 @@ struct NMF[dtype: DType = DType.float64](InvertibleDecomposition, UnsupervisedEs
 
     def _check(self) raises:
         if not self.components_:
-            raise Error("NotFittedError: This NMF instance is not fitted yet. Call 'fit' first.")
+            raise not_fitted_error[Self]()
 
     def transform(self, X: Self.Input) raises -> Self.Transformed:
         """Solve for W with components_ fixed (update_H=False), like sklearn."""
         self._check()
-        validate_matrix(X)
-        if X.shape[1] != self.n_features_in_:
-            raise Error("ValueError: X has " + String(X.shape[1]) + " features, but NMF is expecting "
-                + String(self.n_features_in_) + " features as input.")
+        validate_input[Self](X)
+        check_n_features[Self](X.shape[1], self.n_features_in_)
         return self._fit_transform(X, None, self.components_.copy(), False)[0].copy()
 
     def inverse_transform(self, X: Self.Transformed) raises -> Self.Input:
@@ -1080,7 +1080,7 @@ struct MiniBatchNMF[dtype: DType = DType.float64](
         return code^
 
     def _fit_batches(mut self, X: Self.Input, W: Optional[Self.Input], H: Optional[Self.Input]) raises -> Self.Transformed:
-        _validate_input(X, _beta_value(self.beta_loss), "MiniBatchNMF (input X)")
+        _validate_input[Self](X, _beta_value(self.beta_loss), "MiniBatchNMF (input X)")
         var x = contiguous(X)
         var batch = self._check_params(x)
         var n = x.shape[0]
@@ -1167,7 +1167,7 @@ struct MiniBatchNMF[dtype: DType = DType.float64](
         if not self.components_:
             # sklearn's partial_fit rejects negative data (through the initialization)
             # but, unlike fit, not zeros under beta_loss <= 0: pass a positive beta.
-            _validate_input(x, 1.0, "MiniBatchNMF (input X)")
+            _validate_input[Self](x, 1.0, "MiniBatchNMF (input X)")
             _ = self._check_params(x)
             var k = self._k
             var factors = _check_w_h(self._config(), x, W, H, True, k, "mu")
@@ -1182,10 +1182,8 @@ struct MiniBatchNMF[dtype: DType = DType.float64](
             self.n_steps_ = 0
             self.n_features_in_ = x.shape[1]
         else:
-            validate_matrix(x)
-            if x.shape[1] != self.n_features_in_:
-                raise Error("ValueError: X has " + String(x.shape[1]) + " features, but MiniBatchNMF is expecting "
-                    + String(self.n_features_in_) + " features as input.")
+            validate_input[Self](x)
+            check_n_features[Self](x.shape[1], self.n_features_in_)
             h = self.components_.value().copy()
         var none: Optional[NDArray[Self.dtype]] = None
         _ = self._minibatch_step(x, none, h, True)
@@ -1197,15 +1195,13 @@ struct MiniBatchNMF[dtype: DType = DType.float64](
 
     def _check(self) raises:
         if not self.components_:
-            raise Error("NotFittedError: This MiniBatchNMF instance is not fitted yet. Call 'fit' first.")
+            raise not_fitted_error[Self]()
 
     def transform(self, X: Self.Input) raises -> Self.Transformed:
         """Solve W for fixed components_ with up to transform_max_iter updates."""
         self._check()
-        validate_matrix(X)
-        if X.shape[1] != self.n_features_in_:
-            raise Error("ValueError: X has " + String(X.shape[1]) + " features, but MiniBatchNMF is expecting "
-                + String(self.n_features_in_) + " features as input.")
+        validate_input[Self](X)
+        check_n_features[Self](X.shape[1], self.n_features_in_)
         return self._solve_w(contiguous(X), self.components_.value(), self._transform_max_iter)
 
     def inverse_transform(self, X: Self.Transformed) raises -> Self.Input:

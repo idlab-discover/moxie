@@ -8,12 +8,14 @@ dtype. Factorizations: shared SVD engine; inverses/log-determinants: mojo-linalg
 from numojo import NDArray, Shape, zeros
 from std.math import sqrt, isfinite
 from moxie.base import UnsupervisedScorer
-from moxie._feature_metadata import FeatureNamesOut, InputFeatureCount
+from moxie.utils.validation import (
+    FeatureNamesOut, InputFeatureCount, check_feature_names, check_n_features, not_fitted_error,
+)
 from moxie.utils._random import RandomState
 from moxie.compose._table import ColumnTable
 from moxie.warnings import FitWarning
 from ._base import DecompositionTransformer
-from ._contracts import validate_matrix
+from ._contracts import validate_input, validate_matrix
 from std.math import log
 from ._matrix import (get2, set2, get1, set1, as_float64, identity, column_means, column_variances,
     subtract_row, frobenius_squared, seeded_state, feature_names, symmetric_inverse, symmetric_logdet)
@@ -243,7 +245,7 @@ struct FactorAnalysis[dtype: DType = DType.float64](
     ) raises -> NDArray[DType.float64]:
         """Fit on private Float64 storage and return the centered work array."""
         self._validate_params()
-        validate_matrix(X)
+        validate_input[Self](X)
         var work = as_float64(X)
         var n = work.shape[0]
         var p = work.shape[1]
@@ -350,20 +352,17 @@ struct FactorAnalysis[dtype: DType = DType.float64](
 
     def _check(self) raises:
         if not self.components_:
-            raise Error("NotFittedError: This FactorAnalysis instance is not fitted yet. Call 'fit' first.")
+            raise not_fitted_error[Self]()
 
     def _centered(self, X: Self.Input) raises -> NDArray[DType.float64]:
         self._check()
-        validate_matrix(X)
-        if X.shape[1] != self.n_features_in_:
-            raise Error("ValueError: X has " + String(X.shape[1]) + " features, but FactorAnalysis is expecting "
-                + String(self.n_features_in_) + " features as input.")
+        validate_input[Self](X)
+        check_n_features[Self](X.shape[1], self.n_features_in_)
         return subtract_row(as_float64(X), self.mean_.value())
 
     def _check_feature_names(self, X: ColumnTable[Self.dtype]) raises:
         self._check()
-        if self.feature_names_in_ and X.schema().names != self.feature_names_in_.value():
-            raise Error("ValueError: The feature names should match those that were passed during fit.")
+        check_feature_names(X.schema().names.copy(), self.feature_names_in_)
 
     def transform(self, X: Self.Input) raises -> Self.Transformed:
         """Posterior mean of the latent variables (Bishop 12.66), shape (n, k)."""
@@ -458,10 +457,7 @@ struct FactorAnalysis[dtype: DType = DType.float64](
 
     def get_feature_names_out(self, input_features: Optional[List[String]] = None) raises -> List[String]:
         self._check()
-        if Bool(self.feature_names_in_) and Bool(input_features):
-            if input_features.value() != self.feature_names_in_.value():
-                raise Error("ValueError: input_features is not equal to feature_names_in_")
-        return feature_names("factoranalysis", self.components_.value().shape[0], input_features, self.n_features_in_)
+        return feature_names("factoranalysis", self.components_.value().shape[0], input_features, self.n_features_in_, self.feature_names_in_)
 
     def set_output(mut self, *, transform: Optional[String] = None) raises:
         if transform and transform.value() != "default":

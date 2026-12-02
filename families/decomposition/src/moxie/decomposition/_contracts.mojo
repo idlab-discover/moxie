@@ -1,6 +1,7 @@
 """Dense decomposition validation and owned result records; no numerical engine."""
 from numojo import NDArray
 from std.math import isfinite
+from moxie.utils.validation import check_array_shape
 
 
 def validate_matrix[dtype: DType](
@@ -21,6 +22,21 @@ def validate_matrix[dtype: DType](
                 raise Error("ValueError: input must be finite")
             if nonnegative and value < 0:
                 raise Error("ValueError: input must be nonnegative")
+
+
+def validate_input[dtype: DType, //, E: AnyType](
+    x: NDArray[dtype], *, ensure_min_samples: Int = 1, ensure_min_features: Int = 1,
+    nonnegative: Bool = False,
+) raises:
+    """Estimator input: `validate_matrix` with `check_array`'s minimums for `E`."""
+    comptime assert dtype == DType.float32 or dtype == DType.float64
+    if x.ndim != 2:
+        raise Error("ValueError: expected a dense rank-2 matrix")
+    check_array_shape[E](
+        x.shape[0], x.shape[1],
+        ensure_min_samples=ensure_min_samples, ensure_min_features=ensure_min_features,
+    )
+    validate_matrix(x, min_samples=0, nonnegative=nonnegative)
 
 
 def owned_matrix[dtype: DType](x: NDArray[dtype]) raises -> NDArray[dtype]:

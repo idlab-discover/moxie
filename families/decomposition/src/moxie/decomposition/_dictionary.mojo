@@ -4,10 +4,10 @@
 
 from numojo import NDArray, Shape, zeros
 from std.math import isfinite, sqrt
-from moxie._feature_metadata import FeatureNamesOut, InputFeatureCount
+from moxie.utils.validation import FeatureNamesOut, FittedState, InputFeatureCount
 from moxie.utils._random import RandomState
 from ._base import InvertibleDecomposition
-from ._contracts import validate_matrix
+from ._contracts import validate_input, validate_matrix
 from ._matrix import feature_names, get1, get2, set2, seeded_state
 from ._sparse_coding import (
     reconstruct_code, sparse_encode, split_signed_code, validate_coding_options,
@@ -241,6 +241,7 @@ struct DictionaryLearning[dtype: DType = DType.float64](
     var error_: List[Float64]
     var n_iter_: Int
     var n_features_in_: Int
+    var _state: FittedState
 
     def __init__(
         out self, n_components: Optional[Int] = None, *,
@@ -285,6 +286,7 @@ struct DictionaryLearning[dtype: DType = DType.float64](
         self.error_ = []
         self.n_iter_ = 0
         self.n_features_in_ = 0
+        self._state = FittedState()
 
     def get_params(self, deep: Bool = True) raises -> Self.Params:
         return Self.Params(
@@ -403,7 +405,7 @@ struct DictionaryLearning[dtype: DType = DType.float64](
         )
 
     def __sklearn_is_fitted__(self) -> Bool:
-        return self.n_features_in_ > 0
+        return self._state.is_fitted()
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin](
         ref[origin] self, ref[x_origin] X: Self.Input, y: Optional[Self.Target] = None,
@@ -415,6 +417,7 @@ struct DictionaryLearning[dtype: DType = DType.float64](
         mut self, X: Self.Input, y: Optional[Self.Target] = None,
     ) raises -> Self.Transformed:
         """Fit the dictionary and return the training codes from the solver."""
+        validate_input[Self](X)
         validate_coding_options(
             self.transform_algorithm, self.transform_alpha, self.transform_n_nonzero_coefs,
             self.transform_max_iter, self.n_jobs,
@@ -430,11 +433,14 @@ struct DictionaryLearning[dtype: DType = DType.float64](
         swap(self.error_, result.errors)
         self.n_iter_ = result.n_iter
         self.n_features_in_ = X.shape[1]
+        self._state.record_fit(X.shape[1])
         return result^._take_code()
 
     def transform(self, X: Self.Input) raises -> Self.Transformed:
         """Recode input rows with the fitted atoms and transform parameters."""
-        _ = self.get_n_features_in()
+        self._state.check_fitted[Self]()
+        validate_input[Self](X)
+        self._state.check_n_features[Self](X.shape[1])
         var code = sparse_encode(
             X, self.components_, algorithm=self.transform_algorithm,
             n_nonzero_coefs=self.transform_n_nonzero_coefs,
@@ -448,8 +454,7 @@ struct DictionaryLearning[dtype: DType = DType.float64](
         return reconstruct_code(X, self.components_, self.split_sign)
 
     def get_n_features_in(self) raises -> Int:
-        if not self.__sklearn_is_fitted__():
-            raise Error("NotFittedError: DictionaryLearning must be fitted first")
+        self._state.check_fitted[Self]()
         return self.n_features_in_
 
     def get_feature_names_out(

@@ -56,7 +56,7 @@ def check[dtype: DType]() raises:
     assert_equal(c.transform(x).unsafe_get(1), 0)
     var reversed = x.view_with_layout(Shape(2, 3), NDArrayStrides(-3, 1), 3)
     assert_equal(c.transform(reversed).unsafe_get(2), 3)
-    with assert_raises(contains="wrong feature count"):
+    with assert_raises(contains="ValueError: X has 4 features, but SparseCoder is expecting 3 features as input."):
         _ = model.transform(zeros[dtype](Shape(1, 4)))
     with assert_raises(contains="wrong code component count"):
         _ = model.inverse_transform(zeros[dtype](Shape(1, 3)))

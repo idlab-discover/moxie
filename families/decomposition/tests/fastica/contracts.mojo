@@ -216,7 +216,7 @@ def check_named[dtype: DType]() raises:
     invalid.add_strings("text", List[String](length=60, fill="a"))
     with assert_raises(contains="numeric"):
         _ = model.fit(invalid)
-    with assert_raises(contains="insufficient samples"):
+    with assert_raises(contains="ValueError: Found array with 1 sample(s) (shape=(1, 3)) while a minimum of 2 is required by FastICA."):
         _ = model.fit(ColumnTable(zeros[dtype](Shape(1, 3)), other_names))
     assert_equal(model.feature_names_in_.value(), names)
     var after_failure = model.transform(table)

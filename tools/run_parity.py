@@ -212,7 +212,10 @@ def _root_sources(suite: Suite) -> list[Path]:
     sources: list[Path] = []
     if suite.checks:
         module = importlib.import_module(suite.checks)
-        sources += list(module.sources()) + list(getattr(module, 'EXAMPLES', []))
+        examples = getattr(module, 'EXAMPLES', [])
+        if isinstance(examples, Path):  # a directory: the checks module builds those itself
+            examples = []
+        sources += list(module.sources()) + list(examples)
     for extra in suite.extra_sources:
         path = ROOT / extra
         sources += [p for p in path.rglob('*.mojo') if not {'negative', 'compile_fail', 'support', 'builds'} & set(p.relative_to(ROOT).parts)

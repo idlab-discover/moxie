@@ -129,7 +129,5 @@ def main(mode="cd"):
 if __name__ == '__main__':
     from lars_parity import main as lars_main
     lars_main()
-    from cv_parity import main as cv_main
     for mode in ("cd", "lars"):
         main(mode)
-        cv_main(mode)

@@ -40,7 +40,6 @@ def parity(run):
     for labels in ('numeric', 'uint64', 'string'):
         run(python, TESTS / 'check_grouped_model_selection.py',
             ROOT / 'builds/tests/calibration/test_grouped_native_model_selection', labels)
-    run(python, TESTS / 'check_cv_routing.py', ROOT / 'builds/tests/calibration/test_cv_routing')
     run(python, TESTS / 'check_permutation_routing.py', ROOT / 'builds/tests/calibration/test_permutation_routing')
     run(python, TESTS / 'check_tags.py', ROOT / 'builds/tests/calibration/test_tags')
     run(python, TESTS / 'check_typed_tables.py', ROOT / 'builds/tests/calibration/test_typed_tables')

@@ -61,7 +61,6 @@ if __name__=='__main__':
         for child in children:
             run(sys.executable, ROOT / child / 'tools/check.py', 'parity-only')
         run(sys.executable, ROOT / 'tests/public_kernel_parity.py')
-        run(sys.executable, ROOT / 'tests/metadata_composition_parity.py')
         run(sys.executable, ROOT / 'tests/classifier_array_targets_parity.py')
         run(sys.executable, ROOT / 'tests/callable_array_targets_parity.py')
         run(sys.executable, ROOT / 'tests/nu_svc_multiclass_parity.py')

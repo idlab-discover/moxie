@@ -1,4 +1,4 @@
-# Shared linear algebra scope
+# `moxie._linalg` covariance adapter scope
 
 Implemented: validated symmetric positive-definite covariance factorization,
 reusable vector/matrix solves and inverse-via-solve on NuMojo Float32/Float64.

@@ -1,0 +1,7 @@
+[
+  {"name":"scalar", "n":1, "rhs":1, "a":[4], "b":[6], "factor":[2], "solution":[1.5]},
+  {"name":"multi_rhs", "n":2, "rhs":2, "a":[4,2,2,5], "b":[8,2,12,13], "factor":[2,0,1,2], "solution":[1,-1,2,3]},
+  {"name":"lower_triangle", "n":2, "rhs":1, "a":[4,999,2,5], "b":[8,12], "factor":[2,0,1,2], "solution":[1,2]},
+  {"name":"singular", "n":2, "rhs":1, "a":[1,1,1,1], "b":[1,1], "failure_index":2},
+  {"name":"indefinite", "n":2, "rhs":1, "a":[1,2,2,1], "b":[1,1], "failure_index":2}
+]

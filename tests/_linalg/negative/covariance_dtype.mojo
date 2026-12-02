@@ -1,3 +1,4 @@
+# expect-error: Float32 or Float64
 from moxie._linalg import covariance_inverse
 from numojo import Shape, zeros
 

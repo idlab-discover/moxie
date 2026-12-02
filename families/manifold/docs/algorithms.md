@@ -23,7 +23,7 @@ metrics, callables and parameter entries raise `ValueError`. The default
 metric is `euclidean`, with two components.
 
 The estimator squares the dissimilarities, double-centers them, and calls the
-[shared symmetric eigensolver](../../../shared/linalg/docs/linalg.md#runtime-symmetric-eigenpairs).
+[shared symmetric eigensolver](../../../docs/utils/linalg-covariance.md#runtime-symmetric-eigenpairs).
 Householder reduction and implicit-shift QL compute the full spectrum and
 return the requested leading eigenpairs. Eigenvalues descend and each
 coordinate column has a nonnegative largest-magnitude entry before scaling.

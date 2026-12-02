@@ -11,8 +11,9 @@ import scipy
 from scipy.linalg import solve
 from scipy.spatial.distance import cdist
 
-ROOT = Path(__file__).resolve().parents[1]
-SKLEARN = ROOT.parents[2] / 'scikit-learn'
+ROOT = Path(__file__).resolve().parents[2]
+BUILD = ROOT / 'builds/tests/_linalg'
+SKLEARN = ROOT.parent / 'scikit-learn'
 REVISION = '4358542a1bd39af2e7e1cbace8b9fed067473c5b'
 SEED = 842901
 
@@ -33,9 +34,9 @@ def run(a, b, layout, label):
     bits = a.dtype.itemsize * 8
     n = a.shape[0]
     cols = -1 if b.ndim == 1 else b.shape[1]
-    path = ROOT/'builds/parity-fixtures'/f'{label}.txt'
+    path = BUILD/'covariance-fixtures'/f'{label}.txt'
     path.write_text(' '.join(map(str, [bits, n, cols, layout, *a.ravel(), *b.ravel()]))+'\n')
-    lines = subprocess.check_output([ROOT/'builds/driver', path], text=True).splitlines()
+    lines = subprocess.check_output([BUILD/'covariance_driver', path], text=True).splitlines()
     if lines[0] == 'ERROR':
         return None, lines[1]
     assert lines[0] == 'OK' and int(lines[1]) == b.ndim
@@ -59,8 +60,8 @@ def backward(a, x, b):
 
 def main():
     oracle, source_hash = metric_oracle()
-    fixture_dir = ROOT/'builds/parity-fixtures'
-    fixture_dir.mkdir(exist_ok=True)
+    fixture_dir = BUILD/'covariance-fixtures'
+    fixture_dir.mkdir(parents=True, exist_ok=True)
     rng = np.random.RandomState(SEED)
     cases = []
     # Modest condition numbers: tolerances cover input-dtype Cholesky rounding.
@@ -125,7 +126,7 @@ def main():
                   sklearn_revision=REVISION,pairwise_source_sha256=source_hash,
                   compiler=subprocess.check_output(['mojo','--version'],text=True).strip(),flags='-O3',
                   caveat='Tolerances apply to tested conditioning and scaling only; no general ill-conditioning guarantee.')
-    (ROOT/'builds/parity-report.json').write_text(json.dumps(report,indent=2)+'\n')
+    (BUILD/'covariance-report.json').write_text(json.dumps(report,indent=2)+'\n')
     print(f'PASS {len(cases)} covariance solve/inverse cases, {failures} rejected cases, and pinned sklearn Mahalanobis fixture')
 
 

@@ -66,7 +66,7 @@ accepted (zero is invalid); kernels execute through their native owner's backend
 `model.fit(X).transform(X)` chains as in sklearn (docs/interfaces.md, fluent fit).
 
 Kernel operations are consumed from the current Moxie KernelRidge numerical owner;
-no kernel implementation is copied here. The [shared runtime eigensolver](../../../shared/linalg/docs/linalg.md#runtime-symmetric-eigenpairs)
+no kernel implementation is copied here. The [shared runtime eigensolver](../../../docs/utils/linalg-covariance.md#runtime-symmetric-eigenpairs)
 uses Householder reduction and implicit-shift QL for dense, auto, and arpack.
 The inverse map uses mojo-linalg's Cholesky solver.
 

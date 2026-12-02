@@ -79,27 +79,27 @@ NuMojo's general solver exclusions remain in force.
 
 ## Consumption and validation
 
-Use current `shared/assembly/tools/consume.py`, the dependency manifest and
-`EXPORTS.json` under the [live-source policy](../../../docs/family-development.md).
+Import from `moxie._linalg` through the root `DEPENDENCIES.json` under the
+[live-source policy](../family-development.md).
 Backend revisions above identify evaluated evidence, not build gates. Covariance estimation,
 sample normalization, metric evaluation and estimator APIs remain with their
 respective owners. In particular, sklearn's automatic Mahalanobis covariance
 uses sample covariance (`ddof=1`); this adapter takes an already computed V.
 
-Run `pixi install --locked`, `pixi run build`, `pixi run test`, and
-`pixi run parity`. Tests cover both dtypes, vector/multiple RHS, empty dimensions,
+Run `pixi run test _linalg` (`covariance.mojo`, `symmetric_eigh.mojo`) and
+`pixi run parity linalg` (`covariance_parity.py`). Tests cover both dtypes, vector/multiple RHS, empty dimensions,
 strides/offsets, alias independence, invalid inputs, singularity and numerical
 failure. Parity compares to NumPy/SciPy solves and executes the pinned local
 sklearn `_precompute_metric_params` body for the Mahalanobis precision fixture.
-Tolerances and case conditioning are recorded by `tests/parity.py`.
-The two isolated consumers exercise inverse preparation and factor reuse.
+Tolerances and case conditioning are recorded by `tests/_linalg/covariance_parity.py`.
 
 To measure adapter validation overhead against the same backend, run:
 
 ```sh
-pixi run python tools/benchmark.py --processes 1 --values 2 --warmups 1 \
-  --min-time 0.01 --affinity 0 -o benchmarks/covariance.json
-pixi run python tools/memory.py
+pixi run parity linalg   # builds builds/tests/_linalg/covariance_benchmark
+pixi run python tests/_linalg/covariance_benchmark.py --processes 1 --values 2 --warmups 1 \
+  --min-time 0.01 --affinity 0 -o benchmarks/linalg/covariance.json
+pixi run python tests/_linalg/covariance_memory.py
 ```
 
 The pyperf native region includes factor allocation and a four-RHS solve, with
@@ -139,7 +139,7 @@ compile-time matrix order and its Tensor API needs MAX layout symbols
 unavailable in the locked toolchain; `numax.linalg.array.eigen.eigh` also
 requires a compile-time order and uses fixed Jacobi sweeps.
 
-The shared linalg test task includes Float32 and Float64 eigenpair contracts
+`tests/_linalg/symmetric_eigh.mojo` covers Float32 and Float64 eigenpair contracts
 for descending order, residuals, orthogonality, leading subsets, repeated
 eigenvalues, strided lower-triangle input and invalid inputs. KernelPCA's
 pinned sklearn parity includes a 750-row RBF fit with a held-out transform and

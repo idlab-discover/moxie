@@ -32,7 +32,7 @@ queries (`X=None`) use `VI = inv(cov(X.T)).T` from the fitted data, while explic
 queries raise ValueError, even for identical data. The covariance is computed in
 Float64 for both input dtypes, like `np.cov`, through accepted NuMojo centering
 and rank-2 products; the Gram triangle is mirrored before the SPD inverse from
-`moxie._linalg` (moxie/shared/linalg). Singular covariance and one-feature data
+`moxie._linalg` (`src/moxie/_linalg`). Singular covariance and one-feature data
 raise on the self query, not at fit, matching sklearn's LinAlgError timing. A
 single fitted row evaluates no pairs. Covariance-form `V` for Mahalanobis raises
 at fit; sklearn's brute path does not accept it either (trees do).

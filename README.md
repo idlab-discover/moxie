@@ -101,7 +101,8 @@ Children consume current local sources; see [development policy](docs/family-dev
 | Dense storage/reductions | [numerics](docs/utils/numerics.md) |
 | RNG/normalization | [random](docs/utils/random.md) |
 | Classification labels/groups | [labels](docs/utils/multiclass.md) |
-| Covariance solves | [linalg](shared/linalg/docs/linalg.md) |
+| Dense linear algebra | [linalg](docs/utils/linalg.md), [validation](docs/utils/linalg-validation.md) |
+| Covariance solves, leading eigenpairs | [linalg-covariance](docs/utils/linalg-covariance.md) |
 | Special functions | [special](docs/utils/special.md) |
 | Nullable categorical features | [categorical](docs/categorical.md) |
 | Model persistence | [serialization](docs/serialization.md) |

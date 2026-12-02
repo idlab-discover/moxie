@@ -110,14 +110,20 @@ SUITES = {s.name: s for s in [
            also=('tests/test_serialization.mojo', 'tests/test_serialization_snappy.mojo',
                  'tools/serialization_checks.py')),
     # Shared engines.
-    *(family(name, f'shared/{name}', f'shared/{name}/tools/check.py')
-      for name in ('linalg', 'readiness')),
+    family('readiness', 'shared/readiness', 'shared/readiness/tools/check.py'),
     # Core helpers under src/moxie/utils: build every program in the test folder, then compare.
     *(Suite(name, (f'tests/utils/{folder}',), extra_sources=(f'tests/utils/{folder}',),
             scripts=(f'tests/utils/{folder}/parity.py',))
       for name, folder in (('random', 'random'), ('labels', 'multiclass'))),
     Suite('numerics', ('tests/utils/numerics',), extra_sources=('tests/utils/numerics',),
           scripts=('tests/utils/numerics/parity.py', 'tests/utils/numerics/negative_contracts.py')),
+    Suite('linalg', ('tests/_linalg',), extra_sources=('tests/_linalg',),
+          scripts=tuple(f'tests/_linalg/{s}.py' for s in (
+              'covariance_parity', 'reference_parity', 'parity', 'spectral_parity',
+              'least_squares_parity', 'symmetric_parity', 'indefinite_parity',
+              'slogdet_parity', 'fft_parity')),
+          requires=('references/mojo-linalg/reference-lapack',),
+          prepare='see docs/utils/linalg-validation.md, "Reference oracle"'),
     Suite('special', ('tests/_special',), extra_sources=('tests/_special',),
           scripts=tuple(f'tests/_special/{s}' for s in ('parity.py', 'incomplete_gamma_parity.py', 'bessel_parity.py'))),
     # Root suites: compile tools/<name>_checks.sources(), then <name>_checks.parity(run).

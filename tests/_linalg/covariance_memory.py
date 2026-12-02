@@ -7,11 +7,12 @@ import shutil
 import subprocess
 import sys
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
+BUILD = ROOT / 'builds/tests/_linalg'
 
 
 def main():
-    directory = ROOT/'benchmarks/memory'
+    directory = ROOT/'benchmarks/linalg/memory'
     directory.mkdir(parents=True, exist_ok=True)
     time_binary = shutil.which("time")
     assert time_binary, "GNU time is required by the pinned environment"
@@ -22,7 +23,7 @@ def main():
             for mode in ('backend','adapter'):
                 name = f'{mode}-{bits}-{layout}'
                 command = [time_binary,'-v','-o',str(directory/f'{name}.txt'),
-                           str(ROOT/'builds/benchmark'),str(bits),mode,'512','1',layout]
+                           str(BUILD/'covariance_benchmark'),str(bits),mode,'512','1',layout]
                 out = subprocess.check_output(command,text=True)
                 (directory/f'{name}.stdout').write_text(out)
                 checksums.append(float(out.splitlines()[1]))

@@ -4,7 +4,8 @@
 import numojo as nm
 from std.math import isinf, isnan, max
 from moxie.cluster._base import Clusterer
-from moxie.cluster._contracts import MergeTree, validate_matrix
+from moxie.cluster._contracts import MergeTree, validate_input, validate_matrix
+from moxie.utils.validation import not_fitted_error
 from moxie.cluster._hdbscan_linkage import (
     BruteFeatureMetric,
     HDBSCANDistance,
@@ -339,6 +340,7 @@ struct HDBSCAN[dtype: DType = DType.float64](Clusterer, Copyable, Movable):
     def fit[origin: MutOrigin, x_origin: ImmOrigin](
         ref[origin] self, ref[x_origin] X: Self.Input, y: Optional[Self.Target] = None,
     ) raises -> ref[self] Self:
+        validate_input[Self](X)
         validate_matrix(X)
         var n_features = X.shape[1]
         ref config = self.params
@@ -490,7 +492,7 @@ struct HDBSCAN[dtype: DType = DType.float64](Clusterer, Copyable, Movable):
 
     def dbscan_clustering(self, cut_distance: Float64, min_cluster_size: Int = 5) raises -> Self.Labels:
         if not self._single_linkage_tree:
-            raise Error("NotFittedError: HDBSCAN requires fit before dbscan_clustering")
+            raise not_fitted_error[Self]()
         ref tree = self._single_linkage_tree.value()
         if self.labels_.ndim != 1 or self.labels_.size != tree.n_leaves:
             raise Error("ValueError: labels_ must have one entry per fitted sample")

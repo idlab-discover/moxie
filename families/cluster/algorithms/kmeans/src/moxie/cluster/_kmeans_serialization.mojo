@@ -174,6 +174,6 @@ struct KMeansSchema[dtype: DType = DType.float64](ModelSchema):
         if fitted:
             model.cluster_centers_ = _read_array[Self.dtype](archive, "cluster_centers_")
             model.labels_ = _read_array[DType.int64](archive, "labels_")
-            model._state.record_fit(model.labels_.size, model.n_features_in_)
+            model._state.record_fit(model.n_features_in_)
         _validate_fit(model)
         return model^

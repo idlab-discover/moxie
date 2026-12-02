@@ -2,7 +2,7 @@
 import numojo as nm
 from std.math import min, max, isfinite, ceildiv
 from moxie.base import WeightedUnsupervisedEstimator, WeightedUnsupervisedScorer
-from moxie._feature_metadata import FeatureNamesOut
+from moxie.utils.validation import FeatureNamesOut
 from moxie.utils._random import RandomState, check_random_state
 from moxie.metadata_routing import (
     FitPredictWeightRequestProvider, SampleWeightRequest, SampleWeightUpdate,
@@ -10,7 +10,7 @@ from moxie.metadata_routing import (
 )
 from moxie.utils.validation import FittedState
 from moxie.cluster._base import PredictiveClusterer, ClusterDistanceTransformer, IncrementalClusterer
-from moxie.cluster._contracts import Labels, validate_matrix
+from moxie.cluster._contracts import Labels, validate_input, validate_matrix
 from moxie.cluster._centroid_engine import _at, _weight, _finite, assign, distances, minibatch_update
 from moxie.cluster._centroid_selection import count_order
 from moxie.cluster._kmeans import KMeansInit, KMeansNInit, _sample_weights, _probabilities, _gather, kmeans_plusplus
@@ -293,7 +293,7 @@ struct MiniBatchKMeans[dtype: DType = DType.float64](
         return self
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Self.Input, y: Optional[Self.Target] = None, *, mut random_state: RandomState, sample_weight: Optional[Self.Input] = None) raises -> ref[self] Self:
-        validate_matrix(X)
+        validate_input[Self](X)
         _finite(X)
         self._validate_params(X)
         self._configure(X)
@@ -330,7 +330,7 @@ struct MiniBatchKMeans[dtype: DType = DType.float64](
             if self._convergence(step, X.shape[0], Float64(change), loss): break
         self.n_iter_ = ceildiv(self.n_steps_ * self._batch_size, X.shape[0])
         self.n_features_in_ = X.shape[1]
-        self._state.record_fit(X.shape[0], X.shape[1])
+        self._state.record_fit(X.shape[1])
         if self.params.compute_labels:
             self._label(X, weights)
         else:
@@ -367,7 +367,7 @@ struct MiniBatchKMeans[dtype: DType = DType.float64](
         return self
 
     def partial_fit[origin: MutOrigin, x_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Self.Input, y: Optional[Self.Target] = None, *, mut random_state: RandomState, sample_weight: Optional[Self.Input] = None) raises -> ref[self] Self:
-        validate_matrix(X)
+        validate_input[Self](X)
         _finite(X)
         self._validate_params(X)
         var weights = _sample_weights(X, sample_weight)
@@ -378,15 +378,15 @@ struct MiniBatchKMeans[dtype: DType = DType.float64](
             self._n_since_last_reassign = 0
             self.n_features_in_ = X.shape[1]
         else:
-            self._state.check_features(X.shape[1])
+            self._state.check_n_features[Self](X.shape[1])
         _ = self._step(X, weights, random_state)
         if self.params.compute_labels: self._label(X, weights)
         self.n_steps_ += 1
-        self._state.record_fit(X.shape[0], X.shape[1])
+        self._state.record_fit(X.shape[1])
         return self
 
     def _check(self, X: Self.Input) raises:
-        self._state.check_features(X.shape[1] if X.ndim == 2 else 0)
+        self._state.check_n_features[Self](X.shape[1] if X.ndim == 2 else 0)
         validate_matrix(X)
         _finite(X)
 
@@ -397,10 +397,7 @@ struct MiniBatchKMeans[dtype: DType = DType.float64](
         return result.labels.view()
 
     def get_feature_names_out(self, input_features: Optional[List[String]] = None) raises -> List[String]:
-        if not self.__sklearn_is_fitted__():
-            raise Error("NotFittedError: MiniBatchKMeans is not fitted")
-        if input_features and len(input_features.value()) != self.n_features_in_:
-            raise Error("ValueError: input_features must match n_features_in_")
+        _ = self._state.feature_names_in[Self](input_features, generate_names=False)
         var names = List[String]()
         for i in range(self.cluster_centers_.shape[0]):
             names.append("minibatchkmeans" + String(i))

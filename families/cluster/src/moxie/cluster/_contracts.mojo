@@ -1,5 +1,6 @@
 """Dense clustering exchange contracts; no assignment, linkage or query engine."""
 from numojo import NDArray
+from moxie.utils.validation import check_2d, check_array_shape
 
 comptime Labels = NDArray[DType.int64]
 
@@ -10,6 +11,18 @@ def validate_matrix[dtype: DType](x: NDArray[dtype]) raises:
         raise Error("ValueError: expected rank-2 dense samples")
     if x.shape[0] == 0 or x.shape[1] == 0:
         raise Error("ValueError: expected nonempty samples and features")
+
+
+def validate_input[dtype: DType, //, E: AnyType](
+    x: NDArray[dtype], *, ensure_min_samples: Int = 1, ensure_min_features: Int = 1,
+) raises:
+    """Estimator fit input: rank-2 dense with `check_array`'s minimums for `E`."""
+    comptime assert dtype == DType.float32 or dtype == DType.float64
+    check_2d[E](x.ndim)
+    check_array_shape[E](
+        x.shape[0], x.shape[1],
+        ensure_min_samples=ensure_min_samples, ensure_min_features=ensure_min_features,
+    )
 
 
 def validate_centers[dtype: DType](x: NDArray[dtype], centers: NDArray[dtype]) raises:

@@ -5,13 +5,14 @@
 from std.math import isfinite
 
 from numojo import NDArray, Shape, empty
-from moxie._feature_metadata import InputFeatureCount
+from moxie.utils.validation import InputFeatureCount
 from moxie._kernel_ridge._api import KernelParameters, ParameterUpdate
 from moxie._kernel_ridge._kernels import RowKernel, pairwise, pairwise_callable, validate_kernel
 from moxie._kernel_ridge._validation import dense_cast
 from moxie._multiclass_contracts import PairwiseInput
 from moxie.utils._random import RandomState, check_random_state
 from moxie.cluster._base import Clusterer
+from moxie.cluster._contracts import validate_input
 from moxie.cluster._kmeans import k_means
 from moxie.cluster._spectral_labels import cluster_qr, discretize
 from moxie.manifold._plumbing import validate_matrix
@@ -262,9 +263,8 @@ struct SpectralClustering[dtype: DType = DType.float64](
     def _build_affinity(
         self, X: Self.Input, mut warnings: List[FitWarning],
     ) raises -> NDArray[DType.float64]:
+        validate_input[Self](X, ensure_min_samples=2)
         validate_matrix(X)
-        if X.shape[0] < 2:
-            raise Error("ValueError: SpectralClustering requires at least two samples")
 
         ref params = self.params
         if params.assign_labels == "kmeans" and params.n_clusters > X.shape[0]:

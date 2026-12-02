@@ -606,7 +606,7 @@ def main():
     x = groups[:5]
     rejected = (
         (x[:1], "contiguous", {}, "more than one sample"),
-        (x[:0], "contiguous", {}, "nonempty"),
+        (x[:0], "contiguous", {}, "Found array with 0 sample(s) (shape=(0, 3)) while a minimum of 1 is required by HDBSCAN."),
         (x, "flat", {}, "rank-2"),
         (x, "contiguous", {"min_samples": 6}, "min_samples"),
         (x, "contiguous", {"min_samples": 0}, "min_samples"),

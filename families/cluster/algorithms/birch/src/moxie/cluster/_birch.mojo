@@ -1,9 +1,11 @@
 """Dense BIRCH CF tree, adapted from scikit-learn (BSD-3-Clause)."""
 import numojo as nm
 from std.math import isfinite, sqrt
-from moxie._feature_metadata import FeatureNamesOut
+from moxie.utils.validation import (
+    FeatureNamesOut, check_feature_names_in, check_n_features, not_fitted_error,
+)
 from moxie.cluster._base import PredictiveClusterer, ClusterDistanceTransformer, IncrementalClusterer
-from moxie.cluster._contracts import validate_matrix
+from moxie.cluster._contracts import validate_input, validate_matrix
 from moxie.cluster._centroid_engine import distances
 from moxie.cluster._agglomerative import AgglomerativeClustering
 from moxie.neighbors._unsupervised import NearestNeighbors
@@ -322,6 +324,7 @@ struct Birch[dtype: DType = DType.float64](
     def fit[origin: MutOrigin, x_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Self.Input,
             y: Optional[Self.Target] = None) raises -> ref[self] Self:
         self._validate_params()
+        validate_input[Self](X)
         _finite_matrix(X)
         var next = self.__sklearn_clone__()
         next.labels_ = self.labels_.copy()
@@ -334,9 +337,10 @@ struct Birch[dtype: DType = DType.float64](
     def partial_fit[origin: MutOrigin, x_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Self.Input,
             y: Optional[Self.Target] = None) raises -> ref[self] Self:
         self._validate_params()
+        validate_input[Self](X)
         _finite_matrix(X)
-        if self.root_ and X.shape[1] != self.n_features_in_:
-            raise Error("ValueError: feature count differs from fit")
+        if self.root_:
+            check_n_features[Self](X.shape[1], self.n_features_in_)
         var next = self.copy()
         next._grow(X)
         next._global_clustering()
@@ -355,12 +359,12 @@ struct Birch[dtype: DType = DType.float64](
         return self
 
     def _check_fitted(self) raises:
-        if not self.__sklearn_is_fitted__(): raise Error("NotFittedError: Birch is not fitted")
+        if not self.__sklearn_is_fitted__(): raise not_fitted_error[Self]()
 
     def _check(self, X: Self.Input) raises:
         self._check_fitted()
         _finite_matrix(X)
-        if X.shape[1] != self.n_features_in_: raise Error("ValueError: feature count differs from fit")
+        check_n_features[Self](X.shape[1], self.n_features_in_)
 
     def predict(self, X: Self.Input) raises -> Self.Prediction:
         self._check(X)
@@ -386,8 +390,9 @@ struct Birch[dtype: DType = DType.float64](
 
     def get_feature_names_out(self, input_features: Optional[List[String]] = None) raises -> List[String]:
         self._check_fitted()
-        if input_features and len(input_features.value()) != self.n_features_in_:
-            raise Error("ValueError: input_features must match n_features_in_")
+        _ = check_feature_names_in(
+            input_features, self.n_features_in_, None, generate_names=False,
+        )
         var names = List[String]()
         for i in range(self.subcluster_centers_.shape[0]): names.append("birch" + String(i))
         return names^

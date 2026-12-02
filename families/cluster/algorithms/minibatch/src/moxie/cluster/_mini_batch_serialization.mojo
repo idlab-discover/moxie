@@ -229,6 +229,6 @@ struct MiniBatchKMeansSchema[dtype: DType = DType.float64](ModelSchema):
             model._counts = _read_array[Self.dtype](archive, "counts")
             # FittedState records only the feature count. The sample count
             # need not agree with labels from a prior compute_labels=True call.
-            model._state.record_fit(1, model.n_features_in_)
+            model._state.record_fit(model.n_features_in_)
         _validate_fit(model)
         return model^

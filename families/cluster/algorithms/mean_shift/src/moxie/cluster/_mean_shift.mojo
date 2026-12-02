@@ -5,6 +5,8 @@ from moxie.utils.extmath import sum_axis2d, row_squared_norms
 from moxie.utils._random import RandomState, check_random_state
 from moxie.cluster._base import PredictiveClusterer
 from moxie.neighbors._contracts import validate_matrix
+from moxie.cluster._contracts import validate_input
+from moxie.utils.validation import FittedState
 from moxie.neighbors._unsupervised import NearestNeighbors
 
 
@@ -138,6 +140,7 @@ struct MeanShift[dtype: DType = DType.float64](PredictiveClusterer, Copyable, Mo
     var labels_: Self.Labels
     var n_features_in_: Int
     var n_iter_: Int
+    var _state: FittedState
 
     def __init__(out self, *, bandwidth: Optional[Float64] = None,
             seeds: Optional[Self.Input] = None, bin_seeding: Bool = False,
@@ -149,6 +152,7 @@ struct MeanShift[dtype: DType = DType.float64](PredictiveClusterer, Copyable, Mo
         self.labels_ = nm.zeros[DType.int64](nm.Shape(0))
         self.n_features_in_ = 0
         self.n_iter_ = 0
+        self._state = FittedState()
 
     def get_params(self, deep: Bool = True) raises -> Self.Params:
         return self.params.copy()
@@ -176,9 +180,10 @@ struct MeanShift[dtype: DType = DType.float64](PredictiveClusterer, Copyable, Mo
         return result^
 
     def __sklearn_is_fitted__(self) -> Bool:
-        return self.n_features_in_ > 0
+        return self._state.is_fitted()
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Self.Input, y: Optional[Self.Target] = None) raises -> ref[self] Self:
+        validate_input[Self](X)
         validate_matrix(X)
         ref config = self.params
         if config.max_iter < 0 or config.min_bin_freq < 1:
@@ -282,6 +287,7 @@ struct MeanShift[dtype: DType = DType.float64](PredictiveClusterer, Copyable, Mo
         self.labels_ = labels^
         self.n_iter_ = n_iter
         self.n_features_in_ = X.shape[1]
+        self._state.record_fit(X.shape[1])
         return self
 
     def fit_predict(mut self, X: Self.Input, y: Optional[Self.Target] = None) raises -> Self.Labels:
@@ -289,9 +295,9 @@ struct MeanShift[dtype: DType = DType.float64](PredictiveClusterer, Copyable, Mo
         return self.labels_.copy()
 
     def predict(self, X: Self.Input) raises -> Self.Prediction:
-        if not self.__sklearn_is_fitted__(): raise Error("NotFittedError: MeanShift is not fitted")
+        self._state.check_fitted[Self]()
         validate_matrix(X)
-        if X.shape[1] != self.n_features_in_: raise Error("ValueError: X features do not match fitted MeanShift")
+        self._state.check_n_features[Self](X.shape[1])
         return _labels(X, self.cluster_centers_, True, 0, self.params.n_jobs)
 
 

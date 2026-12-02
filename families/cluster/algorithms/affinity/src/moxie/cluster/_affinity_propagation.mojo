@@ -4,7 +4,7 @@ from std.math import isfinite, isnan
 from moxie.utils._random import RandomState, check_random_state
 from moxie.utils.validation import FittedState
 from moxie.utils.extmath import sum_axis2d, row_squared_norms
-from moxie.cluster._contracts import Labels, validate_matrix, validate_labels
+from moxie.cluster._contracts import Labels, validate_input, validate_matrix, validate_labels
 
 
 @fieldwise_init
@@ -336,6 +336,7 @@ struct AffinityPropagation[dtype: DType = DType.float64](PredictiveClusterer, Co
         return self
 
     def _validate_fit(self, X: Self.Input) raises:
+        validate_input[Self](X)
         _finite(X)
         if not isfinite(self.params.damping) or self.params.damping < 0.5 or self.params.damping >= 1:
             raise Error("ValueError: damping must lie in [0.5, 1)")
@@ -375,7 +376,7 @@ struct AffinityPropagation[dtype: DType = DType.float64](PredictiveClusterer, Co
         self.labels_ = result.labels.copy()
         self.affinity_matrix_ = s.view()
         self.n_features_in_ = X.shape[1]
-        self._state.record_fit(X.shape[0], X.shape[1])
+        self._state.record_fit(X.shape[1])
 
     def fit_predict(mut self, X: Self.Input, y: Optional[Self.Target] = None) raises -> Self.Labels:
         _ = self.fit(X, y)
@@ -386,10 +387,9 @@ struct AffinityPropagation[dtype: DType = DType.float64](PredictiveClusterer, Co
         return self.labels_.copy()
 
     def predict(self, X: Self.Input) raises -> Self.Prediction:
-        if not self._state.is_fitted():
-            raise Error("NotFittedError: AffinityPropagation is not fitted")
+        self._state.check_fitted[Self]()
         _finite(X)
-        self._state.check_features(X.shape[1])
+        self._state.check_n_features[Self](X.shape[1])
         if not self.cluster_centers_:
             raise Error("ValueError: Predict method is not supported when affinity='precomputed'")
         ref centers = self.cluster_centers_.value()

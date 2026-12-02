@@ -6,7 +6,8 @@ from moxie.metadata_routing import (
     FitPredictWeightRequestProvider, SampleWeightRequest, SampleWeightUpdate,
 )
 from moxie.cluster._base import Clusterer
-from moxie.cluster._contracts import Labels
+from moxie.cluster._contracts import Labels, validate_input
+from moxie.utils.validation import FittedState
 from moxie.neighbors._contracts import validate_matrix
 from moxie.neighbors._distance import Metric
 from moxie.neighbors._unsupervised import NearestNeighbors
@@ -68,6 +69,7 @@ struct DBSCAN[dtype: DType = DType.float64](
     var core_sample_indices_: Self.Labels
     var components_: Self.Input
     var n_features_in_: Int
+    var _state: FittedState
     var _fit_request: SampleWeightRequest
 
     def __init__(out self, eps: Float64 = 0.5, *, min_samples: Int = 5,
@@ -80,6 +82,7 @@ struct DBSCAN[dtype: DType = DType.float64](
         self.core_sample_indices_ = nm.zeros[DType.int64](nm.Shape(0))
         self.components_ = nm.zeros[Self.dtype](nm.Shape(0, 0))
         self.n_features_in_ = 0
+        self._state = FittedState()
         self._fit_request = SampleWeightRequest()
 
     def get_params(self, deep: Bool = True) raises -> Self.Params:
@@ -110,7 +113,7 @@ struct DBSCAN[dtype: DType = DType.float64](
         return result^
 
     def __sklearn_is_fitted__(self) -> Bool:
-        return self.n_features_in_ > 0
+        return self._state.is_fitted()
 
     def set_fit_request[origin: MutOrigin](
         ref[origin] self, *, sample_weight: SampleWeightUpdate = SampleWeightUpdate(),
@@ -155,6 +158,7 @@ struct DBSCAN[dtype: DType = DType.float64](
                 raise Error("ValueError: metric_params name must agree with metric")
         if effective.name != "euclidean" and effective.name != "manhattan" and effective.name != "chebyshev" and effective.name != "minkowski" and effective.name != "precomputed":
             raise Error("NotImplementedError: DBSCAN supports Euclidean, Manhattan, Chebyshev, Minkowski and dense precomputed metrics")
+        validate_input[Self](X)
         validate_matrix(X, precomputed=effective.name == "precomputed", training=True)
         if sample_weight:
             ref weights = sample_weight.value()
@@ -207,6 +211,7 @@ struct DBSCAN[dtype: DType = DType.float64](
         self.core_sample_indices_ = indices^
         self.components_ = components^
         self.n_features_in_ = X.shape[1]
+        self._state.record_fit(X.shape[1])
         return self
 
     def fit_predict(mut self, X: Self.Input, y: Optional[Self.Target] = None) raises -> Self.Labels:

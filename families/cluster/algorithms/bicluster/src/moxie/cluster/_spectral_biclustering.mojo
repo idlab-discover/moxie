@@ -9,7 +9,8 @@ from moxie.utils._random import RandomState, check_random_state
 from moxie.cluster._base import Biclusterer
 from moxie.cluster._centroid_engine import _at
 from moxie.cluster._centroid_selection import count_order
-from moxie.cluster._contracts import Labels
+from moxie.cluster._contracts import Labels, validate_input
+from moxie.utils.validation import FittedState, not_fitted_error
 from moxie.cluster._kmeans import KMeansInit
 from moxie.cluster._spectral_bicluster_common import (
     _Membership, _Work, _bicluster_indices, _bicluster_submatrix, _component,
@@ -128,6 +129,7 @@ struct SpectralBiclustering[dtype: DType = DType.float64](Biclusterer, Copyable,
     var row_labels_: Labels
     var column_labels_: Labels
     var n_features_in_: Int
+    var _state: FittedState
 
     def __init__(
         out self, var n_clusters: BiclusterCount = 3, *, method: String = "bistochastic",
@@ -146,6 +148,7 @@ struct SpectralBiclustering[dtype: DType = DType.float64](Biclusterer, Copyable,
         self.row_labels_ = zeros[DType.int64](Shape(0))
         self.column_labels_ = zeros[DType.int64](Shape(0))
         self.n_features_in_ = 0
+        self._state = FittedState()
 
     def get_params(self, deep: Bool = True) raises -> Self.Params:
         return self.params.copy()
@@ -192,7 +195,7 @@ struct SpectralBiclustering[dtype: DType = DType.float64](Biclusterer, Copyable,
         return result^
 
     def __sklearn_is_fitted__(self) -> Bool:
-        return self.n_features_in_ != 0
+        return self._state.is_fitted()
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin](
         ref[origin] self, ref[x_origin] X: Self.Input, y: Optional[Self.Target] = None,
@@ -210,6 +213,7 @@ struct SpectralBiclustering[dtype: DType = DType.float64](Biclusterer, Copyable,
         return self
 
     def _fit(mut self, X: Self.Input, mut rng: RandomState, restart_seed: Optional[Int]) raises:
+        validate_input[Self](X)
         validate_matrix(X)
         var n_rows = X.shape[0]
         var n_cols = X.shape[1]
@@ -281,10 +285,11 @@ struct SpectralBiclustering[dtype: DType = DType.float64](Biclusterer, Copyable,
         self.rows_ = row_members^
         self.columns_ = col_members^
         self.n_features_in_ = n_cols
+        self._state.record_fit(n_cols)
 
     def _require_fitted(self) raises:
         if not self.__sklearn_is_fitted__():
-            raise Error("NotFittedError: call fit before reading biclusters")
+            raise not_fitted_error[Self]()
 
     def biclusters_(self) raises -> Tuple[_Membership, _Membership]:
         self._require_fitted()

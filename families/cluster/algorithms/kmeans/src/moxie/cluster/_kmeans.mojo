@@ -3,7 +3,7 @@ import numojo as nm
 from std.math import max, min, isfinite
 from std.math import log
 from moxie.utils.extmath import row_squared_norms
-from moxie._feature_metadata import FeatureNamesOut
+from moxie.utils.validation import FeatureNamesOut
 from moxie.utils._random import RandomState, check_random_state
 from moxie.base import WeightedUnsupervisedEstimator, WeightedUnsupervisedScorer
 from moxie.metadata_routing import (
@@ -12,7 +12,7 @@ from moxie.metadata_routing import (
 )
 from moxie.utils.validation import FittedState
 from moxie.cluster._base import PredictiveClusterer, ClusterDistanceTransformer
-from moxie.cluster._contracts import Labels, CentroidResult, validate_matrix
+from moxie.cluster._contracts import Labels, CentroidResult, validate_input, validate_matrix
 from moxie.cluster._centroid_engine import (
     _at, _weight, _finite, _weights, assign, update, distances, inertia,
     center_shift, ElkanBounds,
@@ -343,7 +343,7 @@ struct KMeans[dtype: DType = DType.float64](
         return self
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Self.Input, y: Optional[Self.Target] = None, *, mut random_state: RandomState, sample_weight: Optional[Self.Input] = None) raises -> ref[self] Self:
-        validate_matrix(X)
+        validate_input[Self](X)
         _finite(X)
         ref p = self.params
         var k = p.n_clusters
@@ -422,11 +422,11 @@ struct KMeans[dtype: DType = DType.float64](
             if not seen.item(label):
                 seen.unsafe_set(label, True)
                 self.n_distinct_clusters_ += 1
-        self._state.record_fit(X.shape[0], X.shape[1])
+        self._state.record_fit(X.shape[1])
         return self
 
     def _check(self, X: Self.Input) raises:
-        self._state.check_features(X.shape[1] if X.ndim == 2 else 0)
+        self._state.check_n_features[Self](X.shape[1] if X.ndim == 2 else 0)
         validate_matrix(X)
         _finite(X)
 
@@ -437,10 +437,7 @@ struct KMeans[dtype: DType = DType.float64](
         return result.labels.view()
 
     def get_feature_names_out(self, input_features: Optional[List[String]] = None) raises -> List[String]:
-        if not self.__sklearn_is_fitted__():
-            raise Error("NotFittedError: KMeans is not fitted")
-        if input_features and len(input_features.value()) != self.n_features_in_:
-            raise Error("ValueError: input_features must match n_features_in_")
+        _ = self._state.feature_names_in[Self](input_features, generate_names=False)
         var names = List[String]()
         for i in range(self.cluster_centers_.shape[0]):
             names.append("kmeans" + String(i))

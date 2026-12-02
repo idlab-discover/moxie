@@ -59,7 +59,7 @@ def contracts[dtype: DType]() raises:
     var uses_rng = Nystroem[dtype, LinearWithRandomAccess](LinearWithRandomAccess(), n_components=3)
     assert_equal(uses_rng.fit_transform(x).shape[1], 3)
     var model = Nystroem[dtype](gamma=0.5, n_components=4, random_state=0)
-    with assert_raises(contains="NotFittedError"):
+    with assert_raises(contains="NotFittedError: This Nystroem instance is not fitted yet."):
         _ = model.transform(x)
     var z = model.fit_transform(x, zeros[dtype](Shape(6)))
     assert_equal(z.shape[0], 6)

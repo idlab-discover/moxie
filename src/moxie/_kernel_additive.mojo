@@ -10,9 +10,9 @@ for j = 1 .. sample_steps-1. Zeros map to zeros (no log(0) is evaluated).
 """
 from numojo import NDArray, Shape, zeros
 from std.math import sqrt, cos, sin, isfinite, log
-from moxie._kernel_features import FeatureMapState, validate_matrix, additive_width
+from moxie._kernel_features import validate_input, additive_width
 from moxie._kernel_approximation_contracts import KernelFeatureMap
-from moxie._feature_metadata import FeatureNamesOut, InputFeatureCount
+from moxie.utils.validation import FeatureNamesOut, FittedState, InputFeatureCount
 from moxie.utils._libm import exp
 
 comptime PI = 3.14159265358979323846
@@ -85,12 +85,12 @@ struct AdditiveChi2Sampler[dtype: DType = DType.float64](
     comptime Target = NDArray[Self.dtype]
     comptime Transformed = NDArray[Self.dtype]
     var params: Self.Params
-    var _state: FeatureMapState
+    var _fitted: FittedState
     var n_features_in_: Int
 
     def __init__(out self, *, sample_steps: Int = 2, sample_interval: Optional[Float64] = None):
         self.params = Self.Params(sample_steps=sample_steps, sample_interval=sample_interval)
-        self._state = FeatureMapState()
+        self._fitted = FittedState()
         self.n_features_in_ = 0
 
     def get_params(self, deep: Bool = True) raises -> Self.Params:
@@ -115,7 +115,7 @@ struct AdditiveChi2Sampler[dtype: DType = DType.float64](
 
     def __sklearn_is_fitted__(self) -> Bool:
         """True after `fit`; transform itself never requires it (sklearn requires_fit=False)."""
-        return self._state.input_state.is_fitted()
+        return self._fitted.is_fitted()
 
     def get_n_features_in(self) raises -> Int:
         """sklearn's `n_features_in_` attribute, which exists only after fit."""
@@ -124,18 +124,18 @@ struct AdditiveChi2Sampler[dtype: DType = DType.float64](
         return self.n_features_in_
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Self.Input, y: Optional[Self.Target] = None) raises -> ref[self] Self:
-        validate_matrix(X, nonnegative=True)
+        validate_input[Self](X, nonnegative=True)
         _ = self.params.resolved_interval()
-        var width = additive_width(X.shape[1], self.params.sample_steps)
-        self._state.record_fit(X, width)
+        _ = additive_width(X.shape[1], self.params.sample_steps)
+        self._fitted.record_fit(X.shape[1])
         self.n_features_in_ = X.shape[1]
         return self
 
     def transform(self, X: Self.Input) raises -> Self.Transformed:
         comptime assert Self.dtype.is_floating_point(), "AdditiveChi2Sampler requires Float32 or Float64"
-        validate_matrix(X, nonnegative=True)
+        validate_input[Self](X, nonnegative=True)
         if self.__sklearn_is_fitted__():
-            self._state.input_state.check_features(X.shape[1])
+            self._fitted.check_n_features[Self](X.shape[1])
         var steps = self.params.sample_steps
         var interval = self.params.resolved_interval()
         var rows = X.shape[0]
@@ -178,19 +178,7 @@ struct AdditiveChi2Sampler[dtype: DType = DType.float64](
         Requires `fit` (sklearn checks `n_features_in_`). Without input names,
         `x0 .. x{p-1}` are generated.
         """
-        if not self.__sklearn_is_fitted__():
-            raise Error("NotFittedError: AdditiveChi2Sampler: call fit before get_feature_names_out")
-        var names_in = List[String]()
-        if input_features:
-            if len(input_features.value()) != self.n_features_in_:
-                raise Error(
-                    "ValueError: AdditiveChi2Sampler: input_features should have length equal to n_features_in_ ("
-                    + String(self.n_features_in_) + "), got " + String(len(input_features.value()))
-                )
-            names_in = input_features.value().copy()
-        else:
-            for f in range(self.n_features_in_):
-                names_in.append("x" + String(f))
+        var names_in = self._fitted.feature_names_in[Self](input_features)
         var names = List[String]()
         for name in names_in:
             names.append("additivechi2sampler_" + name + "_sqrt")

@@ -15,9 +15,9 @@ from max.algorithm import parallelize
 from std.math import sqrt, isfinite
 from moxie._linalg import svd, symmetric_eigh, NumericalError
 from moxie.utils._random import RandomState, check_random_state
-from moxie._kernel_features import FeatureMapState, validate_matrix, component_width, basis_width
+from moxie._kernel_features import check_transform_input, prefixed_feature_names, validate_input, component_width, basis_width
 from moxie._kernel_approximation_contracts import KernelFeatureMap
-from moxie._feature_metadata import FeatureNamesOut, InputFeatureCount
+from moxie.utils.validation import FeatureNamesOut, FittedState, InputFeatureCount
 from moxie._kernel_ridge import pairwise, pairwise_callable, RowKernel
 
 
@@ -254,7 +254,8 @@ struct Nystroem[
     comptime Target = NDArray[Self.dtype]
     comptime Transformed = NDArray[Self.output_dtype]
     var params: Self.Params
-    var _state: FeatureMapState
+    var _fitted: FittedState
+    var _n_features_out: Int
     var components_: NDArray[Self.dtype]
     var component_indices_: NDArray[DType.int64]
     var normalization_: NDArray[Self.output_dtype]
@@ -269,7 +270,8 @@ struct Nystroem[
         """Named kernel (`rbf`, `poly`, ...) or `precomputed`."""
         self.params = Self.Params(kernel, gamma=gamma, coef0=coef0, degree=degree, kernel_params=kernel_params,
                                   n_components=n_components, random_state=random_state, n_jobs=n_jobs)
-        self._state = FeatureMapState()
+        self._fitted = FittedState()
+        self._n_features_out = 0
         self.components_ = NDArray[Self.dtype](Shape(0, 0))
         self.component_indices_ = NDArray[DType.int64](Shape(0))
         self.normalization_ = NDArray[Self.output_dtype](Shape(0, 0))
@@ -319,7 +321,7 @@ struct Nystroem[
         return result^
 
     def __sklearn_is_fitted__(self) -> Bool:
-        return self._state.input_state.is_fitted()
+        return self._fitted.is_fitted()
 
     def get_n_features_in(self) raises -> Int:
         """sklearn's `n_features_in_` attribute, which exists only after fit."""
@@ -342,7 +344,7 @@ struct Nystroem[
         self._fit_basis(X, rng.permutation(X.shape[0]), k)
 
     def _validate_fit(self, X: Self.Input) raises -> Int:
-        validate_matrix(X)
+        validate_input[Self](X)
         self.params.validate()
         self._check_output_dtype()
         if self.params.kernel != "precomputed":
@@ -372,7 +374,8 @@ struct Nystroem[
             normalization = _normalization(basis_kernel, self.params.kernel)
         except e:
             raise Error("ValueError: Nystroem: SVD of the (" + String(k) + ", " + String(k) + ") basis kernel failed: " + e.kind + " in " + e.operation)
-        self._state.record_fit(X, k)
+        self._fitted.record_fit(X.shape[1])
+        self._n_features_out = k
         self.n_features_in_ = p
         self.components_ = basis^
         self.component_indices_ = indices^
@@ -396,7 +399,7 @@ struct Nystroem[
 
     def transform(self, X: Self.Input) raises -> Self.Transformed:
         """K(X, components_) @ normalization_.T, shape (n_samples, k)."""
-        self._state.check_transform(X)
+        check_transform_input[Self](self._fitted, X)
         self._check_output_dtype()
         var embedded = self._kernel(X, self.components_, False)
         return embedded @ self.normalization_.T()
@@ -411,12 +414,4 @@ struct Nystroem[
 
     def get_feature_names_out(self, input_features: Optional[List[String]] = None) raises -> List[String]:
         """`nystroem0 .. nystroem{k-1}` using the fitted basis size."""
-        if not self.__sklearn_is_fitted__():
-            raise Error("NotFittedError: Nystroem: call fit before get_feature_names_out")
-        if input_features:
-            if len(input_features.value()) != self.n_features_in_:
-                raise Error("ValueError: Nystroem: input_features length must match n_features_in_")
-        var names = List[String]()
-        for c in range(self._state.n_features_out_):
-            names.append("nystroem" + String(c))
-        return names^
+        return prefixed_feature_names[Self](self._fitted, self._n_features_out, input_features)

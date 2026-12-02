@@ -1,5 +1,7 @@
 from numojo import NDArray, Item, Shape, NDArrayStrides, zeros
-from moxie._kernel_features import validate_matrix, owned_snapshot, component_width, additive_width, basis_width, FeatureMapState
+from moxie._kernel_features import validate_matrix, owned_snapshot, component_width, additive_width, basis_width, check_transform_input, prefixed_feature_names
+from moxie.kernel_approximation import RBFSampler
+from moxie.utils.validation import FittedState
 from moxie.utils._random import RandomState
 from std.testing import assert_equal, assert_raises
 
@@ -13,24 +15,35 @@ def contracts[dtype: DType]() raises:
     view[Item(0, 0)] = 7
     assert_equal(x.item(0, 0), 7)
     assert_equal(saved.item(0, 0), 2)
-    var state = FeatureMapState()
-    with assert_raises():
-        state.check_transform(x)
-    state.record_fit(x, 5)
-    state.check_transform(x)
+    comptime Owner = RBFSampler[dtype]
+    var state = FittedState()
+    try:
+        check_transform_input[Owner](state, x)
+        raise Error("expected NotFittedError")
+    except e:
+        assert_equal(String(e), "NotFittedError: This RBFSampler instance is not fitted yet. Call 'fit' with appropriate arguments before using this estimator.")
+    state.record_fit(x.shape[1])
+    check_transform_input[Owner](state, x)
     var independent = state.copy()
     state.reset()
-    independent.check_transform(x)
-    assert_equal(independent.n_features_out_, 5)
+    check_transform_input[Owner](independent, x)
     var changed = zeros[dtype](Shape(1, 4))
-    with assert_raises():
-        independent.check_transform(changed)
-    with assert_raises():
-        independent.record_fit(changed, 0)
-    independent.check_transform(x)
-    independent.record_fit(changed, 8)
-    assert_equal(independent.n_features_out_, 8)
-    independent.check_transform(changed)
+    try:
+        check_transform_input[Owner](independent, changed)
+        raise Error("expected ValueError")
+    except e:
+        assert_equal(String(e), "ValueError: X has 4 features, but RBFSampler is expecting 3 features as input.")
+    var names = prefixed_feature_names[Owner](independent, 2, None)
+    assert_equal(len(names), 2)
+    assert_equal(names[1], "rbfsampler1")
+    var supplied: List[String] = ["a", "b", "c"]
+    _ = prefixed_feature_names[Owner](independent, 2, supplied^)
+    var short: List[String] = ["a"]
+    try:
+        _ = prefixed_feature_names[Owner](independent, 2, short^)
+        raise Error("expected ValueError")
+    except e:
+        assert_equal(String(e), "ValueError: input_features should have length equal to number of features (3), got 1")
     x[Item(0, 1)] = -1
     validate_matrix(x)
     with assert_raises():

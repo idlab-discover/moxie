@@ -43,7 +43,7 @@ def contracts[dtype: DType]() raises:
             assert_almost_equal(Float64(z.unsafe_get(i * 6 + f)), sqrt(v * interval), atol=tol)
             assert_almost_equal(Float64(z.unsafe_get(i * 6 + 2 + f)), factor * cos(interval * log(v)), atol=tol)
             assert_almost_equal(Float64(z.unsafe_get(i * 6 + 4 + f)), factor * sin(interval * log(v)), atol=tol)
-    with assert_raises(contains="NotFittedError"):
+    with assert_raises(contains="NotFittedError: This AdditiveChi2Sampler instance is not fitted yet."):
         _ = model.get_feature_names_out()
     # fit records the feature count; transform then checks it.
     var target = zeros[dtype](Shape(3))
@@ -52,7 +52,7 @@ def contracts[dtype: DType]() raises:
     assert_true(model.__sklearn_is_fitted__())
     assert_equal(model.n_features_in_, 2)
     var wide = matrix[dtype](3, 3)
-    with assert_raises(contains="feature count"):
+    with assert_raises(contains="ValueError: X has 3 features, but AdditiveChi2Sampler is expecting 2 features as input."):
         _ = model.transform(wide)
     var unfitted_other = AdditiveChi2Sampler[dtype]()
     assert_equal(unfitted_other.transform(wide).shape[1], 9)
@@ -72,7 +72,7 @@ def contracts[dtype: DType]() raises:
     var given: List[String] = ["a", "b"]
     assert_equal(model.get_feature_names_out(given.copy())[5], "additivechi2sampler_b_sin1")
     var short: List[String] = ["a"]
-    with assert_raises(contains="input_features"):
+    with assert_raises(contains="ValueError: input_features should have length equal to number of features (2), got 1"):
         _ = model.get_feature_names_out(short.copy())
     # Nonnegative, finite, rank-2, nonempty domain on fit and transform.
     var negative = matrix[dtype](2, 2)

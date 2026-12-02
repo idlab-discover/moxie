@@ -4,9 +4,9 @@ from std.math import sqrt, cos, tan, isfinite, log
 from std.algorithm import vectorize
 from std.sys import simd_width_of
 from moxie.utils._random import RandomState, check_random_state
-from moxie._kernel_features import FeatureMapState, validate_matrix, component_width
+from moxie._kernel_features import check_transform_input, prefixed_feature_names, validate_input, component_width
 from moxie._kernel_approximation_contracts import KernelFeatureMap
-from moxie._feature_metadata import FeatureNamesOut, InputFeatureCount
+from moxie.utils.validation import FeatureNamesOut, FittedState, InputFeatureCount
 
 comptime PI = 3.14159265358979323846
 
@@ -64,7 +64,8 @@ struct RBFSampler[dtype: DType = DType.float64](KernelFeatureMap, Copyable, Feat
     comptime Target = NDArray[Self.dtype]
     comptime Transformed = NDArray[Self.dtype]
     var params: Self.Params
-    var _state: FeatureMapState
+    var _fitted: FittedState
+    var _n_features_out: Int
     var random_weights_: NDArray[Self.dtype]
     var random_offset_: NDArray[Self.dtype]
     var n_features_in_: Int
@@ -72,7 +73,8 @@ struct RBFSampler[dtype: DType = DType.float64](KernelFeatureMap, Copyable, Feat
 
     def __init__(out self, *, gamma: Float64 = 1.0, n_components: Int = 100, random_state: Optional[Int] = None) raises:
         self.params = Self.Params(gamma=gamma, n_components=n_components, random_state=random_state)
-        self._state = FeatureMapState()
+        self._fitted = FittedState()
+        self._n_features_out = 0
         self.random_weights_ = NDArray[Self.dtype](Shape(0, 0))
         self.random_offset_ = NDArray[Self.dtype](Shape(0))
         self.n_features_in_ = 0
@@ -110,7 +112,7 @@ struct RBFSampler[dtype: DType = DType.float64](KernelFeatureMap, Copyable, Feat
         return result^
 
     def __sklearn_is_fitted__(self) -> Bool:
-        return self._state.input_state.is_fitted()
+        return self._fitted.is_fitted()
 
     def get_n_features_in(self) raises -> Int:
         """sklearn's `n_features_in_` attribute, which exists only after fit."""
@@ -124,7 +126,7 @@ struct RBFSampler[dtype: DType = DType.float64](KernelFeatureMap, Copyable, Feat
         return self
 
     def fit_with_rng(mut self, X: Self.Input, mut rng: RandomState, y: Optional[Self.Target] = None) raises:
-        validate_matrix(X)
+        validate_input[Self](X)
         var width = component_width(self.params.n_components)
         if width > Int.MAX // (8 if Self.dtype == DType.float64 else 4) // X.shape[1]:
             raise Error("ValueError: projection size overflow")
@@ -146,14 +148,15 @@ struct RBFSampler[dtype: DType = DType.float64](KernelFeatureMap, Copyable, Feat
             weights.unsafe_set(k, Scalar[Self.dtype](spectral_scale * rng.standard_normal()))
         for k in range(width):
             offsets.unsafe_set(k, Scalar[Self.dtype](rng.uniform(0, 2 * PI)))
-        self._state.record_fit(X, width)
+        self._fitted.record_fit(X.shape[1])
+        self._n_features_out = width
         self.n_features_in_ = X.shape[1]
         self.random_weights_ = weights^
         self.random_offset_ = offsets^
         self._gamma = fitted_gamma
 
     def transform(self, X: Self.Input) raises -> Self.Transformed:
-        self._state.check_transform(X)
+        check_transform_input[Self](self._fitted, X)
         _ = component_width(self.params.n_components)
         # sklearn: projection *= (2.0 / n_components) ** 0.5
         return _project(X, self.random_weights_, self.random_offset_, self.params.n_components, sqrt(2.0 / Float64(self.params.n_components)))
@@ -167,15 +170,7 @@ struct RBFSampler[dtype: DType = DType.float64](KernelFeatureMap, Copyable, Feat
         return self.transform(X)
 
     def get_feature_names_out(self, input_features: Optional[List[String]] = None) raises -> List[String]:
-        if not self.__sklearn_is_fitted__():
-            raise Error("NotFittedError: call fit before feature names")
-        if input_features:
-            if len(input_features.value()) != self.n_features_in_:
-                raise Error("ValueError: input_features length must match n_features_in_")
-        var names = List[String]()
-        for k in range(self._state.n_features_out_):
-            names.append("rbfsampler" + String(k))
-        return names^
+        return prefixed_feature_names[Self](self._fitted, self._n_features_out, input_features)
 
 
 struct SkewedChi2SamplerParams(Copyable, Movable):
@@ -195,14 +190,16 @@ struct SkewedChi2Sampler[dtype: DType = DType.float64](KernelFeatureMap, Copyabl
     comptime Target = NDArray[Self.dtype]
     comptime Transformed = NDArray[Self.dtype]
     var params: Self.Params
-    var _state: FeatureMapState
+    var _fitted: FittedState
+    var _n_features_out: Int
     var random_weights_: NDArray[Self.dtype]
     var random_offset_: NDArray[Self.dtype]
     var n_features_in_: Int
 
     def __init__(out self, *, skewedness: Float64 = 1.0, n_components: Int = 100, random_state: Optional[Int] = None) raises:
         self.params = Self.Params(skewedness=skewedness, n_components=n_components, random_state=random_state)
-        self._state = FeatureMapState()
+        self._fitted = FittedState()
+        self._n_features_out = 0
         self.random_weights_ = NDArray[Self.dtype](Shape(0, 0))
         self.random_offset_ = NDArray[Self.dtype](Shape(0))
         self.n_features_in_ = 0
@@ -229,7 +226,7 @@ struct SkewedChi2Sampler[dtype: DType = DType.float64](KernelFeatureMap, Copyabl
         return result^
 
     def __sklearn_is_fitted__(self) -> Bool:
-        return self._state.input_state.is_fitted()
+        return self._fitted.is_fitted()
 
     def get_n_features_in(self) raises -> Int:
         """sklearn's `n_features_in_` attribute, which exists only after fit."""
@@ -243,7 +240,7 @@ struct SkewedChi2Sampler[dtype: DType = DType.float64](KernelFeatureMap, Copyabl
         return self
 
     def fit_with_rng(mut self, X: Self.Input, mut rng: RandomState, y: Optional[Self.Target] = None) raises:
-        validate_matrix(X)
+        validate_input[Self](X)
         var width = component_width(self.params.n_components)
         if width > Int.MAX // (8 if Self.dtype == DType.float64 else 4) // X.shape[1]:
             raise Error("ValueError: projection size overflow")
@@ -255,13 +252,14 @@ struct SkewedChi2Sampler[dtype: DType = DType.float64](KernelFeatureMap, Copyabl
             weights.unsafe_set(k, Scalar[Self.dtype](1.0 / PI * log(tan(PI / 2.0 * rng.random_sample()))))
         for k in range(width):
             offsets.unsafe_set(k, Scalar[Self.dtype](rng.uniform(0, 2 * PI)))
-        self._state.record_fit(X, width)
+        self._fitted.record_fit(X.shape[1])
+        self._n_features_out = width
         self.n_features_in_ = X.shape[1]
         self.random_weights_ = weights^
         self.random_offset_ = offsets^
 
     def transform(self, X: Self.Input) raises -> Self.Transformed:
-        self._state.check_transform(X)
+        check_transform_input[Self](self._fitted, X)
         var logged = NDArray[Self.dtype](Shape(X.shape[0], X.shape[1]))
         for i in range(X.shape[0]):
             for j in range(X.shape[1]):
@@ -282,12 +280,4 @@ struct SkewedChi2Sampler[dtype: DType = DType.float64](KernelFeatureMap, Copyabl
         return self.transform(X)
 
     def get_feature_names_out(self, input_features: Optional[List[String]] = None) raises -> List[String]:
-        if not self.__sklearn_is_fitted__():
-            raise Error("NotFittedError: call fit before feature names")
-        if input_features:
-            if len(input_features.value()) != self.n_features_in_:
-                raise Error("ValueError: input_features length must match n_features_in_")
-        var names = List[String]()
-        for k in range(self._state.n_features_out_):
-            names.append("skewedchi2sampler" + String(k))
-        return names^
+        return prefixed_feature_names[Self](self._fitted, self._n_features_out, input_features)

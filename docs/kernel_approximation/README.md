@@ -17,7 +17,7 @@ See [internal contracts](internals.md) when extending the family.
 ## Composition
 
 All five estimators implement the shared `FeatureNamesOut` and
-`InputFeatureCount` traits from `moxie._feature_metadata`, so they work as
+`InputFeatureCount` traits from `moxie.utils.validation`, so they work as
 `moxie.pipeline` `Pipeline` prefixes and `FeatureUnion`/`make_union` branches,
 including `get_feature_names_out()` (sklearn's `<step>__<name>` prefixes) and
 `n_features_in_()` delegation. `get_n_features_in()` mirrors sklearn's

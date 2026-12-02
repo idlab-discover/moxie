@@ -13,9 +13,9 @@ from numojo import NDArray, Shape, zeros
 from std.math import sqrt, isfinite
 from moxie._linalg.fft import FFTPlan, fft_plan
 from moxie.utils._random import RandomState, check_random_state
-from moxie._kernel_features import FeatureMapState, validate_matrix, component_width
+from moxie._kernel_features import check_transform_input, prefixed_feature_names, validate_input, component_width
 from moxie._kernel_approximation_contracts import KernelFeatureMap
-from moxie._feature_metadata import FeatureNamesOut, InputFeatureCount
+from moxie.utils.validation import FeatureNamesOut, FittedState, InputFeatureCount
 
 
 struct PolynomialCountSketchParams(Copyable, Movable):
@@ -65,7 +65,8 @@ struct PolynomialCountSketch[
     comptime Target = NDArray[Self.dtype]
     comptime Transformed = NDArray[Self.output_dtype]
     var params: Self.Params
-    var _state: FeatureMapState
+    var _fitted: FittedState
+    var _n_features_out: Int
     var indexHash_: NDArray[DType.int64]
     var bitHash_: NDArray[DType.int64]
     var n_features_in_: Int
@@ -76,7 +77,8 @@ struct PolynomialCountSketch[
     ) raises:
         comptime assert Self.output_dtype == DType.float32 or Self.output_dtype == DType.float64, "PolynomialCountSketch output_dtype must be Float32 or Float64"
         self.params = Self.Params(gamma=gamma, degree=degree, coef0=coef0, n_components=n_components, random_state=random_state)
-        self._state = FeatureMapState()
+        self._fitted = FittedState()
+        self._n_features_out = 0
         self.indexHash_ = NDArray[DType.int64](Shape(0, 0))
         self.bitHash_ = NDArray[DType.int64](Shape(0, 0))
         self.n_features_in_ = 0
@@ -111,7 +113,7 @@ struct PolynomialCountSketch[
         return result^
 
     def __sklearn_is_fitted__(self) -> Bool:
-        return self._state.input_state.is_fitted()
+        return self._fitted.is_fitted()
 
     def get_n_features_in(self) raises -> Int:
         """sklearn's `n_features_in_` attribute, which exists only after fit."""
@@ -126,7 +128,7 @@ struct PolynomialCountSketch[
 
     def fit_with_rng(mut self, X: Self.Input, mut rng: RandomState, y: Optional[Self.Target] = None) raises:
         """Draw all index hashes (C order) and then all sign hashes from `rng`."""
-        validate_matrix(X)
+        validate_input[Self](X)
         self.params.validate()
         var columns = X.shape[1] + (1 if self.params.coef0 != 0 else 0)
         var degree = self.params.degree
@@ -137,14 +139,15 @@ struct PolynomialCountSketch[
         # choice(a=[-1, 1]) draws randint(0, 2) indices into a.
         for k in range(degree * columns):
             bit_hash.unsafe_set(k, Int64(2 * rng.randint(0, 2) - 1))
-        self._state.record_fit(X, self.params.n_components)
+        self._fitted.record_fit(X.shape[1])
+        self._n_features_out = component_width(self.params.n_components)
         self.n_features_in_ = X.shape[1]
         self.indexHash_ = index_hash^
         self.bitHash_ = bit_hash^
 
     def transform(self, X: Self.Input) raises -> Self.Transformed:
         """Sketch each row per degree, multiply their spectra, inverse FFT, keep the real part."""
-        self._state.check_transform(X)
+        check_transform_input[Self](self._fitted, X)
         var width = component_width(self.params.n_components)
         if self.params.coef0 < 0:
             # sklearn evaluates np.sqrt(coef0) -> NaN and returns an all-NaN map.
@@ -215,12 +218,4 @@ struct PolynomialCountSketch[
 
     def get_feature_names_out(self, input_features: Optional[List[String]] = None) raises -> List[String]:
         """`polynomialcountsketch0 .. polynomialcountsketch{m-1}` using the fitted width."""
-        if not self.__sklearn_is_fitted__():
-            raise Error("NotFittedError: PolynomialCountSketch: call fit before get_feature_names_out")
-        if input_features:
-            if len(input_features.value()) != self.n_features_in_:
-                raise Error("ValueError: PolynomialCountSketch: input_features length must match n_features_in_")
-        var names = List[String]()
-        for k in range(self._state.n_features_out_):
-            names.append("polynomialcountsketch" + String(k))
-        return names^
+        return prefixed_feature_names[Self](self._fitted, self._n_features_out, input_features)

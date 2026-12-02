@@ -1,7 +1,7 @@
 """Dense feature-map validation and ownership; no approximation engines."""
 from numojo import NDArray
 from std.math import isfinite
-from moxie.utils.validation import FittedState
+from moxie.utils.validation import FittedState, check_array_shape, estimator_name
 
 
 def validate_matrix[dtype: DType](x: NDArray[dtype], nonnegative: Bool = False) raises:
@@ -17,6 +17,13 @@ def validate_matrix[dtype: DType](x: NDArray[dtype], nonnegative: Bool = False) 
                 raise Error("ValueError: input must be finite")
             if nonnegative and value < 0:
                 raise Error("ValueError: input must be nonnegative")
+
+
+def validate_input[dtype: DType, //, E: AnyType](x: NDArray[dtype], nonnegative: Bool = False) raises:
+    """`validate_matrix` with `check_array`'s minimum-size message for estimator `E`."""
+    if x.ndim == 2:
+        check_array_shape[E](x.shape[0], x.shape[1])
+    validate_matrix(x, nonnegative)
 
 
 def owned_snapshot[dtype: DType](x: NDArray[dtype]) raises -> NDArray[dtype]:
@@ -50,23 +57,20 @@ def basis_width(n_samples: Int, n_components: Int) raises -> Int:
     return min(n_samples, requested)
 
 
-struct FeatureMapState(Copyable, Movable, Defaultable):
-    """Optional composition for maps requiring fit; not for stateless additive maps."""
-    var input_state: FittedState
-    var n_features_out_: Int
+def check_transform_input[E: AnyType, dtype: DType](fitted: FittedState, x: NDArray[dtype]) raises:
+    """`check_is_fitted` then `validate_data(reset=False)` for a fitted feature map."""
+    fitted.check_fitted[E]()
+    validate_input[E](x)
+    fitted.check_n_features[E](x.shape[1])
 
-    def record_fit[dtype: DType](mut self, x: NDArray[dtype], width: Int) raises:
-        validate_matrix(x)
-        var checked_width = component_width(width)
-        self.input_state.record_fit(x.shape[0], x.shape[1])
-        self.n_features_out_ = checked_width
 
-    def check_transform[dtype: DType](self, x: NDArray[dtype]) raises:
-        if not self.input_state.is_fitted():
-            raise Error("NotFittedError: call fit before transform")
-        validate_matrix(x)
-        self.input_state.check_features(x.shape[1])
-
-    def reset(mut self):
-        self.input_state.reset()
-        self.n_features_out_ = 0
+def prefixed_feature_names[E: AnyType](
+    fitted: FittedState, n_features_out: Int, input_features: Optional[List[String]],
+) raises -> List[String]:
+    """`ClassNamePrefixFeaturesOutMixin.get_feature_names_out`: lowercase class name plus index."""
+    _ = fitted.feature_names_in[E](input_features, generate_names=False)
+    var prefix = estimator_name[E]().lower()
+    var names = List[String](capacity=n_features_out)
+    for k in range(n_features_out):
+        names.append(prefix + String(k))
+    return names^

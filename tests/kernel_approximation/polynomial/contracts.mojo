@@ -23,9 +23,9 @@ def contracts[dtype: DType]() raises:
     assert_equal(defaults.get_params().gamma, 1.0)
     assert_equal(defaults.get_params().coef0, 0.0)
     assert_true(defaults.fit(x).__sklearn_is_fitted__())
-    with assert_raises(contains="NotFittedError"):
+    with assert_raises(contains="NotFittedError: This PolynomialCountSketch instance is not fitted yet."):
         _ = model.transform(x)
-    with assert_raises(contains="NotFittedError"):
+    with assert_raises(contains="NotFittedError: This PolynomialCountSketch instance is not fitted yet."):
         _ = model.get_feature_names_out()
     var z = model.fit_transform(x, zeros[dtype](Shape(3)))
     assert_equal(z.shape[0], 3)

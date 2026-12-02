@@ -4,7 +4,7 @@
 # See LICENSES/scikit-learn.txt for the retained notice.
 """Dense baseline estimators. See docs/dummy/api.md for native type adaptations."""
 from moxie._dummy_contracts import BaselineClassifier, BaselineRegressor
-from moxie._feature_metadata import InputFeatureCount
+from moxie.utils.validation import InputFeatureCount
 from moxie.base import (
     ClassifierClasses, EstimatorTags, EstimatorTagsProvider, InputTags,
     TargetTags, WeightedSupervisedEstimator,
@@ -13,7 +13,7 @@ from moxie.metadata_routing import (
     FitScoreMetadataRequest, FitScoreMetadataRequestProvider,
     SampleWeightRequest, SampleWeightUpdate,
 )
-from moxie.utils.validation import check_is_fitted
+from moxie.utils.validation import check_consistent_length, check_is_fitted
 from moxie.utils._random import RandomState, check_random_state
 from numojo import NDArray, Shape, Item
 import numojo as nm
@@ -67,8 +67,9 @@ def _weights[dtype: DType](n: Int, weights: Optional[NDArray[dtype]]) raises -> 
 
 
 def _length[dtype: DType](X: NDArray[dtype], n: Int) raises:
-    if X.ndim < 1 or X.shape[0] != n:
-        raise Error("ValueError: inconsistent numbers of samples")
+    if X.ndim < 1:
+        raise Error("ValueError: X must have a sample dimension")
+    check_consistent_length(X.shape[0], n)
 
 
 @fieldwise_init

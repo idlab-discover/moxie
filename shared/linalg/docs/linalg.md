@@ -128,12 +128,16 @@ keeps the updates to individual basis vectors sequential in memory. Relative
 accuracy for eigenvalues near zero is limited by the scale of the matrix.
 
 The implementation follows the public-domain [JAMA 1.0.3 reference](https://math.nist.gov/javanumerics/jama/).
-Numax's `numax.linalg.eigh` requires a compile-time matrix order and its
-Tensor API needs MAX layout symbols unavailable in the locked toolchain.
-`numax.linalg.array.eigen.eigh` also requires a compile-time order and uses
-fixed Jacobi sweeps. The current mojo-linalg cyclic Jacobi routine consumed
-almost all instructions in a Callgrind profile of the KernelPCA RBF fit, so
-KernelPCA uses the runtime tridiagonal solver for its dense eigenpairs.
+It is the only symmetric eigensolver in `moxie._linalg`: `symmetric_eigh`
+(full spectrum, ascending, `NumericalError` contract) uses the same engine and
+replaced the cyclic Jacobi routine inherited from mojo-linalg, which matched it
+against `scipy.linalg.eigh` (both within 1.1e-14) but ran 100-750x slower from
+n=20 and kept orthogonality ~3x looser (`docs/private/linalg/eigh-compare/`).
+For `symmetric_eigh`, `max_sweeps` caps implicit-QL iterations per eigenvalue
+and `sweeps` reports the most used. Numax's `numax.linalg.eigh` requires a
+compile-time matrix order and its Tensor API needs MAX layout symbols
+unavailable in the locked toolchain; `numax.linalg.array.eigen.eigh` also
+requires a compile-time order and uses fixed Jacobi sweeps.
 
 The shared linalg test task includes Float32 and Float64 eigenpair contracts
 for descending order, residuals, orthogonality, leading subsets, repeated

@@ -151,9 +151,6 @@
         "moxie._linalg._storage": {
           "file": "src/moxie/_linalg/_storage.mojo"
         },
-        "moxie._linalg._symmetric_eigh": {
-          "file": "src/moxie/_linalg/_symmetric_eigh.mojo"
-        },
         "moxie._linalg.cholesky": {
           "file": "src/moxie/_linalg/cholesky.mojo"
         },
@@ -226,8 +223,8 @@
             "covariance_factor": "moxie._linalg.covariance",
             "covariance_solve": "moxie._linalg.covariance",
             "covariance_inverse": "moxie._linalg.covariance",
-            "SymmetricEigenpairs": "moxie._linalg._symmetric_eigh",
-            "leading_symmetric_eigenpairs": "moxie._linalg._symmetric_eigh"
+            "SymmetricEigenpairs": "moxie._linalg.symmetric",
+            "leading_symmetric_eigenpairs": "moxie._linalg.symmetric"
           }
         }
       }

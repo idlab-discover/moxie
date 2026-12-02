@@ -5,6 +5,7 @@
 from numojo import NDArray, Shape, zeros
 from std.math import isfinite, nan
 from moxie.utils._random import RandomState
+from moxie.utils.validation import check_consistent_length
 from moxie.warnings import FitWarning
 from moxie.model_selection import (
     IndexArray, IndexSplit, ShuffleSplit, SplitSize, StratifiedShuffleSplit, select_rows,
@@ -105,8 +106,7 @@ struct _MLPState[dtype: DType](Copyable, Movable):
         params._validate()
         validate_matrix(X)
         validate_matrix(y)
-        if X.shape[0] != y.shape[0]:
-            raise Error("ValueError: X and y must have the same number of rows")
+        check_consistent_length(X.shape[0], y.shape[0])
         var training_weight_sum = _weight_sum[batch_objective=True](weights, X.shape[0])
 
         var units = List[Int](capacity=len(params.hidden_layer_sizes) + 2)
@@ -428,8 +428,9 @@ def _copy_layers[target: DType, dtype: DType](layers: List[NDArray[dtype]]) rais
 
 
 def _target_matrix[dtype: DType](y: NDArray[dtype], rows: Int) raises -> NDArray[dtype]:
-    if y.ndim not in (1, 2) or y.shape[0] != rows:
-        raise Error("ValueError: y must be a vector or matrix with one entry per sample")
+    if y.ndim not in (1, 2):
+        raise Error("ValueError: y must be a vector or matrix")
+    check_consistent_length(y.shape[0], rows)
     if y.ndim == 2:
         validate_matrix(y)
         return y.copy()

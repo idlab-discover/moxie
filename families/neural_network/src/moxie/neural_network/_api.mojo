@@ -3,7 +3,10 @@
 """Dense public multilayer perceptron estimators."""
 
 from numojo import NDArray, Shape, zeros
-from moxie._feature_metadata import InputFeatureCount
+from moxie.utils.validation import (
+    InputFeatureCount, check_array_shape, check_consistent_length, check_n_features,
+    not_fitted_error,
+)
 from moxie.utils.multiclass import NumericEncoding, check_classification_targets, encode_column
 from moxie.utils._random import RandomState
 from moxie.base import (
@@ -27,11 +30,9 @@ from ._mlp_model import (
 from ._plumbing import validate_incremental
 
 
-def _validate_labels[dtype: DType](y: NDArray[dtype], rows: Int) raises:
+def _validate_labels[dtype: DType](y: NDArray[dtype]) raises:
     if y.ndim != 1 and (y.ndim != 2 or y.shape[1] != 1):
         raise Error("ValueError: expected a vector or one column of class labels")
-    if y.shape[0] != rows or rows == 0:
-        raise Error("ValueError: expected one label per sample")
     comptime if dtype.is_floating_point():
         check_classification_targets(y)
 
@@ -282,8 +283,16 @@ struct MLPClassifier[dtype: DType = DType.float64, label_dtype: DType = DType.in
 
     def _fitted(ref self) raises -> ref[self._state._value] _MLPState[Self.dtype]:
         if not self._state:
-            raise Error("NotFittedError: MLP estimator has not been fitted")
+            raise not_fitted_error[Self]()
         return self._state.value()
+
+    def _fitted_for(ref self, X: Self.Input) raises -> ref[self._state._value] _MLPState[Self.dtype]:
+        """`check_is_fitted` then `validate_data(reset=False)` for inference."""
+        ref state = self._fitted()
+        if X.ndim == 2:
+            check_array_shape[Self](X.shape[0], X.shape[1])
+            check_n_features[Self](X.shape[1], state.n_features)
+        return state
 
     def n_features_in_(self) raises -> Int:
         return self._fitted().n_features
@@ -408,6 +417,11 @@ struct MLPClassifier[dtype: DType = DType.float64, label_dtype: DType = DType.in
             validate_incremental(self._params.solver, self._params.early_stopping)
         if X.ndim != 2:
             raise Error("ValueError: expected a dense rank-2 matrix")
+        check_array_shape[Self](X.shape[0], X.shape[1])
+        if incremental and self._state:
+            check_n_features[Self](X.shape[1], self._state.value().n_features)
+        if y.ndim > 0:
+            check_consistent_length(X.shape[0], y.shape[0])
         if self._params.loss != "log_loss":
             raise Error("ValueError: MLPClassifier requires log_loss")
         var multilabel = y.ndim == 2 and y.shape[1] > 1
@@ -417,7 +431,7 @@ struct MLPClassifier[dtype: DType = DType.float64, label_dtype: DType = DType.in
         if multilabel:
             self._fit_multilabel(X, y, rng, weights, incremental, classes)
             return
-        _validate_labels(y, X.shape[0])
+        _validate_labels(y)
         var values = self._label_values(y)
         var encoding: Self._Encoding
         var codes: NDArray[DType.int64]
@@ -465,8 +479,6 @@ struct MLPClassifier[dtype: DType = DType.float64, label_dtype: DType = DType.in
     ) raises:
         var rows = X.shape[0]
         var width = y.shape[1]
-        if rows == 0 or y.shape[0] != rows:
-            raise Error("ValueError: expected one indicator row per sample")
         comptime if Self._FloatingLabels:
             comptime last_exact_index = 1 << (24 if Self.label_dtype == DType.float32 else 53)
             if width - 1 > last_exact_index:
@@ -545,7 +557,7 @@ struct MLPClassifier[dtype: DType = DType.float64, label_dtype: DType = DType.in
         return self._classes.value().copy()
 
     def predict(self, X: Self.Input) raises -> Self.Prediction:
-        ref state = self._fitted()
+        ref state = self._fitted_for(X)
         var activation = state.predict_matrix(X, self._params.activation)
         if self._is_multilabel(state):
             var indicators = zeros[Self.label_dtype](activation.shape)
@@ -580,7 +592,7 @@ struct MLPClassifier[dtype: DType = DType.float64, label_dtype: DType = DType.in
         self, X: Self.Input,
     ) raises -> NDArray[output_dtype]:
         comptime assert output_dtype in (DType.float32, DType.float64)
-        ref state = self._fitted()
+        ref state = self._fitted_for(X)
         # Form the binary complement and take logs in the fitted dtype.
         comptime if Self.dtype == DType.float32:
             if state.parameter_dtype() == DType.float32:
@@ -595,11 +607,12 @@ struct MLPClassifier[dtype: DType = DType.float64, label_dtype: DType = DType.in
         self, X: Self.Input, y: Self.Target,
         sample_weight: Optional[Self.SampleWeight] = None,
     ) raises -> Float64:
-        ref state = self._fitted()
+        ref state = self._fitted_for(X)
         if self._is_multilabel(state):
             return _multilabel_score(y, state.predict_matrix(X, self._params.activation), sample_weight)
         var prediction = self.predict(X)
-        _validate_labels(y, prediction.size)
+        _validate_labels(y)
+        check_consistent_length(y.shape[0], prediction.size)
         var weights: Optional[ImmPointer[Self.SampleWeight, origin_of(sample_weight._value)]] = None
         if sample_weight:
             weights = Pointer(to=sample_weight.value())
@@ -799,8 +812,16 @@ struct MLPRegressor[dtype: DType = DType.float64](
 
     def _fitted(ref self) raises -> ref[self._state._value] _MLPState[Self.dtype]:
         if not self._state:
-            raise Error("NotFittedError: MLP estimator has not been fitted")
+            raise not_fitted_error[Self]()
         return self._state.value()
+
+    def _fitted_for(ref self, X: Self.Input) raises -> ref[self._state._value] _MLPState[Self.dtype]:
+        """`check_is_fitted` then `validate_data(reset=False)` for inference."""
+        ref state = self._fitted()
+        if X.ndim == 2:
+            check_array_shape[Self](X.shape[0], X.shape[1])
+            check_n_features[Self](X.shape[1], state.n_features)
+        return state
 
     def n_features_in_(self) raises -> Int:
         return self._fitted().n_features
@@ -920,6 +941,11 @@ struct MLPRegressor[dtype: DType = DType.float64](
             validate_incremental(self._params.solver, self._params.early_stopping)
         if X.ndim != 2:
             raise Error("ValueError: expected a dense rank-2 matrix")
+        check_array_shape[Self](X.shape[0], X.shape[1])
+        if incremental and self._state:
+            check_n_features[Self](X.shape[1], self._state.value().n_features)
+        if y.ndim > 0:
+            check_consistent_length(X.shape[0], y.shape[0])
         var target = _target_matrix(y, X.shape[0])
         var activation = "identity"
         if self._params.loss == "poisson":
@@ -940,19 +966,19 @@ struct MLPRegressor[dtype: DType = DType.float64](
         self._state = state^
 
     def predict(self, X: Self.Input) raises -> Self.Prediction:
-        var prediction = self._fitted().predict_feature_matrix(X, self._params.activation)
+        var prediction = self._fitted_for(X).predict_feature_matrix(X, self._params.activation)
         return _regression_output(prediction^)
 
     def predict[output_dtype: DType](self, X: Self.Input) raises -> NDArray[output_dtype]:
         comptime assert output_dtype in (DType.float32, DType.float64)
-        var prediction = self._fitted().predict_matrix(X, self._params.activation)
+        var prediction = self._fitted_for(X).predict_matrix(X, self._params.activation)
         return _regression_output(prediction.astype[output_dtype]())
 
     def score(
         self, X: Self.Input, y: Self.Target,
         sample_weight: Optional[Self.SampleWeight] = None,
     ) raises -> Float64:
-        var prediction = self._fitted().predict_matrix(X, self._params.activation)
+        var prediction = self._fitted_for(X).predict_matrix(X, self._params.activation)
         var weights: Optional[ImmPointer[Self.SampleWeight, origin_of(sample_weight._value)]] = None
         if sample_weight:
             weights = Pointer(to=sample_weight.value())

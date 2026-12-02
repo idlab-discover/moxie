@@ -23,7 +23,9 @@ def classifier() raises:
     assert_equal(defaults.solver, "adam")
     assert_false(defaults.random_state)
     assert_false(defaults.batch_size)
-    with assert_raises(contains="NotFittedError"):
+    with assert_raises(
+        contains="NotFittedError: This MLPClassifier instance is not fitted yet. Call 'fit' with appropriate arguments before using this estimator."
+    ):
         _ = model.predict_proba(X)
     with assert_raises(contains="NotFittedError"):
         _ = model.coefs_()
@@ -114,9 +116,13 @@ def classifier() raises:
 
     with assert_raises(contains="vector or one column"):
         _ = model.fit(X, zeros[DType.int32](Shape(6, 1, 2)))
-    with assert_raises(contains="one label per sample"):
+    with assert_raises(
+        contains="ValueError: Found input variables with inconsistent numbers of samples: [6, 5]"
+    ):
         _ = model.fit(X, zeros[DType.int32](Shape(5)))
-    with assert_raises(contains="input width"):
+    with assert_raises(
+        contains="ValueError: X has 3 features, but MLPClassifier is expecting 2 features as input."
+    ):
         _ = model.predict(zeros[DType.float64](Shape(6, 3)))
     with assert_raises(contains="sample weights"):
         _ = model.fit(X, y, sample_weight=zeros[DType.float64](Shape(6)))

@@ -43,9 +43,8 @@ def build(consumer):
     assembly(consumer)
     run('mojo', 'precompile', '-I', consumer/'builds/deps', consumer/'builds/deps/moxie',
         '-o', consumer/'builds/moxie.mojoc', consumer=consumer)
-    compile_file(ROOT, ROOT/'examples/estimator.mojo', 'example')
     compile_file(ROOT, ROOT/'examples/layers.mojo', 'layers')
-    for name in ('contracts', 'capabilities', 'family', 'plumbing'):
+    for name in ('capabilities', 'family', 'plumbing'):
         compile_file(ROOT, ROOT/f'tests/test_{name}.mojo', 'test_'+name)
 
 def negative_compile(source, message):

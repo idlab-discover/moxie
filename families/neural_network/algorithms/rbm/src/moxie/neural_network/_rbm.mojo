@@ -9,7 +9,10 @@ from std.time import perf_counter_ns
 from moxie.neural_network._base import RBMTransformer
 from moxie.neural_network._contracts import RBMSampling
 from moxie.utils._random import RandomState
-from moxie._feature_metadata import FeatureNamesOut, InputFeatureCount
+from moxie.utils.validation import (
+    FeatureNamesOut, InputFeatureCount, check_array_shape, check_feature_names_in,
+    check_n_features, not_fitted_error,
+)
 from moxie.utils.extmath import sum_axis2d
 from moxie.neural_network._plumbing import validate_matrix
 
@@ -229,8 +232,7 @@ struct BernoulliRBM[dtype: DType = DType.float64](
 
     def mean_hiddens(self, X: NDArray[Self.dtype]) raises -> NDArray[Self.dtype]:
         validate_matrix(X)
-        if X.shape[1] != self.components_.shape[1]:
-            raise Error("ValueError: wrong feature count")
+        check_n_features[Self](X.shape[1], self.components_.shape[1])
         return _conditional(X, self.components_.T(), self.intercept_hidden_)
 
     def sample_visibles(self, hidden: NDArray[Self.dtype], mut rng: RandomState) raises -> NDArray[Self.dtype]:
@@ -246,8 +248,7 @@ struct BernoulliRBM[dtype: DType = DType.float64](
 
     def free_energy(self, X: NDArray[Self.dtype]) raises -> NDArray[Self.dtype]:
         validate_matrix(X)
-        if X.shape[1] != self.components_.shape[1]:
-            raise Error("ValueError: wrong feature count")
+        check_n_features[Self](X.shape[1], self.components_.shape[1])
         var hidden = X @ self.components_.T()
         for i in range(hidden.shape[0]):
             for j in range(hidden.shape[1]):
@@ -309,12 +310,17 @@ struct BernoulliRBM[dtype: DType = DType.float64](
         if self.random_state:
             _ = RandomState(self.random_state.value())
 
+    def _validate_data(self, X: Self.Input) raises:
+        """`check_array` minimums with this estimator's name, then finiteness."""
+        if X.ndim == 2:
+            check_array_shape[Self](X.shape[0], X.shape[1])
+        validate_matrix(X)
+
     def _check(self, X: Self.Input) raises:
         if not self._fitted:
-            raise Error("NotFittedError: BernoulliRBM has not been fitted")
-        validate_matrix(X)
-        if X.shape[1] != self.n_features_in_:
-            raise Error("ValueError: wrong feature count")
+            raise not_fitted_error[Self]()
+        self._validate_data(X)
+        check_n_features[Self](X.shape[1], self.n_features_in_)
 
     def _seed(self) raises -> Int:
         if not self.random_state:
@@ -389,7 +395,7 @@ struct BernoulliRBM[dtype: DType = DType.float64](
         mut rng: RandomState,
     ) raises -> ref[self] Self:
         self._validate_params()
-        validate_matrix(X)
+        self._validate_data(X)
         self.initialize(self.n_components, X.shape[1], self.batch_size, rng)
         var begin_ns = perf_counter_ns()
         for epoch in range(self.n_iter):
@@ -480,9 +486,9 @@ struct BernoulliRBM[dtype: DType = DType.float64](
 
     def _check_partial_fit(self, X: Self.Input) raises:
         self._validate_params()
-        validate_matrix(X)
-        if self._fitted and X.shape[1] != self.n_features_in_:
-            raise Error("ValueError: wrong feature count")
+        self._validate_data(X)
+        if self._fitted:
+            check_n_features[Self](X.shape[1], self.n_features_in_)
         comptime if Self.dtype == DType.float32:
             if not self._fitted:
                 raise Error(
@@ -507,15 +513,16 @@ struct BernoulliRBM[dtype: DType = DType.float64](
     def get_n_features_in(self) raises -> Int:
         """sklearn's n_features_in_ attribute; absent (raises) before fit."""
         if not self._fitted:
-            raise Error("NotFittedError: BernoulliRBM has not been fitted")
+            raise not_fitted_error[Self]()
         return self.n_features_in_
 
     def get_feature_names_out(self, input_features: Optional[List[String]] = None) raises -> List[String]:
         if not self._fitted:
-            raise Error("NotFittedError: BernoulliRBM has not been fitted")
-        if input_features:
-            if len(input_features.value()) != self.n_features_in_:
-                raise Error("ValueError: wrong number of input feature names")
+            raise not_fitted_error[Self]()
+        # ClassNamePrefixFeaturesOutMixin: validate, never echo, input_features.
+        _ = check_feature_names_in(
+            input_features, self.n_features_in_, None, generate_names=False,
+        )
         var names = List[String]()
         for j in range(self.components_.shape[0]):
             names.append("bernoullirbm" + String(j))

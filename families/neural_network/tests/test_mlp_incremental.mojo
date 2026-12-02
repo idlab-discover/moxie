@@ -57,7 +57,9 @@ def classifier() raises:
         _ = model.partial_fit(X, unseen)
     with assert_raises(contains="classes differ"):
         _ = model.partial_fit(X, labels, classes=labels.copy())
-    with assert_raises(contains="input width"):
+    with assert_raises(
+        contains="ValueError: X has 1 features, but MLPClassifier is expecting 2 features as input."
+    ):
         _ = model.partial_fit(zeros[DType.float32](Shape(4, 1)), labels)
     assert_equal(model.t_(), 4)
     assert_equal(len(model.fit_warnings), 1)

@@ -6,6 +6,9 @@ from moxie.neural_network import BernoulliRBM
 from moxie.neural_network._contracts import RBMSampling
 
 
+comptime NOT_FITTED = "NotFittedError: This BernoulliRBM instance is not fitted yet. Call 'fit' with appropriate arguments before using this estimator."
+comptime WIDTH_MISMATCH = "ValueError: X has 4 features, but BernoulliRBM is expecting 3 features as input."
+
 def update_and_sample[E: RBMSampling](
     mut model: E, X: E.Input,
 ) raises -> E.Samples where conforms_to(E.Input, Deinitable):
@@ -94,20 +97,22 @@ def errors[dtype: DType]() raises:
         var bad_model = BernoulliRBM[dtype](2)
         _ = bad_model.fit(X)
     var unfitted = BernoulliRBM[dtype](2, random_state=0)
-    with assert_raises(contains="NotFittedError"):
+    with assert_raises(contains=NOT_FITTED):
         _ = unfitted.score_samples(X)
-    with assert_raises(contains="NotFittedError"):
+    with assert_raises(contains=NOT_FITTED):
         _ = unfitted.gibbs(X)
-    with assert_raises(contains="NotFittedError"):
+    with assert_raises(contains=NOT_FITTED):
         _ = unfitted.get_feature_names_out()
-    with assert_raises(contains="NotFittedError"):
+    with assert_raises(contains=NOT_FITTED):
         _ = unfitted.get_n_features_in()
     var bad = X.copy()
     bad.unsafe_set(4, SIMD[dtype, 1](0) / SIMD[dtype, 1](0))
     with assert_raises(contains="finite"):
         var bad_model = BernoulliRBM[dtype](2, random_state=0)
         _ = bad_model.fit(bad)
-    with assert_raises(contains="expected samples"):
+    with assert_raises(
+        contains="ValueError: Found array with 0 sample(s) (shape=(0, 3)) while a minimum of 1 is required by BernoulliRBM."
+    ):
         var bad_model = BernoulliRBM[dtype](2, random_state=0)
         _ = bad_model.fit(zeros[dtype](Shape(0, 3)))
     var model = BernoulliRBM[dtype](2, n_iter=1, random_state=0)
@@ -115,18 +120,20 @@ def errors[dtype: DType]() raises:
     assert_equal(model.get_n_features_in(), 3)
     with assert_raises(contains="finite"):
         _ = model.transform(bad)
-    with assert_raises(contains="feature"):
+    with assert_raises(contains=WIDTH_MISMATCH):
         _ = model.score_samples(zeros[dtype](Shape(2, 4)))
-    with assert_raises(contains="feature"):
+    with assert_raises(contains=WIDTH_MISMATCH):
         _ = model.gibbs(zeros[dtype](Shape(2, 4)))
     var two: List[String] = ["a", "b"]
     var three: List[String] = ["a", "b", "c"]
-    with assert_raises(contains="input feature names"):
+    with assert_raises(
+        contains="ValueError: input_features should have length equal to number of features (3), got 2"
+    ):
         _ = model.get_feature_names_out(two^)
     var names = model.get_feature_names_out(three^)
     assert_equal(len(names), 2)
     assert_equal(names[0], "bernoullirbm0")
-    with assert_raises(contains="feature"):
+    with assert_raises(contains=WIDTH_MISMATCH):
         _ = model.partial_fit(zeros[dtype](Shape(2, 4)))
     with assert_raises(contains="finite"):
         _ = model.partial_fit(bad)
@@ -183,7 +190,9 @@ def check_promoted_input() raises:
     assert_equal(model.components_.shape, Shape(2, 3))
     assert_equal(model.h_samples_.shape, Shape(2, 2))
     assert_equal(model.get_n_features_in(), 3)
-    with assert_raises(contains="feature"):
+    with assert_raises(
+        contains="ValueError: X has 2 features, but BernoulliRBM is expecting 3 features as input."
+    ):
         _ = model.partial_fit(zeros[DType.float32](Shape(1, 2)))
 
 

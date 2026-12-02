@@ -132,7 +132,7 @@ def _read_state[dtype: DType](
             model._covariance64 = _read_array[DType.float64](archive, "covariance64", matrix_shape)
             if stored:
                 model._precision64 = _read_array[DType.float64](archive, "precision64", matrix_shape)
-        model.state.fitted.record_fit(1, features)
+        model.state.fitted.record_fit(features)
     elif len(archive.payloads) != 0:
         raise Error("ModelSchemaError: unfitted covariance has arrays")
     _validate_state(model)

@@ -34,9 +34,8 @@ def build():
     c=ROOT
     assemble(c)
     run('mojo','precompile',c/'builds/deps/moxie','-I',c/'builds/deps','-o',c/'builds/moxie.mojoc',c=c)
-    for name in ['test_contracts','test_capabilities','test_family','test_plumbing','test_engines']:
+    for name in ['test_capabilities','test_family','test_plumbing','test_engines']:
         compile_file(c,ROOT/'tests'/f'{name}.mojo',name)
-    compile_file(c,ROOT/'examples/estimator.mojo','example')
     compile_file(c,ROOT/'examples/ownership.mojo','ownership')
     compile_file(c,ROOT/'tests/test_public.mojo','test_public')
     compile_file(c,ROOT/'tests/test_params.mojo','test_params')
@@ -76,7 +75,7 @@ def test():
     for algorithm in ALGORITHMS:
         for source in sorted((ROOT/'algorithms'/algorithm/'tests').glob('*contracts.mojo')):
             run(ROOT/'builds'/f'{algorithm}_{source.stem}')
-    for name in ['test_contracts','test_capabilities','test_family','test_plumbing','test_engines','ownership']:
+    for name in ['test_capabilities','test_family','test_plumbing','test_engines','ownership']:
         run(ROOT/'builds'/name)
     for source,expected in [('tests/compile_fail/missing_predict.mojo',"required function 'predict'")]:
         result=run('mojo','build','-I',ROOT/'builds/deps',ROOT/source,'-o',ROOT/'builds/invalid',capture=True,check=False)

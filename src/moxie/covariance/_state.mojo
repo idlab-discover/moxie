@@ -61,10 +61,10 @@ struct CovarianceState[dtype: DType](Copyable, Movable, Defaultable):
         self.location_ = loc^
         self.covariance_ = cov^
         self.precision_ = prec^
-        self.fitted.record_fit(1, p)
+        self.fitted.record_fit(p)
 
-    def check_input(self, x: nm.NDArray[Self.dtype]) raises:
-        if not self.fitted.is_fitted():
-            raise Error("NotFittedError: call fit before inference")
+    def check_input[E: AnyType](self, x: nm.NDArray[Self.dtype]) raises:
+        """Fitted, finite rank-2 input with the training feature count for owner `E`."""
+        self.fitted.check_fitted[E]()
         validate_matrix(x)
-        self.fitted.check_features(x.shape[1])
+        self.fitted.check_n_features[E](x.shape[1])

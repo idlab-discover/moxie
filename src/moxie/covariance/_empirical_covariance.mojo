@@ -522,7 +522,7 @@ struct CovarianceModel[dtype: DType](Copyable, Movable):
         A first failed fit still rejects covariance-dependent inference.
         """
         self.state.location_ = location.copy()
-        self.state.fitted.record_fit(1, location.shape[0])
+        self.state.fitted.record_fit(location.shape[0])
 
     def install(mut self, location: NDArray[Self.dtype], covariance: NDArray[Self.dtype], store_precision: Bool, owner: String) raises:
         """Validate and store estimates; compute the pseudoinverse when requested.

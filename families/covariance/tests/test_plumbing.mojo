@@ -10,9 +10,9 @@ def exercise[dtype: DType]() raises:
     var location = nm.zeros[dtype](nm.Shape(2))
     var state = CovarianceState[dtype]()
     with assert_raises():
-        state.check_input(x)
+        state.check_input[CovarianceState[dtype]](x)
     state.replace(location, x, x.copy())
-    state.check_input(x)
+    state.check_input[CovarianceState[dtype]](x)
     x.unsafe_set(0, 9)
     assert_equal(state.covariance_.value().unsafe_get(0), 1)
     assert_equal(state.precision_.value().unsafe_get(0), 1)
@@ -39,7 +39,7 @@ def exercise[dtype: DType]() raises:
         copied.replace(bad_location, x)
     assert_equal(copied.covariance_.value().unsafe_get(0), 9)
     with assert_raises():
-        copied.check_input(bad)
+        copied.check_input[CovarianceState[dtype]](bad)
     with assert_raises():
         validate_matrix(location)
     with assert_raises():

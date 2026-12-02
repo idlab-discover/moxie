@@ -6,7 +6,7 @@ feature-metadata traits used by generic composition code.
 """
 from std.testing import assert_equal, assert_true, assert_raises, TestSuite
 from moxie._feature_metadata import FeatureNamesOut, InputFeatureCount
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.random_projection import (
     ProjectionMatrix,
     GaussianRandomProjection,

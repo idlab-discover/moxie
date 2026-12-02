@@ -2,7 +2,7 @@ from std.math import nan
 from std.sys import argv
 from std.testing import assert_equal, assert_raises, assert_true
 
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.linear_model import LinearRegression
 from moxie.metrics import PredictionErrorDisplay
 from numojo import Item, NDArray, NDArrayStrides, Shape, array

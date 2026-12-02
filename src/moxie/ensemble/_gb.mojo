@@ -5,7 +5,7 @@ from std.math import ceil, inf, isfinite, isnan, nan
 from std.utils import Variant
 
 from numojo import NDArray, NDArrayStrides, Shape, full, zeros
-from moxie._random import RandomState, check_random_state
+from moxie.utils._random import RandomState, check_random_state
 from moxie.base import (
     FeatureImportancesProvider,
     Predictor,

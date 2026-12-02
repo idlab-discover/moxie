@@ -5,7 +5,7 @@ from std.math import nan, inf
 from std.testing import assert_equal, assert_true, assert_false, assert_almost_equal, assert_raises, TestSuite
 from moxie.base import clone
 from moxie.multiclass import OutputCodeClassifier, OutputCodeParams
-from moxie._random import RandomState, seed_global_random_state, check_random_state
+from moxie.utils._random import RandomState, seed_global_random_state, check_random_state
 from ovr_fixtures import MarginClassifier, MarginProbaClassifier, ProbaClassifier, ShiftParams, DecisionRegressor, _ScoreRegressor
 from test_ovr import X4, labels, matrix, assert_labels
 from test_parallel import FailingClassifier

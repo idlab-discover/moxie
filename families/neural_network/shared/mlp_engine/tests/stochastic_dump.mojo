@@ -3,7 +3,7 @@ from std.testing import assert_equal, assert_raises
 
 from numojo import NDArrayStrides, Shape, zeros
 
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.neural_network._mlp_engine import allocate, forward, initialize, pack
 from moxie.neural_network._mlp_stochastic import (
     OptimizerOptions,

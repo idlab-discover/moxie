@@ -15,7 +15,7 @@ from moxie.svm._libsvm import LibSVM
 from moxie.svm._classification import Gamma, Probability, class_scores, support_counts, linear_coefficients, public_support, checked_int32, _KernelFitDiagnostics
 from moxie.svm._linear import ClassWeight, _labels, _codes, _weights, _class_weights
 from moxie.svm._base import ProbabilisticSVC, SupportVectorRegressor, OneClassSupportVector
-from moxie._random import RandomState, entropy_state
+from moxie.utils._random import RandomState, entropy_state
 from moxie.warnings import FitWarning
 from moxie.metadata_routing import (
     FitScoreMetadataRequest,

@@ -1,5 +1,5 @@
 """Extension seams implemented by future owners, with no default algorithms."""
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 
 
 trait MLPKernel:

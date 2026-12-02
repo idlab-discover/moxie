@@ -40,7 +40,7 @@ Alternatives inspected during integration:
   a small-epsilon integer JL bound. The existing `log64` and its exact bound
   fixture remain. No new logarithm implementation was added.
 
-Sampling now exclusively uses `moxie._random.RandomState`, including its
+Sampling now exclusively uses `moxie.utils._random.RandomState`, including its
 `normal`, `binomial` and `sample_without_replacement` methods. The old copied
 MT19937 implementation is removed. Both parity suites cover integer-seeded
 coefficients; mixed-stream fixtures check Gaussian cache retention across sparse

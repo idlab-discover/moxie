@@ -1,5 +1,5 @@
 from numojo import NDArray, Shape, array, zeros
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.neural_network._rbm import BernoulliRBM
 
 

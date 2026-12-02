@@ -25,7 +25,7 @@ individual APIs and remaining gaps against the reference revision in
 
 | Reference | Moxie | Status |
 | --- | --- | --- |
-| `check_random_state` | `moxie.utils.check_random_state` in the assembled package | Accepts None, Int, Optional[Int] or a mutable `moxie._random.RandomState`. The handle owns a seeded stream, borrows a supplied stream or leases the process stream. See [random](../shared/random/docs/random.md). |
+| `check_random_state` | `moxie.utils.check_random_state` in the assembled package | Accepts None, Int, Optional[Int] or a mutable `moxie.utils._random.RandomState`. The handle owns a seeded stream, borrows a supplied stream or leases the process stream. See [random](utils/random.md). |
 | `check_is_fitted(estimator, attributes=None, *, msg=None, all_or_any=all)` | `moxie.utils.check_is_fitted(estimator, msg=None)` | Calls `__sklearn_is_fitted__`. The message begins with `NotFittedError:`. Pass `msg=String("Fit %(name)s first.")` for a custom message. |
 | `shuffle`, `resample` | none; `RandomState.permutation`/`shuffle` give the same index stream for one array | Deferred |
 | `compute_class_weight`, `compute_sample_weight` | family-private helpers (ensemble, linear_model) | Deferred as public functions |

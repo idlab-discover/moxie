@@ -2,7 +2,7 @@
 from numojo import NDArray, Shape, zeros, NDArrayStrides
 from std.math import abs, isinf, log
 from std.testing import assert_true, assert_false, assert_equal, assert_raises
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.base import clone
 from moxie.mixture import GaussianMixture, MixtureDensity, InformationCriteria
 

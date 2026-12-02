@@ -2,7 +2,7 @@ import numojo as nm
 from std.testing import assert_equal, assert_raises, assert_true
 
 from moxie import clone
-from moxie._random import RandomState, check_random_state, seed_global_random_state
+from moxie.utils._random import RandomState, check_random_state, seed_global_random_state
 from moxie.cluster import MiniBatchKMeans, MiniBatchKMeansSchema
 from moxie.cluster._kmeans import KMeansInit, KMeansNInit
 from moxie.serialization import dtype_code, dumps, load_model, save_model

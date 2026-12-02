@@ -4,7 +4,7 @@ from moxie import clone
 from moxie.cluster import MiniBatchKMeans
 from moxie.cluster._kmeans import KMeansInit, KMeansNInit
 from std.utils.numerics import inf
-from moxie._random import RandomState, seed_global_random_state, check_random_state
+from moxie.utils._random import RandomState, seed_global_random_state, check_random_state
 
 
 def exercise[dtype: DType]() raises:

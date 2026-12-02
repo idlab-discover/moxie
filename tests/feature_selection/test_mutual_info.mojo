@@ -2,7 +2,7 @@
 import numojo as nm
 from std.math import abs, nan, inf
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
-from moxie._random import RandomState, seed_global_random_state
+from moxie.utils._random import RandomState, seed_global_random_state
 from moxie.feature_selection import mutual_info_classif, mutual_info_regression, DiscreteFeatures, MutualInfoScorer, SelectKBest, SelectPercentile, SelectFpr
 
 

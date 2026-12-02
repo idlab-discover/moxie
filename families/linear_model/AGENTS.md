@@ -9,7 +9,7 @@ relevant child docs before changing an estimator or solver.
 Keep a single implementation of preprocessing, prediction and coefficient
 contracts in `_linear_base` and `_contracts`. `_cd_fast` owns the residual
 and Gram coordinate engines. Smooth and SGD directories contain prerequisite
-probes. Record supported estimator modes in the child API and docs/coverage.md. Use the RNG primitives in ../../shared/random for stochastic
+probes. Record supported estimator modes in the child API and docs/coverage.md. Use the RNG primitives in `moxie.utils._random` for stochastic
 solver work.
 
 Use the live current Moxie contracts. Preserve the compatible toolchain locks,

@@ -2,7 +2,7 @@
 import numojo as nm
 from std.memory import bitcast
 from std.sys import argv
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.ensemble._records import Values, Indices
 from moxie.ensemble._sampling import (
     MaxSamples, numpy_sum, get_n_samples_bootstrap, generate_sample_indices, generate_unsampled_indices,

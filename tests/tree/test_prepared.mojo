@@ -2,7 +2,7 @@
 import numojo as nm
 from std.testing import assert_equal, assert_true, assert_raises
 from moxie._categorical import categorical_column
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.tree import TreeTable, TreeColumn, DecisionTreeClassifier, DecisionTreeRegressor, ExtraTreeClassifier, ExtraTreeRegressor
 from moxie.tree._classes import ClassWeightMap
 from moxie.tree._records import TreeData, Features, Values

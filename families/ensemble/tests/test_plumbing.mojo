@@ -1,6 +1,6 @@
 from std.testing import assert_equal, assert_raises
 from numojo import Shape, Item, full
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.ensemble._records import SamplingPlan, ClassAlignment
 from moxie.ensemble._plumbing import (
     snapshot, validate_sampling, additional_estimators, validate_oob,

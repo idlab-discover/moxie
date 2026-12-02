@@ -1,6 +1,6 @@
 from numojo import NDArray, Item, Shape, NDArrayStrides, zeros
 from moxie._kernel_features import validate_matrix, owned_snapshot, component_width, additive_width, basis_width, FeatureMapState
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from std.testing import assert_equal, assert_raises
 
 

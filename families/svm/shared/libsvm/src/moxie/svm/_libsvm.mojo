@@ -7,7 +7,7 @@ import numojo as nm
 from std.math import abs, min, max, inf, isfinite
 from numax.core.libm import exp
 from std.math import log
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.svm._cache import ColumnCache
 from moxie.svm._kernels import prediction_kernel_matrix
 from moxie.svm._contracts import Dense, Indices, KernelOptions, KernelModel, KernelSpec, KernelEngine, validate_matrix, validate_vector

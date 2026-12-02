@@ -1,5 +1,5 @@
 """Diagnostic only: existing shared streams are not sklearn our_rand_r."""
-from moxie._random import RandomState, NativeRandom
+from moxie.utils._random import RandomState, NativeRandom
 
 def main() raises:
     var rng = RandomState(0)

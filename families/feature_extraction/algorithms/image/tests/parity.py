@@ -42,7 +42,7 @@ exec(compile(ast.fix_missing_locations(ast.Module(body=body,type_ignores=[])),st
 assert ns['extract_patches_2d'].__code__.co_filename==str(source)
 lines=['from std.testing import assert_equal, assert_true','from numojo import zeros, Shape',
        'from moxie.feature_extraction.image import extract_patches_2d, reconstruct_from_patches_2d, PatchExtractor, PatchLimit, grid_to_graph, img_to_graph',
-       'from moxie._random import RandomState','']
+       'from moxie.utils._random import RandomState','']
 case=0
 DT={str(np.dtype(x)):f'DType.{x}' for x in ['float32','float64','int8','int16','int32','int64','uint8','uint16','uint32','uint64','bool']}
 def emit(s):lines.append('    '+s)

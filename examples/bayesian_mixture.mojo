@@ -1,6 +1,6 @@
 """Fit an over-specified Dirichlet-process mixture: unused components shrink."""
 from numojo import Shape, zeros
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.mixture import BayesianGaussianMixture
 
 

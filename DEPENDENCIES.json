@@ -784,6 +784,9 @@
         },
         "moxie.ensemble._hist_gradient_boosting.splitting": {
           "file": "src/moxie/ensemble/_hist_gradient_boosting/splitting.mojo"
+        },
+        "moxie.utils._random": {
+          "file": "src/moxie/utils/_random.mojo"
         }
       },
       "assets": {
@@ -800,7 +803,11 @@
         "licenses/linear_model-scikit-learn.txt": "families/linear_model/LICENSES/scikit-learn.txt",
         "licenses/ensemble-scikit-learn.txt": "families/ensemble/LICENSES/scikit-learn.txt",
         "licenses/ensemble-NumPy.txt": "families/ensemble/LICENSES/NumPy.txt",
-        "licenses/ensemble-PCG64.txt": "families/ensemble/LICENSES/PCG64.txt"
+        "licenses/ensemble-PCG64.txt": "families/ensemble/LICENSES/PCG64.txt",
+        "licenses/random-MT19937.txt": "LICENSES/MT19937.txt",
+        "licenses/random-NumPy-distributions.md": "LICENSES/NumPy-distributions.md",
+        "licenses/random-NumPy-random.md": "LICENSES/NumPy-random.md",
+        "licenses/random-NumPy.txt": "LICENSES/NumPy.txt"
       },
       "exports": {
         "packages": {
@@ -953,7 +960,8 @@
           },
           "moxie.utils": {
             "FittedState": "moxie.utils.validation",
-            "check_is_fitted": "moxie.utils.validation"
+            "check_is_fitted": "moxie.utils.validation",
+            "check_random_state": "moxie.utils._random"
           },
           "moxie.compose": {
             "BlockLayout": "moxie.compose._plumbing",
@@ -1326,31 +1334,6 @@
       "id": "numojo",
       "modules": {},
       "path": "."
-    },
-    {
-      "assets": {
-        "licenses/random-MT19937.txt": "LICENSES/MT19937.txt",
-        "licenses/random-NumPy-distributions.md": "LICENSES/NumPy-distributions.md",
-        "licenses/random-NumPy-random.md": "LICENSES/NumPy-random.md",
-        "licenses/random-NumPy.txt": "LICENSES/NumPy.txt",
-        "licenses/random-scikit-learn.txt": "LICENSES/scikit-learn.txt"
-      },
-      "exports": {
-        "packages": {
-          "moxie": {},
-          "moxie.utils": {
-            "check_random_state": "moxie._random"
-          }
-        },
-        "schema": 1
-      },
-      "id": "random",
-      "modules": {
-        "moxie._random": {
-          "file": "src/moxie/_random.mojo"
-        }
-      },
-      "path": "shared/random"
     },
     {
       "id": "mojo-snappy",

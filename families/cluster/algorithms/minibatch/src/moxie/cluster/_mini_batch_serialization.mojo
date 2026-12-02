@@ -2,7 +2,7 @@
 
 import numojo as nm
 
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.serialization import (
     BinaryReader, BinaryWriter, ModelArchive, ModelSchema, dtype_code,
 )

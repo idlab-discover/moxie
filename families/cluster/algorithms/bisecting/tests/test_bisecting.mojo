@@ -3,7 +3,7 @@ from std.utils.numerics import inf
 from std.testing import assert_equal, assert_true, assert_raises
 from moxie.cluster import BisectingKMeans
 from moxie.base import clone
-from moxie._random import RandomState, seed_global_random_state
+from moxie.utils._random import RandomState, seed_global_random_state
 
 
 def check[dtype: DType]() raises:

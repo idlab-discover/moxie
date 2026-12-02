@@ -2,7 +2,7 @@
 from pathlib import Path
 import json, subprocess
 import numpy as np
-from oracle import load, ROOT
+from oracle import load, BUILD, PRIVATE
 sample,Dummy,check=load()
 from our_rand_r_oracle import sequence as xorshift_sequence
 
@@ -13,14 +13,14 @@ xorshift_seeds = sorted({0, 1, 42, 1273642419, 2**31-1, 2**31, 2**32-1,
                         *(2**32-1 ^ (1 << bit) for bit in range(32))})
 for seed in xorshift_seeds:
     count = 4096
-    out = subprocess.check_output([ROOT/'builds/draws', 'our_rand_r', str(seed), str(count)], text=True)
+    out = subprocess.check_output([BUILD/'draws', 'our_rand_r', str(seed), str(count)], text=True)
     got = np.array(out.splitlines(), dtype=np.uint32).reshape(count, 2)
     np.testing.assert_array_equal(got, xorshift_sequence(seed, count), err_msg=f'our_rand_r seed={seed}')
 print(f'PASS our_rand_r: {len(xorshift_seeds)} seeds x {count} exact output/state pairs against pinned sklearn')
 CASES=0
 
 def probe(mode, seed, count=100, n=0, k=1, method='auto', p=()):
-    out=subprocess.check_output([ROOT/'builds/draws',mode,str(seed),str(count),str(n),str(k),method,*[str(int(round(x*1000000))) for x in p]],text=True)
+    out=subprocess.check_output([BUILD/'draws',mode,str(seed),str(count),str(n),str(k),method,*[str(int(round(x*1000000))) for x in p]],text=True)
     values, state=out.split('STATE\n')
     state=state.splitlines()
     dtype = float if mode in ['uniform','normal','mixed','gamma','standard_gamma','multivariate','multivariate_factor'] else np.int64
@@ -165,12 +165,12 @@ for strategy in ['uniform','stratified']:
         np.testing.assert_array_equal(state[3],oracle[1])
         CASES+=1
 # Explicitly record actual stdlib divergence, while requiring repeatability.
-args=[ROOT/'builds/draws','stdlib','42','8','0','1','auto']
+args=[BUILD/'draws','stdlib','42','8','0','1','auto']
 a=subprocess.check_output(args,text=True); b=subprocess.check_output(args,text=True)
 assert a==b
 native=np.array(a.splitlines(),float); numpy=np.random.RandomState(42).random_sample(8)
 assert not np.array_equal(native,numpy)
-(ROOT/'docs/private/random/stdlib-comparison.json').write_text(json.dumps({'stdlib':native.tolist(),'numpy':numpy.tolist()},indent=2))
+(PRIVATE/'stdlib-comparison.json').write_text(json.dumps({'stdlib':native.tolist(),'numpy':numpy.tolist()},indent=2))
 actual,_=probe('uniform',42,2,0,1)
 np.testing.assert_array_equal(actual,np.random.RandomState(42).random_sample(2))
 print(f'PASS {CASES} differential cases: values, all 624 state words, position and Gaussian cache; pinned sklearn Cython and Dummy bodies')

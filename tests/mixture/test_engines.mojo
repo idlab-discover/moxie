@@ -1,6 +1,6 @@
 """Raising conformance fixture; no numerical engine is implemented."""
 from numojo import NDArray, zeros, Shape
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.mixture._contracts import EMHooks, ResponsibilityEngine, PrecisionEngine, InitializationEngine
 from std.testing import assert_raises
 

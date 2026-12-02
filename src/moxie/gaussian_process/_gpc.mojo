@@ -7,7 +7,7 @@ from std.math import abs
 from std.sys import stderr
 
 from moxie._labels import encode_column
-from moxie._random import check_random_state
+from moxie.utils._random import check_random_state
 from moxie.base import NumericClassifierClasses, ProbabilityAvailability
 from moxie.metrics._classification import accuracy_score
 

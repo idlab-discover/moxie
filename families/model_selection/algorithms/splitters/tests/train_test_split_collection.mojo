@@ -1,4 +1,4 @@
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.model_selection import SplitLabels, SplitSize, TrainTestPartition, train_test_split
 from numojo import Item, NDArray, NDArrayStrides, Shape
 from std.testing import assert_equal, assert_raises

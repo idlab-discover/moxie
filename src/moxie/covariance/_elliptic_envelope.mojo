@@ -9,7 +9,7 @@ import numojo as nm
 from moxie.covariance._param_update import NullableUpdate
 from numojo import NDArray, Shape
 from std.math import floor, isfinite
-from moxie._random import RandomState, entropy_state
+from moxie.utils._random import RandomState, entropy_state
 from moxie.covariance._base import RobustCovarianceDetector
 from moxie.base import FitPredictor
 from moxie.covariance._robust_covariance import RobustFit, argsort

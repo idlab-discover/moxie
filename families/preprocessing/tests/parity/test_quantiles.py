@@ -44,7 +44,7 @@ def expect(case, name, value, tol, dtype=None):
 
 
 d.prelude('''
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.compose import ColumnTable
 
 def fortran[d: DType](x: NDArray[d]) raises -> NDArray[d]:

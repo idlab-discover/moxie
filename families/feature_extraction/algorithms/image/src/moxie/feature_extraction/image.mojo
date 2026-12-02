@@ -109,7 +109,7 @@ def img_to_graph[dtype: DType, //, output_dtype: DType = dtype](
     return img_to_graph[output_dtype=output_dtype](img, mask=mask, return_as=return_as)
 
 from std.math import isfinite
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.feature_extraction._image_contracts import PatchGeometry
 
 

@@ -2,7 +2,7 @@
 import numojo as nm
 from std.math import round, isfinite, sqrt
 from moxie._dense import sum_axis2d, row_squared_norms
-from moxie._random import RandomState, check_random_state
+from moxie.utils._random import RandomState, check_random_state
 from moxie.cluster._base import PredictiveClusterer
 from moxie.neighbors._contracts import validate_matrix
 from moxie.neighbors._unsupervised import NearestNeighbors

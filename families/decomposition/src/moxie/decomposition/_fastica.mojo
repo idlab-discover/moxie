@@ -12,7 +12,7 @@ from moxie._linalg import symmetric_eigh, svd
 from moxie.base import UnsupervisedEstimator
 from moxie.warnings import FitWarning
 from moxie._feature_metadata import FeatureNamesOut, InputFeatureCount
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.compose._table import ColumnTable
 from ._base import InvertibleDecomposition
 from ._contracts import validate_matrix

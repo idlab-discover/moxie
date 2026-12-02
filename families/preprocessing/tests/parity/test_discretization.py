@@ -389,7 +389,7 @@ d.case('errors', '\n'.join(body))
 assert sk_raises(lambda: KBinsDiscretizer(3, encode='onehot-dense').fit(gauss).inverse_transform(Z))
 
 out = d.run(imports='''from moxie.preprocessing import KBinsDiscretizer
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.compose._table import ColumnTable''')
 for case, name, expected, kind in checks:
     got = out.get(case, {})

@@ -3,7 +3,13 @@
   "overrides": [],
   "projects": [
     {
-      "assets": {},
+      "assets": {
+        "licenses/random-MT19937.txt": "LICENSES/MT19937.txt",
+        "licenses/random-NumPy-distributions.md": "LICENSES/NumPy-distributions.md",
+        "licenses/random-NumPy-random.md": "LICENSES/NumPy-random.md",
+        "licenses/random-NumPy.txt": "LICENSES/NumPy.txt",
+        "licenses/random-scikit-learn.txt": "LICENSES/scikit-learn.txt"
+      },
       "exports": {
         "packages": {
           "moxie": {
@@ -23,7 +29,8 @@
           },
           "moxie.utils": {
             "FittedState": "moxie.utils.validation",
-            "check_is_fitted": "moxie.utils.validation"
+            "check_is_fitted": "moxie.utils.validation",
+            "check_random_state": "moxie.utils._random"
           }
         },
         "schema": 1
@@ -77,6 +84,9 @@
         },
         "moxie.dummy": {
           "file": "src/moxie/dummy.mojo"
+        },
+        "moxie.utils._random": {
+          "file": "src/moxie/utils/_random.mojo"
         }
       },
       "path": "../../../.."
@@ -113,28 +123,6 @@
       "id": "assembly",
       "modules": {},
       "path": "../../../../shared/assembly"
-    },
-    {
-      "assets": {
-        "licenses/random-MT19937.txt": "LICENSES/MT19937.txt",
-        "licenses/random-NumPy-distributions.md": "LICENSES/NumPy-distributions.md",
-        "licenses/random-NumPy-random.md": "LICENSES/NumPy-random.md",
-        "licenses/random-NumPy.txt": "LICENSES/NumPy.txt",
-        "licenses/random-scikit-learn.txt": "LICENSES/scikit-learn.txt"
-      },
-      "exports": {
-        "packages": {
-          "moxie": {}
-        },
-        "schema": 1
-      },
-      "id": "random",
-      "modules": {
-        "moxie._random": {
-          "file": "src/moxie/_random.mojo"
-        }
-      },
-      "path": "../../../../shared/random"
     },
     {
       "id": "labels",

@@ -4,7 +4,8 @@ import json
 import subprocess
 import numpy as np
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[3]
+BUILD = ROOT/'builds/tests/utils/random'
 
 
 def run(check):
@@ -15,7 +16,7 @@ def run(check):
     try:
         for seed in seeds:
             for mode in modes:
-                out = subprocess.check_output([ROOT/'builds/normalization_draws',mode,str(seed)],text=True)
+                out = subprocess.check_output([BUILD/'normalization_draws',mode,str(seed)],text=True)
                 lines = iter(out.splitlines())
                 def state_matches(state):
                     assert next(lines) == 'STATE'
@@ -48,7 +49,7 @@ def run(check):
                 cases += 1
     finally:
         np.random.set_state(saved)
-    (ROOT/'builds/normalization-parity.json').write_text(json.dumps(
+    (BUILD/'normalization-parity.json').write_text(json.dumps(
         dict(cases=cases,rounds_per_case=3,seeds=seeds,modes=modes,numpy=np.__version__,
              oracle='pinned sklearn.utils.validation.check_random_state',
              compared='all outputs, 624 MT words, position, Gaussian cache and unaffected streams'),indent=2)+'\n')

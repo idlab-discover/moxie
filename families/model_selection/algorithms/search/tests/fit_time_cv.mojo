@@ -1,4 +1,4 @@
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.base import clone
 from moxie.dummy import DummyRegressor
 from moxie.model_selection import (

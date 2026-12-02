@@ -4,7 +4,7 @@
 from numojo import NDArray, NDArrayStrides, Shape, full, logspace, zeros
 from std.builtin.sort import sort
 from std.math import isfinite, log10
-from moxie._random import RandomStateHandle, check_random_state
+from moxie.utils._random import RandomStateHandle, check_random_state
 from moxie.base import WeightedSupervisedEstimator
 from moxie.utils.validation import check_is_fitted
 from moxie.linear_model._base import LinearRegressor

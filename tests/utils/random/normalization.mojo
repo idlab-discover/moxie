@@ -1,4 +1,4 @@
-from moxie._random import (
+from moxie.utils._random import (
     RandomState, RandomStateHandle, check_random_state, seed_global_random_state,
 )
 from std.testing import assert_equal, assert_raises, assert_true

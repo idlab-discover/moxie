@@ -1,7 +1,7 @@
 """Native contracts for String/Float32/Float64 labels and groups (SplitLabels)."""
 from moxie.model_selection import StratifiedKFold, StratifiedShuffleSplit, StratifiedGroupKFold, GroupKFold, LeaveOneGroupOut, RepeatedStratifiedKFold, SplitLabels, SplitSize, check_cv, train_test_split
 from moxie.model_selection._indices import IndexArray, SplitCursor
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from numojo import NDArray, Shape, Item
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
 

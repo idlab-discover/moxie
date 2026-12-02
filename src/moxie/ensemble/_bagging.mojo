@@ -7,7 +7,7 @@ from std.utils import Variant
 import numojo as nm
 from numojo import Item, NDArray, Shape
 
-from moxie._random import RandomState, check_random_state
+from moxie.utils._random import RandomState, check_random_state
 from moxie.base import RegressorMixin, SupervisedEstimator, WeightedSupervisedEstimator, clone
 from moxie.compose import ColumnTable
 from moxie.metrics import r2_score

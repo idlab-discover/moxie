@@ -5,12 +5,12 @@
 Ports sklearn `_bootstrap._get_n_samples_bootstrap`, `_forest._generate_sample_indices`
 / `_generate_unsampled_indices`, `_bagging._generate_bagging_indices` and the
 `compute_class_weight`/`compute_sample_weight` paths forests use. Every draw is
-consumed from the shared `moxie._random.RandomState` in the reference order.
+consumed from the shared `moxie.utils._random.RandomState` in the reference order.
 """
 from std.math import isfinite
 from std.utils import Variant
 import numojo as nm
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.ensemble._records import Values, Indices, SamplingPlan, SampleSelection
 from moxie.ensemble._engine_api import EnsembleSampler
 from moxie.ensemble._plumbing import validate_sampling, warn

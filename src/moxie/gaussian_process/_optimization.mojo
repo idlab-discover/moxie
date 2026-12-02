@@ -10,7 +10,7 @@ from numojo import NDArray, Shape, zeros
 from std.math import inf, isfinite
 
 from moxie._optimize import LBFGSB, LBFGSBConfig, Objective, Status
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.gaussian_process._plumbing import (
     Dense64,
     HyperparameterOptimizer,

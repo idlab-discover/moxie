@@ -10,7 +10,7 @@ from moxie.metadata_routing import (
     FitMetadataRequestProvider, SampleWeightRequest, SampleWeightUpdate,
 )
 from moxie.neighbors._base import NeighborDensity
-from moxie._random import RandomState, check_random_state
+from moxie.utils._random import RandomState, check_random_state
 from moxie.neighbors._contracts import fit_snapshot, validate_matrix
 from moxie.neighbors._distance import at
 from moxie.neighbors._kde_sampling import sample_tophat

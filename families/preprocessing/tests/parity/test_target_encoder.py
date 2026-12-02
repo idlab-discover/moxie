@@ -42,7 +42,7 @@ d.prelude('''
 from moxie._categorical import categorical_column, CategoricalColumn, StringCategories, NumericCategories
 from moxie.compose._table import ColumnTable
 from moxie.metadata_routing import FitTransformGroupsRequestProvider
-from moxie._random import seed_global_random_state, RandomState
+from moxie.utils._random import seed_global_random_state, RandomState
 from moxie.model_selection import GroupKFold, IndexSplit, KFold, LeaveOneGroupOut, LeaveOneOut, PredefinedSplit, SplitLabels, StratifiedGroupKFold, StratifiedKFold
 from moxie.model_selection import LeavePGroupsOut, LeavePOut, RepeatedKFold, RepeatedStratifiedKFold
 from moxie.model_selection import GroupShuffleSplit, ShuffleSplit, SplitSize, StratifiedShuffleSplit, TimeSeriesSplit

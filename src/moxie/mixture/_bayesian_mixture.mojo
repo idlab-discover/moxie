@@ -22,7 +22,7 @@ from numojo import NDArray, Shape, zeros
 from std.math import abs, isfinite, log
 from std.utils.numerics import inf
 from moxie._linalg.special_gamma import digamma, gammaln, betaln
-from moxie._random import RandomState, check_random_state
+from moxie.utils._random import RandomState, check_random_state
 from moxie.base import FitPredictor
 from moxie.mixture._base import MixtureDensity
 from moxie.mixture._contracts import EMControl, check_fitted_layout, check_input

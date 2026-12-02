@@ -9,7 +9,7 @@ from std.math import sqrt, abs, max, min, floor, isfinite, fma, log
 from std.utils import Variant
 from std.memory import bitcast
 from std.sys import num_logical_cores
-from moxie._random import RandomState, check_random_state
+from moxie.utils._random import RandomState, check_random_state
 from moxie.neighbors._contracts import DenseMetric, TopKResult
 from moxie.neighbors._distance import at
 from moxie.neighbors._query_engine import BruteForce

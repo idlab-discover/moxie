@@ -9,7 +9,7 @@ from numojo import NDArray, Shape, zeros
 from std.math import sqrt, isfinite
 from moxie.base import UnsupervisedScorer
 from moxie._feature_metadata import FeatureNamesOut, InputFeatureCount
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.compose._table import ColumnTable
 from moxie.warnings import FitWarning
 from ._base import DecompositionTransformer

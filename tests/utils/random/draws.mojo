@@ -1,7 +1,7 @@
-from moxie._random import RandomState, NativeRandom, our_rand_r
+from moxie.utils._random import RandomState, NativeRandom, our_rand_r
 from std.random import seed, random_float64
 from std.sys import argv
-from moxie._random import _covariance_transform
+from moxie.utils._random import _covariance_transform
 import numojo as nm
 from numojo import Shape, Item
 

@@ -34,7 +34,7 @@ from moxie._multioutput import (
     augment_features, ChainOrder, ChainResponses, output_workers, fit_outputs,
     partial_fit_outputs, validate_n_jobs,
 )
-from moxie._random import RandomState, check_random_state
+from moxie.utils._random import RandomState, check_random_state
 from moxie.model_selection import IndexSplit, KFold, StratifiedKFold
 from moxie.model_selection._indices import IndexArray, SplitCursor
 from moxie.model_selection._split import SplitLabels, check_cv, _counts, _rows

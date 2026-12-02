@@ -1,5 +1,5 @@
 from moxie.model_selection import StratifiedKFold, GroupKFold, StratifiedGroupKFold, ShuffleSplit, GroupShuffleSplit, StratifiedShuffleSplit, RepeatedKFold, RepeatedStratifiedKFold, check_cv, train_test_split, SplitSize, KFold, IndexArray, IndexSplit
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from numojo import NDArray, Shape, Item, zeros
 from numojo.core.layout.ndstrides import NDArrayStrides
 from std.testing import assert_equal, assert_true, assert_raises

@@ -2,7 +2,7 @@ import numojo as nm
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
 from moxie.cluster import AffinityPropagation, affinity_propagation
 from moxie.cluster._affinity_propagation import Preference
-from moxie._random import RandomState, check_random_state, seed_global_random_state
+from moxie.utils._random import RandomState, check_random_state, seed_global_random_state
 from moxie.base import clone
 
 

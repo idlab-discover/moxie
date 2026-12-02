@@ -1,12 +1,13 @@
 # Shared random state
 
-Import the private engine from `moxie._random`. All families consume this owner
-through current shared assembly. Library execution is pure Mojo; Python,
-NumPy and Cython are validation/build tools only. Use the locked Mojo 1.0.0,
-MAX 26.5.0 and NuMojo environment.
+Import the private engine from `moxie.utils._random`
+(`src/moxie/utils/_random.mojo`); `check_random_state` is also public as
+`moxie.utils.check_random_state`, as in scikit-learn. Library execution is pure
+Mojo; Python, NumPy and Cython are validation/build tools only. Use the locked
+Pixi toolchain.
 
 ```mojo
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 
 var rng = RandomState(42)
 var uniform = rng.random_sample()
@@ -86,7 +87,7 @@ Multinomial validates each probability and the sum excluding the last; the last
 entry is residual, not a categorical normalization. Empty multinomial
 probabilities produce `(size, 0)` without draws. Invalid sizes, seeds, bounds,
 probabilities and method names raise Mojo `Error` with a `ValueError` prefix.
-Sparse matrices and `_random_choice_csc` are deferred; see [scope.md](scope.md).
+Sparse matrices and `_random_choice_csc` are deferred; see [scope.md](random-scope.md).
 
 `tracking_selection` follows sklearn's actual dispatcher: it uses reservoir
 sampling when the selected fraction is at least 0.2. `auto` uses permutation
@@ -110,13 +111,13 @@ library runtime.
 
 ## Dependency consumption and validation
 
-Import private types from `moxie._random`. Follow
-[live-source policy](../../../docs/family-development.md); module/export
-manifests define ownership, Pixi locks define compatible toolchains. Invoke
-current `../assembly/tools/consume.py`. Consumer probes under `tests/consumers/`
-compile separate namespaces from the same current implementation.
+Import private types from `moxie.utils._random`. Follow
+[live-source policy](../family-development.md); the root `DEPENDENCIES.json`
+lists the module, and the Pixi lock defines the toolchain.
 
-Run `pixi run build`, `pixi run test`, and `pixi run parity`. Parity compiles the
+Tests live in `tests/utils/random/`. Run `pixi run test utils` for the native
+contracts and `pixi run test-fail utils` for the rejected normalization and
+sparse cases, then `pixi run parity random`. Parity compiles the
 **unedited** local sklearn `_random.pyx` and its `.pxd` dependencies in an ignored
 test package. It executes AST-selected original Dummy `predict`/`predict_proba`
 and `check_random_state` bodies with dense test attributes and NumPy plumbing;
@@ -140,7 +141,8 @@ and integer sampling bookkeeping are algorithm-specific structures.
 For a small reproducible performance baseline after parity:
 
 ```sh
-pixi run python tools/benchmark.py --processes 2 --values 3 --warmups 1 \
+pixi run parity random   # builds builds/tests/utils/random/benchmark
+pixi run python tests/utils/random/benchmark.py --processes 2 --values 3 --warmups 1 \
   --min-time 0.02 --affinity 0 -o benchmarks/random.json
 ```
 
@@ -150,7 +152,7 @@ permutation allocation for small and larger batches. These are different
 workloads, not a claim that one RNG is a faster compatible replacement. Raw
 results and GNU time RSS measurements belong under ignored `benchmarks/`.
 
-Use `tools/memory.py` for process RSS. Retain measurements with versions,
+Use `tests/utils/random/memory.py` for process RSS. Retain measurements with versions,
 flags, hardware, seeds and consumed-source receipts; old timings are not current
 guarantees. Result storage is O(n); MT state holds 624 UInt32 words plus metadata.
 
@@ -233,7 +235,7 @@ hashes as receipts. Sampling uses no Python or foreign numerical runtime.
 
 ## sklearn XorShift primitive
 
-`from moxie._random import our_rand_r` exposes
+`from moxie.utils._random import our_rand_r` exposes
 `our_rand_r(mut state: UInt32) -> UInt32` for sklearn's internal solver/tree
 stream. The caller owns the state word. Zero is repaired to one before the
 13-left, 17-right, 5-left XOR shifts, with UInt32 wrapping. The full 32-bit
@@ -259,7 +261,7 @@ The BSD-3-Clause notice is retained in `LICENSES/scikit-learn.txt`.
 same generator methods through `handle[]`, or a scoped pointer in a `with` block:
 
 ```mojo
-from moxie._random import RandomState, check_random_state, seed_global_random_state
+from moxie.utils._random import RandomState, check_random_state, seed_global_random_state
 
 def main() raises:
     seed_global_random_state(42)

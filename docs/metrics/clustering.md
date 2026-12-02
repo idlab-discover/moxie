@@ -239,7 +239,7 @@ side-effect-free because the reducer evaluates each row independently.
 `silhouette_score` supports optional `sample_size` and `random_state`.
 Sampling selects a seeded permutation prefix and uses the selected rows and
 labels, plus the corresponding columns for precomputed distances. The seed
-can be an integer, a borrowed mutable `moxie._random.RandomState`, or omitted
+can be an integer, a borrowed mutable `moxie.utils._random.RandomState`, or omitted
 to use the shared process stream. The stream advances only when sampling.
 The per-row results use `NDArray[DType.float64]` for all input dtypes so the
 return type stays fixed when the metric is chosen at runtime.

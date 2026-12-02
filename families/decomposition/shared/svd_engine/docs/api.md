@@ -20,10 +20,10 @@ transpose allocates. Concurrent mutation of inputs or RNG is unsupported.
 The keyword overload accepts `random_state: Optional[Int] = None`.
 An integer starts a fresh stream on each call. Omission and explicit
 `None` advance the native process default stream. Use
-`moxie._random.seed_global_random_state(seed)` to reset it reproducibly.
+`moxie.utils._random.seed_global_random_state(seed)` to reset it reproducibly.
 The stream overload accepts a third positional `mut RandomState` and
 advances the borrowed stream. The native process stream is distinct from
-NumPy's and uses the [shared RNG lease](../../../../../shared/random/docs/random.md#normalizing-random_state).
+NumPy's and uses the [shared RNG lease](../../../../../docs/utils/random.md#normalizing-random_state).
 If a caller already holds a lease, pass its borrowed stream explicitly.
 
 | Keyword | Default | Meaning |

@@ -1,7 +1,7 @@
 from numojo import zeros, Shape, NDArrayStrides
 from std.testing import assert_equal, assert_raises
 from moxie.base import clone
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.neural_network import BernoulliRBM
 from moxie.neural_network._contracts import RBMSampling
 

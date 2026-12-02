@@ -1,6 +1,6 @@
 import numojo as nm
 from moxie._labels import StringTarget
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.tree._classes import BaseDecisionTree, CategoricalFeatures
 from moxie.tree._records import TreeTable, TreeColumn
 

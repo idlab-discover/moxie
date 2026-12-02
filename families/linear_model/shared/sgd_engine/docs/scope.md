@@ -19,7 +19,7 @@ The family implements centering/prediction and declares engine extension points.
 No factorization or sparse dependency is needed for dense SGD.
 
 Default shuffled training is in scope, but requires the shared RNG owner's
-`our_rand_r` stream, now available in shared/random. `RandomState.permutation` uses MT19937 and is not
+`our_rand_r` stream, now available in `moxie.utils._random`. `RandomState.permutation` uses MT19937 and is not
 an equivalent replacement. Setting shuffle=False would reduce required dense
 coverage; it does not complete this task.
 

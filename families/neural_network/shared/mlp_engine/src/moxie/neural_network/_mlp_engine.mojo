@@ -6,7 +6,7 @@ from numojo import NDArray, Shape, empty, transpose, zeros
 from std.math import clamp, fma, inf, isfinite, isnan, nan, sqrt, tanh
 from std.memory import bitcast
 from std.sys import llvm_intrinsic
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.neural_network._plumbing import LayerLayout, LayerTensors, validate_matrix
 
 

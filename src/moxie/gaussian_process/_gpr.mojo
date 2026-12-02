@@ -12,7 +12,7 @@ from std.math import isfinite, isnan, pi, sqrt, log
 from std.sys import stderr
 from std.utils import Variant
 
-from moxie._random import RandomState, check_random_state
+from moxie.utils._random import RandomState, check_random_state
 from moxie.gaussian_process._base import (
     GaussianProcessPosterior,
     GaussianProcessRegressorAPI,

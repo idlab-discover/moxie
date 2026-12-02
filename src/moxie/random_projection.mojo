@@ -16,7 +16,7 @@ from moxie.warnings import FitWarning
 from moxie._feature_metadata import FeatureNamesOut, InputFeatureCount
 from numojo import NDArray
 from ._projection.matrix import ProjectionMatrix, project, project_dense, validate_dense
-from moxie._random import RandomState, check_random_state
+from moxie.utils._random import RandomState, check_random_state
 from ._projection.linalg import pseudoinverse
 
 

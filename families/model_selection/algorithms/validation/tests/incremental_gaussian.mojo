@@ -4,7 +4,7 @@ from moxie._labels import encode_column
 from moxie.model_selection._validation import IncrementalCVAdapter, learning_curve
 from moxie.model_selection import TypedScorer, IndexArray, IndexSplit, KFold
 from moxie.model_selection._split import _rows
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from numojo import NDArray, Shape, Item
 from std.testing import assert_equal
 

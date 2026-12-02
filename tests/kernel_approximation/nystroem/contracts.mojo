@@ -3,7 +3,7 @@ from numojo import NDArray, Shape, NDArrayStrides, zeros
 from moxie.kernel_approximation import Nystroem, NystroemKernelParams, NoCallableKernel
 from moxie._kernel_ridge import RowKernel
 from moxie.base import clone
-from moxie._random import RandomState, check_random_state, entropy_state
+from moxie.utils._random import RandomState, check_random_state, entropy_state
 from std.testing import assert_equal, assert_true, assert_false, assert_raises, assert_almost_equal
 from std.math import exp, isfinite
 

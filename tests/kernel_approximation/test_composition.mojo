@@ -11,7 +11,7 @@ from moxie.linear_model import RidgeClassifier
 from moxie.model_selection import DenseSupervisedAdapter, GridSearchCV, select_rows
 from moxie.pipeline import Pipeline, make_pipeline, make_union
 from moxie.base import clone
-from moxie._random import RandomState, check_random_state, seed_global_random_state
+from moxie.utils._random import RandomState, check_random_state, seed_global_random_state
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
 
 

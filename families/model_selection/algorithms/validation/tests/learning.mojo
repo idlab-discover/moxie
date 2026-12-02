@@ -1,7 +1,7 @@
 """Learning curves using the actual DummyRegressor."""
 from evaluation import Adapter, Scorer, Dense
 from moxie.dummy import DummyRegressor as _DummyRegressor
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.model_selection import learning_curve, LearningCurveResult, KFold, StratifiedKFold, IndexArray, IndexSplit, ErrorPolicy
 from numojo import Shape, Item, Strides, zeros
 from std.memory import bitcast

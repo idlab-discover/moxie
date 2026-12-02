@@ -7,7 +7,7 @@ from moxie.model_selection._results import ScoreTable, FitStatus, ErrorPolicy
 from numojo import NDArray, Shape, Item, zeros, mean
 from moxie.model_selection._split import KFold, SplitLabels, _rows, select_rows
 from moxie._labels import encode_column, StringTarget
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from std.builtin.sort import sort
 from std.collections import Set
 from std.iter import downcast

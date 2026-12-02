@@ -4,7 +4,7 @@ The pinned stdlib `std.math.log`/`exp`/`log1p` Float64 implementations are
 polynomial approximations measured at roughly 1e-10 relative error (for example
 log(10.1) is off by 2.3e-10). Log-likelihood parity with NumPy needs libm
 accuracy, so these helpers use the LLVM intrinsics, which lower to the
-platform math library (the same choice as `moxie._random`).
+platform math library (the same choice as `moxie.utils._random`).
 """
 from std.math import log
 from std.sys.intrinsics import llvm_intrinsic

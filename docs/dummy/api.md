@@ -125,7 +125,7 @@ For an advancing state, call `predict(X, rng)`, `predict_proba(X, rng)`,
 `RandomState`. This explicit argument selects the supplied stream, independent
 of the stored integer seed. For `random_state=None`, operations borrow the process-wide MT19937 stream
 from Moxie's `check_random_state`; repeated calls and different estimators share
-its advancing state. `seed_global_random_state(seed)` from `moxie._random` resets
+its advancing state. `seed_global_random_state(seed)` from `moxie.utils._random` resets
 that stream reproducibly. It is separate from NumPy's process state. Uniform
 probabilities and deterministic strategies consume no draws. The default stream
 has an exclusive operation-scoped lease; concurrent or nested access raises

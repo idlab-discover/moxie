@@ -1,5 +1,5 @@
 from moxie.model_selection import ParameterGrid, ParameterSampler, DiscreteDistribution, ParameterDomain
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
 
 def main() raises:

@@ -2,7 +2,7 @@ import numojo as nm
 from std.math import abs
 from std.testing import assert_equal, assert_false, assert_raises, assert_true
 from moxie import clone
-from moxie._random import check_random_state
+from moxie.utils._random import check_random_state
 from moxie.base import SupervisedEstimator
 from moxie.impute import IterativeBound, IterativeImputer, IterativePosteriorRegressor
 from moxie.linear_model import LinearRegression

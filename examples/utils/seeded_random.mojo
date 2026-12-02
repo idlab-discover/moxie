@@ -1,4 +1,4 @@
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 
 def main() raises:
     var state = RandomState(42)

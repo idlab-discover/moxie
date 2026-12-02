@@ -8,7 +8,7 @@ from std.math import abs, min, max, sqrt, isfinite, inf
 from numax.core.libm import exp
 from std.math import log
 from moxie._dense import row_squared_norms
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.svm._contracts import (
     Dense, Indices, LinearEngine, LinearModel, LinearOptions,
     validate_matrix, validate_vector,

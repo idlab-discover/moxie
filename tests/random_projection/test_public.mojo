@@ -8,7 +8,7 @@ from moxie.random_projection import (
     ComponentCount, ProjectionDensity, RandomProjector,
 )
 from numojo import NDArray, Shape, zeros
-from moxie._random import RandomState, check_random_state, seed_global_random_state, entropy_state
+from moxie.utils._random import RandomState, check_random_state, seed_global_random_state, entropy_state
 
 
 def same[dtype: DType](a: ProjectionMatrix[dtype], b: ProjectionMatrix[dtype]) raises:

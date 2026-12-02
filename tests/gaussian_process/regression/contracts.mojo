@@ -20,7 +20,7 @@ from moxie.gaussian_process import (
 from moxie.gaussian_process._gpr import LogMarginalLikelihood
 from moxie.gaussian_process._plumbing import Dense64, OptimizationResult
 from moxie.gaussian_process.kernels import Bounds, ConstantKernel, DotProduct, Kernel, RBF, RationalQuadratic, WhiteKernel
-from moxie._random import RandomState, check_random_state, seed_global_random_state
+from moxie.utils._random import RandomState, check_random_state, seed_global_random_state
 
 
 def data(n: Int, d: Int, seed: Int = 3) raises -> Dense64:

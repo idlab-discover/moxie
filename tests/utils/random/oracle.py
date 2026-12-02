@@ -2,8 +2,11 @@
 from pathlib import Path
 import ast, hashlib, json, numbers, shutil, subprocess, sys, types
 import numpy as np
-ROOT=Path(__file__).resolve().parents[1]
-SKLEARN=ROOT.parents[2]/'scikit-learn'
+HERE=Path(__file__).resolve().parent
+ROOT=HERE.parents[2]
+BUILD=ROOT/'builds/tests/utils/random'
+SKLEARN=ROOT.parent/'scikit-learn'
+PRIVATE=ROOT/'docs/private/random'
 REV='4358542a1bd39af2e7e1cbace8b9fed067473c5b'
 FILES=['sklearn/dummy.py','sklearn/utils/validation.py','sklearn/utils/_random.pyx',
        'sklearn/utils/_random.pxd','sklearn/utils/_typedefs.pxd']
@@ -12,6 +15,7 @@ def verify():
     assert not subprocess.check_output(['git','-C',str(SKLEARN),'status','--porcelain','--',*FILES],text=True)
     return {f:hashlib.sha256((SKLEARN/f).read_bytes()).hexdigest() for f in FILES}
 def load():
+    PRIVATE.mkdir(parents=True,exist_ok=True)
     hashes=verify()
     path=SKLEARN/'sklearn/utils/validation.py'
     body=next(n for n in ast.parse(path.read_text()).body if isinstance(n,ast.FunctionDef) and n.name=='check_random_state')
@@ -20,13 +24,13 @@ def load():
     check=ns['check_random_state']
     assert check.__code__.co_filename==str(path)
     # Build exact source in an isolated test-only sklearn namespace.
-    target=ROOT/'builds/oracle'
+    target=BUILD/'oracle'
     package=target/'sklearn/utils'; package.mkdir(parents=True,exist_ok=True)
     for f in FILES[2:]: shutil.copyfile(SKLEARN/f,target/f)
     (target/'sklearn/__init__.py').write_text('')
     (package/'__init__.py').write_text('')
     (package/'validation.py').write_text('import numpy as np\nimport numbers\n'+ast.unparse(body)+'\n')
-    shutil.copyfile(ROOT/'tests/our_rand_r_oracle.pyx', target/'our_rand_r_oracle.pyx')
+    shutil.copyfile(HERE/'our_rand_r_oracle.pyx', target/'our_rand_r_oracle.pyx')
     setup="""from setuptools import setup, Extension
 from Cython.Build import cythonize
 setup(ext_modules=cythonize([Extension('sklearn.utils._random',['sklearn/utils/_random.pyx']), Extension('our_rand_r_oracle',['our_rand_r_oracle.pyx'])], compiler_directives={'language_level':3}))
@@ -46,5 +50,5 @@ setup(ext_modules=cythonize([Extension('sklearn.utils._random',['sklearn/utils/_
     for name in ['predict','predict_proba']:
         assert ns[name].__code__.co_filename==str(path)
         setattr(Dummy,name,ns[name])
-    (ROOT/'docs/private/random/oracle-run.json').write_text(json.dumps({'revision':REV,'numpy':np.__version__,'files':hashes,'cython':sys.modules['sklearn.utils._random'].__file__},indent=2))
+    (PRIVATE/'oracle-run.json').write_text(json.dumps({'revision':REV,'numpy':np.__version__,'files':hashes,'cython':sys.modules['sklearn.utils._random'].__file__},indent=2))
     return sample_without_replacement,Dummy,check

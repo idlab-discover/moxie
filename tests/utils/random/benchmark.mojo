@@ -1,4 +1,4 @@
-from moxie._random import RandomState, NativeRandom, _log
+from moxie.utils._random import RandomState, NativeRandom, _log
 from std.math import log as stdlib_log
 from std.sys import argv
 from std.time import perf_counter_ns

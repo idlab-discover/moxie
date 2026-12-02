@@ -27,7 +27,7 @@ from std.math import isnan
 from std.utils import Variant
 from numojo import NDArray, Shape, Item
 from moxie._categorical import CategoricalColumn
-from moxie._random import RandomState, check_random_state
+from moxie.utils._random import RandomState, check_random_state
 from moxie.base import ConfigurableTransformOutput, LabeledTransformer
 from moxie.compose._table import ColumnTable
 from moxie.metadata_routing import FitTransformGroupsRequestProvider, GroupsRequest
@@ -88,7 +88,7 @@ def kfold_test_folds(n_samples: Int, n_splits: Int, shuffle: Bool, random_state:
     """Test fold of each row under `KFold(n_splits, shuffle=, random_state=)`.
 
     An integer seeds a fresh RandomState; with shuffle, `None` draws from the
-    process default stream of `moxie._random`, as sklearn draws from NumPy's.
+    process default stream of `moxie.utils._random`, as sklearn draws from NumPy's.
     """
     _check_kfold(n_splits, shuffle, random_state, n_samples)
     if shuffle and not random_state:

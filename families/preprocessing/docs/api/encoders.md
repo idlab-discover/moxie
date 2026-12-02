@@ -181,7 +181,7 @@ String targets can be binary or multiclass only.
 from moxie.model_selection import GroupKFold, KFold, LeaveOneGroupOut, RepeatedKFold, SplitLabels
 from moxie.preprocessing import TargetEncoder, TargetEncoderSplits
 from moxie.preprocessing._label import StringLabels
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 
 var te = TargetEncoder(random_state=0)       # TargetEncoder[StringKind, NumericLabels[float64]]
 var Z = te.fit_transform(X, y)               # cross-fitted training encoding, Float64
@@ -339,7 +339,7 @@ the full-data encodings.
   See the [shared fit warning contract](../../../../docs/interfaces.md#fit-warnings).
 * `random_state` is `Optional[Int]`. An integer reseeds a fresh NumPy-compatible
   `RandomState` on every `fit_transform` (sklearn's `check_random_state(int)`).
-  `None` leases the process default stream of `moxie._random` (reseed with
+  `None` leases the process default stream of `moxie.utils._random` (reseed with
   `seed_global_random_state`), which is not NumPy's global stream. A RandomState
   instance cannot be stored as a parameter. Instead,
   `fit_transform(X, y, mut rng: RandomState)` draws from and advances a

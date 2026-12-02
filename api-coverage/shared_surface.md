@@ -303,7 +303,7 @@ and a CV adapter.
 | `check_X_y` | Open | Validation is estimator-local. Need typed dtype coercion, target rank and paired cardinality rules. |
 | `check_array` | Open | No shared dense validation composition for dtype, rank, shape, finiteness and ownership. |
 | `check_consistent_length` | Open | FittedState can compare sample counts. General heterogeneous variadic input cardinality needs a typed adapter. |
-| `check_random_state` | Adapted | Exported by [root assembly](../DEPENDENCIES.json) from [_random.mojo](../shared/random/src/moxie/_random.mojo). [Public API parity](../tests/shared_surface/parity.py). Int creates a fresh stream, mutable state borrows it, and None leases a process stream. Returns a scoped handle. |
+| `check_random_state` | Adapted | Exported by [root assembly](../DEPENDENCIES.json) from [_random.mojo](../src/moxie/utils/_random.mojo). [Public API parity](../tests/shared_surface/parity.py). Int creates a fresh stream, mutable state borrows it, and None leases a process stream. Returns a scoped handle. |
 | `check_scalar` | Open | Typed signatures and caller validation replace dynamic type tests. No shared range and error formatting contract. |
 | `check_symmetric` | Open | No public typed symmetry validation and repair API. Define tolerance, ownership and warning behavior. |
 | `column_or_1d` | Open | No shared shape coercion plus device/warning rules. Design dense vector and one-column overloads. |
@@ -343,11 +343,11 @@ and a CV adapter.
 | `murmurhash3_32` | Open | No public integer/string/bytes MurmurHash API. Validate seed, signedness and byte-order parity with a native implementation. |
 | `parallel.Parallel` | Open | No public joblib equivalent. Native tasks need an explicit execution and configuration propagation contract. |
 | `parallel.delayed` | Open | No joblib-compatible deferred task wrapper. Design with an execution API. |
-| `random.sample_without_replacement` | Partial | [_random.mojo](../shared/random/src/moxie/_random.mojo), [sampler parity](../shared/random/tests/parity.py). Private typed method/dispatch accepts explicit native RNG; no matching public module path. |
-| `resample` | Open | [_random.mojo](../shared/random/src/moxie/_random.mojo) provides indices, without aligned array gathering, stratification or weighted replacement API. |
+| `random.sample_without_replacement` | Partial | [_random.mojo](../src/moxie/utils/_random.mojo), [sampler parity](../tests/utils/random/parity.py). Private typed method/dispatch accepts explicit native RNG; no matching public module path. |
+| `resample` | Open | [_random.mojo](../src/moxie/utils/_random.mojo) provides indices, without aligned array gathering, stratification or weighted replacement API. |
 | `safe_mask` | Open | No general dense/sparse mask adapter. Typed dense indexing and sparse mask semantics need dedicated contracts. |
 | `safe_sqr` | Open | No matching public helper with array validation and sparse/copy semantics. Define dense ownership behavior first. |
-| `shuffle` | Open | [_random.mojo](../shared/random/src/moxie/_random.mojo) provides permutations, without a common typed multi-array gather API. |
+| `shuffle` | Open | [_random.mojo](../src/moxie/utils/_random.mojo) provides permutations, without a common typed multi-array gather API. |
 | `sparsefuncs.incr_mean_variance_axis` | Open | Public sparse operation deferred to the maintainer's sparse storage backlog. |
 | `sparsefuncs.inplace_column_scale` | Open | Public sparse operation deferred to the maintainer's sparse storage backlog. |
 | `sparsefuncs.inplace_csr_column_scale` | Open | Public sparse operation deferred to the maintainer's sparse storage backlog. |

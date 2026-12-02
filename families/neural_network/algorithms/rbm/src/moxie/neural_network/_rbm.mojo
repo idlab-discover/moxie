@@ -8,7 +8,7 @@ from std.memory import bitcast
 from std.time import perf_counter_ns
 from moxie.neural_network._base import RBMTransformer
 from moxie.neural_network._contracts import RBMSampling
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie._feature_metadata import FeatureNamesOut, InputFeatureCount
 from moxie._dense import sum_axis2d
 from moxie.neural_network._plumbing import validate_matrix

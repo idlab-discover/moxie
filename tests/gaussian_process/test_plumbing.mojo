@@ -11,7 +11,7 @@ from moxie.gaussian_process._plumbing import (
     validate_uncertainty, validate_gradient, validate_likelihood,
     validate_theta, retain_training,
 )
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 
 
 @fieldwise_init

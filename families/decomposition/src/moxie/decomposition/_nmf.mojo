@@ -11,7 +11,7 @@ from std.math import sqrt, abs, isfinite
 from std.utils import Variant
 from moxie.base import UnsupervisedEstimator
 from moxie._feature_metadata import FeatureNamesOut, InputFeatureCount
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.warnings import FitWarning
 from ._base import InvertibleDecomposition
 from ._contracts import validate_matrix

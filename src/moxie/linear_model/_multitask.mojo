@@ -4,7 +4,7 @@
 
 from std.math import isfinite
 
-from moxie._random import check_random_state
+from moxie.utils._random import check_random_state
 from moxie.base import WeightedSupervisedEstimator
 from moxie.linear_model._base import LinearRegressor
 from moxie.linear_model._cd_fast import _MultiTaskDesign

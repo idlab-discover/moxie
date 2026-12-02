@@ -5,7 +5,7 @@ These are the dense contracts shared by every ensemble engine. The forest engine
 [forest_engine.md](forest_engine.md). Existing `moxie.ensemble._base` traits remain unchanged. New contracts live in `_records`,
 `_engine_api` and `_plumbing`; those files belong to Moxie core. All child
 sessions must consume them through Moxie's shared assembler. Shared base
-clone and lifecycle contracts remain owned by Moxie, RNG by `moxie/shared/random`,
+clone and lifecycle contracts remain owned by Moxie, RNG by `moxie.utils._random`,
 and storage by `moxie/shared/numerics`. No child may replace those implementations.
 
 ## Implementation owners

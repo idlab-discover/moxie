@@ -13,7 +13,7 @@ from std.math import abs
 from std.sys import stderr
 from std.time import perf_counter_ns
 from std.utils.numerics import inf, isnan
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.mixture._contracts import EMHooks
 from moxie.mixture._initialization import initial_responsibilities
 from moxie.mixture._responsibilities import log_responsibilities, mean_vector, argmax_rows

@@ -1,6 +1,6 @@
 from std.sys import argv
 from moxie.dummy import DummyRegressor, DummyClassifier, Dense, Label
-from moxie._random import RandomState, seed_global_random_state
+from moxie.utils._random import RandomState, seed_global_random_state
 from numojo import NDArray, Shape, Item
 import numojo as nm
 

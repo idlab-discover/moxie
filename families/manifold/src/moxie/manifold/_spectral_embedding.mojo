@@ -8,7 +8,7 @@ from moxie._dense import sum_axis2d
 from moxie._feature_metadata import InputFeatureCount
 from moxie._kernel_ridge._kernels import pairwise
 from moxie._multiclass_contracts import PairwiseInput
-from moxie._random import RandomState, check_random_state
+from moxie.utils._random import RandomState, check_random_state
 from moxie.manifold._base import EmbeddingEstimator
 from moxie.manifold._plumbing import (
     DenseSpectralProblem, DenseSpectralSolver, EmbeddingResult, validate_matrix,

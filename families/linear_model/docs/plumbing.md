@@ -82,7 +82,7 @@ Coordinate engine owns residual/Gram updates, dual gaps, path continuation,
 positive constraints and multi-task group penalties. Use feature-contiguous
 columns when needed, explicitly materializing layout once per fit, not per step.
 SGD engine owns learning-rate counters, shuffle/RNG state, averaging, penalties,
-early stopping and incremental transitions. Consume `moxie._random.RandomState`;
+early stopping and incremental transitions. Consume `moxie.utils._random.RandomState`;
 never use NuMojo random routines. Least-angle path state belongs to lars, not a
 variant of the coordinate solver. Gram-input path APIs validate Gram/Xy metadata
 and retain the reference normalization. CV owns splitting/scoring orchestration

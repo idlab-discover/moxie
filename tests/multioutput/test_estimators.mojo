@@ -6,7 +6,7 @@ from std.testing import assert_equal, assert_true, assert_false, assert_raises
 from moxie.base import SupervisedEstimator, Predictor, ProbabilityPredictor, SupervisedScorer, WeightedSupervisedEstimator, IncrementalClassifier, IncrementalRegressor, WeightedIncrementalClassifier, clone
 from moxie.base import ClassifierMixin, EstimatorTags, EstimatorTagsProvider, InputTags, get_tags
 from moxie._multioutput import ChainResponses
-from moxie._random import RandomState, check_random_state, seed_global_random_state
+from moxie.utils._random import RandomState, check_random_state, seed_global_random_state
 from moxie.compose import ColumnTable
 from moxie.metadata_routing import FitMetadataRequestProvider, SampleWeightRequest
 from moxie.multioutput import MultiOutputRegressor, MultiOutputClassifier, RegressorChain, ClassifierChain

@@ -2,7 +2,7 @@
 
 ```mojo
 from moxie.cluster import SpectralClustering, spectral_clustering
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 
 var model = SpectralClustering(
     3, eigen_solver="dense", affinity="rbf", assign_labels="cluster_qr",

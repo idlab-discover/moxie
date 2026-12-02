@@ -1,7 +1,7 @@
 import numojo as nm
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
 from moxie.base import clone
-from moxie._random import RandomState, seed_global_random_state
+from moxie.utils._random import RandomState, seed_global_random_state
 from moxie.cluster import MeanShift, mean_shift, estimate_bandwidth, get_bin_seeds, PredictiveClusterer
 
 def dispatch[T: PredictiveClusterer](mut model: T, x: T.Input, y: Optional[T.Target]) raises -> T.Labels:

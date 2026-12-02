@@ -2,7 +2,7 @@ from std.math import inf
 from std.testing import assert_equal, assert_raises
 from numojo import NDArray, NDArrayStrides, Shape, zeros
 
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.neural_network._mlp_engine import allocate, forward, initialize, pack
 from moxie.neural_network._mlp_lbfgs import LBFGSOptions, _MLPObjective, fit_lbfgs
 from moxie.neural_network._plumbing import LayerLayout

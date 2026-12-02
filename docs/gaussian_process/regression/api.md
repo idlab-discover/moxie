@@ -233,4 +233,4 @@ See [native model files](../../serialization.md) for the shared format.
 - Python reflection, pickling and metadata routing are not provided.
 
 Kernels used: moxie.gaussian_process.kernels (Float64 kernels), mojo-linalg
-Cholesky/triangular solves, mojo-optimize L-BFGS-B, moxie._random RandomState.
+Cholesky/triangular solves, mojo-optimize L-BFGS-B, moxie.utils._random RandomState.

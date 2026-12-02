@@ -6,7 +6,7 @@ from moxie.base import (
     BaseEstimator, clone, is_classifier, is_clusterer, is_outlier_detector,
     is_regressor,
 )
-from moxie._random import RandomState, seed_global_random_state
+from moxie.utils._random import RandomState, seed_global_random_state
 from moxie.cluster import KMeans
 from moxie.dummy import DummyClassifier, DummyRegressor
 from moxie.frozen import FrozenEstimator

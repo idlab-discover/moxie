@@ -17,7 +17,7 @@ from moxie.metadata_routing import (
     GroupsRequest, SampleWeightRequest,
 )
 from moxie.warnings import FitWarning
-from moxie._random import RandomState, check_random_state
+from moxie.utils._random import RandomState, check_random_state
 from moxie._multiclass_binary import BinaryTarget, predict_binary, fit_components, n_workers
 from moxie._multiclass_contracts import MulticlassClassifier
 from moxie._multiclass_ovr import (

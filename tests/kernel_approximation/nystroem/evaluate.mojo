@@ -5,7 +5,7 @@ Prints component indices, normalization_, transform(Y) and the next RNG draw.
 from std.sys import argv
 from numojo import NDArray, Shape
 from moxie.kernel_approximation import Nystroem, NoCallableKernel
-from moxie._random import check_random_state, seed_global_random_state
+from moxie.utils._random import check_random_state, seed_global_random_state
 from moxie._kernel_nystroem import _workers
 
 

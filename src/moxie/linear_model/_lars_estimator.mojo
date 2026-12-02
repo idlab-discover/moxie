@@ -6,7 +6,7 @@ from std.math import isfinite
 
 from numojo import NDArray, NDArrayStrides, Shape, zeros
 
-from moxie._random import check_random_state
+from moxie.utils._random import check_random_state
 from moxie.utils.validation import check_is_fitted
 from moxie.warnings import FitWarning
 

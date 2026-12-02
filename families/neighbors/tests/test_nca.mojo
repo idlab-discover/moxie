@@ -5,7 +5,7 @@ from std.testing import assert_equal, assert_true, assert_raises
 from moxie.base import clone
 from moxie.neighbors import NCACallback
 from moxie.neighbors._nca_math import Matrix
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 
 
 def main() raises:

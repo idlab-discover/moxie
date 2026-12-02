@@ -3,7 +3,7 @@ from numojo import NDArray, Shape, mean
 from std.math import sqrt, cos, tan, isfinite, log
 from std.algorithm import vectorize
 from std.sys import simd_width_of
-from moxie._random import RandomState, check_random_state
+from moxie.utils._random import RandomState, check_random_state
 from moxie._kernel_features import FeatureMapState, validate_matrix, component_width
 from moxie._kernel_approximation_contracts import KernelFeatureMap
 from moxie._feature_metadata import FeatureNamesOut, InputFeatureCount

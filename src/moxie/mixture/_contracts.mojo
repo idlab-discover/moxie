@@ -4,7 +4,7 @@ Behavioral reference: scikit-learn (BSD-3-Clause), see LICENSES/scikit-learn.txt
 """
 from numojo import NDArray, Shape
 from std.math import isfinite
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 
 
 def covariance_shape(kind: String, components: Int, features: Int) raises -> Shape:

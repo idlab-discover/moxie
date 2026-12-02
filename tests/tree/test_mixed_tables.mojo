@@ -2,7 +2,7 @@ import numojo as nm
 from std.testing import assert_equal, assert_true, assert_raises
 from moxie._categorical import categorical_column, StringCategories, CategoricalColumn
 from moxie.tree import TreeTable, TreeColumn, StringColumn, DecisionTreeClassifier, DecisionTreeRegressor, ExtraTreeClassifier, ExtraTreeRegressor
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 
 def main() raises:
     var strings: List[Optional[String]] = [String("red"), String("blue"), String("red"), String("blue"), None, String("")]

@@ -4,7 +4,7 @@ from moxie.ensemble import RandomForestClassifier, RandomForestRegressor, ExtraT
 from moxie.tree._classes import FeatureCount, ClassWeight, ClassWeightMap
 from moxie.ensemble._sampling import MaxSamples
 from moxie._labels import StringTarget
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 
 comptime F = nm.NDArray[DType.float32]
 comptime V = nm.NDArray[DType.float64]

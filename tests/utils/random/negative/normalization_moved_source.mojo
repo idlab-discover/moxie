@@ -1,4 +1,5 @@
-from moxie._random import RandomState, check_random_state
+# expect-error: uninitialized
+from moxie.utils._random import RandomState, check_random_state
 
 def main() raises:
     var original = RandomState(42)

@@ -4,7 +4,7 @@ from moxie.base import ClassifierClasses, clone, get_tags
 from moxie._feature_metadata import InputFeatureCount
 from moxie.metadata_routing import FitScoreMetadataRequestProvider, FitScoreMetadataRequest
 from moxie.pipeline import Passthrough, make_pipeline
-from moxie._random import RandomState, check_random_state, seed_global_random_state
+from moxie.utils._random import RandomState, check_random_state, seed_global_random_state
 from numojo import Shape, Item
 import numojo as nm
 

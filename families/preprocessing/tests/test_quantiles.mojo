@@ -4,7 +4,7 @@ from std.math import isnan, abs
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
 from moxie.base import ConfigurableTransformOutput, LabeledTransformer, clone
 from moxie.compose import ColumnTable
-from moxie._random import RandomState, seed_global_random_state
+from moxie.utils._random import RandomState, seed_global_random_state
 from moxie.preprocessing import (
     InvertiblePreprocessor, QuantileTransformer, PowerTransformer, quantile_transform, power_transform,
 )

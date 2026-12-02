@@ -2,7 +2,7 @@ from std.memory import bitcast
 from std.sys import argv
 
 from numojo import NDArray, Shape
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.ensemble import AdaBoostRegressor
 from moxie.tree import DecisionTreeRegressor
 

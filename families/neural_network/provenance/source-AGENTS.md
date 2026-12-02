@@ -112,7 +112,7 @@ creation/copy/view, finite elementwise multiply/column subtraction, global sum,
 mean with explicit returned_dtype, finite rank-2 matrix multiplication.
 Use `moxie._dense.sum_axis2d` / `row_squared_norms` for axis sums/norms;
 NuMojo axis sum, dot, variance, general solve/inverse/LU and RNG are excluded.
-Use `moxie._random.RandomState` from the random owner; compile with
+Use `moxie.utils._random.RandomState` from the random owner; compile with
 `--fp-mode=contract=off`. New activation/loss/optimizer kernels require measured,
 operation-specific evidence in their owner session, retaining these arrays.
 Array ownership/layout belongs to the scaffold, not individual estimators.

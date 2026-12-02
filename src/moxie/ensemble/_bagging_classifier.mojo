@@ -15,7 +15,7 @@ from moxie._labels import (
     StringTarget,
     encode_column,
 )
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.base import (
     ClassifierClasses,
     ClassifierMixin,

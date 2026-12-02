@@ -3,7 +3,7 @@ import numojo as nm
 from std.sys import argv
 from moxie.neighbors import NeighborhoodComponentsAnalysis, NCACallback
 from moxie.neighbors._nca_math import initialize_spectral, loss_gradient
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 
 
 struct Trace(NCACallback):

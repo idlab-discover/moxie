@@ -7,7 +7,7 @@ from std.testing import (
     assert_true,
 )
 from numojo import NDArray, Shape, Strides, ones, zeros
-from moxie._random import RandomState, seed_global_random_state
+from moxie.utils._random import RandomState, seed_global_random_state
 from moxie.base import clone
 from moxie.compose import ColumnTable
 from moxie.ensemble import AdaBoostRegressor

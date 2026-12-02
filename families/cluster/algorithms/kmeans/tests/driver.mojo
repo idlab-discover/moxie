@@ -2,7 +2,7 @@ import numojo as nm
 from std.sys import argv
 from moxie.cluster import KMeans, KMeansSchema, kmeans_plusplus, k_means
 from moxie.cluster._kmeans import KMeansInit, KMeansNInit
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 
 
 def run[dtype: DType]() raises:

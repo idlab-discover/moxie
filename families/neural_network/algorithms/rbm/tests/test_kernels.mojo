@@ -1,6 +1,6 @@
 from numojo import NDArrayStrides, zeros, Shape
 from std.testing import assert_equal, assert_raises
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.neural_network._rbm import BernoulliRBM, _sigmoid, _softplus
 
 

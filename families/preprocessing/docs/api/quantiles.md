@@ -18,7 +18,7 @@ selects the default stream). Inputs are rank-2 Float32/Float64 arrays, any
 strided view; NaN is ignored in fit and kept in transform, infinity is rejected.
 
 ```mojo
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.preprocessing import QuantileTransformer, PowerTransformer, quantile_transform
 
 var qt = QuantileTransformer(n_quantiles=100, output_distribution="normal", random_state=0)
@@ -75,7 +75,7 @@ max(1, min(n_quantiles, n_samples))`, `references_ = linspace(0, 1)`, and
 `quantiles_` are NumPy's `nanpercentile(..., method="linear")` per feature (an
 all-NaN feature gives NaN quantiles). With `subsample < n_samples` the rows are
 `arange(n)` shuffled by NumPy's legacy `RandomState.shuffle` and truncated,
-exactly as sklearn's `resample(replace=False)`, using `moxie._random`. Transform
+exactly as sklearn's `resample(replace=False)`, using `moxie.utils._random`. Transform
 averages the forward and reversed `np.interp` (NumPy's search-with-guess
 semantics, including repeated quantiles), maps values equal to (uniform) or
 within 1e-7 of (normal) the fitted bounds to the output bounds, and for the
@@ -104,7 +104,7 @@ Box-Cox feature raises `Data must not be constant.`; a bracket failure raises
 
 * `random_state` is `Optional[Int]`. An integer reseeds a fresh NumPy-compatible
   `RandomState` on every fit (sklearn's `check_random_state(int)`); `None` leases
-  the process default stream of `moxie._random` (reseed with
+  the process default stream of `moxie.utils._random` (reseed with
   `seed_global_random_state`), which is not NumPy's global stream. A RandomState
   instance cannot be stored as a parameter: `fit(X, mut rng: RandomState)` draws
   from and advances a caller-owned state instead, matching a fitted

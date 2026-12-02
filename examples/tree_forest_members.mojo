@@ -4,7 +4,7 @@ Prepare training input once, build several bootstrapped trees from it, encode
 the query once and average member predictions, the way a forest uses trees.
 """
 import numojo as nm
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.tree import DecisionTreeRegressor
 from moxie.tree._classes import FeatureCount
 

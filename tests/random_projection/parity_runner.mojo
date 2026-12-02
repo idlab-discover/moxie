@@ -1,6 +1,6 @@
 """Consume numerical oracle fixtures; all computations under test are native."""
 from std.sys import argv
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from std.math import isfinite
 from std.testing import assert_equal, assert_raises
 from numojo import NDArray, Shape, zeros

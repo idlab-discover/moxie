@@ -4,7 +4,7 @@
 
 from std.math import abs, copysign, isfinite, max
 from numojo import NDArray, Shape, zeros
-from moxie._random import our_rand_r
+from moxie.utils._random import our_rand_r
 
 
 @fieldwise_init

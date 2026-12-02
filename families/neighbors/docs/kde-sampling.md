@@ -9,7 +9,7 @@ array without advancing the random stream. Float32 and Float64 training data
 are supported.
 
 An integer seed starts the same sequence on each call. Passing a mutable shared
-`moxie._random.RandomState` to `sample_with_rng` advances that stream, including
+`moxie.utils._random.RandomState` to `sample_with_rng` advances that stream, including
 its cached Gaussian value. Omitting random_state uses the process-default stream
 through shared check_random_state; repeated calls advance it.
 seed_global_random_state(seed) resets that stream for reproducible tests. Weighted fits select centers according to cumulative

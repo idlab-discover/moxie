@@ -1,7 +1,7 @@
 from std.sys import argv
 
 from numojo import Item, NDArray, Shape, Strides
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.compose import ColumnTable
 from moxie.ensemble import RandomTreesEmbedding
 from moxie.tree._classes import SampleCount

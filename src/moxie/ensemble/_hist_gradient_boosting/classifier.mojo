@@ -11,7 +11,7 @@ from std.math import log
 from numojo import NDArray, Shape, arange
 
 from moxie._labels import LabelIndex, StringTarget, encode_column
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.base import NumericClassifierClasses, WeightedSupervisedEstimator
 from moxie.compose._table import ColumnTable
 from moxie.metrics import (

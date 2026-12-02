@@ -2,7 +2,7 @@ import numojo as nm
 from std.math import abs, isnan
 from std.testing import assert_equal, assert_false, assert_raises, assert_true
 from moxie import clone
-from moxie._random import RandomState, check_random_state, seed_global_random_state
+from moxie.utils._random import RandomState, check_random_state, seed_global_random_state
 from moxie.compose import ColumnTable
 from moxie.impute import IterativeBound, IterativeImputer
 from moxie.impute._plumbing import MissingValue

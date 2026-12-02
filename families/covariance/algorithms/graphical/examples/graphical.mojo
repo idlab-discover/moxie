@@ -1,7 +1,7 @@
 """Sparse precision estimation with GraphicalLasso."""
 import numojo as nm
 from numojo import Shape
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.covariance import GraphicalLasso, graphical_lasso, empirical_covariance
 
 

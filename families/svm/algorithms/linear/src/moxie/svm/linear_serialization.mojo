@@ -2,7 +2,7 @@
 
 import numojo as nm
 from std.math import floor, isfinite
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.metadata_routing import FitScoreMetadataRequest, SampleWeightRequest
 from moxie.serialization import BinaryReader, BinaryWriter, ModelArchive, ModelSchema
 from moxie.svm._contracts import Dense

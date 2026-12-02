@@ -1,4 +1,4 @@
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.neural_network._plumbing import LayerLayout
 from moxie.neural_network._mlp_engine import allocate, initialize, pack
 

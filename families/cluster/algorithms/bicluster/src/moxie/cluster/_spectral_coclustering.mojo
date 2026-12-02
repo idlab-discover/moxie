@@ -1,7 +1,7 @@
 """Dense Dhillon co-clustering, adapted from scikit-learn (BSD-3-Clause)."""
 
 from numojo import NDArray, Shape, zeros
-from moxie._random import RandomState, check_random_state
+from moxie.utils._random import RandomState, check_random_state
 from moxie.cluster._base import Biclusterer
 from moxie.cluster._centroid_engine import _at
 from moxie.cluster._contracts import Labels

@@ -6,7 +6,7 @@
 
 QuantileTransformer: NaN-ignoring NumPy linear percentiles of an optional
 row subsample (NumPy legacy `RandomState.shuffle` order through
-`moxie._random`), NumPy `interp` forward/backward averaging, sklearn's bound
+`moxie.utils._random`), NumPy `interp` forward/backward averaging, sklearn's bound
 handling and Cephes `ndtr`/`ndtri` for the normal output.
 
 PowerTransformer: SciPy's Yeo-Johnson (`fminbound` with SciPy's overflow-safe
@@ -18,7 +18,7 @@ See docs/api/quantiles.md for adaptations, memory and tolerances.
 from moxie._feature_metadata import FeatureNamesOut as NativeFeatureNamesOut
 from std.math import isnan, isinf, abs, inf, log
 from numojo import NDArray, Shape, NDArrayStrides
-from moxie._random import RandomState, check_random_state
+from moxie.utils._random import RandomState, check_random_state
 from moxie.base import ConfigurableTransformOutput, LabeledTransformer
 from std.utils import Variant
 from moxie.compose._table import ColumnTable

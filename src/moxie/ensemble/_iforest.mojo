@@ -10,7 +10,7 @@ from std.math import log
 from numojo import NDArray, Shape, zeros
 
 from moxie._dense import pow_float64
-from moxie._random import RandomState, check_random_state
+from moxie.utils._random import RandomState, check_random_state
 from moxie.base import FitPredictor, WeightedUnsupervisedEstimator
 from moxie.compose import ColumnTable
 from moxie.tree import ExtraTreeRegressor, TreeInputEncoder

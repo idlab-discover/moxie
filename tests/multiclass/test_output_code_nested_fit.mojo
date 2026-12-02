@@ -3,7 +3,7 @@
 from numojo import Item, NDArray, Shape
 from std.testing import assert_equal, assert_false, assert_raises
 
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.base import clone
 from moxie.compose import ColumnTable
 from moxie.multiclass import BinaryAdapter, OutputCodeClassifier

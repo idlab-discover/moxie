@@ -265,12 +265,12 @@ fit on the codes, and decode predictions.
 Use `random_order=True` to request a random permutation in the absence of an
 explicit order. A constructor seed starts the same sequence on each fit.
 With `random_state=None`, random ordering draws from the
-[shared default stream](../../shared/random/docs/random.md).
+[shared default stream](../utils/random.md).
 
 To share a mutable stream across fits, pass it by mutable borrow at fit time.
 
 ```mojo
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 
 var stream = RandomState(7)
 var chain = ClassifierChain(estimator, random_order=True, cv=2)

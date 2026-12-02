@@ -4,7 +4,7 @@ from numojo import NDArray, Shape
 from std.math import abs
 from std.testing import assert_equal, assert_true, assert_false
 from moxie.base import clone
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.covariance import GraphicalLasso, graphical_lasso, empirical_covariance
 from moxie.covariance._enet_gram import enet_coordinate_descent_gram
 from moxie.covariance._graph_lasso import alpha_max

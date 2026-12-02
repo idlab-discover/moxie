@@ -3,7 +3,7 @@
 import numojo as nm
 from moxie.tree._criterion import log
 from moxie.base import BaseEstimator, FeatureImportancesProvider, Predictor, SupervisedEstimator, SupervisedScorer, WeightedSupervisedEstimator, LogProbabilityPredictor
-from moxie._random import RandomState, check_random_state
+from moxie.utils._random import RandomState, check_random_state
 from moxie._labels import StringTarget
 from moxie.tree._classes import BaseDecisionTree, SampleCount, FeatureCount, ClassWeight, ClassWeightMap, TypedClassWeight
 from moxie.ensemble._base import ProbabilisticEnsemble, EnsembleRegressor

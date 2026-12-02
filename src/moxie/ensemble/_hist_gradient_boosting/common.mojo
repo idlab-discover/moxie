@@ -10,7 +10,7 @@ from std.utils import Variant
 from numojo import NDArray, Shape
 
 from moxie._categorical import CategoricalColumn, CategoryDomain, NumericCategories, StringCategories
-from moxie._random import check_random_state
+from moxie.utils._random import check_random_state
 from moxie.compose._table import ColumnSchema, ColumnTable
 
 from .binning import _Categories

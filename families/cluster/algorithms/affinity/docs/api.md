@@ -38,9 +38,9 @@ not part of the typed vector API.
 For deterministic runs use `random_state=seed` (0 through 2**32-1). Each fit
 resets the integer-seeded stream. To advance a shared stream, call
 `model.fit(X, state)` or `model.fit_predict(X, state)` with a mutable
-`moxie._random.RandomState`. This explicit stream overload takes precedence over
+`moxie.utils._random.RandomState`. This explicit stream overload takes precedence over
 the configured seed. The default `None` advances the shared native process
-stream, as in scikit-learn. Use `moxie._random.seed_global_random_state(seed)`
+stream, as in scikit-learn. Use `moxie.utils._random.seed_global_random_state(seed)`
 to reset that stream. Its initial entropy source is native. The functional
 helper follows the same seed rules in both copy modes.
 

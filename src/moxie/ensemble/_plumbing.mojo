@@ -2,7 +2,7 @@
 """Small validation and ownership helpers, not sampling or aggregation engines."""
 from std.sys import stderr
 from numojo import NDArray
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.ensemble._records import SamplingPlan, ClassAlignment
 
 

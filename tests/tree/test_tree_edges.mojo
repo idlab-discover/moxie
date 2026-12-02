@@ -2,7 +2,7 @@ import numojo as nm
 from std.testing import assert_equal, assert_true, assert_raises
 from moxie.tree import BaseDecisionTree, DecisionTreeClassifier, DecisionTreeRegressor
 from moxie.tree._utils import TreeRandom
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 
 def check_empty_criterion[classifier: Bool, extra: Bool](X: nm.NDArray[DType.float32], y: nm.NDArray[DType.float64]) raises:
     var model = BaseDecisionTree[classifier, extra](random_state=0)

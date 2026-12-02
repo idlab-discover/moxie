@@ -1,7 +1,7 @@
 from std.sys import argv
 
 from numojo import Item, NDArray, Shape
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.ensemble import BaggingRegressor
 from moxie.tree import DecisionTreeRegressor
 

@@ -6,7 +6,7 @@ from std.utils import Variant
 from numojo import NDArray, NDArrayStrides, Shape
 from moxie._categorical import categorical_column
 from moxie._feature_metadata import FeatureNamesOut, InputFeatureCount
-from moxie._random import RandomState, check_random_state
+from moxie.utils._random import RandomState, check_random_state
 from moxie.base import (
     BaseEstimator, ConfigurableTransformOutput, FeatureImportancesProvider,
     LabeledTransformer, TransformerMixin, WeightedFitTransformer,

@@ -5,7 +5,7 @@
 Ports `c_step`, `select_candidates`, `fast_mcd`, the chi-squared consistency
 factor and `MinCovDet` (raw estimate, consistency-corrected distances and
 reweighting). Random subsets use the NumPy legacy `RandomState` stream from
-`moxie._random`, so integer seeds reproduce sklearn's draws. All work is
+`moxie.utils._random`, so integer seeds reproduce sklearn's draws. All work is
 Float64 (sklearn's np.cov path); results are rounded to the estimator dtype.
 Ties in distances and determinants are broken by the lower sample/trial
 index (NumPy's partition/argsort leave them unspecified).
@@ -16,7 +16,7 @@ from numojo import NDArray, Shape
 from std.math import ceil, isinf, abs
 from std.sys import stderr
 from moxie._linalg import gammainc, gammaincinv, gammainccinv, symmetric_eigh
-from moxie._random import RandomState, entropy_state
+from moxie.utils._random import RandomState, entropy_state
 from moxie.covariance._base import CovarianceEstimator
 from moxie.covariance._engines import RobustCovarianceState
 from moxie.covariance._empirical_covariance import (

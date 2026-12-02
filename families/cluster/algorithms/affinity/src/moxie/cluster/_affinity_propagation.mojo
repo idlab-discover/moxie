@@ -1,7 +1,7 @@
 """Dense affinity propagation. Adapted from sklearn; see LICENSES/scikit-learn.txt."""
 import numojo as nm
 from std.math import isfinite, isnan
-from moxie._random import RandomState, check_random_state
+from moxie.utils._random import RandomState, check_random_state
 from moxie.utils.validation import FittedState
 from moxie._dense import sum_axis2d, row_squared_norms
 from moxie.cluster._contracts import Labels, validate_matrix, validate_labels

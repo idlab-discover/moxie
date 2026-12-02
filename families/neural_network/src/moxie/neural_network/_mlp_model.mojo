@@ -4,7 +4,7 @@
 
 from numojo import NDArray, Shape, zeros
 from std.math import isfinite, nan
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.warnings import FitWarning
 from moxie.model_selection import (
     IndexArray, IndexSplit, ShuffleSplit, SplitSize, StratifiedShuffleSplit, select_rows,

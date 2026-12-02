@@ -2,7 +2,7 @@
 """Depth-first construction and weakest-link cost-complexity pruning."""
 import numojo as nm
 from std.math import isfinite
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.tree._records import (TreeData, TrainingData, SplitWorkspace, SplitRecord,
     ParentInfo, BuilderConfig, Node, CategoryBits, PruningPath)
 from moxie.tree._splitter import DenseSplitter

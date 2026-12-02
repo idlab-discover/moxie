@@ -7,7 +7,7 @@ never copied. Configure the member template like sklearn's forest does for its
 trees (here RandomForestRegressor's default max_features=1.0).
 """
 import numojo as nm
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.tree import DecisionTreeRegressor
 from moxie.tree._classes import FeatureCount
 from moxie.ensemble._forest_engine import ForestEngine

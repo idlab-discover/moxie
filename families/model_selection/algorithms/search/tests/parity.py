@@ -44,7 +44,7 @@ def main():
     for spaces in ([{'z':[4,5],'a':Discrete([1,2,3])}],[{'a':Discrete([9,3])},{'b':[2,3],'a':[1,4]}],[{}, {'z':Discrete([4,7]),'a':[2]}]):
         for seed in (0,42,113):cases.append(('sample',spaces,12,seed))
     code='''from moxie.model_selection import ParameterGrid, ParameterSampler, ParameterDomain, DiscreteDistribution
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 
 def emit[P: moxie.model_selection.ParameterCandidates & Deinitable](mut cursor: P, case_id: Int) raises:
     var i = 0

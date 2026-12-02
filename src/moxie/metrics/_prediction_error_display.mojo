@@ -4,7 +4,7 @@
 from std.math import inf, isfinite, max, min
 from std.utils import Variant
 
-from moxie._random import RandomState, check_random_state
+from moxie.utils._random import RandomState, check_random_state
 from moxie.base import RegressorMixin
 from moxie.metrics._ranking import _vector_rows, _vector_value
 from moxie.metrics._roc_display import _curve_frame

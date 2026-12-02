@@ -1,4 +1,4 @@
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie._readiness import workload, contracts
 from std.sys import argv
 

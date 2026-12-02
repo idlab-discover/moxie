@@ -11,7 +11,7 @@ from numax.core.libm import exp
 from std.math import log
 
 from moxie._dense import pow_float64
-from moxie._random import RandomState, check_random_state
+from moxie.utils._random import RandomState, check_random_state
 from moxie.base import FeatureImportancesProvider, RegressorMixin, WeightedSupervisedEstimator, clone
 from moxie.compose import ColumnTable
 from moxie.metrics import r2_score

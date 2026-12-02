@@ -1,6 +1,6 @@
 """Typed candidate enumeration; algorithm owner: model_selection.search."""
 from moxie.model_selection._candidates import ParameterCandidates, ParameterDistribution
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 
 
 def _keys[V: Copyable & Deinitable](mapping: Dict[String, V]) -> List[String]:

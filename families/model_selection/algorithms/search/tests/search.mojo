@@ -2,7 +2,7 @@ from search_support import Adapter, Scorer, Dense, data, grid
 from moxie.dummy import DummyRegressor as _DummyRegressor
 from moxie.base import clone
 from moxie.model_selection import validation_curve, GridSearchCV, RandomizedSearchCV, ParameterGrid, DiscreteDistribution, ParameterDomain, SearchRefit, SearchRefitPolicy, SearchResults, ErrorPolicy
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from numojo import Item, Shape
 from std.math import isnan
 from std.testing import assert_equal, assert_true, assert_false, assert_raises

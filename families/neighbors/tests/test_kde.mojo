@@ -2,7 +2,7 @@ import numojo as nm
 from std.testing import assert_equal, assert_true, assert_raises
 from std.sys import argv
 from moxie.base import clone
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.neighbors import KernelDensity
 
 def exercise[dtype: DType](kernel: String, weighted: Bool, rule: String, algorithm: String = "auto", metric: String = "euclidean") raises:

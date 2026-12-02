@@ -26,7 +26,7 @@ def native(iris, labels, train, test):
     source = OUT / "precision_recall_driver.mojo"
     binary = OUT / "precision_recall_driver"
     source.write_text(header + '''
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.base import clone
 from moxie.metrics import average_precision_score, precision_recall_curve
 from moxie.multiclass import BinaryAdapter

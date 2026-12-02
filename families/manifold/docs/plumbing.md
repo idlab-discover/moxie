@@ -99,7 +99,7 @@ explicit-output-dtype mean are approved within that matrix. General axis sum,
 The exchange records only validate entries and allocate no arithmetic result.
 Isomap documents its path and reconstruction loops in [dense Isomap](isomap.md).
 
-Seeded streams come from `moxie._random.RandomState`; integer seeds reset where
+Seeded streams come from `moxie.utils._random.RandomState`; integer seeds reset where
 sklearn resets, mutable states advance, and native None uses an application-owned
 entropy context. Preserve the foundation's compatibility constraints and draw
 consumption. Use Mojo 1.0.0, MAX 26.5.0, the live NuMojo source checkout, and compilation

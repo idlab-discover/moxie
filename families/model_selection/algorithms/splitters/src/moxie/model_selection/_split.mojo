@@ -1,7 +1,7 @@
 """Native splitters. Adapted from scikit-learn; see LICENSES/scikit-learn.txt."""
 from numojo import NDArray, Shape, Item, zeros
 from moxie.model_selection._indices import IndexArray, IndexSplit, SplitCursor, validate_indices
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.model_selection._base import CrossValidator
 from moxie._labels import StringTarget, encode_column, type_of_target
 

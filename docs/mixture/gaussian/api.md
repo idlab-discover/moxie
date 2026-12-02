@@ -35,7 +35,7 @@ Learned attributes: `weights_`, `means_`, `covariances_`, `precisions_`,
 - `random_state: Optional[Int]`. An integer reseeds a fresh `RandomState` at
   each `fit`/`sample` (sklearn `check_random_state(int)`). `None` leases and
   advances the shared process-default stream. Seed that stream with
-  `moxie._random.seed_global_random_state(seed)` for reproducible sequences.
+  `moxie.utils._random.seed_global_random_state(seed)` for reproducible sequences.
   Overlapping default-stream leases raise an error. For independent concurrent
   calls, pass integer seeds or use distinct caller-owned streams with
   `fit_with_rng(X, rng)`, `fit_predict_with_rng(X, rng)` and

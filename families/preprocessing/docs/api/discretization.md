@@ -17,7 +17,7 @@ transform output dtype, defaulting to the input dtype (sklearn `dtype=None`).
 Float32/Float64 arrays in any strided view, without NaN or infinity.
 
 ```mojo
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.preprocessing import KBinsDiscretizer
 
 var est = KBinsDiscretizer(3, encode="ordinal", strategy="uniform")

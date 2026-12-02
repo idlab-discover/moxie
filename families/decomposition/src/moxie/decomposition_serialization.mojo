@@ -22,7 +22,7 @@ from .decomposition._nmf import (
     _NMF_MU_NNDSVD_MESSAGE, _NMF_IGNORED_FACTORS_MESSAGE,
 )
 from .serialization import ArrayPayload, BinaryReader, BinaryWriter, ModelArchive, ModelSchema, dtype_code
-from ._random import RandomState
+from .utils._random import RandomState
 from .warnings import FitWarning
 
 

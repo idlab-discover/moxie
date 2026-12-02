@@ -228,7 +228,7 @@ def main() raises:
 
 
 def test_shared_rng_and_dense_boundaries() raises:
-    from moxie._random import RandomState, entropy_state
+    from moxie.utils._random import RandomState, entropy_state
     var rng = RandomState(42)
     var expected = rng.copy()
     var model = GaussianRandomProjection(1)

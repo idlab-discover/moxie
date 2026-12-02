@@ -1,4 +1,4 @@
-from moxie._random import RandomState, NativeRandom, entropy_state, our_rand_r
+from moxie.utils._random import RandomState, NativeRandom, entropy_state, our_rand_r
 from std.random import Random as Philox
 from std.math import copysign
 from std.testing import assert_equal, assert_true, assert_raises

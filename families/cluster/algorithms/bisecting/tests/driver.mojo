@@ -1,7 +1,7 @@
 import numojo as nm
 from std.sys import argv
 from moxie.cluster import BisectingKMeans
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 
 
 def run[dtype: DType]() raises:

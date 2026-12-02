@@ -5,7 +5,7 @@ Pass a second argument for Float32 output.
 from std.sys import argv
 from numojo import NDArray, Shape
 from moxie.kernel_approximation import PolynomialCountSketch
-from moxie._random import check_random_state, seed_global_random_state
+from moxie.utils._random import check_random_state, seed_global_random_state
 
 
 def evaluate[dtype: DType, output_dtype: DType = DType.float64](t: List[String]) raises:

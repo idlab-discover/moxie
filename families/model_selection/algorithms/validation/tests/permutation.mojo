@@ -1,7 +1,7 @@
 from evaluation import Adapter, Scorer, Dense
 from moxie.dummy import DummyRegressor as _DummyRegressor
 from moxie.model_selection import permutation_test_score, PermutationTestResult, PermutationCV, SplitLabels, GroupKFold, KFold, StratifiedKFold, IndexArray, IndexSplit
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from numojo import Shape, Item, zeros
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
 comptime DummyRegressor = _DummyRegressor[]  # Bind default parameters to the concrete estimator.

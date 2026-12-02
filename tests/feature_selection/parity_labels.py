@@ -24,7 +24,7 @@ def main(list_targets_only=False):
     ns, mi = u.oracle(), mi_oracle()
     lines = ['import numojo as nm', 'from moxie._labels import StringTarget',
              'from moxie.feature_selection import f_classif, chi2, mutual_info_classif, DiscreteFeatures, BuiltinScorer, MutualInfoScorer, SelectKBest, SelectPercentile, SelectFpr, SelectFdr, SelectFwe, GenericUnivariateSelect, SelectionParameter', 'from std.testing import assert_equal, assert_raises',
-             'from moxie._random import RandomState', 'from moxie.base import clone']
+             'from moxie.utils._random import RandomState', 'from moxie.base import clone']
     expected, exact, cases = [], [], []
     def emit(expr, values, mask=False):
         for j, value in enumerate(values):

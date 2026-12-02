@@ -3,7 +3,7 @@
 
 from std.math import abs, inf, isfinite, isnan, max, min
 
-from moxie._random import RandomState, check_random_state
+from moxie.utils._random import RandomState, check_random_state
 from moxie.metrics._clustering import _Partition, _cluster_index
 from moxie.neighbors._distance import Metric, at
 from numojo import Item, NDArray, Shape, zeros

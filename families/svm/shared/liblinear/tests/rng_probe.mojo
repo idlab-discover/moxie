@@ -1,4 +1,4 @@
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.svm._liblinear import _bounded
 
 def main() raises:

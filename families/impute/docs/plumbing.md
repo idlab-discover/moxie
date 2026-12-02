@@ -114,7 +114,7 @@ clone producing an unfitted configuration. Each step owns a distinct fitted mode
 snapshot. Posterior updates use the model's typed predictive mean and deviation.
 Transform replays the stored ordered sequence and preserves sample count.
 Copying a fitted step preserves learned state. Random draws use
-`moxie._random.RandomState`.
+`moxie.utils._random.RandomState`.
 
 ## Native compatibility obligations
 

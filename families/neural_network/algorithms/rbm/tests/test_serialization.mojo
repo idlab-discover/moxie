@@ -2,7 +2,7 @@ from std.math import inf
 from std.testing import assert_equal, assert_false, assert_raises, assert_true
 from numojo import NDArrayStrides, Shape, array
 
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.base import clone
 from moxie.neural_network import BernoulliRBM
 from moxie.neural_network.rbm_serialization import BernoulliRBMSchema

@@ -26,7 +26,7 @@ backend selection, custom buffer or additional numerical dependency is introduce
 The locked compiler is Mojo 1.0.0 with MAX 26.5.0. NuMojo sources are
 read from the live path declared in DEPENDENCIES.json. Library code is pure Mojo.
 Python runs assembly/check tooling only. Preserve `--fp-mode=contract=off` when
-using foundation RNG; consume `moxie._random.RandomState`, not NuMojo sampling.
+using foundation RNG; consume `moxie.utils._random.RandomState`, not NuMojo sampling.
 
 ## Implemented shared interfaces
 

@@ -6,7 +6,7 @@ from std.collections import Array
 from std.math import floor, isfinite, isnan, nan
 
 from numojo import NDArray, Shape
-from moxie._random import check_random_state
+from moxie.utils._random import check_random_state
 from moxie.ensemble._sampling import check_sample_weight, normalized_weights
 
 comptime _ALMOST_INF = Float64(1e300)

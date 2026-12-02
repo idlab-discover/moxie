@@ -16,7 +16,7 @@ CentroidAssignment, CentroidUpdate, validate_centers and validate_labels.
 Use numojo.NDArray, Shape and Item with Float32/Float64 values and Int64 labels;
 copy owns data and view borrows shared storage. Reuse moxie._dense.sum_axis2d
 and row_squared_norms where their documented semantics apply. Follow the
-numerics owner's operation exclusions; use moxie._random.RandomState for RNG.
+numerics owner's operation exclusions; use moxie.utils._random.RandomState for RNG.
 This project owns private centroid kernels only, not estimators or generic
 storage, RNG, neighbor search, linkage or family contracts.
 

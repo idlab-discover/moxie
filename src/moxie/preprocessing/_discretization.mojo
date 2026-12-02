@@ -29,7 +29,7 @@ from std.utils import Variant
 from moxie.compose._table import ColumnTable
 from numojo import NDArray, Shape
 from std.math import sqrt, isinf, isnan, inf
-from moxie._random import RandomState, check_random_state
+from moxie.utils._random import RandomState, check_random_state
 from moxie.preprocessing._base import Preprocessor
 from moxie.preprocessing._common import (
     at, at1, matrix, vector, check_matrix, check_fitted, check_n_features,

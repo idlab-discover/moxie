@@ -1,7 +1,7 @@
 from std.memory import bitcast
 from std.sys import argv
 
-from moxie._random import RandomState, check_random_state, seed_global_random_state
+from moxie.utils._random import RandomState, check_random_state, seed_global_random_state
 from moxie.ensemble import GradientBoostingRegressor, GradientBoostingStage
 from moxie.tree import DecisionTreeRegressor
 from numojo import NDArray, Shape

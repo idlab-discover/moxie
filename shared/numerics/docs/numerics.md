@@ -131,7 +131,7 @@ Keep commands, flags, versions, hardware and raw results under ignored
 
 ## Other owners
 
-- [RNG](../../random/docs/random.md): `moxie._random`.
+- [RNG](../../../docs/utils/random.md): `moxie.utils._random`.
 - [Covariance solves](../../linalg/docs/linalg.md): `moxie._linalg`.
 - [Labels](../../labels/docs/labels.md): `moxie._labels`.
 - [Special functions](../../special/docs/special.md): `moxie._special`.

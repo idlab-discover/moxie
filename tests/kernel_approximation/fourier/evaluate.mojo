@@ -1,7 +1,7 @@
 from std.sys import argv
 from numojo import NDArray, Shape
 from moxie.kernel_approximation import RBFSampler, SkewedChi2Sampler
-from moxie._random import check_random_state, seed_global_random_state
+from moxie.utils._random import check_random_state, seed_global_random_state
 
 def emit[dtype: DType](x: NDArray[dtype]):
     for i in range(x.size):

@@ -1,5 +1,5 @@
 """Dependency probe only: no SGD implementation or replacement RNG."""
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.linear_model._contracts import validate_xy, validate_weights, snapshot
 from std.testing import assert_equal
 import numojo as nm

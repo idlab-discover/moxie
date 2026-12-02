@@ -1,7 +1,7 @@
 """Shuffled native chain splits consume the default stream in link order."""
 import numojo as nm
 from std.testing import assert_equal, assert_false
-from moxie._random import check_random_state, seed_global_random_state
+from moxie.utils._random import check_random_state, seed_global_random_state
 from moxie.base import clone
 from moxie.model_selection import KFold, StratifiedKFold
 from moxie.multioutput import ClassifierChain, RegressorChain

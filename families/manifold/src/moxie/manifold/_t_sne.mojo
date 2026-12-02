@@ -13,7 +13,7 @@ from moxie._dense import pow_float64, row_squared_norms
 from moxie._feature_metadata import FeatureNamesOut, InputFeatureCount
 from moxie._multiclass_contracts import PairwiseInput
 from moxie._linalg import covariance_inverse
-from moxie._random import check_random_state
+from moxie.utils._random import check_random_state
 from moxie.decomposition._matrix import machine_epsilon
 from moxie.decomposition._pca import PCA
 from moxie.manifold._base import EmbeddingEstimator

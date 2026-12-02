@@ -107,7 +107,7 @@ trait OptimizerRestarts:
     def optimize(self, mut objective: Self.Objective, initial_theta: Dense64, bounds: Dense64, n_restarts: Int, mut rng: RandomState) raises -> OptimizationResult: ...
 
 
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 
 
 def validate_uncertainty(return_std: Bool, return_cov: Bool) raises:

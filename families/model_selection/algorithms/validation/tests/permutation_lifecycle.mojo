@@ -1,7 +1,7 @@
 """Reference lifecycle probe: one clone per dataset, refits within that dataset."""
 from lifecycle import Probe, ProbeAdapter, Dense
 from moxie.model_selection import CVAdapter, TypedScorer, permutation_test_score, IndexArray, IndexSplit, KFold
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from numojo import Shape, Item, zeros
 from std.memory import bitcast
 from std.math import isnan

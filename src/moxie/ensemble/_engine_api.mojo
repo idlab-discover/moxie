@@ -1,7 +1,7 @@
 # Contract adaptation from scikit-learn; see LICENSES/scikit-learn.txt.
 """Extension points implemented only by the designated future engine owners."""
 from moxie.base import BaseEstimator, InputEstimator
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.ensemble._records import (
     Values, Indices, Bins, Gradients, SamplingPlan, SampleSelection,
     ClassAlignment, OOBAccumulator, BinMetadata, Histogram,

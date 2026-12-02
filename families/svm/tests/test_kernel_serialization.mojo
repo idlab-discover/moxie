@@ -1,7 +1,7 @@
 """Lifecycle and malformed-state contracts for native dense kernel archives."""
 
 import numojo as nm
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from std.math import inf
 from std.testing import assert_equal, assert_raises, assert_true
 from moxie.base import clone

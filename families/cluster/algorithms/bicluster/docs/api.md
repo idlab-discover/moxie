@@ -34,7 +34,7 @@ var selected = model.get_submatrix(0, X)
 - An integer `random_state` restarts the generator separately for randomized
   SVD and centroid fitting. The default borrows the shared stream. The
   `fit(X, random_state=stream)` overload borrows an explicit mutable
-  `moxie._random.RandomState` for both stages.
+  `moxie.utils._random.RandomState` for both stages.
 - `svd_method="randomized"` uses the native decomposition engine and treats
   `n_svd_vecs` as the oversampling count. The `"arpack"` option uses the
   decomposition owner's deterministic dense Golub–Kahan SVD, with the pinned

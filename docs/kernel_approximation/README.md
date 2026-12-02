@@ -55,7 +55,7 @@ contracts. `KernelFeatureMap` is exported from the public module and defined in
 Sparse containers, implicit densification, Python dictionaries, pandas output,
 metadata routing, Python exception classes and device/Array API dispatch are
 excluded. With `random_state=None`, ordinary `fit` and `fit_transform`
-advance the [shared process-wide RandomState](../../shared/random/docs/random.md),
+advance the [shared process-wide RandomState](../utils/random.md),
 including inside pipelines and unions. The default stream uses an exclusive
 lease. Overlapping acquisitions raise a `RuntimeError`-prefixed error. Integer
 seeds restart their stream each fit. Use `fit_with_rng` or

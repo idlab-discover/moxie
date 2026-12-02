@@ -21,7 +21,7 @@ does for Float64 and via its Float32 upcast path.
 """
 from std.math import log
 from numojo import NDArray, Shape, zeros
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.mixture._gaussian_kernels import Matrix, rounded
 
 
@@ -54,7 +54,7 @@ def _uniform_weight_choice[dtype: DType](n: Int, mut rng: RandomState) -> Int:
 
     Reproduces NumPy's legacy protocol exactly (p cast to Float64,
     cdf = cumsum(p) / cdf[-1], one random_sample, searchsorted side="right").
-    Done locally because moxie._random validates p against the Float64
+    Done locally because moxie.utils._random validates p against the Float64
     tolerance only, whereas NumPy relaxes it to sqrt(eps(float32)) for Float32
     probability arrays such as float32(1/n).
     """

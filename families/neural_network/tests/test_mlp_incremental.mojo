@@ -3,7 +3,7 @@
 from numojo import NDArrayStrides, Shape, arange, zeros
 from std.math import inf, nan
 from std.testing import assert_equal, assert_false, assert_raises
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.base import clone
 from moxie.neural_network import MLPClassifier, MLPClassifierAPI, MLPRegressor, MLPRegressorAPI
 from test_mlp import equal

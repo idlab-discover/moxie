@@ -3,7 +3,7 @@ import numojo as nm
 from std.math import isfinite
 from moxie.base import WeightedUnsupervisedEstimator, WeightedUnsupervisedScorer
 from moxie._feature_metadata import FeatureNamesOut
-from moxie._random import RandomState, check_random_state
+from moxie.utils._random import RandomState, check_random_state
 from moxie.metadata_routing import (
     FitPredictWeightRequestProvider, SampleWeightRequest, SampleWeightUpdate,
     ScoreMetadataRequestProvider,

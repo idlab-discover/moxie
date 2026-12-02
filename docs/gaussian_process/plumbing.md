@@ -137,7 +137,7 @@ uniformly in finite log bounds in coordinate order. Select the minimum objective
 p=0 bypass optimization and evaluate LML at the current kernel. A native custom
 optimizer satisfies the same objective/sign/bounds contract. The kernel engine implements default L-BFGS-B, stopping rules and warning handling.
 
-Use `moxie._random.RandomState` from foundation.random, compiling with
+Use `moxie.utils._random.RandomState` from foundation.random, compiling with
 `--fp-mode=contract=off`. Integer seeds reset at sklearn's check_random_state
 call boundaries; mutable streams are borrowed and advance; None uses the shared
 application-owned entropy context described in the RNG owner's docs. Sample_y's

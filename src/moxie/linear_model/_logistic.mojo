@@ -6,7 +6,7 @@ from std.math import inf, isfinite
 from numax.core.libm import exp
 from std.math import log
 from numojo import NDArray, Shape, full, zeros
-from moxie._random import check_random_state
+from moxie.utils._random import check_random_state
 from moxie._feature_metadata import InputFeatureCount
 from moxie.base import NumericClassifierClasses, WeightedSupervisedEstimator
 from moxie.linear_model._base import ProbabilisticLinearClassifier

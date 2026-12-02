@@ -1,6 +1,6 @@
 """Production sample-weight and feature-name contracts for OutputCodeClassifier."""
 
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.base import Predictor, SupervisedEstimator, clone
 from moxie.compose import ColumnTable
 from moxie.multiclass import BinaryAdapter, OutputCodeClassifier

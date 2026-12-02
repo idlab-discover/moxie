@@ -25,7 +25,7 @@ drawn before column positions, matching the legacy NumPy stream.
 
 The native None sentinel is `random_state=-1`. Exhaustive enumeration needs no
 stream; sampling with this default raises unless the caller passes an explicit
-mutable context (for example one initialized with `moxie._random.entropy_state`).
+mutable context (for example one initialized with `moxie.utils._random.entropy_state`).
 This follows the shared RNG contract instead of an implicit process-global state.
 Other negative integer seeds raise. The sentinel is a documented language
 adaptation, not a valid NumPy seed.

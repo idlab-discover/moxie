@@ -67,7 +67,7 @@ def oracle():
 DRIVER = """import numojo as nm
 from moxie.impute import IterativeBound, IterativeImputer
 from moxie.impute._plumbing import MissingValue
-from moxie._random import RandomState, seed_global_random_state
+from moxie.utils._random import RandomState, seed_global_random_state
 from moxie.linear_model import BayesianRidge
 
 @no_inline

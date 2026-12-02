@@ -6,7 +6,7 @@ from numojo import NDArray, Shape, zeros
 from std.math import abs, isfinite, isnan, sqrt
 from std.sys import num_logical_cores
 from std.utils import Variant
-from moxie._random import RandomState, check_random_state
+from moxie.utils._random import RandomState, check_random_state
 from moxie.isotonic import IsotonicRegression
 from moxie.manifold._plumbing import validate_matrix, validate_pairwise
 from moxie.neighbors._distance import at

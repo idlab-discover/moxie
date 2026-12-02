@@ -1,7 +1,7 @@
 """Exercise the process-default stream through both public mixture classes."""
 from numojo import NDArray, Shape, arange
 from std.testing import assert_raises
-from moxie._random import check_random_state, seed_global_random_state
+from moxie.utils._random import check_random_state, seed_global_random_state
 from moxie.mixture import BayesianGaussianMixture, GaussianMixture
 
 

@@ -15,7 +15,7 @@ estimator owns the label vocabulary and maps codes back to labels.
 import numojo as nm
 from std.utils import Variant
 from moxie.base import BaseEstimator, clone
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.tree._classes import BaseDecisionTree, TreeInputEncoder
 from moxie.tree._records import Features
 from moxie.ensemble._records import Values, Indices, OOBAccumulator

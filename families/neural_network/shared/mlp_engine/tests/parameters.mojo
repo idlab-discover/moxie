@@ -1,7 +1,7 @@
 from std.math import inf
 from std.testing import assert_equal, assert_true, assert_raises
 from numojo import NDArray, NDArrayStrides, Shape, zeros
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.neural_network._plumbing import LayerLayout, LayerTensors
 from moxie.neural_network._mlp_engine import allocate, initialize, pack, unpack
 

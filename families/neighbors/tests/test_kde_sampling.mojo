@@ -2,7 +2,7 @@ import numojo as nm
 from std.math import isfinite
 from std.sys import argv
 from std.testing import assert_equal, assert_true, assert_raises
-from moxie._random import RandomState, seed_global_random_state
+from moxie.utils._random import RandomState, seed_global_random_state
 from moxie.base import clone
 from moxie.neighbors import KernelDensity
 

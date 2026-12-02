@@ -1,7 +1,7 @@
 from numojo import NDArray, NDArrayStrides, Shape, zeros
 from std.testing import assert_equal, assert_true, assert_raises
 from std.math import abs
-from moxie._random import RandomState, check_random_state, seed_global_random_state
+from moxie.utils._random import RandomState, check_random_state, seed_global_random_state
 from moxie.decomposition import randomized_svd
 from moxie.decomposition._svd_engine import dense_svd, symmetric_eigh, qr_basis, svd_flip, randomized_range_finder, truncated_svd, center_matrix, golub_kahan_svd
 

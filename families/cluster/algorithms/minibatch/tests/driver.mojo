@@ -3,7 +3,7 @@ from std.sys import argv
 from std.math import min
 from moxie.cluster import MiniBatchKMeans, MiniBatchKMeansSchema
 from moxie.cluster._kmeans import KMeansInit, KMeansNInit
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.cluster._centroid_selection import count_order
 
 

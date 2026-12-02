@@ -4,7 +4,7 @@ from std.math import sqrt
 from numax.core.libm import exp
 from std.math import log
 from moxie._dense import row_squared_norms
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie._special import gammainc
 from moxie.neighbors._distance import at
 

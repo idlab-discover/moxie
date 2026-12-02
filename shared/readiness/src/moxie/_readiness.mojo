@@ -1,5 +1,5 @@
 """Small dense integration workload, not an estimator or reusable encoder."""
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie._dense import sum_axis2d, row_squared_norms
 from numojo import NDArray, Shape, Item
 import numojo as nm

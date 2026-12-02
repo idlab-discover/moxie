@@ -6,7 +6,7 @@ verbose training through that context, n_iter=0, set_params then refit and a
 negative-stride input view and restoration of owned RNG streams.
 """
 from numojo import NDArray, NDArrayStrides, zeros, Shape
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.neural_network import BernoulliRBM
 from moxie.neural_network.rbm_serialization import BernoulliRBMSchema
 from kernel_dump import emit

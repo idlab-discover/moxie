@@ -1,6 +1,6 @@
 from std.testing import assert_equal, assert_true, assert_false, assert_raises, assert_almost_equal
 import numojo as nm
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.tree._classes import BaseDecisionTree, FeatureCount
 from moxie.ensemble._records import Values, Indices, SamplingPlan, ClassAlignment
 from moxie.ensemble._sampling import (

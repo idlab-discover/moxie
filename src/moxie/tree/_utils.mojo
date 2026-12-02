@@ -1,6 +1,6 @@
 # scikit-learn developers, BSD-3-Clause; see family LICENSES/scikit-learn.txt.
 """Tree-local rand_r protocol. Initial seed is drawn by shared RandomState."""
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 
 struct TreeRandom(Movable):
     var state: UInt32

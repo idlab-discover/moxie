@@ -74,7 +74,7 @@ def main() raises:
 
 # Signature-only extension probes raise: they implement no numerical engine.
 from moxie.model_selection import SplitCursor, ParameterCandidates, ParameterDistribution, RefitSelector, IndexArray
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 
 @fieldwise_init
 struct CursorProbe(SplitCursor):

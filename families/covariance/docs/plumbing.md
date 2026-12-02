@@ -18,8 +18,8 @@ Moxie's family-development policy for family-wide ownership.
 The family root owns `moxie.covariance._base`, `_state`, `_engines` and their
 contracts. Algorithm implementations reuse these contracts and do not duplicate storage or
 validation. Changes follow Moxie contributor rules. `moxie.base` and `moxie.utils.validation` belong to the foundation;
-`moxie._dense` to `moxie/shared/numerics`; `moxie._random` to
-`moxie/shared/random`; dependency assembly to `moxie/shared/assembly`.
+`moxie._dense` to `moxie/shared/numerics`; `moxie.utils._random` to
+`moxie/src/moxie/utils/_random.mojo`; dependency assembly to `moxie/shared/assembly`.
 Family numerical helpers remain local; genuinely global numerical changes belong
 to their shared owners.
 

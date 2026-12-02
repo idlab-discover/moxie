@@ -75,19 +75,19 @@ previous fitted model stays usable; sklearn may leave partial state instead.
 Integer seeds reproduce NumPy legacy `RandomState` codebooks exactly: uniforms
 are drawn in row-major order and thresholded strictly above 0.5. Each fit starts
 a fresh stream for an integer seed. `None` advances Moxie's shared stream;
-`moxie._random.seed_global_random_state(seed)` can reset it. The stream is
+`moxie.utils._random.seed_global_random_state(seed)` can reset it. The stream is
 released before component fitting, allowing components to use it themselves.
 Moxie's default entropy source and singleton are independent of NumPy's.
 
 Use `fit(X, y, random_state=rng)` to borrow a mutable native
-`moxie._random.RandomState` for one call. Reusing the same stream continues
+`moxie.utils._random.RandomState` for one call. Reusing the same stream continues
 from its current position. Pass it again for each fit that should use it.
 The constructor and parameter record store only the seed/default setting.
 The stream advances when the codebook is drawn, even if component fitting
 later fails and the previous fitted model is preserved.
 
 ```mojo
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.linear_model import LogisticRegression
 from moxie.multiclass import OutputCodeClassifier
 

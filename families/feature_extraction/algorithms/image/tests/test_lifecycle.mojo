@@ -1,7 +1,7 @@
 from std.testing import assert_equal, assert_raises
 from numojo import zeros, Shape
 from moxie.base import clone
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.feature_extraction.image import PatchExtractor, PatchLimit, PatchParams, extract_patches_2d, grid_to_graph, img_to_graph
 
 def main() raises:

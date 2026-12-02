@@ -9,7 +9,7 @@ from std.sys import llvm_intrinsic, simd_width_of
 
 from numojo import NDArray, Shape, arange
 
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.neural_network._mlp_engine import (
     allocate,
     forward,

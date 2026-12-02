@@ -10,7 +10,7 @@ from std.sys import stderr
 from std.math import log
 from numojo import NDArray, Shape, full
 
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.base import WeightedSupervisedEstimator
 from moxie.compose._table import ColumnTable
 from moxie.metrics import explained_variance_score, max_error, median_absolute_error

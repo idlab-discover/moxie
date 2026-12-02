@@ -20,7 +20,7 @@ from moxie.svm._contracts import (
 from moxie.svm._contracts import _kernel_float64 as _feature_float64
 from moxie.svm._liblinear import LibLinear
 from moxie.svm._base import SupportVectorClassifier, SupportVectorRegressor
-from moxie._random import RandomState, entropy_state
+from moxie.utils._random import RandomState, entropy_state
 
 def _linear_fit_warnings(status: Int) -> List[FitWarning]:
     if status == 1:

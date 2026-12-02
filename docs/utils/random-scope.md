@@ -1,6 +1,6 @@
 # Dense-only scope
 
-This owner implements the private shared `moxie._random` engine. There are no
+This owner implements the private `moxie.utils._random` engine. There are no
 public estimators. Supported operations include the exact sklearn `our_rand_r` UInt32 XorShift
 primitive, integer/borrowed/default random-state normalization with exclusive
 process-global leases, and scalar integer-seeded MT19937,
@@ -31,9 +31,9 @@ No supported RNG default requires sparse storage. No explicit dense selection
 is necessary. Dense consumers with sparse-default outputs elsewhere must still
 select their documented dense mode; this engine does not override estimators.
 
-Validation commands: `pixi run build`, `pixi run test`, `pixi run parity`.
-Build compiles all owned runtime modules, tests, example and both locked consumer
-probes. Test runs native contracts and the missing-sparse-capability check.
+Validation commands: `pixi run test utils`, `pixi run test-fail utils`,
+`pixi run parity random`. The native tests cover the contracts; the negative
+cases cover the missing sparse capability and rejected normalization misuse.
 Parity checks actual output sequences and full RNG state against locked NumPy,
 the pinned local sklearn Cython sampler and original dense Dummy method bodies.
 These checks establish this engine's documented dense scope, not full sklearn

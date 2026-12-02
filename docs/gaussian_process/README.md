@@ -56,7 +56,7 @@ The root manifest consumes live sources from these external owners:
 | --- | --- | --- |
 | `../.worktrees/mojo-linalg-gaussian_process` | `moxie._linalg` | Original GP factorizations and general-nu Matérn Bessel functions |
 | `../mojo-optimize` | `moxie._optimize` | Original bounded L-BFGS-B behavior |
-| `shared/random` | `moxie._random` | Shared default state, integer seeds, borrowed streams and sampling |
+| `src/moxie/utils/_random.mojo` | `moxie.utils._random` | Shared default state, integer seeds, borrowed streams and sampling |
 
 The GP linalg worktree remains required. Its `special.mojo` is absent from the
 main linalg checkout, and its Cholesky module differs from the covariance

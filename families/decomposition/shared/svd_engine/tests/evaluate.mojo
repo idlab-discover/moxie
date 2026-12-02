@@ -1,7 +1,7 @@
 """Validation-only CLI; input values and output factors cross the process boundary."""
 from std.sys import argv
 from numojo import NDArray, Shape, zeros
-from moxie._random import RandomState, check_random_state, seed_global_random_state
+from moxie.utils._random import RandomState, check_random_state, seed_global_random_state
 from moxie.decomposition import randomized_svd
 from moxie.decomposition._svd_engine import dense_svd, symmetric_eigh, randomized_range_finder, qr_basis, golub_kahan_svd
 

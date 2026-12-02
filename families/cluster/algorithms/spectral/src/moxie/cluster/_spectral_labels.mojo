@@ -6,7 +6,7 @@ from std.math import abs, sqrt
 
 from moxie._linalg import SVDFactor, qr, svd
 from numojo import NDArray, Shape, empty, zeros
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 
 comptime _Matrix = NDArray[DType.float64]
 comptime _Labels = NDArray[DType.int64]

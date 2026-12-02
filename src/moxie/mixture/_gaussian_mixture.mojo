@@ -19,7 +19,7 @@ Mojo adaptations (see docs/mixture/gaussian/api.md):
 """
 from numojo import NDArray, Shape, zeros
 from std.math import sqrt, abs, log
-from moxie._random import RandomState, check_random_state
+from moxie.utils._random import RandomState, check_random_state
 from moxie.base import FitPredictor
 from moxie.mixture._base import MixtureDensity, InformationCriteria
 from moxie.mixture._contracts import EMControl, check_fitted_layout, check_input, covariance_shape

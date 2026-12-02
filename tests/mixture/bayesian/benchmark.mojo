@@ -2,7 +2,7 @@
 from numojo import Shape, zeros
 from std.sys import argv
 from std.time import perf_counter_ns
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.mixture import BayesianGaussianMixture
 
 

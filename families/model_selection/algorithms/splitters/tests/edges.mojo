@@ -1,6 +1,6 @@
 from moxie.model_selection import KFold, TimeSeriesSplit, LeaveOneOut, LeavePOut, LeaveOneGroupOut, LeavePGroupsOut, PredefinedSplit
 from moxie.model_selection._indices import IndexArray, SplitCursor
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from numojo import Shape, Item
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
 

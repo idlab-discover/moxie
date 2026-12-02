@@ -2,7 +2,7 @@
 import numojo as nm
 from std.math import isnan
 from moxie.base import SupervisedEstimator, TransformerMixin, FitTransformer
-from moxie._random import RandomState, entropy_state
+from moxie.utils._random import RandomState, entropy_state
 from moxie.neighbors._contracts import validate_matrix
 from moxie.neighbors._classification_targets import ClassificationTargets, LabelOps
 from moxie.neighbors._nca_math import (

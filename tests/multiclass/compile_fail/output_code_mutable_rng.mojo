@@ -1,5 +1,5 @@
 from moxie.multiclass import OutputCodeClassifier
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from ovr_fixtures import MarginClassifier
 
 

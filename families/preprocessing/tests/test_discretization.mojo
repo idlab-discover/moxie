@@ -4,7 +4,7 @@ from std.math import isnan
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
 from moxie.base import ConfigurableTransformOutput, LabeledTransformer, clone
 from moxie.compose._table import ColumnTable
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.preprocessing import Preprocessor, KBinsDiscretizer
 from moxie.preprocessing._discretization import KBinsDiscretizerParams
 

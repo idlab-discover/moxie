@@ -10,7 +10,7 @@ from moxie._kernel_ridge._api import KernelParameters, ParameterUpdate
 from moxie._kernel_ridge._kernels import RowKernel, pairwise, pairwise_callable, validate_kernel
 from moxie._kernel_ridge._validation import dense_cast
 from moxie._multiclass_contracts import PairwiseInput
-from moxie._random import RandomState, check_random_state
+from moxie.utils._random import RandomState, check_random_state
 from moxie.cluster._base import Clusterer
 from moxie.cluster._kmeans import k_means
 from moxie.cluster._spectral_labels import cluster_qr, discretize

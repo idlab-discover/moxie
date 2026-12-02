@@ -1,6 +1,6 @@
 import numojo as nm
 from std.testing import assert_equal
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.tree._tree import new_tree, Tree
 from moxie.tree._records import TrainingData, CriterionConfig, SplitterConfig, BuilderConfig
 from moxie.tree._splitter import DenseSplitter

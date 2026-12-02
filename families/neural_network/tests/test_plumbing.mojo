@@ -2,7 +2,7 @@ from numojo import NDArray, NDArrayStrides, Shape, zeros
 from std.testing import assert_equal, assert_raises
 from moxie.neural_network._plumbing import LayerLayout, LayerTensors, snapshot_matrix, validate_matrix, validate_incremental
 from moxie.neural_network._contracts import MLPKernel, MLPOptimizer, LBFGSObjective, RBMSampling
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 
 
 struct RaisingEngine(MLPKernel, MLPOptimizer, LBFGSObjective, RBMSampling):

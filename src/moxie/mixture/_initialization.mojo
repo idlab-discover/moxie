@@ -11,7 +11,7 @@ Seed matrices from kmeans++/random_from_data are not row-normalized (most rows
 are zero), exactly as in the reference; do not impose that invariant.
 """
 from numojo import NDArray, Shape, zeros
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.mixture._contracts import InitializationEngine
 from moxie.mixture._kmeans_init import kmeans_labels, kmeans_plusplus_indices
 

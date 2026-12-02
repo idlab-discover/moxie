@@ -1,7 +1,7 @@
 from std.math import abs, isfinite, nan, sqrt
 from std.testing import assert_equal, assert_false, assert_raises, assert_true
 from numojo import NDArray, NDArrayStrides, Shape, zeros
-from moxie._random import seed_global_random_state
+from moxie.utils._random import seed_global_random_state
 from moxie.base import clone
 from moxie.decomposition._matrix import machine_epsilon
 from moxie.manifold import TSNE, TSNEMetricParams

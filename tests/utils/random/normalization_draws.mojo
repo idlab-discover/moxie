@@ -1,6 +1,6 @@
 """Validation-only sequences and complete states at normalization boundaries."""
 from std.sys import argv
-from moxie._random import RandomState, check_random_state, seed_global_random_state
+from moxie.utils._random import RandomState, check_random_state, seed_global_random_state
 
 
 def dump(state: RandomState) raises:

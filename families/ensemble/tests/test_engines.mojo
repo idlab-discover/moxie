@@ -1,6 +1,6 @@
 """Concrete compile-only engine probes: every algorithm call raises."""
 from moxie.base import BaseEstimator, InputEstimator
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.ensemble._records import (
     Values, Indices, Bins, Gradients, SamplingPlan, SampleSelection,
     ClassAlignment, OOBAccumulator, BinMetadata, Histogram,

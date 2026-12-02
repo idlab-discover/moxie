@@ -26,7 +26,7 @@ from moxie.metadata_routing import (
     UnsupervisedFitWeightRouter,
 )
 from moxie._feature_metadata import FeatureNamesOut
-from moxie._random import RandomState, check_random_state
+from moxie.utils._random import RandomState, check_random_state
 from moxie.linear_model._bayes import BayesianRidge
 from moxie.preprocessing._special_math import ndtr, ndtri, pairwise_sum_in
 from moxie.impute._base import Imputer

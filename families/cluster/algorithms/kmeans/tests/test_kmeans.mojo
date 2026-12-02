@@ -4,7 +4,7 @@ from std.math import abs
 from std.utils.numerics import inf
 from moxie.cluster import KMeans, kmeans_plusplus, k_means
 from moxie.cluster._kmeans import KMeansInit, KMeansNInit
-from moxie._random import RandomState, seed_global_random_state
+from moxie.utils._random import RandomState, seed_global_random_state
 from moxie.base import clone
 
 

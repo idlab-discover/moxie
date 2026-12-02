@@ -3,7 +3,7 @@ from numojo import NDArray, Shape, zeros
 from std.math import abs, log
 from std.testing import assert_almost_equal, assert_equal, assert_raises, assert_true, TestSuite
 
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.gaussian_process._algebra import CholeskyAlgebra, identity
 from moxie.gaussian_process._optimization import (
     LBFGSBOptimizer,

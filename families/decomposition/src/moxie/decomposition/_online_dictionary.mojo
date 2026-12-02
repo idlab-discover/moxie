@@ -5,7 +5,7 @@
 from numojo import NDArray, Shape, zeros
 from std.math import ceildiv, isfinite, sqrt
 from moxie._feature_metadata import FeatureNamesOut, InputFeatureCount
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from ._base import IncrementalDecomposition, InvertibleDecomposition
 from ._contracts import validate_matrix
 from ._dictionary import _objective, _update_atoms

@@ -8,7 +8,7 @@ from moxie.base import BaseEstimator, FeatureImportancesProvider, InputEstimator
 from moxie.tree._dense_api import DenseDecisionTreeClassifierAPI, DenseDecisionTreeRegressorAPI, DenseTreeInspection
 from moxie._labels import StringTarget, LabelIndex, encode_column, type_of_target
 from moxie._categorical import NumericCategories, StringCategories, categorical_column
-from moxie._random import RandomState, entropy_state
+from moxie.utils._random import RandomState, entropy_state
 from moxie.tree._records import (Features, Values, TreeData, Indices, TrainingData,
     Mask, Constraints, CriterionConfig, SplitterConfig, BuilderConfig, PruningPath, TreeTable, StringColumn)
 from moxie.tree._criterion import log

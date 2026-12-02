@@ -1,5 +1,5 @@
 """Typed parameter candidates, independently owned constructor configuration."""
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 
 trait ParameterCandidates(Movable):
     comptime Params: Copyable

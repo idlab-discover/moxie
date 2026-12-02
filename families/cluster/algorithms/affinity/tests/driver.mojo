@@ -3,7 +3,7 @@ import numojo as nm
 from std.sys import argv
 from moxie.cluster import AffinityPropagation, affinity_propagation
 from moxie.cluster._affinity_propagation import Preference
-from moxie._random import check_random_state, seed_global_random_state
+from moxie.utils._random import check_random_state, seed_global_random_state
 
 
 def run[dtype: DType]() raises:

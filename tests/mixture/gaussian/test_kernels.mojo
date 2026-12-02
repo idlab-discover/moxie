@@ -3,7 +3,7 @@ from numojo import NDArray, Shape, zeros
 from std.math import abs, isnan, isinf, exp, sqrt, log
 from std.utils.numerics import inf
 from std.testing import assert_true, assert_equal, assert_raises
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.mixture._responsibilities import logsumexp_rows, log_responsibilities, argmax_rows, StableResponsibilities
 from moxie.mixture._precision import (
     compute_precision_cholesky, precision_cholesky_from_precisions, log_det_cholesky,

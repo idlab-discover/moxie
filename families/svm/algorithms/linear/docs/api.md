@@ -60,7 +60,7 @@ A validation failure retains the previous valid learned model.
 
 `random_state=-1` represents the reference None default. A nonnegative integer
 is a reproducible seed. `fit_with_random_state(X, y, rng, sample_weight)` borrows
-and advances a shared `moxie._random.RandomState`; it consumes the same
+and advances a shared `moxie.utils._random.RandomState`; it consumes the same
 randint(INT_MAX) seed draw as the reference before calling LIBLINEAR. An integer
 configuration restarts its stream each fit. The None context is local to the
 estimator. `verbose>0` prints an iteration summary. Both estimators expose

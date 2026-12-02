@@ -3,7 +3,7 @@ from moxie.decomposition._contracts import (
     validate_matrix, validate_mean, validate_projection, owned_matrix,
     SVDResult, EigenResult, DecompositionEngine,
 )
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from std.testing import assert_equal, assert_raises
 
 @fieldwise_init

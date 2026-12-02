@@ -87,7 +87,7 @@ HDBSCAN's permitted infinity cannot be globally rejected.
 The fitted reference set is owned by the implementing neighbor adapter. These
 traits contain no fallback engine. Raising test doubles establish signatures only.
 
-RNG is the shared `moxie._random.RandomState`, not a cluster wrapper. Integer
+RNG is the shared `moxie.utils._random.RandomState`, not a cluster wrapper. Integer
 configuration creates a fresh stream at the reference reset point. Explicit
 mutable streams are borrowed and advanced. None uses the shared native process
 stream. Preserve draw order and compile with contraction disabled.

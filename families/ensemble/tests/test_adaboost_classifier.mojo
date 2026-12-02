@@ -4,7 +4,7 @@ import numojo as nm
 from numojo import Item, Shape, Strides
 
 from moxie._labels import StringTarget
-from moxie._random import RandomState, seed_global_random_state
+from moxie.utils._random import RandomState, seed_global_random_state
 from moxie.base import clone
 from moxie.compose import ColumnTable
 from moxie.ensemble import AdaBoostClassifier

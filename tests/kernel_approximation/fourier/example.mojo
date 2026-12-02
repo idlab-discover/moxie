@@ -1,7 +1,7 @@
 """Fit a seeded dense RBF map and an explicit shared-context skewed map."""
 from numojo import NDArray, Shape
 from moxie.kernel_approximation import RBFSampler, SkewedChi2Sampler
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 
 def main() raises:
     var x = NDArray[DType.float64](Shape(2, 2))

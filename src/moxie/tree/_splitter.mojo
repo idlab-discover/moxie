@@ -2,7 +2,7 @@
 """Best and randomized numeric/categorical split search; exact feature draw protocol."""
 import numojo as nm
 from std.math import isfinite
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.tree._criterion import WeightedCriterion
 from moxie.tree._records import (TrainingData, SplitWorkspace, SplitRecord, ParentInfo,
     CriterionConfig, SplitterConfig, CategoryBits, Values, validate_training_layout)

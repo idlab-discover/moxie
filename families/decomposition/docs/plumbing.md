@@ -122,7 +122,7 @@ and centering kernels in their engine sessions; no hidden engine is supplied her
 Shared arithmetic comes directly from `moxie/shared/numerics`: `sum_axis2d`
 (Float64 accumulation, same-dtype output), `row_squared_norms`, and its approved
 NuMojo operation subset. General NuMojo axis sum, dot, variance/ddof, solve,
-inverse, and RNG remain excluded. Use `moxie._random.RandomState`, matching
+inverse, and RNG remain excluded. Use `moxie.utils._random.RandomState`, matching
 integer reset versus borrowed mutable stream semantics. A None-like random
 state uses the application-owned context documented by that owner. QR/SVD/eigen
 are not available from `_dense`; their dedicated future engine must supply

@@ -26,7 +26,7 @@ Read the [Gaussian API](gaussian/api.md), [Bayesian API](bayesian/api.md),
 [shared contracts](plumbing.md). `GaussianMixtureParams` and
 `BayesianGaussianMixtureParams` are public typed configuration records. Result
 types remain available as estimator associated types, including `Samples`.
-Caller-owned streams use `moxie._random.RandomState` with `fit_with_rng`,
+Caller-owned streams use `moxie.utils._random.RandomState` with `fit_with_rng`,
 `fit_predict_with_rng` and `sample_with_rng`.
 
 ## Native persistence

@@ -1,6 +1,6 @@
 from std.testing import TestSuite, assert_equal, assert_false, assert_raises, assert_true
 
-from moxie._random import check_random_state, seed_global_random_state
+from moxie.utils._random import check_random_state, seed_global_random_state
 from moxie.base import Predictor, SupervisedEstimator, clone
 from moxie.compose import ColumnTable
 from moxie.ensemble import GradientBoostingRegressor, GradientBoostingStage

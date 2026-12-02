@@ -3,7 +3,7 @@ from std.testing import assert_equal, assert_true, assert_raises
 from std.math import abs, inf
 from moxie.svm._contracts import Dense, LinearOptions
 from moxie.svm._liblinear import LibLinear, _bounded
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 
 
 def close(a: Dense, b: Dense) raises:

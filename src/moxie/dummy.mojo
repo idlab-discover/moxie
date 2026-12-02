@@ -14,7 +14,7 @@ from moxie.metadata_routing import (
     SampleWeightRequest, SampleWeightUpdate,
 )
 from moxie.utils.validation import check_is_fitted
-from moxie._random import RandomState, check_random_state
+from moxie.utils._random import RandomState, check_random_state
 from numojo import NDArray, Shape, Item
 import numojo as nm
 from std.math import isfinite, nan, floor, log

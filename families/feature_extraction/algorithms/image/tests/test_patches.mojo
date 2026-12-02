@@ -1,7 +1,7 @@
 from std.testing import assert_equal, assert_raises
 from numojo import zeros, Shape
 from moxie.feature_extraction.image import extract_patches_2d, reconstruct_from_patches_2d, PatchLimit
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 
 def main() raises:
     var x = zeros[DType.uint8](Shape(3, 4))

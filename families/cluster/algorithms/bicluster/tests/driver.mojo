@@ -4,7 +4,7 @@ from std.sys import argv
 from std.testing import assert_equal, assert_false, assert_raises, assert_true
 from numojo import NDArray, Shape, Strides, ones, zeros
 from moxie import clone
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.cluster import (
     Biclusterer, BiclusterCount, SpectralBiclustering, SpectralBiclusteringParams,
     SpectralCoclustering, SpectralCoclusteringParams,

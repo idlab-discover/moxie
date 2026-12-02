@@ -13,7 +13,7 @@ from ._pca_backend import PCABackend, RuntimePCABackend
 from moxie.base import UnsupervisedScorer
 from moxie._feature_metadata import FeatureNamesOut, InputFeatureCount
 from moxie.compose._table import ColumnTable
-from moxie._random import entropy_state, RandomState
+from moxie.utils._random import entropy_state, RandomState
 from ._base import InvertibleDecomposition
 from ._contracts import validate_matrix
 from ._svd_engine import randomized_svd, svd_flip, center_matrix, truncated_svd

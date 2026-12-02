@@ -1,6 +1,6 @@
 """Typed heterogeneous/seed protocol probes; no estimator algorithms."""
 from moxie.base import clone
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.ensemble._engine_api import SeededEstimator, EstimatorBank, ProbabilityBank, DecisionBank
 from moxie.ensemble._records import Values, NamedEstimator, ClassAlignment
 from moxie.ensemble._plumbing import next_estimator_seed

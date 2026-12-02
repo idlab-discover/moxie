@@ -26,7 +26,7 @@ from moxie.model_selection._results import ScoreTable, FitStatus, ErrorPolicy, R
 from moxie.model_selection._search_parameters import ParameterGrid, ParameterSampler, ParameterDomain, DiscreteDistribution
 from moxie.model_selection._candidates import ParameterDistribution
 from moxie._dense import sum_axis2d
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from numojo import NDArray, Shape, Item, array
 from std.iter import downcast
 from std.math import sqrt, isnan

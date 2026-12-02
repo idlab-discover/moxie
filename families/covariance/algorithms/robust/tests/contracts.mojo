@@ -4,7 +4,7 @@ from numojo import NDArray, Shape
 from std.math import abs, inf, nan
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
 from moxie.base import clone
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.covariance import MinCovDet, EllipticEnvelope, empirical_covariance, fast_mcd
 from moxie.covariance._robust_covariance import consistency_factor, chi2_isf
 

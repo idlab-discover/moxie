@@ -10,7 +10,7 @@ from std.utils import Variant
 
 from moxie._dense import pow_float64
 from moxie._feature_metadata import InputFeatureCount
-from moxie._random import check_random_state
+from moxie.utils._random import check_random_state
 from moxie.base import NumericClassifierClasses, WeightedSupervisedEstimator
 from moxie.metrics._brier import brier_score_loss, d2_brier_score
 from moxie.metrics._clustering import adjusted_rand_score, fowlkes_mallows_score, rand_score

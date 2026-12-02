@@ -99,7 +99,7 @@ Children consume current local sources; see [development policy](docs/family-dev
 | --- | --- |
 | Namespace assembly | [assembly](shared/assembly/docs/assembly.md) |
 | Dense storage/reductions | [numerics](shared/numerics/docs/numerics.md) |
-| RNG/normalization | [random](shared/random/docs/random.md) |
+| RNG/normalization | [random](docs/utils/random.md) |
 | Classification labels/groups | [labels](shared/labels/docs/labels.md) |
 | Covariance solves | [linalg](shared/linalg/docs/linalg.md) |
 | Incomplete gamma | [special](shared/special/docs/special.md) |

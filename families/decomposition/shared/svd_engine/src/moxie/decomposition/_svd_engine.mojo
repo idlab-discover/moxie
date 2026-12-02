@@ -5,7 +5,7 @@ see LICENSES/scikit-learn.txt). No Python or foreign factorization runtime.
 """
 from numojo import NDArray, Shape, zeros, mean
 from std.math import sqrt, abs, isfinite
-from moxie._random import RandomState, check_random_state
+from moxie.utils._random import RandomState, check_random_state
 from moxie.decomposition._contracts import validate_matrix, SVDResult, EigenResult
 
 

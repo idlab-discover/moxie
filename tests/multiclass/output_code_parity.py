@@ -103,7 +103,7 @@ def driver(all_cases):
         'from moxie.multiclass import OneVsRestClassifier',
         'from moxie.multiclass import OutputCodeClassifier\n'
         'from moxie._multiclass_binary import predict_binary\n'
-        'from moxie._random import seed_global_random_state')
+        'from moxie.utils._random import seed_global_random_state')
     header += 'from ovr_fixtures import Float32DecisionRegressor, ProbabilityRegressor\n'
     body = []
     for idx, c in enumerate(all_cases):

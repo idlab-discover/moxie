@@ -4,7 +4,7 @@
 from numojo import NDArray, Shape, zeros
 from numojo.routines.manipulation import transpose
 from std.math import sqrt, max, isfinite, copysign, hypot
-from moxie._random import our_rand_r
+from moxie.utils._random import our_rand_r
 from moxie.linear_model._contracts import validate_xy
 from moxie.linear_model._linear_base import check_finite, compact_vector
 

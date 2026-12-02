@@ -3,7 +3,7 @@
 from std.math import isfinite
 from numojo import NDArray, Shape, zeros
 
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.neural_network._rbm import BernoulliRBM
 from moxie.serialization import BinaryReader, BinaryWriter, ModelArchive, ModelSchema, dtype_code
 

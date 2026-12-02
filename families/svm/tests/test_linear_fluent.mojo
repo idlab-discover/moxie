@@ -2,7 +2,7 @@ import numojo as nm
 from std.testing import assert_equal, assert_true, assert_raises
 from moxie.svm import LinearSVC, LinearSVR
 from moxie.base import BaseEstimator, SupervisedEstimator, WeightedSupervisedEstimator, clone
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 
 
 def generic_fit[T: SupervisedEstimator](mut model: T, X: T.Input, y: T.Target) raises:

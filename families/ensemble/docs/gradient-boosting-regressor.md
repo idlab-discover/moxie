@@ -56,14 +56,14 @@ Both boosters accept an integer seed at construction. The validation split
 starts at that seed on every fit. Boosting stages start at the seed on fresh
 fits and retain their own stream position on warm starts. With
 `random_state=None`, holdout and stage draws use the process-wide stream.
-Use `seed_global_random_state` from `moxie._random` to reproduce that stream.
+Use `seed_global_random_state` from `moxie.utils._random` to reproduce that stream.
 
 To share a caller-owned stream, pass it to the array or table `fit` overload.
 This keyword overrides any constructor seed for the call and combines with
 `sample_weight` and `monitor`.
 
 ```mojo
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.ensemble import GradientBoostingRegressor
 
 var rng = RandomState(42)

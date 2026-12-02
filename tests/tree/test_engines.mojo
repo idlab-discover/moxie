@@ -1,5 +1,5 @@
 """Compile-time engine extension points, with no numerical implementations."""
-from moxie._random import RandomState
+from moxie.utils._random import RandomState
 from moxie.tree._records import (
     Node, TreeData, TrainingData, SplitWorkspace, SplitRecord, ParentInfo, Values,
     Features, Indices, ChildImpurities, FeatureRange, SplitPosition, PruningPath,

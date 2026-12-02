@@ -109,8 +109,6 @@ SUITES = {s.name: s for s in [
     family('serialization', 'tests/serialization_wire.py', 'tools/serialization_checks.py', action=None,
            also=('tests/test_serialization.mojo', 'tests/test_serialization_snappy.mojo',
                  'tools/serialization_checks.py')),
-    # Shared engines.
-    family('readiness', 'shared/readiness', 'shared/readiness/tools/check.py'),
     # Core helpers under src/moxie/utils: build every program in the test folder, then compare.
     *(Suite(name, (f'tests/utils/{folder}',), extra_sources=(f'tests/utils/{folder}',),
             scripts=(f'tests/utils/{folder}/parity.py',))

@@ -10,7 +10,7 @@ module. Its records are not new sklearn public exports.
 
 | Owner / child directory | Public exports / responsibility | Dependencies |
 | --- | --- | --- |
-| manifold.scaffold (this project) | `_base`, `_plumbing`, dense ownership and exchange validation | foundation.readiness, numerics, random, assembly |
+| manifold.scaffold (this project) | `_base`, `_plumbing`, dense ownership and exchange validation | numerics, random, assembly |
 | `algorithms/mds/` | MDS, ClassicalMDS, smacof; stress/disparities and classical scaling | scaffold, isotonic.regression, shared linalg |
 | `_spectral_embedding.mojo` | SpectralEmbedding, spectral_embedding; affinities, Laplacians, connectivity diagnostics | shared numerics, kernel-ridge pairwise kernels, mojo-linalg |
 | `_locally_linear.mojo`, `_lle_reconstruction.mojo` | LocallyLinearEmbedding, locally_linear_embedding; local reconstruction and held-out projection | neighbors.nearest, shared linalg, decomposition.svd_engine, mojo-linalg |

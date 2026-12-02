@@ -217,16 +217,6 @@
       }
     },
     {
-      "id": "readiness-contract",
-      "path": "../../../../shared/readiness",
-      "modules": {},
-      "assets": {},
-      "exports": {
-        "schema": 1,
-        "packages": {}
-      }
-    },
-    {
       "id": "splitters",
       "path": "../splitters",
       "modules": {

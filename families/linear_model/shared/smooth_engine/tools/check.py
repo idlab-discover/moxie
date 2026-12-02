@@ -1,4 +1,4 @@
-"""Dependency readiness and blocker probes; no engine-completion claim."""
+"""Dependency and blocker probes; no engine-completion claim."""
 from pathlib import Path
 import hashlib
 import json

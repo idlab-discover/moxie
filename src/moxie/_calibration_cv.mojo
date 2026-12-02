@@ -38,6 +38,9 @@ from .base import (
     clone,
 )
 from .compose._table import ColumnTable
+from .utils.validation import (
+    check_consistent_length, check_feature_names, check_n_features, not_fitted_error,
+)
 from .metadata_routing import (
     FitGroupsWeightRouter,
     FitScoreMetadataRequest,
@@ -505,7 +508,7 @@ struct CalibratedClassifierCV[E: CalibrationEstimator = _DefaultCalibrationEstim
 
     def _require_fitted(self) raises:
         if not self.__sklearn_is_fitted__():
-            raise Error("NotFittedError: CalibratedClassifierCV is unfitted")
+            raise not_fitted_error[Self]()
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target) raises -> ref[self] Self:
         return self.fit(X, y, None)
@@ -729,8 +732,7 @@ struct CalibratedClassifierCV[E: CalibrationEstimator = _DefaultCalibrationEstim
             )
         matrix(X)
         vector(y)
-        if X.shape[0] != y.size:
-            raise Error("ValueError: inconsistent sample count")
+        check_consistent_length(X.shape[0], y.size)
         validate_integral_labels(y)
         if (
             self.method != "sigmoid"
@@ -846,8 +848,7 @@ struct CalibratedClassifierCV[E: CalibrationEstimator = _DefaultCalibrationEstim
     def predict_proba(self, X: Self.Input) raises -> Self.Probabilities:
         self._require_fitted()
         matrix(X)
-        if X.shape[1] != self.n_features_in_:
-            raise Error("ValueError: inconsistent feature count")
+        check_n_features[Self](X.shape[1], self.n_features_in_)
         var out = nm.zeros[DType.float64](
             nm.Shape(X.shape[0], self.classes_.size)
         )
@@ -867,8 +868,7 @@ struct CalibratedClassifierCV[E: CalibrationEstimator = _DefaultCalibrationEstim
 
     def _check_table_names[dtype: DType](self, X: ColumnTable[dtype]) raises:
         self._require_fitted()
-        if self.feature_names_in_ and X.schema().names != self.feature_names_in_.value():
-            raise Error("ValueError: feature names must match the names and order used during fit")
+        check_feature_names(X.schema().names.copy(), self.feature_names_in_)
 
     def predict_proba[dtype: DType](self, X: ColumnTable[dtype]) raises -> Self.Probabilities:
         self._check_table_names(X)
@@ -918,8 +918,7 @@ struct CalibratedClassifierCV[E: CalibrationEstimator = _DefaultCalibrationEstim
             return self.score(X, y.contiguous(), sample_weight)
         var predictions = self.predict(X)
         vector(y)
-        if y.size != predictions.size:
-            raise Error("ValueError: inconsistent sample count")
+        check_consistent_length(y.size, predictions.size)
         var w = weights(y.size, sample_weight)
         var correct = Float64(0)
         var total = Float64(0)

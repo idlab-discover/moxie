@@ -111,7 +111,7 @@ def main() raises:
         _ = model.fit(x, invalid)
     with assert_raises(contains="one numeric label per sample"):
         _ = model.score(x, invalid)
-    with assert_raises(contains="inconsistent sample count"):
+    with assert_raises(contains="ValueError: Found input variables with inconsistent numbers of samples"):
         _ = model.fit(x, classes)
     assert_equal(model.score(x, y, w.copy()), 1.0)
     classes[nm.Item(0)] = 0

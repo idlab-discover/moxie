@@ -273,7 +273,7 @@ def test_float32_features(X: Array, y: Array) raises:
     with assert_raises(contains="nonempty matrix"):
         _ = model.fit(empty, y)
     var wrong_width = nm.ones[DType.float32](nm.Shape(rows, 1))
-    with assert_raises(contains="inconsistent feature count"):
+    with assert_raises(contains="ValueError: X has 1 features, but CalibratedClassifierCV is expecting"):
         _ = model.predict(wrong_width)
     var invalid = column_major.copy()
     invalid[nm.Item(0, 0)] = nan[DType.float32]()

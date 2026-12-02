@@ -3,6 +3,7 @@ from std.math import ceil
 from std.utils import Variant
 import numojo as nm
 from moxie.utils._libm import pow_float64
+from moxie.utils.validation import check_consistent_length
 from ._calibration_algorithms import Array, vector, order
 from ._calibration_estimator import _cast_calibration_array
 
@@ -17,8 +18,7 @@ def _curve_float64(
 ) raises -> Tuple[Array, Array]:
     vector(y_true)
     vector(y_prob)
-    if y_true.size != y_prob.size:
-        raise Error("ValueError: inconsistent sample count")
+    check_consistent_length(y_true.size, y_prob.size)
     var positive = Float64(1)
     if pos_label:
         positive = pos_label.value()

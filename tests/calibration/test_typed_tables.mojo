@@ -54,7 +54,7 @@ def check_string(
     returned_names[0] = "changed"
     assert_equal(required_names(model.feature_names_in_()), names)
 
-    with assert_raises(contains="inconsistent sample count"):
+    with assert_raises(contains="ValueError: Found input variables with inconsistent numbers of samples"):
         _ = model.fit(reordered, StringTarget(["ant", "éland"]))
     assert_equal(required_names(model.feature_names_in_()), names)
     assert_false(Bool(clone(model).feature_names_in_()))

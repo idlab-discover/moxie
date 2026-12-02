@@ -4,6 +4,7 @@ import numojo as nm
 from moxie.utils._libm import exp
 from std.math import log
 from std.math import isfinite, log1p
+from moxie.utils.validation import check_consistent_length, not_fitted_error
 from .isotonic import IsotonicRegression
 
 comptime Array = nm.NDArray[DType.float64]
@@ -100,8 +101,7 @@ struct _SigmoidCalibration(Copyable, Movable, Defaultable):
     ) raises:
         vector(X)
         vector(y)
-        if X.size != y.size:
-            raise Error("ValueError: inconsistent sample count")
+        check_consistent_length(X.size, y.size)
         var w = weights(X.size, sample_weight)
         var prior0 = Float64(0)
         var prior1 = Float64(0)
@@ -180,7 +180,7 @@ struct _SigmoidCalibration(Copyable, Movable, Defaultable):
 
     def predict(self, X: Array) raises -> Array:
         if not self.fitted:
-            raise Error("NotFittedError: sigmoid calibration is unfitted")
+            raise not_fitted_error[Self]()
         vector(X)
         var out = nm.zeros[DType.float64](nm.Shape(X.size))
         for i in range(X.size):
@@ -217,8 +217,7 @@ struct _IsotonicCalibration(Copyable, Movable):
     ) raises:
         vector(X)
         vector(y)
-        if X.size != y.size:
-            raise Error("ValueError: inconsistent sample count")
+        check_consistent_length(X.size, y.size)
         var w = weights(X.size, sample_weight)
         var model = IsotonicRegression[DType.float64](out_of_bounds="clip")
         _ = model.fit(_list(X), _list(y), sample_weight=_list(w))
@@ -298,8 +297,7 @@ struct _TemperatureScaling(Copyable, Movable):
     ) raises:
         var x = logits(X)
         vector(y)
-        if x.shape[0] != y.size:
-            raise Error("ValueError: inconsistent sample count")
+        check_consistent_length(x.shape[0], y.size)
         for i in range(y.size):
             var label = y.item(i)
             if (
@@ -341,7 +339,7 @@ struct _TemperatureScaling(Copyable, Movable):
 
     def predict(self, X: Array) raises -> Array:
         if self.n_classes_ == 0:
-            raise Error("NotFittedError: temperature calibration is unfitted")
+            raise not_fitted_error[Self]()
         var x = logits(X)
         if x.shape[1] != self.n_classes_:
             raise Error("ValueError: inconsistent class count")

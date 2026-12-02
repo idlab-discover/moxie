@@ -147,7 +147,7 @@ def check_feature_names() raises:
         _ = model.predict_proba(wrong)
     with assert_raises(contains="feature names"):
         _ = model.score(wrong, y)
-    with assert_raises(contains="inconsistent sample count"):
+    with assert_raises(contains="ValueError: Found input variables with inconsistent numbers of samples"):
         _ = model.fit(wrong, array([0.0, 1.0]))
     assert_equal(model.feature_names_in_.value(), names)
     assert_false(Bool(clone(model).feature_names_in_))

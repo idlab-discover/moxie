@@ -1,5 +1,6 @@
 """Owned result columns and refit extension points."""
 from numojo import NDArray
+from moxie.utils.validation import not_fitted_error
 
 @fieldwise_init
 struct ScoreTable(Copyable, Movable):
@@ -49,8 +50,9 @@ def validate_refit_index(index: Int, n_candidates: Int) raises:
         raise Error("ValueError: refit selection is outside candidate range")
 
 
-def require_refit(enabled: Bool, fitted: Bool) raises:
+def require_refit[Owner: AnyType](enabled: Bool, fitted: Bool) raises:
+    """Refit-only inference on search `Owner`: refit enabled, then fitted."""
     if not enabled:
         raise Error("ValueError: prediction requires refit=True")
     if not fitted:
-        raise Error("NotFittedError: selected estimator has not been fitted")
+        raise not_fitted_error[Owner]()

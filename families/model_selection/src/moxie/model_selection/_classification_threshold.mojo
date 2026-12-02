@@ -7,7 +7,7 @@ from std.iter import downcast
 from std.math import abs, inf, isfinite, isnan
 from std.utils import Variant
 
-from moxie._feature_metadata import InputFeatureCount
+from moxie.utils.validation import InputFeatureCount
 from moxie.utils.multiclass import StringTarget, type_of_target
 from moxie._multiclass_contracts import pairwise_input
 from moxie.utils._random import RandomState
@@ -30,7 +30,7 @@ from moxie.model_selection._indices import IndexArray, IndexSplit, SplitCursor
 from moxie.model_selection._split import (
     SplitLabels, SplitSize, StratifiedKFold, StratifiedShuffleSplit, select_rows,
 )
-from moxie.utils.validation import check_is_fitted
+from moxie.utils.validation import check_is_fitted, not_fitted_error
 from numojo import Item, NDArray, Shape, array, linspace, zeros
 
 
@@ -1702,7 +1702,8 @@ struct TunedThresholdClassifierCV[
             if self.refit:
                 raise Error("ValueError: cv='prefit' requires refit=False")
             if not self._model.estimator.__sklearn_is_fitted__():
-                raise Error("NotFittedError: cv='prefit' requires a fitted estimator")
+                # check_is_fitted(self.estimator, "classes_")
+                raise not_fitted_error[Self.E]()
             if fit_weights:
                 raise Error("ValueError: cv='prefit' accepts score_weights only")
             self._fit_folds(X, y, List[IndexSplit](), None, score_weights)

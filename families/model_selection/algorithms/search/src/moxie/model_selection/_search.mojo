@@ -1,6 +1,6 @@
 # Adapted from scikit-learn; SPDX-License-Identifier: BSD-3-Clause
 """Serial typed grid/random search, shared candidate evaluation and refitting."""
-from moxie._feature_metadata import InputFeatureCount
+from moxie.utils.validation import InputFeatureCount, check_consistent_length, not_fitted_error
 from moxie.base import (
     SampleWeightEstimator,
     TargetEstimator,
@@ -242,8 +242,7 @@ struct DenseSupervisedAdapter[
             n = target.shape[0]
         else:
             n = len(rebind[List[Self._Label]](y))
-        if feature_rows != n:
-            raise Error("ValueError: inconsistent sample counts")
+        check_consistent_length(feature_rows, n)
         return n
 
     def input_rows(self, X: Self.Scorer.Input, rows: IndexArray, train: IndexArray) raises -> Self.Scorer.Input:
@@ -622,9 +621,10 @@ struct _Search[A: SearchAdapter, R: SearchRefitPolicy, CV: Movable & Deinitable]
         self.refit_time = None
         self.n_splits = 0
 
-    def check(self) raises:
+    def check[Owner: AnyType](self) raises:
+        """`check_is_fitted(search)` with the public search class as `Owner`."""
         if not self.results:
-            raise Error("NotFittedError: search has not completed a successful fit")
+            raise not_fitted_error[Owner]()
 
     def has_predict_proba(self) raises -> Bool where conforms_to(Self.A.Scorer.Estimator, ProbabilityPredictor):
         if not self.options.refit.enabled():
@@ -636,13 +636,13 @@ struct _Search[A: SearchAdapter, R: SearchRefitPolicy, CV: Movable & Deinitable]
         else:
             return True
 
-    def check_refit(self) raises:
-        require_refit(self.options.refit.enabled(), Bool(self.best_estimator))
+    def check_refit[Owner: AnyType](self) raises:
+        require_refit[Owner](self.options.refit.enabled(), Bool(self.best_estimator))
 
-    def predict(
+    def predict[Owner: AnyType](
         self, X: Self.A.Scorer.Input,
     ) raises -> Self.Prediction where conforms_to(Self.E, Predictor):
-        self.check_refit()
+        self.check_refit[Owner]()
         ref estimator = self.best_estimator.value()
         comptime if Self.A.Scorer.Input != Self.E.Input and conforms_to(Self.A, PredictionAdapter):
             comptime assert Self.E.Prediction == NDArray[Self.A.PredictionDType], (
@@ -655,10 +655,10 @@ struct _Search[A: SearchAdapter, R: SearchRefitPolicy, CV: Movable & Deinitable]
             )
             return estimator.predict(rebind[Self.E.Input](X))
 
-    def transform(
+    def transform[Owner: AnyType](
         self, X: Self.A.Scorer.Input,
     ) raises -> Self.Transformed where conforms_to(Self.E, TransformerMixin):
-        self.check_refit()
+        self.check_refit[Owner]()
         ref estimator = self.best_estimator.value()
         comptime if Self.A.Scorer.Input == Self.E.Input:
             return estimator.transform(rebind[Self.E.Input](X))
@@ -667,10 +667,10 @@ struct _Search[A: SearchAdapter, R: SearchRefitPolicy, CV: Movable & Deinitable]
         else:
             comptime assert False, "search transformation requires matching input types or a transform adapter"
 
-    def transform_output(
+    def transform_output[Owner: AnyType](
         self, X: Self.A.Scorer.Input,
     ) raises -> Self.TransformOutput where conforms_to(Self.E, TransformOutputProvider):
-        self.check_refit()
+        self.check_refit[Owner]()
         ref estimator = self.best_estimator.value()
         comptime if Self.A.Scorer.Input == Self.E.Input:
             return estimator.transform_output(rebind[Self.E.Input](X))
@@ -720,8 +720,8 @@ struct _Search[A: SearchAdapter, R: SearchRefitPolicy, CV: Movable & Deinitable]
             self.options.adapter.route_scoring_metadata(self.estimator, named, scorer),
         )
 
-    def _score_metric_index(self) raises -> Int:
-        self.check_refit()
+    def _score_metric_index[Owner: AnyType](self) raises -> Int:
+        self.check_refit[Owner]()
         var metric = self.options.refit.metric(self.options.metric_names, self.options.multimetric)
         if not self.options.multimetric:
             return 0
@@ -729,18 +729,18 @@ struct _Search[A: SearchAdapter, R: SearchRefitPolicy, CV: Movable & Deinitable]
             raise Error("ValueError: custom multimetric refit has no selected scoring metric; use score_metric")
         return metric
 
-    def score(
+    def score[Owner: AnyType](
         self, X: Self.A.Scorer.Input, y: Self.A.Scorer.Target,
         metadata: Self.A.Scorer.Metadata,
     ) raises -> Float64:
-        var metric = self._score_metric_index()
+        var metric = self._score_metric_index[Owner]()
         return self.options.scoring[metric].score(self.best_estimator.value(), X, y, metadata)
 
-    def score_with_routed_metadata(
+    def score_with_routed_metadata[Owner: AnyType](
         self, X: Self.A.Scorer.Input, y: Self.A.Scorer.Target,
         metadata: Dict[String, Self.ScoringMetadataValue],
     ) raises -> Float64 where conforms_to(Self.A, RoutedSearchScoringAdapter):
-        var metric = self._score_metric_index()
+        var metric = self._score_metric_index[Owner]()
         var scorer = self._routing_scorer(metric)
         ref named = rebind[Dict[String, Self.A.ScoringMetadataValue]](metadata)
         ref estimator = self.best_estimator.value()
@@ -1215,11 +1215,11 @@ struct GridSearchCV[A: SearchAdapter, R: SearchRefitPolicy = SearchRefit[A.Value
         return self._fit(X, y, fit_metadata, score_metadata, Optional(splits^))
 
     def cv_results_(self) raises -> SearchResults[Self.A.Value]:
-        self._core.check()
+        self._core.check[Self]()
         return self._core.results.value().copy()
 
     def best_index_(self) raises -> Int:
-        self._core.check()
+        self._core.check[Self]()
         if not self._core.best_index:
             raise Error("AttributeError: multimetric refit=False has no best index")
         return self._core.best_index.value()
@@ -1229,13 +1229,13 @@ struct GridSearchCV[A: SearchAdapter, R: SearchRefitPolicy = SearchRefit[A.Value
         return self._core.best_params.value().copy()
 
     def best_score_(self) raises -> Float64:
-        self._core.check()
+        self._core.check[Self]()
         if not self._core.best_score:
             raise Error("AttributeError: best_score_ unavailable for custom refit or multimetric refit=False")
         return self._core.best_score.value()
 
     def best_estimator_(ref self) raises -> ref[origin_of(self._core.best_estimator.value())] Self.E:
-        self._core.check_refit()
+        self._core.check_refit[Self]()
         return self._core.best_estimator.value()
 
     def classes_(self) raises -> _ClassTarget[Self.E] where conforms_to(
@@ -1261,25 +1261,25 @@ struct GridSearchCV[A: SearchAdapter, R: SearchRefitPolicy = SearchRefit[A.Value
         return self.n_features_in_()
 
     def n_splits_(self) raises -> Int:
-        self._core.check()
+        self._core.check[Self]()
         return self._core.n_splits
 
     def multimetric_(self) raises -> Bool:
-        self._core.check()
+        self._core.check[Self]()
         return self._core.options.multimetric
 
     def scorer_(self) raises -> List[Self.A.Scorer]:
-        self._core.check()
+        self._core.check[Self]()
         return _copy_scorers(self._core.options.scoring)
 
     def refit_time_(self) raises -> Float64:
-        self._core.check_refit()
+        self._core.check_refit[Self]()
         return self._core.refit_time.value()
 
     def score(self, X: Self.Input, y: Self.Target, sample_weight: Optional[Self.SampleWeight] = None) raises -> Float64 where conforms_to(Self.Metadata, Defaultable) and conforms_to(Self.E, SupervisedScorer):
         if sample_weight:
             raise Error("ValueError: search sample weights must be supplied through score(X, y, metadata=...)")
-        return self._core.score(X, y, Self.Metadata())
+        return self._core.score[Self](X, y, Self.Metadata())
 
     def score(
         self, X: Self.Input, y: Self.Target, *, metadata: Self.Metadata,
@@ -1287,58 +1287,58 @@ struct GridSearchCV[A: SearchAdapter, R: SearchRefitPolicy = SearchRefit[A.Value
         not conforms_to(Self.A, RoutedSearchScoringAdapter)
         or Self.Metadata != Dict[String, Self.ScoringMetadataValue]
     ):
-        return self._core.score(X, y, metadata)
+        return self._core.score[Self](X, y, metadata)
 
     def score(
         self, X: Self.Input, y: Self.Target,
         *, metadata: Dict[String, Self.ScoringMetadataValue],
     ) raises -> Float64 where conforms_to(Self.A, RoutedSearchScoringAdapter):
-        return self._core.score_with_routed_metadata(X, y, metadata)
+        return self._core.score_with_routed_metadata[Self](X, y, metadata)
 
     def score_metric(self, name: String, X: Self.Input, y: Self.Target, metadata: Self.Metadata) raises -> Float64:
-        self._core.check_refit()
+        self._core.check_refit[Self]()
         for m in range(len(self._core.options.metric_names)):
             if self._core.options.metric_names[m] == name:
                 return self._core.options.scoring[m].score(self._core.best_estimator.value(), X, y, metadata)
         raise Error("ValueError: unknown metric name")
 
     def predict(self, X: Self.Input) raises -> Self.Prediction where conforms_to(Self.E, Predictor):
-        return self._core.predict(X)
+        return self._core.predict[Self](X)
 
     def has_predict_proba(self) raises -> Bool where conforms_to(Self.E, ProbabilityPredictor):
         return self._core.has_predict_proba()
 
     def predict_proba(self, X: Self.Input) raises -> Self.Probabilities where conforms_to(Self.E, ProbabilityPredictor):
-        self._core.check_refit()
+        self._core.check_refit[Self]()
         comptime assert Self.Input == Self.E.Input
         return self._core.best_estimator.value().predict_proba(rebind[Self.E.Input](X))
 
     def predict_log_proba(self, X: Self.Input) raises -> Self.Probabilities where conforms_to(Self.E, LogProbabilityPredictor):
-        self._core.check_refit()
+        self._core.check_refit[Self]()
         comptime assert Self.Input == Self.E.Input
         return self._core.best_estimator.value().predict_log_proba(rebind[Self.E.Input](X))
 
     def decision_function(self, X: Self.Input) raises -> Self.Decision where conforms_to(Self.E, DecisionFunction):
-        self._core.check_refit()
+        self._core.check_refit[Self]()
         comptime assert Self.Input == Self.E.Input
         return self._core.best_estimator.value().decision_function(rebind[Self.E.Input](X))
 
     def transform(self, X: Self.Input) raises -> Self.Transformed where conforms_to(Self.E, TransformerMixin):
-        return self._core.transform(X)
+        return self._core.transform[Self](X)
 
     def transform_output(
         self, X: Self.Input,
     ) raises -> Self.TransformOutput where conforms_to(Self.E, TransformOutputProvider):
         """Return the refitted estimator's selected transform container."""
-        return self._core.transform_output(X)
+        return self._core.transform_output[Self](X)
 
     def score_samples(self, X: Self.Input) raises -> Self.SampleScores where conforms_to(Self.E, SampleScorer):
-        self._core.check_refit()
+        self._core.check_refit[Self]()
         comptime assert Self.Input == Self.E.Input
         return self._core.best_estimator.value().score_samples(rebind[Self.E.Input](X))
 
     def inverse_transform(self, X: Self.Transformed) raises -> Self.InverseTransformed where conforms_to(Self.E, InverseTransformer):
-        self._core.check_refit()
+        self._core.check_refit[Self]()
         comptime assert Self.Input == Self.E.Input
         return self._core.best_estimator.value().inverse_transform(X)
 
@@ -1674,11 +1674,11 @@ struct RandomizedSearchCV[A: SearchAdapter, D: ParameterDistribution & Copyable 
         return self
 
     def cv_results_(self) raises -> SearchResults[Self.A.Value]:
-        self._core.check()
+        self._core.check[Self]()
         return self._core.results.value().copy()
 
     def best_index_(self) raises -> Int:
-        self._core.check()
+        self._core.check[Self]()
         if not self._core.best_index:
             raise Error("AttributeError: multimetric refit=False has no best index")
         return self._core.best_index.value()
@@ -1688,13 +1688,13 @@ struct RandomizedSearchCV[A: SearchAdapter, D: ParameterDistribution & Copyable 
         return self._core.best_params.value().copy()
 
     def best_score_(self) raises -> Float64:
-        self._core.check()
+        self._core.check[Self]()
         if not self._core.best_score:
             raise Error("AttributeError: best_score_ unavailable for custom refit or multimetric refit=False")
         return self._core.best_score.value()
 
     def best_estimator_(ref self) raises -> ref[origin_of(self._core.best_estimator.value())] Self.E:
-        self._core.check_refit()
+        self._core.check_refit[Self]()
         return self._core.best_estimator.value()
 
     def classes_(self) raises -> _ClassTarget[Self.E] where conforms_to(
@@ -1720,25 +1720,25 @@ struct RandomizedSearchCV[A: SearchAdapter, D: ParameterDistribution & Copyable 
         return self.n_features_in_()
 
     def n_splits_(self) raises -> Int:
-        self._core.check()
+        self._core.check[Self]()
         return self._core.n_splits
 
     def multimetric_(self) raises -> Bool:
-        self._core.check()
+        self._core.check[Self]()
         return self._core.options.multimetric
 
     def scorer_(self) raises -> List[Self.A.Scorer]:
-        self._core.check()
+        self._core.check[Self]()
         return _copy_scorers(self._core.options.scoring)
 
     def refit_time_(self) raises -> Float64:
-        self._core.check_refit()
+        self._core.check_refit[Self]()
         return self._core.refit_time.value()
 
     def score(self, X: Self.Input, y: Self.Target, sample_weight: Optional[Self.SampleWeight] = None) raises -> Float64 where conforms_to(Self.Metadata, Defaultable) and conforms_to(Self.E, SupervisedScorer):
         if sample_weight:
             raise Error("ValueError: search sample weights must be supplied through score(X, y, metadata=...)")
-        return self._core.score(X, y, Self.Metadata())
+        return self._core.score[Self](X, y, Self.Metadata())
 
     def score(
         self, X: Self.Input, y: Self.Target, *, metadata: Self.Metadata,
@@ -1746,57 +1746,57 @@ struct RandomizedSearchCV[A: SearchAdapter, D: ParameterDistribution & Copyable 
         not conforms_to(Self.A, RoutedSearchScoringAdapter)
         or Self.Metadata != Dict[String, Self.ScoringMetadataValue]
     ):
-        return self._core.score(X, y, metadata)
+        return self._core.score[Self](X, y, metadata)
 
     def score(
         self, X: Self.Input, y: Self.Target,
         *, metadata: Dict[String, Self.ScoringMetadataValue],
     ) raises -> Float64 where conforms_to(Self.A, RoutedSearchScoringAdapter):
-        return self._core.score_with_routed_metadata(X, y, metadata)
+        return self._core.score_with_routed_metadata[Self](X, y, metadata)
 
     def score_metric(self, name: String, X: Self.Input, y: Self.Target, metadata: Self.Metadata) raises -> Float64:
-        self._core.check_refit()
+        self._core.check_refit[Self]()
         for m in range(len(self._core.options.metric_names)):
             if self._core.options.metric_names[m] == name:
                 return self._core.options.scoring[m].score(self._core.best_estimator.value(), X, y, metadata)
         raise Error("ValueError: unknown metric name")
 
     def predict(self, X: Self.Input) raises -> Self.Prediction where conforms_to(Self.E, Predictor):
-        return self._core.predict(X)
+        return self._core.predict[Self](X)
 
     def has_predict_proba(self) raises -> Bool where conforms_to(Self.E, ProbabilityPredictor):
         return self._core.has_predict_proba()
 
     def predict_proba(self, X: Self.Input) raises -> Self.Probabilities where conforms_to(Self.E, ProbabilityPredictor):
-        self._core.check_refit()
+        self._core.check_refit[Self]()
         comptime assert Self.Input == Self.E.Input
         return self._core.best_estimator.value().predict_proba(rebind[Self.E.Input](X))
 
     def predict_log_proba(self, X: Self.Input) raises -> Self.Probabilities where conforms_to(Self.E, LogProbabilityPredictor):
-        self._core.check_refit()
+        self._core.check_refit[Self]()
         comptime assert Self.Input == Self.E.Input
         return self._core.best_estimator.value().predict_log_proba(rebind[Self.E.Input](X))
 
     def decision_function(self, X: Self.Input) raises -> Self.Decision where conforms_to(Self.E, DecisionFunction):
-        self._core.check_refit()
+        self._core.check_refit[Self]()
         comptime assert Self.Input == Self.E.Input
         return self._core.best_estimator.value().decision_function(rebind[Self.E.Input](X))
 
     def transform(self, X: Self.Input) raises -> Self.Transformed where conforms_to(Self.E, TransformerMixin):
-        return self._core.transform(X)
+        return self._core.transform[Self](X)
 
     def transform_output(
         self, X: Self.Input,
     ) raises -> Self.TransformOutput where conforms_to(Self.E, TransformOutputProvider):
         """Return the refitted estimator's selected transform container."""
-        return self._core.transform_output(X)
+        return self._core.transform_output[Self](X)
 
     def score_samples(self, X: Self.Input) raises -> Self.SampleScores where conforms_to(Self.E, SampleScorer):
-        self._core.check_refit()
+        self._core.check_refit[Self]()
         comptime assert Self.Input == Self.E.Input
         return self._core.best_estimator.value().score_samples(rebind[Self.E.Input](X))
 
     def inverse_transform(self, X: Self.Transformed) raises -> Self.InverseTransformed where conforms_to(Self.E, InverseTransformer):
-        self._core.check_refit()
+        self._core.check_refit[Self]()
         comptime assert Self.Input == Self.E.Input
         return self._core.best_estimator.value().inverse_transform(X)

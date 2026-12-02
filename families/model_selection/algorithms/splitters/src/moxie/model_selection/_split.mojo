@@ -2,6 +2,7 @@
 from numojo import NDArray, Shape, Item, zeros
 from moxie.model_selection._indices import IndexArray, IndexSplit, SplitCursor, validate_indices
 from moxie.utils._random import RandomState
+from moxie.utils.validation import check_consistent_length
 from moxie.model_selection._base import CrossValidator
 from moxie.utils.multiclass import StringTarget, encode_column, type_of_target
 
@@ -1390,8 +1391,7 @@ def train_test_split[dtype: DType](X: NDArray[dtype], *, test_size: Optional[Spl
 def train_test_split[dx: DType, dy: DType](X: NDArray[dx], y: NDArray[dy], mut rng: RandomState, *, test_size: Optional[SplitSize] = None, train_size: Optional[SplitSize] = None, shuffle: Bool = True, stratify: Optional[IndexArray] = None) raises -> Tuple[NDArray[dx], NDArray[dx], NDArray[dy], NDArray[dy]]:
     if (X.ndim != 1 and X.ndim != 2) or (y.ndim != 1 and y.ndim != 2):
         raise Error("ValueError: expected rank-one or rank-two dense inputs")
-    if X.shape[0] != y.shape[0]:
-        raise Error("ValueError: inconsistent sample counts")
+    check_consistent_length(X.shape[0], y.shape[0])
     var pair = _train_test_indices(X.shape[0], rng, test_size, train_size, shuffle, stratify)
     return (_rows(X, pair.train), _rows(X, pair.test), _rows(y, pair.train), _rows(y, pair.test))
 
@@ -1497,8 +1497,7 @@ def train_test_split[dx: DType, dy: DType, dz: DType](
     var n_samples = _split_sample_count(X)
     var y_samples = _split_sample_count(y)
     var z_samples = _split_sample_count(z)
-    if y_samples != n_samples or z_samples != n_samples:
-        raise Error("ValueError: inconsistent sample counts")
+    check_consistent_length(n_samples, y_samples, z_samples)
     var pair = _split_labeled_indices(n_samples, rng, test_size, train_size, shuffle, stratify)
     return (
         _rows(X, pair.train), _rows(X, pair.test),
@@ -1535,8 +1534,7 @@ def train_test_split[dx: DType, dy: DType, dz: DType, dw: DType](
     var y_samples = _split_sample_count(y)
     var z_samples = _split_sample_count(z)
     var w_samples = _split_sample_count(w)
-    if y_samples != n_samples or z_samples != n_samples or w_samples != n_samples:
-        raise Error("ValueError: inconsistent sample counts")
+    check_consistent_length(n_samples, y_samples, z_samples, w_samples)
     var pair = _split_labeled_indices(n_samples, rng, test_size, train_size, shuffle, stratify)
     return (
         _rows(X, pair.train), _rows(X, pair.test),
@@ -1641,8 +1639,7 @@ def train_test_split[dx: DType](X: NDArray[dx], y: List[String], mut rng: Random
     """String targets split like sklearn lists: owned train/test String lists."""
     if X.ndim != 1 and X.ndim != 2:
         raise Error("ValueError: expected rank-one or rank-two dense input")
-    if X.shape[0] != len(y):
-        raise Error("ValueError: inconsistent sample counts")
+    check_consistent_length(X.shape[0], len(y))
     var pair = _train_test_indices(X.shape[0], rng, test_size, train_size, shuffle, stratify)
     return (_rows(X, pair.train), _rows(X, pair.test), _row_strings(y, pair.train), _row_strings(y, pair.test))
 

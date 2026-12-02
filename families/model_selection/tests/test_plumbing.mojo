@@ -32,11 +32,13 @@ def main() raises:
         validate_refit_index(-1, 1)
     with assert_raises():
         validate_refit_index(1, 1)
-    with assert_raises():
-        require_refit(False, True)
-    with assert_raises():
-        require_refit(True, False)
-    require_refit(True, True)
+    with assert_raises(contains="ValueError: prediction requires refit=True"):
+        require_refit[ScoreTable](False, True)
+    with assert_raises(
+        contains="NotFittedError: This ScoreTable instance is not fitted yet. Call 'fit' with appropriate arguments before using this estimator."
+    ):
+        require_refit[ScoreTable](True, False)
+    require_refit[ScoreTable](True, True)
     var candidate = Candidate[Int](7, 0)
     candidate.validate()
     candidate.ordinal = -1

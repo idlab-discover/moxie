@@ -49,9 +49,6 @@
       },
       "id": "moxie",
       "modules": {
-        "moxie._feature_metadata": {
-          "file": "src/moxie/_feature_metadata.mojo"
-        },
         "moxie.metadata_routing": {
           "file": "src/moxie/metadata_routing.mojo"
         },

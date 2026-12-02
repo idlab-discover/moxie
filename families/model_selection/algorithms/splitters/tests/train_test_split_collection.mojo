@@ -95,7 +95,7 @@ def check_mixed() raises:
     var labels: List[String] = ["z", "h", "z", "q", "h", "q", "h", "z", "q", "h", "q", "z"]
     var check_rng = RandomState(13)
     var control = RandomState(13)
-    with assert_raises(contains="inconsistent sample counts"):
+    with assert_raises(contains="ValueError: Found input variables with inconsistent numbers of samples: [12, 12, 11]"):
         _ = train_test_split(first[0], second[1], NDArray[DType.float64](Shape(11)), check_rng)
     with assert_raises(contains="rank-one or rank-two"):
         _ = train_test_split(first[0], second[1], NDArray[DType.float64](Shape(12, 2, 2)), check_rng)
@@ -150,7 +150,7 @@ def check_four() raises:
     var labels: List[String] = ["z", "h", "z", "q", "h", "q", "h", "z", "q", "h", "q", "z"]
     var rng = RandomState(13)
     var control = RandomState(13)
-    with assert_raises(contains="inconsistent sample counts"):
+    with assert_raises(contains="ValueError: Found input variables with inconsistent numbers of samples: [12, 12, 12, 11]"):
         _ = train_test_split(X[0], y[1], weights[2], NDArray[DType.int32](Shape(11)), rng)
     with assert_raises(contains="rank-one or rank-two"):
         _ = train_test_split(X[0], y[1], weights[2], NDArray[DType.int32](Shape(12, 2, 2)), rng)

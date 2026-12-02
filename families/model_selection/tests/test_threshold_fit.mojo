@@ -509,7 +509,9 @@ def prefit_cases(
 
     var fresh = clone(tuner)
     assert_false(fresh.__sklearn_is_fitted__())
-    with assert_raises(contains="requires a fitted estimator"):
+    with assert_raises(
+        contains="NotFittedError: This GaussianNB instance is not fitted yet. Call 'fit' with appropriate arguments before using this estimator."
+    ):
         _ = fresh.fit(validation, target)
     with assert_raises(contains="accepts score_weights only"):
         _ = tuner.fit(validation, target, sample_weight=[1.0, 1.0, 1.0, 1.0, 1.0, 1.0])

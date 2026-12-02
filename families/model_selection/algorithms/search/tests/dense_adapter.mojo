@@ -159,7 +159,7 @@ def main() raises:
     with assert_raises(contains="one value per sample"):
         _ = search.fit(X, y, None, incompatible.copy())
     assert_false(search.__sklearn_is_fitted__())
-    with assert_raises(contains="inconsistent sample counts"):
+    with assert_raises(contains="ValueError: Found input variables with inconsistent numbers of samples: [12, 13]"):
         _ = adapter.default_cv(X, incompatible)
     var matrix_weights = Dense(Shape(12, 1))
     with assert_raises(contains="one value per sample"):

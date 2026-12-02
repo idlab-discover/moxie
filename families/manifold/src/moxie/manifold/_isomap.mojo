@@ -4,7 +4,9 @@
 from numojo import NDArray, Shape, full, zeros
 from std.math import isfinite, sqrt
 from std.utils.numerics import inf
-from moxie._feature_metadata import FeatureNamesOut, InputFeatureCount
+from moxie.utils.validation import (
+    FeatureNamesOut, InputFeatureCount, check_feature_names_in, not_fitted_error,
+)
 from moxie.warnings import FitWarning
 from moxie.decomposition._kernel_pca import KernelPCA
 from moxie.neighbors._distance import Metric, at
@@ -244,9 +246,10 @@ struct Isomap[dtype: DType = DType.float64](OutOfSampleEmbedding, FeatureNamesOu
 
     def get_feature_names_out(self, input_features: Optional[List[String]] = None) raises -> List[String]:
         if not self.embedding_:
-            raise Error("NotFittedError: Isomap is not fitted")
-        if input_features and len(input_features.value()) != self.n_features_in_:
-            raise Error("ValueError: input_features length differs from n_features_in_")
+            raise not_fitted_error[Self]()
+        _ = check_feature_names_in(
+            input_features, self.n_features_in_, None, generate_names=False,
+        )
         var names = List[String]()
         for component in range(self.embedding_.value().shape[1]):
             names.append("isomap" + String(component))
@@ -338,7 +341,7 @@ struct Isomap[dtype: DType = DType.float64](OutOfSampleEmbedding, FeatureNamesOu
 
     def transform(self, X: Self.Input) raises -> Self.Transformed:
         if not self.nbrs_:
-            raise Error("NotFittedError: Isomap is not fitted")
+            raise not_fitted_error[Self]()
         ref nbrs = self.nbrs_.value()
         ref paths = self.dist_matrix_.value()
         # Query validates rank and fitted feature count before allocating the kernel.
@@ -362,7 +365,7 @@ struct Isomap[dtype: DType = DType.float64](OutOfSampleEmbedding, FeatureNamesOu
 
     def reconstruction_error(self) raises -> Scalar[Self.dtype]:
         if not self.dist_matrix_:
-            raise Error("NotFittedError: Isomap is not fitted")
+            raise not_fitted_error[Self]()
         var centered = self.dist_matrix_.value().astype[DType.float64]()
         _isomap_kernel(centered)
         var centerer = KernelCenterer[DType.float64]()

@@ -39,7 +39,7 @@ def check[dtype: DType]() raises:
     assert_equal(first.shape[0], 8)
     assert_equal(first.shape[1], 2)
     assert_equal(model.get_feature_names_out()[1], "locallylinearembedding1")
-    with assert_raises(contains="input_features length"):
+    with assert_raises(contains="ValueError: input_features should have length equal to number of features (2), got 1"):
         var wrong_names: List[String] = ["x"]
         _ = model.get_feature_names_out(wrong_names^)
     compare(first, model.fit_transform(X))
@@ -94,11 +94,11 @@ def check[dtype: DType]() raises:
     _ = model.set_params(n_components=1).fit(query)
     assert_equal(model.embedding_.value().shape[1], 1)
     assert_equal(len(model.get_feature_names_out()), 1)
-    with assert_raises(contains="query columns"):
+    with assert_raises(contains="ValueError: X has 3 features, but LocallyLinearEmbedding is expecting 2 features as input."):
         _ = model.transform(zeros[dtype](Shape(1, 3)))
     with assert_raises(contains="expected rank two"):
         _ = model.fit(zeros[dtype](Shape(2)))
-    with assert_raises(contains="expected nonempty matrix"):
+    with assert_raises(contains="ValueError: Found array with 0 sample(s) (shape=(0, 2)) while a minimum of 1 is required by LocallyLinearEmbedding."):
         _ = model.fit(zeros[dtype](Shape(0, 2)))
     query.unsafe_set(0, nan[dtype]())
     with assert_raises(contains="expected finite entries"):

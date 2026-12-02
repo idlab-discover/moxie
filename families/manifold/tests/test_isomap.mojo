@@ -46,7 +46,7 @@ def contracts[dtype: DType]() raises:
     var names = model.get_feature_names_out(input_names^)
     assert_equal(names[0], "isomap0")
     assert_equal(names[1], "isomap1")
-    with assert_raises(contains="input_features length"):
+    with assert_raises(contains="ValueError: input_features should have length equal to number of features (2), got 1"):
         var wrong_names: List[String] = ["a"]
         _ = model.get_feature_names_out(wrong_names^)
 
@@ -87,7 +87,7 @@ def contracts[dtype: DType]() raises:
     outlier.unsafe_set(0, 100)
     with assert_raises(contains="no neighbors within radius"):
         _ = model.transform(outlier)
-    with assert_raises(contains="query columns"):
+    with assert_raises(contains="ValueError: X has 3 features, but NearestNeighbors is expecting 2 features as input."):
         _ = model.transform(zeros[dtype](Shape(1, 3)))
 
     var invalid = Isomap[dtype](radius=1.0)

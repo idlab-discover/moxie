@@ -36,7 +36,7 @@ def repeat_and_clone[dtype: DType](method: String) raises:
     assert_true(isfinite(model.kl_divergence_))
     assert_equal(model.get_feature_names_out()[1], "tsne1")
     var wrong: List[String] = ["wrong"]
-    with assert_raises(contains="input_features length"):
+    with assert_raises(contains="ValueError: input_features should have length equal to number of features (3), got 1"):
         _ = model.get_feature_names_out(wrong^)
 
     Y.unsafe_set(0, 10000)

@@ -11,7 +11,9 @@ from moxie.utils._libm import exp
 from std.math import log
 from moxie.utils.extmath import row_squared_norms
 from moxie.utils._libm import pow_float64
-from moxie._feature_metadata import FeatureNamesOut, InputFeatureCount
+from moxie.utils.validation import (
+    FeatureNamesOut, InputFeatureCount, check_feature_names_in, not_fitted_error,
+)
 from moxie._multiclass_contracts import PairwiseInput
 from moxie._linalg import covariance_inverse
 from moxie.utils._random import check_random_state
@@ -22,7 +24,7 @@ from moxie.manifold._barnes_hut_tsne import _Pair, _merge_neighbor_probabilities
 from moxie.neighbors._contracts import DenseMetric
 from moxie.neighbors._distance import Metric, at, metric_power
 from moxie.neighbors._query_engine import BruteForce
-from moxie.manifold._plumbing import validate_matrix, validate_pairwise
+from moxie.manifold._plumbing import validate_input, validate_matrix, validate_pairwise
 from moxie.warnings import FitWarning
 
 
@@ -375,10 +377,10 @@ struct TSNE[dtype: DType = DType.float64, embedding_dtype: DType = DType.float32
 
     def get_feature_names_out(self, input_features: Optional[List[String]] = None) raises -> List[String]:
         if not self.embedding_:
-            raise Error("NotFittedError: TSNE is not fitted")
-        if input_features:
-            if len(input_features.value()) != self.n_features_in_:
-                raise Error("ValueError: input_features length differs from n_features_in_")
+            raise not_fitted_error[Self]()
+        _ = check_feature_names_in(
+            input_features, self.n_features_in_, None, generate_names=False,
+        )
         var names = List[String]()
         for component in range(self.embedding_.value().shape[1]):
             names.append("tsne" + String(component))
@@ -404,7 +406,7 @@ struct TSNE[dtype: DType = DType.float64, embedding_dtype: DType = DType.float32
     def _validate_params(self, X: Self.Input) raises -> Float64:
         if self.method != "exact" and self.method != "barnes_hut":
             raise Error("ValueError: method must be exact or barnes_hut")
-        validate_matrix(X)
+        validate_input[Self](X, ensure_min_samples=2 if self.method == "barnes_hut" else 1)
         if self.n_components < 1:
             raise Error("ValueError: n_components must be positive")
         if self.method == "barnes_hut" and self.n_components > 3:

@@ -10,7 +10,7 @@ ASSEMBLY = CORE / 'shared/assembly'
 sys.path.insert(0, str(CORE / 'tools'))
 from compiler_limits import compiler_command
 FLAGS = ['-O3', '--fp-mode=contract=off']
-CONTRACTS = ('contracts', 'capabilities', 'family', 'plumbing', 'trustworthiness',
+CONTRACTS = ('capabilities', 'family', 'plumbing', 'trustworthiness',
              'classical_mds', 'tsne', 'isomap', 'mds', 'lle', 'spectral')
 
 def environment(consumer):
@@ -41,7 +41,6 @@ def build():
     assemble(ROOT)
     run('mojo', 'precompile', ROOT / 'builds/deps/moxie', '-I', ROOT / 'builds/deps',
         '-o', ROOT / 'builds/moxie.mojoc')
-    compile_file(ROOT / 'examples/estimator.mojo', ROOT / 'builds/example')
     compile_file(ROOT / 'examples/dense_embedding_contract.mojo', ROOT / 'builds/dense_example')
     for name in CONTRACTS:
         compile_file(ROOT / f'tests/test_{name}.mojo', ROOT / f'builds/test_{name}')

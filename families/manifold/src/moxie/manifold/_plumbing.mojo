@@ -1,6 +1,7 @@
 """Dense manifold exchange contracts; no embedding or eigensolver engine."""
 from std.math import isfinite, abs
 import numojo as nm
+from moxie.utils.validation import check_array_shape
 
 
 def validate_matrix[dtype: DType](x: nm.NDArray[dtype]) raises:
@@ -14,6 +15,17 @@ def validate_matrix[dtype: DType](x: nm.NDArray[dtype]) raises:
         for j in range(x.shape[1]):
             if not isfinite(x.unsafe_get(i * Int(x.strides[0]) + j * Int(x.strides[1]))):
                 raise Error("ValueError: expected finite entries")
+
+
+def validate_input[dtype: DType, //, E: AnyType](
+    x: nm.NDArray[dtype], *, ensure_min_samples: Int = 1,
+) raises:
+    """Estimator input: `validate_matrix` with `check_array`'s minimums for `E`."""
+    comptime assert dtype == DType.float32 or dtype == DType.float64
+    if x.ndim != 2:
+        raise Error("ValueError: expected rank two")
+    check_array_shape[E](x.shape[0], x.shape[1], ensure_min_samples=ensure_min_samples)
+    validate_matrix(x)
 
 
 def validate_pairwise[dtype: DType](

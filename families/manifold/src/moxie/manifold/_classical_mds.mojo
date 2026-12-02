@@ -4,11 +4,11 @@
 from numojo import NDArray, zeros, Shape
 from std.math import sqrt, abs, isfinite, isinf, isnan
 from moxie.manifold._base import EmbeddingEstimator
-from moxie.manifold._plumbing import validate_matrix, validate_pairwise
+from moxie.manifold._plumbing import validate_input, validate_matrix, validate_pairwise
 from moxie.manifold._t_sne import _distance
 from moxie.utils.extmath import sum_axis2d
 from moxie.utils._libm import pow_float64
-from moxie._feature_metadata import InputFeatureCount
+from moxie.utils.validation import InputFeatureCount
 from moxie._multiclass_contracts import PairwiseInput
 from moxie._linalg import leading_symmetric_eigenpairs
 
@@ -85,7 +85,7 @@ struct ClassicalMDS[dtype: DType = DType.float64](
         return self
 
     def fit_transform(mut self, X: Self.Input, y: Optional[Self.Target] = None) raises -> Self.Transformed:
-        validate_matrix(X)
+        validate_input[Self](X)
         if self.n_components < 1:
             raise Error("ValueError: n_components must be positive")
         if self.metric != "precomputed" and self.metric != "euclidean" and self.metric != "l2" and self.metric != "sqeuclidean" and self.metric != "manhattan" and self.metric != "cityblock" and self.metric != "l1" and self.metric != "cosine" and self.metric != "chebyshev" and self.metric != "minkowski":

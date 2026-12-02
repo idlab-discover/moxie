@@ -5,10 +5,13 @@ from numojo import NDArray, Shape, zeros
 from std.builtin.sort import sort
 from std.math import abs, isfinite
 from moxie._linalg import symmetric_eigh
-from moxie._feature_metadata import FeatureNamesOut, InputFeatureCount
+from moxie.utils.validation import (
+    FeatureNamesOut, InputFeatureCount, check_feature_names_in, check_n_features,
+    not_fitted_error,
+)
 from moxie.manifold._base import OutOfSampleEmbedding
 from moxie.manifold._lle_reconstruction import Matrix, barycenter, reconstruction_operator
-from moxie.manifold._plumbing import validate_matrix
+from moxie.manifold._plumbing import validate_input, validate_matrix
 from moxie.neighbors._contracts import DenseMetric
 from moxie.neighbors._distance import at
 from moxie.neighbors._unsupervised import NearestNeighbors
@@ -225,9 +228,10 @@ struct LocallyLinearEmbedding[dtype: DType = DType.float64](
 
     def get_feature_names_out(self, input_features: Optional[List[String]] = None) raises -> List[String]:
         if not self.embedding_:
-            raise Error("NotFittedError: LocallyLinearEmbedding is not fitted")
-        if input_features and len(input_features.value()) != self.n_features_in_:
-            raise Error("ValueError: input_features length differs from n_features_in_")
+            raise not_fitted_error[Self]()
+        _ = check_feature_names_in(
+            input_features, self.n_features_in_, None, generate_names=False,
+        )
         var names = List[String]()
         for d in range(self.embedding_.value().shape[1]):
             names.append("locallylinearembedding" + String(d))
@@ -240,7 +244,7 @@ struct LocallyLinearEmbedding[dtype: DType = DType.float64](
     def fit[origin: MutOrigin, x_origin: ImmOrigin](
         ref[origin] self, ref[x_origin] X: Self.Input, y: Optional[Self.Target] = None,
     ) raises -> ref[self] Self:
-        validate_matrix(X)
+        validate_input[Self](X)
         ref params = self._params
         var n = X.shape[0]
         var features = X.shape[1]
@@ -268,8 +272,9 @@ struct LocallyLinearEmbedding[dtype: DType = DType.float64](
 
     def transform(self, X: Self.Input) raises -> Self.Transformed:
         if not self.embedding_:
-            raise Error("NotFittedError: LocallyLinearEmbedding is not fitted")
+            raise not_fitted_error[Self]()
         validate_matrix(X)
+        check_n_features[Self](X.shape[1], self.n_features_in_)
         comptime if Self.dtype == DType.float64:
             return self._transform(rebind[Matrix](X))
         else:

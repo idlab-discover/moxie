@@ -5,13 +5,13 @@ from std.math import abs, isfinite, sqrt
 from numojo import NDArray, Shape, ones, zeros
 from moxie._linalg import symmetric_eigh
 from moxie.utils.extmath import sum_axis2d
-from moxie._feature_metadata import InputFeatureCount
+from moxie.utils.validation import InputFeatureCount
 from moxie._kernel_ridge._kernels import pairwise
 from moxie._multiclass_contracts import PairwiseInput
 from moxie.utils._random import RandomState, check_random_state
 from moxie.manifold._base import EmbeddingEstimator
 from moxie.manifold._plumbing import (
-    DenseSpectralProblem, DenseSpectralSolver, EmbeddingResult, validate_matrix,
+    DenseSpectralProblem, DenseSpectralSolver, EmbeddingResult, validate_input, validate_matrix,
     validate_pairwise,
 )
 from moxie.neighbors._distance import at
@@ -354,9 +354,7 @@ struct SpectralEmbedding[dtype: DType = DType.float64](
             raise Error("ValueError: gamma must be finite and nonnegative")
         if params.n_neighbors.or_else(1) < 1:
             raise Error("ValueError: n_neighbors must be positive")
-        validate_matrix(X)
-        if X.shape[0] < 2:
-            raise Error("ValueError: SpectralEmbedding requires at least two samples")
+        validate_input[Self](X, ensure_min_samples=2)
         if params.n_components < 1:
             raise Error("ValueError: n_components must be positive")
 

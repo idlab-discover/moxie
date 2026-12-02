@@ -4,11 +4,11 @@
 from numojo import NDArray, Shape, zeros
 from std.math import isfinite, nan
 from std.utils import Variant
-from moxie._feature_metadata import InputFeatureCount
+from moxie.utils.validation import InputFeatureCount
 from moxie._multiclass_contracts import PairwiseInput
 from moxie.manifold._base import EmbeddingEstimator
 from moxie.manifold._classical_mds import ClassicalMDS
-from moxie.manifold._plumbing import validate_matrix
+from moxie.manifold._plumbing import validate_input, validate_matrix
 from moxie.manifold._smacof import (
     NormalizedStress, _copy_initial, _initial_warning,
     _row_major_cast, _smacof, _smacof_options, _validate_dissimilarities,
@@ -292,7 +292,7 @@ struct MDS[dtype: DType = DType.float64](
             metric_mds, self.n_components, self.n_init, self.max_iter, self.verbose,
             self.eps, self.normalized_stress,
         )
-        validate_matrix(X)
+        validate_input[Self](X)
         if X.shape[0] == X.shape[1] and metric_name != "precomputed":
             warnings.append(FitWarning(
                 "UserWarning", "The provided input is a square matrix. Note that ``fit`` constructs "

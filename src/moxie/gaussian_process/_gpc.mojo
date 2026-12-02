@@ -8,6 +8,9 @@ from std.sys import stderr
 
 from moxie.utils.multiclass import encode_column
 from moxie.utils._random import check_random_state
+from moxie.utils.validation import (
+    check_array_shape, check_consistent_length, check_n_features, not_fitted_error,
+)
 from moxie.base import NumericClassifierClasses, ProbabilityAvailability
 from moxie.metrics._classification import accuracy_score
 
@@ -460,14 +463,15 @@ struct GaussianProcessClassifier[
 
     def _require_fitted(self) raises:
         if not self.__sklearn_is_fitted__():
-            raise Error("NotFittedError: GaussianProcessClassifier is not fitted")
+            raise not_fitted_error[Self]()
 
     @staticmethod
     def _input(X: Self.Input) raises -> Self.K.Input:
         comptime if Self.K == Kernel:
             ref matrix = rebind[NDArray[Self.dtype]](X)
-            if matrix.ndim != 2 or matrix.shape[0] == 0 or matrix.shape[1] == 0:
-                raise Error("ValueError: X must be a nonempty 2-D feature array")
+            if matrix.ndim != 2:
+                raise Error("ValueError: X must be a 2-D feature array")
+            check_array_shape[Self](matrix.shape[0], matrix.shape[1])
             var dense = as_dense64(matrix, "GaussianProcessClassifier X")
             _check_finite(dense, "X")
             return rebind_var[Self.K.Input](dense^)
@@ -491,8 +495,7 @@ struct GaussianProcessClassifier[
         self._require_fitted()
         var query = Self._input(X)
         comptime if Self.K == Kernel:
-            if rebind[Dense64](query).shape[1] != self.n_features_in_:
-                raise Error("ValueError: X feature count does not match fit")
+            check_n_features[Self](rebind[Dense64](query).shape[1], self.n_features_in_)
         return query^
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
@@ -501,8 +504,7 @@ struct GaussianProcessClassifier[
         var samples = Self._input(X)
         if y.ndim != 1 and (y.ndim != 2 or y.shape[1] != 1):
             raise Error("ValueError: y must be rank one or a single column")
-        if y.size != _sample_count[Self.K](samples):
-            raise Error("ValueError: X and y have different numbers of samples")
+        check_consistent_length(_sample_count[Self.K](samples), y.size)
         var encoding = encode_column(y)
         var classes = encoding.classes.size
         if classes < 2:

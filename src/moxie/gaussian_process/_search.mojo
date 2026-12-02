@@ -1,5 +1,6 @@
 """Dense model-selection adapter for Gaussian process regression."""
 from numojo import NDArray
+from moxie.utils.validation import check_consistent_length
 from moxie.model_selection import (
     EstimatorScore,
     IndexArray,
@@ -29,8 +30,7 @@ struct GaussianProcessSearchAdapter[
     def n_samples(self, X: Self.Dense, y: Self.Dense) raises -> Int:
         if X.ndim != 2 or (y.ndim != 1 and y.ndim != 2):
             raise Error("ValueError: expected rank-two features and rank-one or rank-two targets")
-        if X.shape[0] != y.shape[0]:
-            raise Error("ValueError: inconsistent sample counts")
+        check_consistent_length(X.shape[0], y.shape[0])
         return X.shape[0]
 
     def input_rows(self, X: Self.Dense, rows: IndexArray, train: IndexArray) raises -> Self.Dense:

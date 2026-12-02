@@ -279,7 +279,7 @@ def classification_case(name: String, fixed: Bool, strategy: String) raises:
     assert_equal(fitted_copy.predict(query).item(0), prediction.item(0))
     with assert_raises(contains="at least one structured sample"):
         _ = model.predict(List[String]())
-    with assert_raises(contains="different numbers of samples"):
+    with assert_raises(contains="ValueError: Found input variables with inconsistent numbers of samples"):
         _ = model.fit(query, y)
     with assert_raises(contains="at least two classes"):
         _ = model.fit(query, labels([1, 1, 1, 1, 1]))

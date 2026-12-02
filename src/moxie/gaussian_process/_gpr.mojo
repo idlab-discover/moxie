@@ -13,6 +13,10 @@ from std.sys import stderr
 from std.utils import Variant
 
 from moxie.utils._random import RandomState, check_random_state
+from moxie.utils.validation import (
+    EstimatorClassName, check_array_shape, check_consistent_length, check_n_features,
+    not_fitted_error,
+)
 from moxie.gaussian_process._base import (
     GaussianProcessPosterior,
     GaussianProcessRegressorAPI,
@@ -310,7 +314,10 @@ comptime DenseGaussianProcessRegressor[
 
 struct _GaussianProcessRegressor[
     dtype: DType, K: KernelContract, Optimizer: GPROptimizer, dense_input: Bool
-](Copyable, GaussianProcessPosterior, GaussianProcessRegressorAPI, GaussianUncertainty):
+](
+    Copyable, EstimatorClassName, GaussianProcessPosterior, GaussianProcessRegressorAPI,
+    GaussianUncertainty,
+):
     """Gaussian process regression with sklearn's constructor defaults.
 
     Learned attributes: `kernel_`, `X_train_`, `y_train_` (normalized Float64
@@ -328,6 +335,10 @@ struct _GaussianProcessRegressor[
     comptime Theta = Dense64
     comptime Likelihood = LikelihoodResult
     comptime Uncertainty = PredictionResult
+
+    @staticmethod
+    def name() -> String:
+        return "GaussianProcessRegressor"
 
     var kernel: Optional[Self.K]
     var alpha: ScalarOrVector
@@ -593,14 +604,7 @@ struct _GaussianProcessRegressor[
         var Xd = self._checked_input(X, fitting=True)
         var n = len(Xd)
         var Y = _target_matrix(y)
-        if Y.shape[0] != n:
-            raise Error(
-                "ValueError: Found input variables with inconsistent numbers of samples: ["
-                + String(n)
-                + ", "
-                + String(Y.shape[0])
-                + "]"
-            )
+        check_consistent_length(n, Y.shape[0])
         _check_finite(Y, "y")
         var t = Y.shape[1]
         if self.n_targets and t != self.n_targets.value():
@@ -760,25 +764,10 @@ struct _GaussianProcessRegressor[
                 )
             var context = "GaussianProcessRegressor.fit X" if fitting else "GaussianProcessRegressor.predict X"
             var Xd = as_dense64(matrix, context)
-            if fitting and (Xd.shape[0] < 1 or Xd.shape[1] < 1):
-                raise Error(
-                    "ValueError: Found array with "
-                    + String(Xd.shape[0])
-                    + " sample(s) and "
-                    + String(Xd.shape[1])
-                    + " feature(s) while a minimum of 1 is required by GaussianProcessRegressor."
-                )
-            if Xd.shape[0] < 1:
-                raise Error("ValueError: Found array with 0 sample(s) while a minimum of 1 is required by GaussianProcessRegressor.")
+            check_array_shape[Self](Xd.shape[0], Xd.shape[1])
             _check_finite(Xd, "X")
-            if not fitting and self._fitted and Xd.shape[1] != self.n_features_in_:
-                raise Error(
-                    "ValueError: X has "
-                    + String(Xd.shape[1])
-                    + " features, but GaussianProcessRegressor is expecting "
-                    + String(self.n_features_in_)
-                    + " features as input."
-                )
+            if not fitting and self._fitted:
+                check_n_features[Self](Xd.shape[1], self.n_features_in_)
             return rebind_var[Self.K.Input](Xd^)
         else:
             if len(X) < 1:
@@ -974,10 +963,10 @@ struct _GaussianProcessRegressor[
             if eval_gradient:
                 raise Error("ValueError: Gradient can only be evaluated for theta!=None")
             if not self._fitted:
-                raise Error("NotFittedError: call fit before log_marginal_likelihood")
+                raise not_fitted_error[Self]()
             return LikelihoodResult(value=self.log_marginal_likelihood_value_, gradient=None)
         if not self._fitted:
-            raise Error("NotFittedError: call fit before log_marginal_likelihood")
+            raise not_fitted_error[Self]()
         if not clone_kernel:
             self.kernel_.set_theta(theta.value())
         var kernel = self.kernel_.clone_with_theta(theta.value())

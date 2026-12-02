@@ -1020,7 +1020,8 @@
             "FrozenEstimatorAPI": "moxie.frozen._base",
             "FrozenEstimator": "moxie.frozen._frozen",
             "FrozenParams": "moxie.frozen._frozen",
-            "is_clusterer": "moxie.base"
+            "is_clusterer": "moxie.base",
+            "FrozenPipelineSlice": "moxie.frozen._frozen"
           },
           "moxie._kernel_ridge": {
             "pairwise": "moxie._kernel_ridge._kernels",

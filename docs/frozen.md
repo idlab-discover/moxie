@@ -129,10 +129,6 @@ var labels = model.predict(X_test)
 - Pipeline step access covers only the two immediate steps of a right-nested
   pipeline; a longer pipeline presents its tail as one step. Use
   `frozen.estimator().flat_steps()` for the pipeline's flat view.
-- `FrozenPipelineSlice` is exported from the package initializer but is
-  missing from the generated public export list, so
-  `from moxie.frozen import FrozenPipelineSlice` fails in assembled builds. It
-  is still returned by `slice`.
 - Tags are the shared native subset, not the full sklearn tag record.
 - Arbitrary fit `*args`/`**kwargs`, post-freeze request setters, dynamic
   `set_output`, pandas/Polars outputs and a general routing graph are not

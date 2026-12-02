@@ -475,7 +475,7 @@ struct RFE[E: SelectionEstimator](
 from max.algorithm import parallelize
 from std.math import isnan, sqrt
 from std.sys import num_logical_cores
-from moxie._dense import sum_axis2d, row_squared_norms
+from moxie.utils.extmath import sum_axis2d, row_squared_norms
 from moxie.model_selection._evaluation import TypedScorer, _NamedScorer
 from moxie.model_selection._indices import IndexSplit
 from moxie.model_selection._results import ScoreTable

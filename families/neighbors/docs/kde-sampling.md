@@ -17,7 +17,7 @@ sample weights; zero-weight centers are skipped except at an exactly zero draw,
 matching the reference's left-sided search. Fit snapshots strided input arrays.
 
 Tophat sampling follows scikit-learn's Gaussian-radius transformation through
-`moxie._special.gammainc` and `moxie._dense.row_squared_norms`. The unit-ball
+`moxie._special.gammainc` and `moxie.utils.extmath.row_squared_norms`. The unit-ball
 radius is the gamma probability in one dimension. In higher dimensions,
 Numax Float64 exp and log compute its dim-th root, including at probability zero.
 `moxie._special` is part of the core tree ([special functions](../../../docs/utils/special.md));

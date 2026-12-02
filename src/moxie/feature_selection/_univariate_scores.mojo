@@ -3,7 +3,7 @@ import numojo as nm
 from std.math import sqrt, isnan, isinf, isfinite
 from moxie.utils.multiclass import StringTarget, encode_column
 from moxie.warnings import FitWarning
-from moxie._dense import sum_axis2d, row_squared_norms
+from moxie.utils.extmath import sum_axis2d, row_squared_norms
 from moxie.feature_selection._contracts import ScoreResult
 from moxie.feature_selection._selection import SelectionState
 from moxie.feature_selection._univariate_probability import f_survival, chi_survival

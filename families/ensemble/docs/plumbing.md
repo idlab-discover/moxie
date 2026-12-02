@@ -6,7 +6,7 @@ These are the dense contracts shared by every ensemble engine. The forest engine
 `_engine_api` and `_plumbing`; those files belong to Moxie core. All child
 sessions must consume them through Moxie's shared assembler. Shared base
 clone and lifecycle contracts remain owned by Moxie, RNG by `moxie.utils._random`,
-and storage by `moxie/shared/numerics`. No child may replace those implementations.
+and storage by `moxie.utils.extmath`. No child may replace those implementations.
 
 ## Implementation owners
 

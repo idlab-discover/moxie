@@ -1,7 +1,7 @@
 """Native candidate outputs for independent differential comparison."""
 import numojo as nm
 from std.sys import argv
-from moxie._dense import sum_axis2d, row_squared_norms
+from moxie.utils.extmath import sum_axis2d, row_squared_norms
 
 
 def emit[dtype: DType](name: String, data: nm.NDArray[dtype]) raises:

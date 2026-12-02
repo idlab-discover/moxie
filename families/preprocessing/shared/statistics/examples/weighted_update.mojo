@@ -6,7 +6,7 @@ from moxie.preprocessing._contracts import FeatureMoments
 from moxie.preprocessing._metadata import FeatureNames
 from moxie.preprocessing._validation import validate_dense
 from moxie.utils.validation import FittedState
-from moxie._dense import sum_axis2d
+from moxie.utils.extmath import sum_axis2d
 
 def main() raises:
     var x = zeros[DType.float64](Shape(2, 1))

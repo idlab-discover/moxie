@@ -6,8 +6,8 @@ consumer namespaces and shared ownership checks; it does not certify estimators.
 
 | Import | Owner |
 | --- | --- |
-| `numojo.NDArray`, `Shape`, `Item` | [Dense storage](../../numerics/docs/numerics.md) |
-| `moxie._dense.sum_axis2d`, `row_squared_norms` | `shared/numerics` |
+| `numojo.NDArray`, `Shape`, `Item` | [Dense storage](../../../docs/utils/numerics.md) |
+| `moxie.utils.extmath.sum_axis2d`, `row_squared_norms` | `moxie.utils.extmath` |
 | `moxie.utils._random.RandomState` | [RNG](../../../docs/utils/random.md) |
 | `moxie._readiness.workload`, `contracts` | Local integration fixtures |
 

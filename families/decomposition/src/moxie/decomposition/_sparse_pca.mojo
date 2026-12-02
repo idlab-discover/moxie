@@ -5,7 +5,7 @@
 from moxie._linalg import cholesky, least_squares, svd
 from numojo import NDArray, Shape, zeros
 from std.math import isfinite, sqrt
-from moxie._dense import row_squared_norms
+from moxie.utils.extmath import row_squared_norms
 from moxie._feature_metadata import FeatureNamesOut, InputFeatureCount
 from ._base import InvertibleDecomposition
 from ._contracts import validate_matrix

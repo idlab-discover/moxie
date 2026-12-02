@@ -84,6 +84,9 @@
         },
         "moxie._special.bessel": {
           "file": "src/moxie/_special/bessel.mojo"
+        },
+        "moxie.utils.extmath": {
+          "file": "src/moxie/utils/extmath.mojo"
         }
       },
       "assets": {
@@ -134,20 +137,6 @@
       "id": "numojo",
       "modules": {},
       "path": "../.."
-    },
-    {
-      "id": "numerics",
-      "path": "../../shared/numerics",
-      "modules": {
-        "moxie._dense": {
-          "file": "src/moxie/_dense.mojo"
-        }
-      },
-      "assets": {},
-      "exports": {
-        "packages": {},
-        "schema": 1
-      }
     },
     {
       "assets": {},

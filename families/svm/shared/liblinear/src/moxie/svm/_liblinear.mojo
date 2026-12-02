@@ -7,7 +7,7 @@ from numojo.routines.sorting import quick_sort_inplace_1d
 from std.math import abs, min, max, sqrt, isfinite, inf
 from numax.core.libm import exp
 from std.math import log
-from moxie._dense import row_squared_norms
+from moxie.utils.extmath import row_squared_norms
 from moxie.utils._random import RandomState
 from moxie.svm._contracts import (
     Dense, Indices, LinearEngine, LinearModel, LinearOptions,

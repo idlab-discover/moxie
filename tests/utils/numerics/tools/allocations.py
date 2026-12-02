@@ -1,8 +1,10 @@
 """DHAT allocation differences between zero and ten workload repetitions."""
 import json,subprocess
 from pathlib import Path
-ROOT=Path(__file__).resolve().parents[1]
-out=ROOT/'profiling';out.mkdir(exist_ok=True)
+ROOT = Path(__file__).resolve().parents[4]
+HERE = Path(__file__).resolve().parent.parent
+BUILD = ROOT / 'builds/tests/utils/numerics'
+out=ROOT / 'profiling/numerics';out.mkdir(exist_ok=True)
 results=[]
 for dtype in ('f32','f64'):
  for layout in ('C','S'):
@@ -10,7 +12,7 @@ for dtype in ('f32','f64'):
    measurements=[]
    for reps in (0,10):
     stem=f'{dtype}-{layout}-{mode}-{reps}'
-    command=['taskset','-c','1','valgrind','--tool=dhat',f'--dhat-out-file={out/stem}.dhat',str(ROOT/'builds/benchmark'),dtype,mode,'64','32',layout,str(reps)]
+    command=['taskset','-c','1','valgrind','--tool=dhat',f'--dhat-out-file={out/stem}.dhat',str(BUILD / 'benchmark'),dtype,mode,'64','32',layout,str(reps)]
     p=subprocess.run(command,capture_output=True,text=True)
     (out/f'{stem}.log').write_text(p.stdout+p.stderr)
     if p.returncode: raise RuntimeError(p.stderr)

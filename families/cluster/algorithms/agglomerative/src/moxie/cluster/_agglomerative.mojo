@@ -5,7 +5,7 @@ from moxie.cluster._contracts import MergeTree, Labels, validate_matrix
 from moxie.cluster._base import Clusterer
 from moxie.base import UnsupervisedEstimator, TransformerMixin, FitTransformer
 from moxie.neighbors._distance import Metric
-from moxie._dense import row_squared_norms
+from moxie.utils.extmath import row_squared_norms
 from moxie._feature_metadata import FeatureNamesOut
 
 

@@ -1,5 +1,5 @@
 import numojo as nm
-from moxie._dense import row_squared_norms
+from moxie.utils.extmath import row_squared_norms
 
 
 def consume(mut data: nm.NDArray[DType.float64]) raises -> Float64:

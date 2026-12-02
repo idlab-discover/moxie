@@ -35,7 +35,7 @@ Sparse exports in the original ownership map are deferred in [scope](scope.md).
 
 Use pinned NuMojo 0.10.0, revision
 515fb2856f0ecf3d2740a34d958fe168183e1129, Mojo 1.0.0 / MAX 26.5.0 on linux-64.
-Read `../../../shared/numerics/docs/numerics.md` before choosing operations.
+Read `docs/utils/numerics.md` before choosing operations.
 Input is `numojo.NDArray[DType.float32]` or `[DType.float64]`, with samples in
 rows. Targets are estimator-owned shapes, never packed into a feature matrix.
 Shape and indexing metadata are `numojo.Shape` and `Item`; strides are in elements

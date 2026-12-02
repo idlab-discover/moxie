@@ -1,7 +1,8 @@
-# Shared dense storage and operations
+# Dense storage and operations
 
-Owner: `shared/numerics`, module `moxie._dense`. Follow
-[live-source policy](../../../docs/family-development.md). Builds use current
+Module `moxie.utils.extmath` (`src/moxie/utils/extmath.mojo`), the counterpart of
+`sklearn.utils.extmath`; tests in `tests/utils/numerics/`. Follow
+[live-source policy](../family-development.md). Builds use current
 NuMojo sources through shared assembly; Pixi locks retain compatible Mojo/MAX.
 Numax remains preferred CPU numerical backend; this contract defines accepted
 NuMojo storage and operation-specific fallbacks, not universal NumPy parity.
@@ -41,8 +42,8 @@ Concurrent mutation and overlapping in-place operations are not approved.
 | Global `numojo.sum` | Ordinary finite cases and empty sum pass; accumulation stays in input dtype; not a stable/widened reduction guarantee |
 | `numojo.mean` | Explicit `returned_dtype=dtype` is required for same-dtype centering; output default is Float64, but intermediate sum still uses input dtype |
 | `numojo.sum(A, axis)` | Excluded as a general operation: 1-D axis use raises and a singleton output can terminate the process |
-| `moxie._dense.sum_axis2d` | Matrix-only axis reduction, axes -2 through 1; Float64 accumulation and input-dtype output, supports empty reduced dimensions |
-| `moxie._dense.row_squared_norms` | Matrix-only fused squared norms; no matrix-sized intermediate; Float64 products/accumulation, input-dtype output |
+| `moxie.utils.extmath.sum_axis2d` | Matrix-only axis reduction, axes -2 through 1; Float64 accumulation and input-dtype output, supports empty reduced dimensions |
+| `moxie.utils.extmath.row_squared_norms` | Matrix-only fused squared norms; no matrix-sized intermediate; Float64 products/accumulation, input-dtype output |
 | Two-dimensional matrix multiplication | Adopted as a correctness-tested baseline for finite rank-2 inputs: Gram and rectangular products pass; throughput is below NumPy on measured large cases |
 | Vector/batched matrix products | Outside the approved rank-2 subset: vector-vector `@` returns a `(1, 1)` matrix rather than a NumPy scalar (contract-tested); general batch broadcasting is not promised |
 | `numojo.dot` | Not adopted: since NuMojo 0.12 a vector dot reduces to a 0-D scalar like NumPy (contract-tested); no Moxie caller needs it yet |
@@ -50,6 +51,14 @@ Concurrent mutation and overlapping in-place operations are not approved.
 | Variance/ddof | Excluded: validates ddof against unrelated dimensions; do not infer sklearn variance semantics |
 | NuMojo random sampling | Excluded for estimator random_state: caller-seeded API unavailable and sampling reseeds internally |
 | Sparse, QR/SVD/Cholesky/eigen/least squares | Not supplied by this engine; see ownership below |
+
+**Why `extmath` keeps two kernels (2026-12-02).** When `moxie._dense` moved
+here, dropping `sum_axis2d` and `row_squared_norms` for library calls was
+considered. `numojo.sum(A, axis)` (NuMojo 0.12.0) still fails the
+singleton-axis probe (`negative_contracts.py`) and accumulates in the input
+dtype. Numax reductions operate on Numax arrays, not NuMojo `NDArray`, so using
+them would add a conversion copy per call. The kernels allocate only their
+output. `pow_float64` is a scalar libm wrapper, not an array reduction.
 
 The two custom kernels use validated matrix loop bounds, NuMojo strides and
 NuMojo's offset-aware access. They allocate only the result array. Widening
@@ -73,7 +82,7 @@ on glibc over about 8,000 Float64 points per function, spanning subnormals to
 | `log`, `log1p`, `log10`, `expm1` | 1 ulp | call `std.math` directly |
 | `erf` | 2 ulp (same as Numax) | call `std.math` directly |
 | `exp` | 2.6e6 ulp (3e-10 relative); wrong for subnormal results | LLVM `llvm.exp` intrinsic or Numax `core.libm.exp` |
-| `pow` / `**` | 1.5e6 ulp (2e-10 relative) | `moxie._dense.pow_float64` |
+| `pow` / `**` | 1.5e6 ulp (2e-10 relative) | `moxie.utils.extmath.pow_float64` |
 | `erfc` | 255 ulp up to x = 20; 1e-2 relative in the subnormal tail | not used |
 | `lgamma` | 204 ulp near its root at 2 (2.6e-14 relative) | not used |
 
@@ -83,22 +92,22 @@ Mojo 1.2 made `log` accurate (it was off by up to 2e7 ulp on 1.0); `exp` and
 remaining `exp` callers keep `numax.core.libm.exp` or the LLVM intrinsic.
 `tools/check_std_math_precision.py` rejects direct `std.math` `exp`/`pow`
 imports in production code. The
-[shared validation](../../../docs/utils/special.md#scalar-float64-exp-and-log)
+[shared validation](special.md#scalar-float64-exp-and-log)
 requires agreement within one ULP of the rounded reference on its finite test
 cases and checks signed zeros, infinities, NaNs and subnormal boundaries.
 Check caller-specific edge semantics and pinned scikit-learn parity when
 migrating callers. The scalar tolerance does not determine the tolerance of
 an estimator or a composition.
 
-Use `moxie._dense.pow_float64(base, exponent)` for runtime scalar Float64
+Use `moxie.utils.extmath.pow_float64(base, exponent)` for runtime scalar Float64
 powers on CPU. It uses [LLVM's power intrinsic](https://releases.llvm.org/18.1.4/docs/LangRef.html#llvm-pow-intrinsic),
 which follows the platform libm result semantics. Numax `core.libm` has no
 `pow` API. Composing rounded `log`, multiplication, and `exp` can amplify
 rounding error for large products and requires extra logic for negative bases
 and signed zero.
 
-Run `python shared/numerics/tools/check.py pow-accuracy` from the repository
-root with the locked toolchain. The probe checks agreement within one ULP of
+Run `pixi run parity numerics` (which builds `builds/tests/utils/numerics/pow_driver`),
+then `pixi run python tests/utils/numerics/pow_accuracy.py`. The probe checks agreement within one ULP of
 the 100-digit Decimal reference rounded to Float64. It includes subnormal
 bases and results, representable exponents around underflow and overflow,
 and negative bases with integer exponents. Zero signs, infinities, and NaN
@@ -117,26 +126,26 @@ of the trial-count boundaries.
 
 ## Validation
 
-Run `pixi run build`, `pixi run test`, `pixi run parity` here.
+Run `pixi run test utils`, `pixi run test-fail utils` and `pixi run parity numerics`.
 Parity executes original sklearn `row_norms` from the recorded reference;
 Python/NumPy/SciPy remain tooling. Tests cover ownership, strides, empty axes,
 NaNs and numerical errors. Float32 tolerances: 3e-5; Float64: 1e-12 for tested
 bounded inputs. Negative probes retain singleton-axis reduction and seeded-RNG
 exclusions. New compositions need owner-local evidence.
 
-Benchmarks/profiling: existing `tools/benchmark.py`, `profile.py`,
+Benchmarks/profiling: `tests/utils/numerics/tools/benchmark.py`, `profile.py`,
 `allocations.py`, `memory_checks.py`, `scaling.py`, `call_costs.py`.
 Keep commands, flags, versions, hardware and raw results under ignored
 `benchmarks/` or `profiling/`. Historical timings are not current guarantees.
 
 ## Other owners
 
-- [RNG](../../../docs/utils/random.md): `moxie.utils._random`.
-- [Covariance solves](../../linalg/docs/linalg.md): `moxie._linalg`.
-- [Labels](../../../docs/utils/multiclass.md): `moxie.utils.multiclass`.
-- [Special functions](../../../docs/utils/special.md): `moxie._special`.
-- [Categorical columns](../../../docs/categorical.md): `moxie._categorical`.
-- [Assembly](../../assembly/docs/assembly.md): one composed namespace.
+- [RNG](random.md): `moxie.utils._random`.
+- [Covariance solves](../../src/moxie/_linalg/__init__.mojo): `moxie._linalg`.
+- [Labels](multiclass.md): `moxie.utils.multiclass`.
+- [Special functions](special.md): `moxie._special`.
+- [Categorical columns](../categorical.md): `moxie._categorical`.
+- [Assembly](../../shared/assembly/docs/assembly.md): one composed namespace.
 
 Sparse storage remains unavailable here. Each owner documents its supported
 operations; importing shared storage does not approve other NuMojo routines.

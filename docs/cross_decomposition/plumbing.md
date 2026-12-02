@@ -11,7 +11,7 @@ and `_plssvd`; no `_api` or `_api_types` scaffold participates in assembly.
 | `_pls` | PLSParams, PLSRegression, PLSCanonical, CCA, PLSEngine and shared numerical operations |
 | `_plssvd` | PLSSVDParams and PLSSVD, consuming PLSEngine |
 
-Moxie owns framework traits and validation. `shared/numerics` owns `_dense`;
+Moxie owns framework traits and validation. `moxie.utils.extmath` owns the dense kernels;
 external NuMojo owns array storage and accepted operations. External mojo-linalg
 owns SVD. Earlier family documents named decomposition's unfinished SVD engine;
 the implemented PLS code instead imports `svd` and `SVDFactor` from mojo-linalg.

@@ -1134,7 +1134,7 @@ struct StratifiedGroupKFold(BaseCrossValidator, Copyable):
 
     def split(self, X: Int, mut rng: RandomState, y: Optional[IndexArray] = None, groups: Optional[IndexArray] = None) raises -> Self.Splits:
         from std.math import sqrt, abs
-        from moxie._dense import sum_axis2d
+        from moxie.utils.extmath import sum_axis2d
         _validate_lengths(X, y, groups)
         if not y or not groups:
             raise Error("ValueError: y and groups are required")

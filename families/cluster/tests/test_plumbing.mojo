@@ -2,7 +2,7 @@ from std.testing import assert_equal, assert_raises
 import numojo as nm
 from moxie.cluster._contracts import Labels, CentroidResult, MergeTree, Neighborhoods, validate_labels, validate_centers, snapshot_centers, validate_matrix, DenseDistanceAdapter, RadiusQueryAdapter
 from moxie.cluster._contracts import AssignmentResult, CenterUpdate, CentroidAssignment, CentroidUpdate
-from moxie._dense import row_squared_norms
+from moxie.utils.extmath import row_squared_norms
 from moxie.utils._random import RandomState
 
 @fieldwise_init

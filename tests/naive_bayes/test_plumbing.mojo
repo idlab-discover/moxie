@@ -11,7 +11,7 @@ from moxie._naive_bayes_dense import (
     joint_argmax, predict_labels, log_normalize, exp_normalize,
     weighted_accuracy,
 )
-from moxie._dense import sum_axis2d
+from moxie.utils.extmath import sum_axis2d
 
 struct DeferredLikelihood(DenseLikelihood):
     def __init__(out self):

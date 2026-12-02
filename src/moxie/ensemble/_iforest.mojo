@@ -9,7 +9,7 @@ from std.utils import Variant
 from std.math import log
 from numojo import NDArray, Shape, zeros
 
-from moxie._dense import pow_float64
+from moxie.utils.extmath import pow_float64
 from moxie.utils._random import RandomState, check_random_state
 from moxie.base import FitPredictor, WeightedUnsupervisedEstimator
 from moxie.compose import ColumnTable

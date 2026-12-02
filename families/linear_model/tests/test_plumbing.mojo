@@ -1,7 +1,7 @@
 import numojo as nm
 from std.testing import assert_equal, assert_raises
 from moxie.linear_model._contracts import validate_xy, validate_weights, snapshot, LinearShape, LinearParameters, PreparedData, DensePreprocessor, DenseLinearPrediction, DenseSolver
-from moxie._dense import row_squared_norms
+from moxie.utils.extmath import row_squared_norms
 
 def contracts[dtype: DType]() raises:
     var X = nm.ones[dtype](nm.Shape(2, 3))

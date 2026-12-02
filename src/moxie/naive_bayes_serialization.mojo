@@ -3,7 +3,7 @@
 from std.math import isfinite, isnan
 from std.sys import size_of
 from numojo import NDArray, Item, Shape, array, zeros
-from moxie._dense import sum_axis2d
+from moxie.utils.extmath import sum_axis2d
 from moxie.utils.multiclass import StringTarget
 from moxie._naive_bayes_common import _NaiveBayesMetadata
 from moxie._naive_bayes_dense import ClassDomain, DenseMatrix

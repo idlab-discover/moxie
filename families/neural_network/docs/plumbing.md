@@ -174,7 +174,7 @@ signature adaptation without pretending to test estimator fit.
 
 ## Approved numerical operations
 
-Consume [numerics](../../../shared/numerics/docs/numerics.md) directly:
+Consume [numerics](../../../docs/utils/numerics.md) directly:
 NuMojo 0.10.0 at `515fb2856f0ecf3d2740a34d958fe168183e1129`, Mojo 1.0.0,
 MAX 26.5.0, locked package hashes. Creation/copy/explicit views, finite elementwise
 multiply/column broadcast subtraction, global sum, mean with explicit

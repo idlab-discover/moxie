@@ -1,6 +1,6 @@
 from std.testing import assert_equal, assert_raises
 from numojo import NDArray, Shape, zeros, NDArrayStrides
-from moxie._dense import sum_axis2d
+from moxie.utils.extmath import sum_axis2d
 from moxie.semi_supervised._contracts import (
     ClassEncoding, integer_targets, validate_codes, snapshot_features,
     validate_features, validate_probability_shape, DenseAffinity,

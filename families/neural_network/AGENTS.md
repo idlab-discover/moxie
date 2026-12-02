@@ -8,7 +8,7 @@ The standalone repository is historical provenance, not a dependency.
 Before changing estimator behavior, read [scope](docs/scope.md),
 [RBM API](algorithms/rbm/docs/api.md), and the current
 [shared interfaces](../../docs/interfaces.md). Before numerical changes, read
-[the numerical policy](../../shared/numerics/docs/numerics.md).
+[the numerical policy](../../docs/utils/numerics.md).
 Use the live core dense storage and RNG owners. Python is validation tooling only.
 
 Validate the affected estimator and its direct compositions before committing.

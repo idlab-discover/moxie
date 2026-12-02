@@ -6,7 +6,7 @@ from moxie.svm._contracts import (
     KernelEngine, LinearEngine, KernelModel, LinearModel, KernelOptions, LinearOptions,
     Dense, KernelProvider, ClassPacking, WorkingSetState, KernelColumnCache,
 )
-from moxie._dense import row_squared_norms
+from moxie.utils.extmath import row_squared_norms
 
 # Raising probes establish signatures only. They are deliberately not solvers.
 @fieldwise_init

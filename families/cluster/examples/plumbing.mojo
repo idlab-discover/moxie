@@ -1,7 +1,7 @@
 """Create and validate owned centers without pretending to fit a model."""
 import numojo as nm
 from moxie.cluster._contracts import snapshot_centers, validate_labels
-from moxie._dense import row_squared_norms
+from moxie.utils.extmath import row_squared_norms
 
 
 def main() raises:

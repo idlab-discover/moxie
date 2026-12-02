@@ -12,7 +12,7 @@ from numojo import NDArray, Shape, full, zeros
 from numojo.routines.math.extrema import max as array_max
 from std.math import isfinite, sqrt, inf
 from std.utils import Variant
-from moxie._dense import row_squared_norms
+from moxie.utils.extmath import row_squared_norms
 from moxie.utils._random import check_random_state
 from moxie.base import NumericClassifierClasses, WeightedSupervisedEstimator
 from moxie.utils.validation import check_is_fitted

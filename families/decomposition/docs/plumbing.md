@@ -119,7 +119,7 @@ public flip_sign/transpose semantics. No universal sign normalization is
 applied to NMF/topics, and ICA has its own conventions. Implement sign handling
 and centering kernels in their engine sessions; no hidden engine is supplied here.
 
-Shared arithmetic comes directly from `moxie/shared/numerics`: `sum_axis2d`
+Shared arithmetic comes directly from `moxie.utils.extmath`: `sum_axis2d`
 (Float64 accumulation, same-dtype output), `row_squared_norms`, and its approved
 NuMojo operation subset. General NuMojo axis sum, dot, variance/ddof, solve,
 inverse, and RNG remain excluded. Use `moxie.utils._random.RandomState`, matching

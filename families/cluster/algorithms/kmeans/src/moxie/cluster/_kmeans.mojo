@@ -2,7 +2,7 @@
 import numojo as nm
 from std.math import max, min, isfinite
 from std.math import log
-from moxie._dense import row_squared_norms
+from moxie.utils.extmath import row_squared_norms
 from moxie._feature_metadata import FeatureNamesOut
 from moxie.utils._random import RandomState, check_random_state
 from moxie.base import WeightedUnsupervisedEstimator, WeightedUnsupervisedScorer

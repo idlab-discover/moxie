@@ -30,7 +30,7 @@ of the engine. Missing required native capabilities must be reported to owners.
 
 The locked environment is Mojo 1.0.0 / MAX 26.5.0 / NuMojo 0.10.0 revision
 `515fb2856f0ecf3d2740a34d958fe168183e1129`. Read the numerical owner's
-[decision](../../../shared/numerics/docs/numerics.md) for allowed operations.
+[decision](../../../docs/utils/numerics.md) for allowed operations.
 Use `numojo.NDArray[dtype]`, `Shape`, `Item` directly. Missing-mask helpers specialize
 Float32/Float64; selection and indicator concatenation also support signed/unsigned
 8/16/32/64-bit integers. Masks are `NDArray[DType.bool]`. Rows are samples; columns are

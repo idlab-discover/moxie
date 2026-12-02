@@ -2,7 +2,7 @@
 """Dense l1_min_c using the accepted matrix product and shared axis reduction."""
 import numojo as nm
 from std.math import abs, isfinite, max
-from moxie._dense import sum_axis2d
+from moxie.utils.extmath import sum_axis2d
 from moxie.svm._contracts import (
     Dense, _classifier_array_labels, _kernel_float64, validate_matrix,
 )

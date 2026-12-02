@@ -1,6 +1,6 @@
 """Share storage explicitly; keep fitted snapshots independent with copy()."""
 import numojo as nm
-from moxie._dense import row_squared_norms, sum_axis2d
+from moxie.utils.extmath import row_squared_norms, sum_axis2d
 
 
 def main() raises:

@@ -424,7 +424,7 @@ The locked MAX layout lacks `DefaultEngine`, which
 `numax.stats.statistics.stddev` requires. PCA normalization uses
 two passes over the first coordinate column with Float32 accumulation and
 constant scratch space. The shared numerical policy excludes NuMojo variance.
-[Shared numerical policy](../../../shared/numerics/docs/numerics.md)
+[Shared numerical policy](../../../docs/utils/numerics.md)
 
 Run the scoped contracts and parity from the Moxie root with the locked environment.
 The parity command requires Cython, setuptools and a C compiler to build

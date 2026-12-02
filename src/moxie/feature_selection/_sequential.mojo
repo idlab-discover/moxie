@@ -12,7 +12,7 @@ from moxie.base import (
     UnsupervisedEstimator, clone,
 )
 from moxie.model_selection._evaluation import TypedScorer, _NamedScorer
-from moxie._dense import sum_axis2d
+from moxie.utils.extmath import sum_axis2d
 from moxie.model_selection._validation import CVAdapter, cross_val_score, _checked_splits, _evaluate_fold
 from moxie.model_selection._results import ErrorPolicy, ScoreTable
 from moxie.model_selection._indices import IndexArray, IndexSplit

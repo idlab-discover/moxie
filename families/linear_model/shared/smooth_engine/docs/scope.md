@@ -24,7 +24,7 @@ sparse Hessian products and sparse solver dispatch are deferred by the workspace
 scope decision. No sparse typed API or implicit densification is provided.
 Reference: sklearn `_linear_loss.py`, `_glm/_newton_solver.py`, `_sag.py` at
 4358542a1bd39af2e7e1cbace8b9fed067473c5b. Inherited advanced factorization limits
-are recorded in the pinned `moxie/shared/numerics/docs/numerics.md`.
+are recorded in the pinned `docs/utils/numerics.md`.
 
 Commands:
 

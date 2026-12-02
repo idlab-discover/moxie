@@ -18,7 +18,7 @@ Moxie's family-development policy for family-wide ownership.
 The family root owns `moxie.covariance._base`, `_state`, `_engines` and their
 contracts. Algorithm implementations reuse these contracts and do not duplicate storage or
 validation. Changes follow Moxie contributor rules. `moxie.base` and `moxie.utils.validation` belong to the foundation;
-`moxie._dense` to `moxie/shared/numerics`; `moxie.utils._random` to
+`moxie.utils.extmath` to `moxie.utils.extmath`; `moxie.utils._random` to
 `moxie/src/moxie/utils/_random.mojo`; dependency assembly to `moxie/shared/assembly`.
 Family numerical helpers remain local; genuinely global numerical changes belong
 to their shared owners.
@@ -123,7 +123,7 @@ reflection, pickle and bindings remain separate work. Use the native
 
 Reuse NuMojo creation, deep copy/view, elementwise multiply, column subtraction,
 mean with explicit returned_dtype and rank-2 matmul as approved baselines.
-Use `moxie._dense.sum_axis2d` for axis reductions and `row_squared_norms` for
+Use `moxie.utils.extmath.sum_axis2d` for axis reductions and `row_squared_norms` for
 squared norms. General `numojo.sum(axis)`, `dot`, variance/ddof, solve, inverse,
 unpivoted LU and random sampling are excluded. Global sum is not a widened or
 stable accumulation guarantee. Rank-2 matmul acceptance does not approve batched

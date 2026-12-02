@@ -4,7 +4,7 @@
 from numojo import NDArray, NDArrayStrides, Shape, zeros
 from std.math import abs, isfinite
 from moxie.base import UnsupervisedEstimator
-from moxie._dense import row_squared_norms
+from moxie.utils.extmath import row_squared_norms
 from moxie.linear_model._cd_fast import coordinate_descent_gram
 from moxie.linear_model._least_angle import least_angle_gram_codes
 from moxie.linear_model._omp import omp_gram_codes

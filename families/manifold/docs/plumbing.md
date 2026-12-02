@@ -91,7 +91,7 @@ ClassicalMDS, TSNE and SpectralEmbedding must not gain a fabricated `transform`.
 
 ## Shared numerical and native obligations
 
-Consume `../../../shared/numerics/docs/numerics.md` directly, including its operation
+Consume `docs/utils/numerics.md` directly, including its operation
 matrix and measured copy costs. Reuse `_dense.sum_axis2d` and `row_squared_norms`.
 NuMojo finite elementwise multiply, column subtraction, rank-two matmul and
 explicit-output-dtype mean are approved within that matrix. General axis sum,

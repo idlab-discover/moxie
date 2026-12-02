@@ -18,7 +18,7 @@ for Moxie sources are superseded by [family development](../../../docs/family-de
 Import `NDArray`, `Shape`, `Item` directly from `numojo`; no family
 numeric wrapper or local sparse substitute exists. Dtype is a compile-time
 parameter. The current numerical policy approves Float32/Float64 storage and
-operations listed in the shared [numerics policy](../../../shared/numerics/docs/numerics.md).
+operations listed in the shared [numerics policy](../../../docs/utils/numerics.md).
 Future integer-valued dictionary output, image inputs, bool masks and integer
 graphs use the same NDArray, with dtype-specific indexing/conversion/overflow
 parity in their owning session. That is required dense algorithm work, not an
@@ -32,7 +32,7 @@ backing buffer. Do not introduce another shape/stride allocator. Fresh dense
 outputs are C-order; accepting strided inputs must preserve logical order.
 No concurrent mutation or overlapping in-place computation is promised.
 
-Use `moxie._dense.sum_axis2d` and `row_squared_norms` for their approved matrix
+Use `moxie.utils.extmath.sum_axis2d` and `row_squared_norms` for their approved matrix
 operations. Global sum, explicit-output-dtype mean, finite elementwise multiply,
 column subtraction and rank-2 products retain the numerical owner's limits.
 NuMojo axis sum, dot, general solve/inverse/LU, variance/ddof, general batch or

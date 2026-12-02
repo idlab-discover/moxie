@@ -1,8 +1,10 @@
 """Count custom allocator calls using Callgrind, which sees TCMalloc directly."""
 from pathlib import Path
 import json,re,subprocess
-ROOT=Path(__file__).resolve().parents[1]
-out=ROOT/'profiling'
+ROOT = Path(__file__).resolve().parents[4]
+HERE = Path(__file__).resolve().parent.parent
+BUILD = ROOT / 'builds/tests/utils/numerics'
+out=ROOT / 'profiling/numerics'
 
 def calls(path):
  lines=path.read_text().splitlines();names={}
@@ -27,7 +29,7 @@ for dtype in ('f32','f64'):
    for reps in (0,10):
     stem=f'calls-{dtype}-{layout}-{mode}-{reps}'
     path=out/f'{stem}.callgrind'
-    command=['taskset','-c','1','valgrind','--tool=callgrind',f'--callgrind-out-file={path}',str(ROOT/'builds/benchmark'),dtype,mode,'64','32',layout,str(reps)]
+    command=['taskset','-c','1','valgrind','--tool=callgrind',f'--callgrind-out-file={path}',str(BUILD / 'benchmark'),dtype,mode,'64','32',layout,str(reps)]
     p=subprocess.run(command,capture_output=True,text=True)
     (out/f'{stem}.log').write_text(p.stdout+p.stderr)
     if p.returncode:raise RuntimeError(p.stderr)

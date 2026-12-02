@@ -111,7 +111,7 @@ CV routing and all supported dense branches remain each owner's responsibility.
 
 ## Native dependencies and assembly
 
-Read `../moxie/shared/numerics/docs/numerics.md` relative to the repository before
+Read `docs/utils/numerics.md` relative to the repository before
 choosing operations. Mojo 1.0.0 and MAX 26.5.0 are fixed by the Pixi lock;
 NuMojo sources come from the local path declared in `DEPENDENCIES.json`.
 No Python runs during native library calls. Python is build/test tooling only.

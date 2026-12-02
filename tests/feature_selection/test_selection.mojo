@@ -2,7 +2,7 @@ import numojo as nm
 from std.testing import assert_equal, assert_raises
 from moxie.feature_selection._selection import SelectionState
 from moxie.feature_selection._contracts import ScoreResult
-from moxie._dense import row_squared_norms
+from moxie.utils.extmath import row_squared_norms
 
 def exercise[dtype: DType]() raises:
     var state = SelectionState()

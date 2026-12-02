@@ -44,7 +44,7 @@ scoring and accept arbitrary `ClassLabel` types through that list. The
 Int64 array overloads read NuMojo's logical `Item` coordinates directly into
 the list, preserving offsets and strides with one target-sized allocation.
 
-See the [shared storage policy](../../shared/numerics/docs/numerics.md) and
+See the [shared storage policy](../utils/numerics.md) and
 [shared solve contract](../../shared/linalg/docs/linalg.md). The legacy
 `../session-plan/NUMERICS.md` path is absent in this workspace; the current
 Moxie owner documents define the consumed contracts.

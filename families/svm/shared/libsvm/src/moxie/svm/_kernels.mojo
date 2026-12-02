@@ -2,7 +2,7 @@
 import numojo as nm
 from std.math import tanh, isfinite
 from std.sys import llvm_intrinsic
-from moxie._dense import row_squared_norms
+from moxie.utils.extmath import row_squared_norms
 from moxie.svm._contracts import Dense, KernelSpec, validate_matrix
 
 

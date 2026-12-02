@@ -98,7 +98,7 @@ Children consume current local sources; see [development policy](docs/family-dev
 | Component | Contract |
 | --- | --- |
 | Namespace assembly | [assembly](shared/assembly/docs/assembly.md) |
-| Dense storage/reductions | [numerics](shared/numerics/docs/numerics.md) |
+| Dense storage/reductions | [numerics](docs/utils/numerics.md) |
 | RNG/normalization | [random](docs/utils/random.md) |
 | Classification labels/groups | [labels](docs/utils/multiclass.md) |
 | Covariance solves | [linalg](shared/linalg/docs/linalg.md) |

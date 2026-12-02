@@ -10,7 +10,7 @@ from moxie.neural_network._base import RBMTransformer
 from moxie.neural_network._contracts import RBMSampling
 from moxie.utils._random import RandomState
 from moxie._feature_metadata import FeatureNamesOut, InputFeatureCount
-from moxie._dense import sum_axis2d
+from moxie.utils.extmath import sum_axis2d
 from moxie.neural_network._plumbing import validate_matrix
 
 

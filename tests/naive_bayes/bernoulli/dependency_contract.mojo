@@ -1,7 +1,7 @@
 """Shared dense validation and Bernoulli List compatibility."""
 import numojo as nm
 from max.algorithm import sum as max_sum
-from moxie._dense import sum_axis2d
+from moxie.utils.extmath import sum_axis2d
 from std.testing import assert_equal, assert_true
 from moxie._naive_bayes_dense import prepare_batch, int_classes, FeatureAlpha
 from moxie._naive_bayes_common import _alpha

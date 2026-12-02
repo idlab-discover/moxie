@@ -5,7 +5,7 @@ from std.math import ceil, isfinite, nan, sqrt
 from std.memory import bitcast
 from std.sys import stderr
 
-from moxie._dense import pow_float64
+from moxie.utils.extmath import pow_float64
 from moxie.metrics._classification import _Weights
 from moxie.metrics._confusion import _validate_weights
 from std.math import log

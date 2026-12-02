@@ -10,7 +10,7 @@ public kernel-approximation packages.
 
 The algorithms reuse `moxie.base`, `moxie.utils.validation`, shared `_dense`
 and `_random`, and the integrated `_kernel_ridge` engine. Follow the
-[shared numerical policy](../../shared/numerics/docs/numerics.md) when extending
+[shared numerical policy](../utils/numerics.md) when extending
 these implementations. Compile with `-O3 --fp-mode=contract=off` to preserve
 shared RNG arithmetic. Python dependencies remain validation tooling only.
 

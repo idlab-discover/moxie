@@ -10,7 +10,7 @@ from moxie.base import (
     ProbabilityAvailability, ProbabilityPredictor, RegressorMixin, SupervisedEstimator, SupervisedScorer,
     WeightedSupervisedEstimator,
 )
-from moxie._dense import sum_axis2d
+from moxie.utils.extmath import sum_axis2d
 from ._contracts import ImportanceProvider
 
 trait SelectionEstimator(BaseEstimator, ImportanceProvider, Copyable, Deinitable):

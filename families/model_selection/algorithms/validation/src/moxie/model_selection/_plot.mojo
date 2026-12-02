@@ -1,7 +1,7 @@
 # Adapted from scikit-learn; SPDX-License-Identifier: BSD-3-Clause
 """Native curve displays with owned data, inspectable artists and SVG output."""
 from numojo import NDArray, Shape, Item
-from moxie._dense import sum_axis2d
+from moxie.utils.extmath import sum_axis2d
 from moxie.model_selection._base import CrossValidator
 from moxie.model_selection._indices import IndexArray, IndexSplit, SplitCursor
 from moxie.model_selection._evaluation import ParameterAdapter

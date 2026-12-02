@@ -14,8 +14,8 @@ current foundation assembler. Statistics and transform sources are live inputs;
 maintain module ownership and exports in DEPENDENCIES.json. Preserve Mojo 1.0.0 / MAX 26.5.0 and `--fp-mode=contract=off`.
 
 Reuse `numojo.NDArray`, `Shape`, `Item` (Float32/64), the numerical owner's
-approved operations and `moxie._dense.sum_axis2d` / `row_squared_norms`.
-Read `../../../../shared/numerics/docs/numerics.md` for exclusions.
+approved operations and `moxie.utils.extmath.sum_axis2d` / `row_squared_norms`.
+Read `docs/utils/numerics.md` for exclusions.
 Reuse `moxie.base`, `moxie.utils.validation.FittedState`, preprocessing `_base`,
 `_validation`, and `_metadata.FeatureNames` for estimator plumbing.
 

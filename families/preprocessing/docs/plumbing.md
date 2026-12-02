@@ -8,7 +8,7 @@ semantics follow sklearn `4358542a1bd39af2e7e1cbace8b9fed067473c5b`.
 
 ## Storage and native compatibility
 
-Consume `moxie/shared/numerics` directly. `numojo.NDArray[DType.float32]` and
+Consume `moxie.utils.extmath` directly. `numojo.NDArray[DType.float32]` and
 `NDArray[DType.float64]` are the accepted numeric inputs/outputs, with samples
 in rows and features in columns. `Shape` and `Item` are NuMojo metadata.
 Rank-2 input may be contiguous or a valid positive/negative strided view with

@@ -1,3 +1,4 @@
+# expect-error: seed
 import numojo as nm
 
 

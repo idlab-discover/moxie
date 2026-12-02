@@ -4,7 +4,7 @@ from std.math import sqrt
 from std.utils import Variant
 from std.math import log
 from numojo import NDArray, Shape, zeros
-from moxie._dense import sum_axis2d
+from moxie.utils.extmath import sum_axis2d
 from moxie.utils._random import RandomState, check_random_state
 from moxie.cluster._base import Biclusterer
 from moxie.cluster._centroid_engine import _at

@@ -25,7 +25,7 @@ from moxie.model_selection._split import KFold, SplitLabels, check_cv, select_ro
 from moxie.model_selection._results import ScoreTable, FitStatus, ErrorPolicy, RefitSelector, validate_refit_index, require_refit
 from moxie.model_selection._search_parameters import ParameterGrid, ParameterSampler, ParameterDomain, DiscreteDistribution
 from moxie.model_selection._candidates import ParameterDistribution
-from moxie._dense import sum_axis2d
+from moxie.utils.extmath import sum_axis2d
 from moxie.utils._random import RandomState
 from numojo import NDArray, Shape, Item, array
 from std.iter import downcast

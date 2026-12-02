@@ -107,10 +107,10 @@ it shares storage/RNG with MLP, not MLP optimizers or backpropagation.
 These are reserved owners, not existing child projects or implemented engines.
 
 Use `numojo.NDArray[DType.float32/float64]`, `Shape`, `Item` directly under the
-[numerics policy](../moxie/shared/numerics/docs/numerics.md). Accepted operations:
+[numerics policy](docs/utils/numerics.md). Accepted operations:
 creation/copy/view, finite elementwise multiply/column subtraction, global sum,
 mean with explicit returned_dtype, finite rank-2 matrix multiplication.
-Use `moxie._dense.sum_axis2d` / `row_squared_norms` for axis sums/norms;
+Use `moxie.utils.extmath.sum_axis2d` / `row_squared_norms` for axis sums/norms;
 NuMojo axis sum, dot, variance, general solve/inverse/LU and RNG are excluded.
 Use `moxie.utils._random.RandomState` from the random owner; compile with
 `--fp-mode=contract=off`. New activation/loss/optimizer kernels require measured,

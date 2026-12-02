@@ -51,7 +51,7 @@ concurrent caller mutation and overlapping in-place operations are unsupported.
 
 Reuse the numerics operation decision: finite elementwise operations, rank-2
 matrix multiplication, global sum, explicit-return-dtype mean, and
-`moxie._dense.sum_axis2d`/`row_squared_norms`. General NuMojo axis sum, dot,
+`moxie.utils.extmath.sum_axis2d`/`row_squared_norms`. General NuMojo axis sum, dot,
 variance/ddof, solve/inverse/unpivoted LU and random sampling are excluded.
 Factorization and stable normalization need dedicated validated implementations,
 not a new container. Every operation exception must retain this storage and

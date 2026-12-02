@@ -3,7 +3,7 @@
 """Dense graph diffusion with hard or soft label clamping."""
 from std.math import abs, sqrt, isfinite, isnan
 from numojo import NDArray, Shape, zeros
-from moxie._dense import sum_axis2d
+from moxie.utils.extmath import sum_axis2d
 from moxie.base import ClassifierClasses
 from moxie.compose._table import ColumnTable
 from moxie.metadata_routing import (

@@ -6,7 +6,7 @@ from moxie.base import (
 )
 from moxie.warnings import FitWarning
 from moxie._naive_bayes_dense import ClassDomain, _NumericClassDomain, _prepare
-from moxie._dense import sum_axis2d
+from moxie.utils.extmath import sum_axis2d
 from moxie.metadata_routing import (
     ClassesRequest, ClassesUpdate, FitScoreMetadataRequest,
     SampleWeightRequest, SampleWeightUpdate,

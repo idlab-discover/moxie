@@ -111,11 +111,13 @@ SUITES = {s.name: s for s in [
                  'tools/serialization_checks.py')),
     # Shared engines.
     *(family(name, f'shared/{name}', f'shared/{name}/tools/check.py')
-      for name in ('linalg', 'numerics', 'readiness')),
+      for name in ('linalg', 'readiness')),
     # Core helpers under src/moxie/utils: build every program in the test folder, then compare.
     *(Suite(name, (f'tests/utils/{folder}',), extra_sources=(f'tests/utils/{folder}',),
             scripts=(f'tests/utils/{folder}/parity.py',))
       for name, folder in (('random', 'random'), ('labels', 'multiclass'))),
+    Suite('numerics', ('tests/utils/numerics',), extra_sources=('tests/utils/numerics',),
+          scripts=('tests/utils/numerics/parity.py', 'tests/utils/numerics/negative_contracts.py')),
     Suite('special', ('tests/_special',), extra_sources=('tests/_special',),
           scripts=tuple(f'tests/_special/{s}' for s in ('parity.py', 'incomplete_gamma_parity.py', 'bessel_parity.py'))),
     # Root suites: compile tools/<name>_checks.sources(), then <name>_checks.parity(run).

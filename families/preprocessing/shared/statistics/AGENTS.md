@@ -10,7 +10,7 @@ This directory owns `moxie.preprocessing._moments`. Reuse `numojo.NDArray`, `Sha
 stride/offset access from the current numerics owner. Reuse foundation
 `moxie.base`, `moxie.utils.validation.FittedState`, family `_base`,
 `_contracts`, `_validation.validate_dense` and `_metadata.FeatureNames`.
-`moxie._dense.sum_axis2d` and `row_squared_norms` remain the shared ordinary
+`moxie.utils.extmath.sum_axis2d` and `row_squared_norms` remain the shared ordinary
 reductions; this owner supplies corrected moments, extrema and exact quantiles.
 Do not use NuMojo variance, axis sums, dot, or random. No replacement container.
 Use the current foundation assembler and live dependency paths. Validate family

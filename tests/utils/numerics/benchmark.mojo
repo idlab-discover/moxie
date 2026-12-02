@@ -1,6 +1,6 @@
 """Native timed region excludes data construction and process startup."""
 import numojo as nm
-from moxie._dense import row_squared_norms, sum_axis2d
+from moxie.utils.extmath import row_squared_norms, sum_axis2d
 from std.sys import argv
 from std.time import perf_counter_ns
 

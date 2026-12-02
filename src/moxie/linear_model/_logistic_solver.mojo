@@ -10,7 +10,7 @@ from moxie._optimize import Config, EvaluationState, LBFGSB, LBFGSBConfig, LineS
 from moxie._optimize._vectors import dot
 from numojo import NDArray, Shape, full, zeros
 from numojo.routines.math.extrema import max as array_max
-from moxie._dense import row_squared_norms
+from moxie.utils.extmath import row_squared_norms
 from moxie._linalg import IndefiniteFactor, symmetric_indefinite, symmetric_pinv
 from moxie.linear_model._sag import SAGSolution, _SAGMemory, dense_sag_path
 from moxie.linear_model._cd_fast import coordinate_descent, coordinate_descent_gram

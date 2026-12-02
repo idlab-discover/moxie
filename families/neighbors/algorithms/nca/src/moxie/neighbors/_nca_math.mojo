@@ -3,7 +3,7 @@ import numojo as nm
 from std.math import abs, sqrt, isfinite
 from std.sys import llvm_intrinsic
 from moxie._linalg.svd import svd, SVDFactor
-from moxie._dense import sum_axis2d
+from moxie.utils.extmath import sum_axis2d
 from moxie.neighbors._distance import at, Metric
 
 comptime Matrix = nm.NDArray[DType.float64]

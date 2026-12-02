@@ -2,7 +2,7 @@
 from std.math import isfinite, max
 from numax.core.libm import exp
 from numojo import NDArray, Shape, zeros
-from moxie._dense import row_squared_norms
+from moxie.utils.extmath import row_squared_norms
 from ._contracts import DenseAffinity, validate_features
 
 def finite_features[dtype: DType](X: NDArray[dtype]) raises:

@@ -5,7 +5,7 @@ import numojo as nm
 from std.builtin.sort import sort
 from std.math import abs, isfinite, isnan, max, min, sqrt
 from std.sys import num_logical_cores
-from moxie._dense import pow_float64
+from moxie.utils.extmath import pow_float64
 from moxie._linalg import covariance_inverse
 from moxie.cluster._agglomerative import _root
 from moxie.cluster._centroid_selection import count_order

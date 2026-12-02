@@ -12,8 +12,10 @@ import subprocess
 import numpy as np
 from scipy import sparse
 
-ROOT = Path(__file__).resolve().parents[1]
-lock = json.loads((ROOT/'tests/reference.json').read_text())
+ROOT = Path(__file__).resolve().parents[3]
+HERE = Path(__file__).resolve().parent
+BUILD = ROOT / 'builds/tests/utils/numerics'
+lock = json.loads((HERE / 'reference.json').read_text())
 sk = (ROOT/lock['path']).resolve()
 assert subprocess.check_output(['git','-C',str(sk),'rev-parse','HEAD'], text=True).strip() == lock['revision']
 for name,digest in lock['files'].items():
@@ -32,7 +34,7 @@ for dtype in ('f32','f64'):
     tolerance = 3e-5 if dtype == 'f32' else 1e-12
     for rows,cols in ((1,1),(2,3),(3,2),(17,7),(7,17),(65,33)):
         for layout in ('C','S','T','O','R'):
-            raw=subprocess.check_output([str(ROOT/'builds/evaluate'),dtype,str(rows),str(cols),layout],text=True)
+            raw=subprocess.check_output([str(BUILD / 'evaluate'),dtype,str(rows),str(cols),layout],text=True)
             actual={}
             shapes={}
             for line in raw.splitlines():
@@ -56,5 +58,6 @@ for dtype in ('f32','f64'):
                 if name!='total': assert shapes[name]==(value.ndim,value.size)
             records.append([dtype,rows,cols,layout])
 report={'cases':records,'reference':str(source),'sha256':hashlib.sha256(source.read_bytes()).hexdigest(),'numpy':np.__version__,'tolerances':{'float32':'rtol=atol=3e-5','float64':'rtol=atol=1e-12'},'scope':'dense finite inputs; local sklearn row_norms AST with NumPy namespace'}
-(ROOT/'docs/private/numojo/parity.json').write_text(json.dumps(report,indent=2)+'\n')
+(ROOT / 'docs/private/numerics/numojo').mkdir(parents=True, exist_ok=True)
+(ROOT / 'docs/private/numerics/numojo/parity.json').write_text(json.dumps(report,indent=2)+'\n')
 print(f'PASS: {len(records)} native/NumPy/pinned-sklearn dense cases')

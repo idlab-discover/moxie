@@ -4,7 +4,7 @@
 from std.math import abs, isfinite, sqrt
 from numojo import NDArray, Shape, ones, zeros
 from moxie._linalg import symmetric_eigh
-from moxie._dense import sum_axis2d
+from moxie.utils.extmath import sum_axis2d
 from moxie._feature_metadata import InputFeatureCount
 from moxie._kernel_ridge._kernels import pairwise
 from moxie._multiclass_contracts import PairwiseInput

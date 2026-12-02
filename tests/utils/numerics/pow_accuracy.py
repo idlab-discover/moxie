@@ -8,7 +8,9 @@ import struct
 import subprocess
 
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[3]
+HERE = Path(__file__).resolve().parent
+BUILD = ROOT / 'builds/tests/utils/numerics'
 
 
 def signed_bits(value):
@@ -61,10 +63,10 @@ def main():
         )) for base, exponent in pairs]
     cases.extend(special)
 
-    fixture = ROOT / "builds/pow_inputs.txt"
+    fixture = BUILD / 'pow_inputs.txt'
     fixture.write_text("".join(f"{signed_bits(base)} {signed_bits(exponent)}\n"
                                for base, exponent, _ in cases))
-    results = subprocess.check_output([ROOT / "builds/pow_driver", fixture], text=True)
+    results = subprocess.check_output([BUILD / 'pow_driver', fixture], text=True)
     worst = 0
     for (base, exponent, expected), result in zip(cases, results.splitlines(), strict=True):
         actual = from_bits(int(result))

@@ -124,6 +124,6 @@ core sources; isolated consumers import the public estimators and exchange
 NuMojo data. Missing files and module/export collisions must fail without
 replacing the previous assembly output.
 
-Use the shared [numerical policy](../../shared/numerics/docs/numerics.md).
+Use the shared [numerical policy](../utils/numerics.md).
 The integration preserves the existing numerical kernels and tolerances.
 See [validation instructions](README.md) and [Gaussian arithmetic](gaussian/api.md).

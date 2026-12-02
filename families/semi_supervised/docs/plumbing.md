@@ -42,7 +42,7 @@ transition normalization are distinct operations.
 of the same shape. `ZeroMassPolicy.PRESERVE` replaces exactly zero denominators
 with one; `IEEE_DIVIDE` leaves IEEE division unchanged. Unknown policies raise.
 There is no epsilon, clipping, calibration, or uniform fallback. Row sums use
-`moxie._dense.sum_axis2d`; ordinary finite diffusion uses accepted rank-two
+`moxie.utils.extmath.sum_axis2d`; ordinary finite diffusion uses accepted rank-two
 NuMojo matrix multiplication. RBF uses shared squared norms and matrix products.
 
 ## Self-training adapters

@@ -7,7 +7,7 @@ revisions; commit changes in the Moxie repository.
 # Dense transform engine
 
 This directory owns `moxie.preprocessing._dense_transforms`. Reuse `numojo.NDArray`,
-`Shape`, `Item`, Float32/64 storage; `moxie._dense.sum_axis2d` and
+`Shape`, `Item`, Float32/64 storage; `moxie.utils.extmath.sum_axis2d` and
 `row_squared_norms` retain numerical-owner semantics. Consume family
 `_validation`, `_metadata`, `_contracts`, `_base` and foundation `moxie.base`,
 `moxie.utils.validation.FittedState` through foundation assembly.

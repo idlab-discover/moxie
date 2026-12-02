@@ -85,7 +85,7 @@ joblib context or parallel speedup is promised.
 ## Numerical scope and validation
 
 Neighborhoods are gathered into an owned NuMojo matrix and averaged using
-`moxie._dense.sum_axis2d`; displacement uses `row_squared_norms`. The shared
+`moxie.utils.extmath.sum_axis2d`; displacement uses `row_squared_norms`. The shared
 Float64 accumulation and input-dtype output can differ from NumPy Float32
 reduction order. Bandwidth accumulation/return is Float64 even for Float32
 input. Near a radius, convergence or center-order boundary, low-bit differences

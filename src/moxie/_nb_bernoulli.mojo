@@ -3,7 +3,7 @@ import numojo as nm
 from moxie.compose._table import ColumnTable
 from moxie.warnings import FitWarning
 from numojo import NDArray, Shape, Item
-from moxie._dense import sum_axis2d
+from moxie.utils.extmath import sum_axis2d
 from moxie.metadata_routing import (
     ClassesRequest, ClassesUpdate, FitScoreMetadataRequest,
     SampleWeightRequest, SampleWeightUpdate,

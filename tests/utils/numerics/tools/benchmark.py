@@ -6,10 +6,12 @@ import subprocess
 import sys
 import pyperf
 
-ROOT=Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[4]
+HERE = Path(__file__).resolve().parent.parent
+BUILD = ROOT / 'builds/tests/utils/numerics'
 
 def measure(loops,dtype,mode,rows,cols,layout):
-    raw=subprocess.check_output([str(ROOT/'builds/benchmark'),dtype,mode,str(rows),str(cols),layout,str(loops)],text=True)
+    raw=subprocess.check_output([str(BUILD / 'benchmark'),dtype,mode,str(rows),str(cols),layout,str(loops)],text=True)
     elapsed,checksum=map(float,raw.split())
     if not math.isfinite(checksum): raise RuntimeError('nonfinite checksum')
     return elapsed
@@ -23,7 +25,7 @@ if __name__=='__main__':
                 baseline=None
                 for mode in ('list','fused','expression'):
                     if '--worker' not in sys.argv:
-                        raw=subprocess.check_output([str(ROOT/'builds/benchmark'),dtype,mode,str(rows),str(cols),layout,'3'],text=True)
+                        raw=subprocess.check_output([str(BUILD / 'benchmark'),dtype,mode,str(rows),str(cols),layout,'3'],text=True)
                         checksum=float(raw.split()[1])
                         if baseline is None: baseline=checksum
                         assert math.isclose(checksum,baseline,rel_tol=3e-5,abs_tol=3e-5)

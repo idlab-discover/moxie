@@ -14,7 +14,7 @@ from moxie.cross_decomposition._contracts import (
     owned_target,
     ProjectionWeights,
 )
-from moxie._dense import sum_axis2d
+from moxie.utils.extmath import sum_axis2d
 
 
 struct UnimplementedEngine(TwoBlockEngine):

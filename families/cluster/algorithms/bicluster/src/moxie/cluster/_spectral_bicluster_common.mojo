@@ -2,7 +2,7 @@
 
 from std.math import isfinite, sqrt
 from numojo import NDArray, Shape, zeros
-from moxie._dense import sum_axis2d
+from moxie.utils.extmath import sum_axis2d
 from moxie.utils._random import RandomState
 from moxie.cluster._centroid_engine import _at
 from moxie.cluster._contracts import Labels

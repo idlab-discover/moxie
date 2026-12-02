@@ -54,7 +54,7 @@ are not supported. Input finiteness is base-estimator dependent (independent
 wrappers must preserve pipeline handling of NaNs).
 
 Accepted operations and exclusions are those in
-[shared numerical policy](../../shared/numerics/docs/numerics.md), summarized
+[shared numerical policy](../utils/numerics.md), summarized
 in AGENTS.md. Use `sum_axis2d` / `row_squared_norms` for those operations, not the
 excluded general NuMojo axis sum/dot/solvers/variance/RNG. Shared random state
 provides `permutation(q)` as an Int64 NDArray; the chain owner converts its q

@@ -1,5 +1,5 @@
 {
-  "path": "../../../scikit-learn",
+  "path": "../scikit-learn",
   "revision": "4358542a1bd39af2e7e1cbace8b9fed067473c5b",
   "files": {
     "sklearn/utils/extmath.py": "c017bee38f6ead6ae29051b0a4a48861bf17d79cb1e3c7050ede026b5c0e4bae",

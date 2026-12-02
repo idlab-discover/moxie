@@ -1,5 +1,5 @@
 from moxie import evaluate_a
-from moxie._dense import sum_axis2d
+from moxie.utils.extmath import sum_axis2d
 from moxie.utils import FittedState
 from numojo import NDArray, Shape, ones
 from std.testing import assert_equal, assert_raises

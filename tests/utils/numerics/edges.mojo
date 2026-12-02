@@ -1,6 +1,6 @@
 """Numerical edge and layout observations, emitted for the Python oracle."""
 import numojo as nm
-from moxie._dense import sum_axis2d, row_squared_norms
+from moxie.utils.extmath import sum_axis2d, row_squared_norms
 from std.testing import assert_equal, assert_raises, assert_true
 from std.sys import argv
 from std.math import isfinite

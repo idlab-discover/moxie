@@ -2,7 +2,7 @@
 
 from std.memory import bitcast
 from std.sys import argv
-from moxie._dense import pow_float64
+from moxie.utils.extmath import pow_float64
 
 
 def main() raises:

@@ -11,7 +11,7 @@ from moxie.base import (
     ClassifierMixin, DecisionFunction, LogProbabilityPredictor,
     ProbabilityAvailability,
 )
-from moxie._dense import sum_axis2d
+from moxie.utils.extmath import sum_axis2d
 from moxie.neighbors._classification_targets import ClassificationTargets, LabelOps
 from moxie.neighbors._contracts import validate_matrix
 from moxie.neighbors._distance import at, Metric

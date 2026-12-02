@@ -80,6 +80,6 @@ parity remain part of Moxie's root tasks.
 
 Pipeline and LinearRegression are dependencies owned by their integrated families.
 LinearRegression retains its existing NNLS dependency from the declared
-mojo-optimize worktree. Shared dense operations remain in `shared/numerics`;
+mojo-optimize worktree. Shared dense operations remain in `moxie.utils.extmath`;
 this integration introduces no numerical operation exception or backend change.
 The namespace receipt records consumed bytes and module ownership.

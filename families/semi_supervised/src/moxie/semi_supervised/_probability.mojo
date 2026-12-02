@@ -1,6 +1,6 @@
 """Owned row normalization with explicit zero-mass semantics."""
 from numojo import NDArray, Shape, zeros
-from moxie._dense import sum_axis2d
+from moxie.utils.extmath import sum_axis2d
 from ._contracts import ProbabilityNormalizer, ZeroMassPolicy
 
 @fieldwise_init

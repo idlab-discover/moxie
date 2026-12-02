@@ -421,7 +421,7 @@ in row order before sorting. Probability validation checks finiteness and
 sums in one pass through the original strided rows. Numax
 `core.rowwise.sum_axis` requires a row-major MAX tensor and a separate
 output. NuMojo's general axis reduction has the documented shared storage
-exclusions, and `moxie._dense.sum_axis2d` would allocate a row-sum vector and
+exclusions, and `moxie.utils.extmath.sum_axis2d` would allocate a row-sum vector and
 round the output to the input dtype.
 
 Multiclass average precision uses the same binary threshold scan with

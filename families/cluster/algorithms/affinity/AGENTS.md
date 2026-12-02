@@ -12,7 +12,7 @@ This project owns only `moxie.cluster._affinity_propagation` and its public expo
 `AffinityPropagation` and `affinity_propagation`. Commit validated changes atomically.
 
 Reuse `numojo.NDArray`, `Shape`, `Item` for Float32/Float64 data and Int64 labels;
-`moxie.cluster._contracts` validation and labels; `moxie._dense.sum_axis2d` and
+`moxie.cluster._contracts` validation and labels; `moxie.utils.extmath.sum_axis2d` and
 `row_squared_norms`; `moxie.utils._random.RandomState` for perturbations and
 `moxie.utils.validation.FittedState` for lifecycle checks. Compile with
 `--fp-mode=contract=off`. The family operation exclusions still apply.

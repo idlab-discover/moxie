@@ -5,7 +5,7 @@ Algorithms adapted from scikit-learn (BSD-3-Clause); see THIRD_PARTY_NOTICES.
 import numojo as nm
 from std.math import sqrt, isfinite
 from std.utils.numerics import inf
-from moxie._dense import row_squared_norms
+from moxie.utils.extmath import row_squared_norms
 from moxie.cluster._centroid_selection import relocation_order
 from moxie.cluster._contracts import (
     Labels, AssignmentResult, CenterUpdate, CentroidAssignment, CentroidUpdate,

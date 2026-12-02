@@ -10,7 +10,13 @@ from moxie.base import (
     WeightedSupervisedEstimator,
 )
 from moxie._multiclass_contracts import PairwiseInput
-from moxie.utils.validation import check_is_fitted
+from moxie.utils.validation import (
+    check_array_shape,
+    check_consistent_length,
+    check_feature_names,
+    check_is_fitted,
+    check_n_features,
+)
 from moxie.warnings import FitWarning
 import numojo as nm
 from ._api import (
@@ -599,19 +605,7 @@ struct KernelRidge[
     ](self, X: nm.NDArray[xdtype], names: List[String]) raises:
         check_is_fitted(self)
         self._check_names_width(X, names)
-        if self.feature_names_in_:
-            var fitted = self.feature_names_in_.value().copy()
-            if len(fitted) != len(names):
-                raise Error(
-                    "ValueError: feature names must match those passed"
-                    " during fit"
-                )
-            for i in range(len(names)):
-                if fitted[i] != names[i]:
-                    raise Error(
-                        "ValueError: feature names must match those passed"
-                        " during fit, in the same order"
-                    )
+        check_feature_names(Optional(names.copy()), self.feature_names_in_)
 
     def predict[
         xdtype: DType
@@ -643,12 +637,11 @@ struct KernelRidge[
         weights: Optional[ScalarOrVector],
     ) raises:
         self._validate_params()
+        if X.ndim == 2:
+            check_array_shape[Self](X.shape[0], X.shape[1])
         validate(X, "X", True)
         validate(y, "y")
-        if X.shape[0] != y.shape[0]:
-            raise Error(
-                "ValueError: X and y have inconsistent numbers of samples"
-            )
+        check_consistent_length(X.shape[0], y.shape[0])
         var penalties = List[Float64]()
         if self.alpha.isa[Float64]():
             penalties.append(self.alpha[Float64])
@@ -720,11 +713,10 @@ struct KernelRidge[
         xdtype: DType
     ](self, X: nm.NDArray[xdtype]) raises -> Self.Prediction:
         check_is_fitted(self)
+        if X.ndim == 2:
+            check_array_shape[Self](X.shape[0], X.shape[1])
         validate(X, "X", True)
-        if X.shape[1] != self.n_features_in_:
-            raise Error(
-                "ValueError: X feature count does not match fitted data"
-            )
+        check_n_features[Self](X.shape[1], self.n_features_in_)
         comptime types = (
             DType.float32,
             DType.float64,

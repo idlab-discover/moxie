@@ -92,7 +92,7 @@ def contracts[dtype: DType]() raises:
     var names: List[String] = ["height", "width"]
     var wrong: List[String] = ["width", "height"]
     var model = KernelRidge[dtype]()
-    with assert_raises():
+    with assert_raises(contains="NotFittedError: This KernelRidge instance is not fitted yet."):
         _ = model.predict(X, feature_names=names)
     _ = model.fit(X, y, feature_names=names)
     names[0] = "mutated"
@@ -100,7 +100,9 @@ def contracts[dtype: DType]() raises:
     names[0] = "height"
     var output = model.predict(X, feature_names=names)
     _ = model.score(X, y, feature_names=names)
-    with assert_raises():
+    with assert_raises(
+        contains="ValueError: The feature names should match those that were passed during fit.\nFeature names must be in the same order as they were in fit.\n"
+    ):
         _ = model.predict(X, feature_names=wrong)
     with assert_raises():
         _ = model.score(X, y, feature_names=wrong)
@@ -108,6 +110,15 @@ def contracts[dtype: DType]() raises:
         _ = model.fit(X, y, feature_names=List[String](["one"]))
     assert_equal(model.feature_names_in_.value()[0], "height")
     _ = model.predict(X)
+    with assert_raises(
+        contains="ValueError: X has 3 features, but KernelRidge is expecting 2 features as input."
+    ):
+        _ = model.predict(nm.zeros[dtype](nm.Shape(1, 3)))
+    var mismatched = clone(model)
+    with assert_raises(
+        contains="ValueError: Found input variables with inconsistent numbers of samples: [3, 2]"
+    ):
+        _ = mismatched.fit(X, nm.arange[dtype](2))
     var fresh = clone(model)
     assert_true(not fresh.feature_names_in_)
     assert_true(not fresh.__sklearn_is_fitted__())

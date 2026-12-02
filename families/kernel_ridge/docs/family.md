@@ -51,7 +51,7 @@ Gram matrix. Ordinary feature input uses `select_rows(X, rows)`.
 `moxie.base.get_tags(model)` reports two-dimensional input and required
 targets, with both single- and multi-output regression supported.
 `X_fit_`, `dual_coef_` and `n_features_in_` become valid after fitting.
-Inference on an unfitted model raises a descriptive `NotFittedError` message.
+Inference on an unfitted model raises scikit-learn's `NotFittedError` message.
 
 `fit`, `set_params`, `set_fit_request`, and `set_score_request` return a
 mutable borrow of the original estimator, supporting

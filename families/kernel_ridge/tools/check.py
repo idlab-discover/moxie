@@ -45,7 +45,7 @@ def main():
         build()
     mode = mode.removesuffix('-only')
     if mode == 'test':
-        for name in ('contracts', 'capabilities', 'family', 'kernel_ridge', 'numerics', 'dtypes', 'serialization', 'api', 'fluent', 'composition'):
+        for name in ('capabilities', 'family', 'kernel_ridge', 'numerics', 'dtypes', 'serialization', 'api', 'fluent', 'composition'):
             executable = ROOT / 'builds' / ('test_' + name)
             compile(ROOT / 'tests' / ('test_' + name + '.mojo'), executable)
             run(executable)

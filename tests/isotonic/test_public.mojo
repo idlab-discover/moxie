@@ -55,9 +55,9 @@ def exercise[dtype: DType]() raises:
     assert_equal(y, original_y)
     var short_weights: List[Scalar[dtype]] = [1, 1]
     var invalid_weights: Optional[List[Scalar[dtype]]] = short_weights^
-    with assert_raises(contains="inconsistent number of sample weights"):
+    with assert_raises(contains="ValueError: Found input variables with inconsistent numbers of samples: ["):
         _ = model.fit(x, y, sample_weight=invalid_weights)
-    with assert_raises(contains="inconsistent number of sample weights"):
+    with assert_raises(contains="ValueError: Found input variables with inconsistent numbers of samples: ["):
         _ = model.fit_transform(columns, y, sample_weight=invalid_weights)
     assert_equal(model.predict(x), expected)
     var copied = model.copy()
@@ -78,7 +78,7 @@ def exercise[dtype: DType]() raises:
     assert_equal(model.score(columns, score_target, sample_weight=score_weights), 1.0)
     assert_equal(score_weights, [1, 1, 0])
     assert_equal(model.score(columns, x, sample_weight=None), 1.0)
-    with assert_raises(contains="inconsistent number of sample weights"):
+    with assert_raises(contains="ValueError: Found input variables with inconsistent numbers of samples: ["):
         _ = model.score(x, score_target, sample_weight=invalid_weights)
     var zero_weights: List[Scalar[dtype]] = [0, 0, 0]
     with assert_raises(contains="must not sum to zero"):
@@ -116,7 +116,7 @@ def exercise_views[dtype: DType]() raises:
     assert_equal(model.fit(X, target, sample_weight=None).predict(X).tolist(), index_values)
     assert_equal(model.fit_transform(X, target, sample_weight=None).tolist(), index_values)
     var invalid_weights: Optional[NDArray[dtype]] = zeros[dtype](Shape(2))
-    with assert_raises(contains="inconsistent number of sample weights"):
+    with assert_raises(contains="ValueError: Found input variables with inconsistent numbers of samples: ["):
         _ = model.fit_transform(X, target, sample_weight=invalid_weights)
     assert_equal(model.score(X, target, sample_weight=weights), 1.0)
     var score_target = backing.view_with_layout(Shape(3, 1), NDArrayStrides(-2, 1), 5)
@@ -217,7 +217,7 @@ def exercise_dense_helpers[dtype: DType]() raises:
     assert_false(check_increasing(empty, empty))
     with assert_raises(contains="at least one sample"):
         _ = isotonic_regression(empty)
-    with assert_raises(contains="inconsistent number of sample weights"):
+    with assert_raises(contains="ValueError: sample_weight.shape == (0,), expected ("):
         _ = isotonic_regression(ascending, sample_weight=empty)
     with assert_raises(contains="weights must be positive"):
         _ = isotonic_regression(ascending, sample_weight=ascending)
@@ -300,9 +300,9 @@ def exercise_output[dtype: DType]() raises:
         _ = model.transform_table(invalid_rows)
     with assert_raises(contains="1 feature"):
         _ = model.fit_transform_output(empty_row, y)
-    with assert_raises(contains="inconsistent number of sample weights"):
+    with assert_raises(contains="ValueError: Found input variables with inconsistent numbers of samples: ["):
         _ = model.fit_transform_output(rows, y, sample_weight=empty_query)
-    with assert_raises(contains="inconsistent number of sample weights"):
+    with assert_raises(contains="ValueError: Found input variables with inconsistent numbers of samples: ["):
         _ = model.fit_transform_table(rows, y, sample_weight=empty_query^)
     var list_table = model.transform_table(rows)
     var weighted_y: List[Scalar[dtype]] = [4, 1, 3]

@@ -32,7 +32,7 @@ from moxie.metadata_routing import (
     SampleWeightRequest,
     SampleWeightUpdate,
 )
-from moxie.utils.validation import check_is_fitted
+from moxie.utils.validation import check_consistent_length, check_is_fitted
 from moxie.warnings import FitWarning
 from std.math import log
 from numojo import NDArray, array, empty
@@ -86,7 +86,11 @@ def _weights[dtype: DType = DType.float64, require_finite: Bool = True](
 ) raises -> List[Scalar[dtype]]:
     if weights:
         if len(weights.value()) != n:
-            raise Error("ValueError: inconsistent number of sample weights")
+            # `_check_sample_weight`; estimator paths run `check_consistent_length` first.
+            raise Error(
+                "ValueError: sample_weight.shape == (" + String(len(weights.value()))
+                + ",), expected (" + String(n) + ",)!"
+            )
         comptime if require_finite:
             _validate(weights.value(), "sample_weight")
         return weights.value().copy()
@@ -178,8 +182,7 @@ def _ranks[dtype: DType = DType.float64](values: List[Scalar[dtype]]) -> List[Fl
 def _spearman_correlation[dtype: DType](
     x: List[Scalar[dtype]], y: List[Scalar[dtype]],
 ) raises -> Float64:
-    if len(x) != len(y):
-        raise Error("ValueError: inconsistent numbers of samples")
+    check_consistent_length(len(x), len(y))
     if len(x) < 2:
         return Float64("nan")
     for i in range(len(x)):
@@ -654,8 +657,10 @@ struct IsotonicRegression[dtype: DType = DType.float64](
     ) raises:
         _validate(X, "X")
         _validate(y, "y")
-        if len(X) != len(y):
-            raise Error("ValueError: inconsistent numbers of samples")
+        if sample_weight:
+            check_consistent_length(len(X), len(y), len(sample_weight.value()))
+        else:
+            check_consistent_length(len(X), len(y))
         if (
             self.out_of_bounds != "nan"
             and self.out_of_bounds != "clip"
@@ -875,12 +880,12 @@ struct IsotonicRegression[dtype: DType = DType.float64](
         var predicted = self.predict(X)
         _validate(y, "y")
         _validate(predicted, "predictions")
-        if len(y) != len(predicted):
-            raise Error("ValueError: inconsistent numbers of samples")
+        comptime if weighted:
+            check_consistent_length(len(y), len(predicted), len(weights))
+        else:
+            check_consistent_length(len(y), len(predicted))
         var n = len(y)
         comptime if weighted:
-            if len(weights) != n:
-                raise Error("ValueError: inconsistent number of sample weights")
             _validate(weights, "sample_weight")
 
         def weight(i: Int) {weights} -> Scalar[Self.dtype]:

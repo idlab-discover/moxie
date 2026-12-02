@@ -121,7 +121,7 @@ def test_validation() raises:
     var adapter = IsotonicCVAdapter()
     var X = zeros[DType.float64](Shape(5, 1))
     var y = zeros[DType.float64](Shape(5))
-    with assert_raises(contains="positive sample count"):
+    with assert_raises(contains="ValueError: Found input variables with inconsistent numbers of samples: [5, 6]"):
         _ = adapter.default_cv(X, zeros[DType.float64](Shape(6)))
     with assert_raises(contains="1 feature"):
         _ = adapter.default_cv(zeros[DType.float64](Shape(5, 2)), y)
@@ -570,7 +570,7 @@ def test_column_list_validation() raises:
         with assert_raises(contains="1 feature"):
             _ = cross_val_predict[Adapter](model, invalid, y, Adapter(), cv=KFold(3))
     var short_target: List[Float64] = [0, 1]
-    with assert_raises(contains="same positive sample count"):
+    with assert_raises(contains="ValueError: Found input variables with inconsistent numbers of samples"):
         _ = cross_val_predict[Adapter](model, X, short_target, Adapter(), cv=KFold(3))
     _ = model.set_fit_request(sample_weight="training")
     var short_weights: List[Float64] = [1]

@@ -1,5 +1,6 @@
 """Typed model-selection integration for isotonic regression."""
 
+from moxie.utils.validation import check_consistent_length
 from std.collections import Set
 from std.utils import Variant
 
@@ -286,8 +287,9 @@ struct IsotonicCVAdapter[
                 raise Error("ValueError: y should be a 1d array")
             n = features.shape[0]
             targets = target.shape[0]
-        if n == 0 or n != targets:
-            raise Error("ValueError: X and y must have the same positive sample count")
+        check_consistent_length(n, targets)
+        if n == 0:
+            raise Error("ValueError: X and y must have a positive sample count")
         return n
 
     def input_rows(

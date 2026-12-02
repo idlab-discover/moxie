@@ -7,7 +7,7 @@ from moxie.base import (
     ClassifierClasses, EstimatorTags, EstimatorTagsProvider, InputTags,
     NumericClassifierClasses, TargetTags,
 )
-from moxie.utils.validation import FittedState, check_is_fitted
+from moxie.utils.validation import FittedState, check_consistent_length, check_is_fitted
 from moxie.compose._table import ColumnTable
 from moxie.metadata_routing import (
     FitScoreMetadataRequest,
@@ -15,7 +15,7 @@ from moxie.metadata_routing import (
     SampleWeightRequest,
     SampleWeightUpdate,
 )
-from moxie._feature_metadata import InputFeatureCount
+from moxie.utils.validation import InputFeatureCount
 from moxie._discriminant_analysis_contracts import DiscriminantClassifier
 from ._labels import (
     ClassLabel,
@@ -34,7 +34,6 @@ from ._work import (
     matrix,
     vector,
     input_matrix,
-    check_named_input,
     cast_array,
     widen,
     checked_svd,
@@ -321,11 +320,7 @@ struct QuadraticDiscriminantAnalysis[
 
     def get_n_features_in(self) raises -> Int:
         """sklearn's `n_features_in_` through the shared InputFeatureCount contract; raises before fit."""
-        if not self._state.is_fitted():
-            raise Error(
-                "NotFittedError: This QuadraticDiscriminantAnalysis instance is not fitted yet."
-                " Call 'fit' with appropriate arguments before using this estimator."
-            )
+        self._state.check_fitted[Self]()
         return self.n_features_in_
 
     def _validate_params(self) raises:
@@ -398,20 +393,17 @@ struct QuadraticDiscriminantAnalysis[
         return self
 
     def _fit_named(mut self, X: ColumnTable[Self.dtype], y: List[Self.L]) raises:
-        var names = X.schema().names.copy()
-        self._fit(X._numeric_input(), y)
-        self.feature_names_in_ = names^
+        self._fit(X._numeric_input(), y, X.schema().names.copy())
 
-    def _fit(mut self, X: NDArray[Self.dtype], y: List[Self.L]) raises:
+    def _fit(
+        mut self, X: NDArray[Self.dtype], y: List[Self.L],
+        feature_names: Optional[List[String]] = None,
+    ) raises:
         self._validate_params()
         var work = input_matrix(X, ESTIMATOR)
         var n = work.shape[0]
         var p = work.shape[1]
-        if len(y) != n:
-            raise Error(
-                String("ValueError: Found input variables with inconsistent numbers of samples: [")
-                + String(n, ", ", len(y), "]")
-            )
+        check_consistent_length(n, len(y))
         validate_list_labels(y)
         var classes = sorted_unique(y)
         var codes = encode_labels(y, classes)
@@ -494,13 +486,13 @@ struct QuadraticDiscriminantAnalysis[
         self.rotations_ = rotations^
         self.classes_ = classes^
         self.n_features_in_ = p
-        self._state.record_fit(n, p, n_targets=len(y))
+        self.feature_names_in_ = feature_names.copy()
+        self._state.record_fit(p, feature_names)
 
     # ----- inference -----------------------------------------------------
 
     def _check_named_input(self, X: ColumnTable[Self.dtype]) raises:
-        _ = self.get_n_features_in()
-        check_named_input(X, self.feature_names_in_)
+        self._state.check_feature_names[Self](X.schema().names.copy())
 
     def decision_function(self, X: ColumnTable[Self.dtype]) raises -> NDArray[Self.dtype]:
         self._check_named_input(X)
@@ -536,19 +528,11 @@ struct QuadraticDiscriminantAnalysis[
 
     def _joint_log_likelihood(self, X: NDArray[Self.dtype]) raises -> Work:
         """Log posterior up to a constant (ESL eq. 4.12), shape (n, n_classes)."""
-        if not self._state.is_fitted():
-            raise Error(
-                "NotFittedError: This QuadraticDiscriminantAnalysis instance is not fitted yet."
-                " Call 'fit' with appropriate arguments before using this estimator."
-            )
+        self._state.check_fitted[Self]()
         var work = input_matrix(X, ESTIMATOR)
         var n = work.shape[0]
         var p = work.shape[1]
-        if p != self.n_features_in_:
-            raise Error(
-                String("ValueError: X has ", p, " features, but QuadraticDiscriminantAnalysis")
-                + String(" is expecting ", self.n_features_in_, " features as input.")
-            )
+        self._state.check_n_features[Self](p)
         var k = len(self.classes_)
         var scores = matrix(n, k)
         var means = widen(self.means_)

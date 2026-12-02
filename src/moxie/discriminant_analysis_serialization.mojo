@@ -509,7 +509,7 @@ struct LinearDiscriminantAnalysisSchema[
             )
             expected_arrays = 4 + Int(Bool(model.covariance_)) + Int(Bool(model.scalings_))
             expected_arrays += Int(Bool(model.xbar_)) + Int(Bool(model.explained_variance_ratio_))
-            model._state.record_fit(1, model.n_features_in_)
+            model._state.record_fit(model.n_features_in_)
         if has_name_flag:
             has_names = reader.boolean()
         var has_warning = False
@@ -521,6 +521,8 @@ struct LinearDiscriminantAnalysisSchema[
             model.fit_warnings.append(FitWarning("UserWarning", PRIOR_RENORMALIZATION_MESSAGE))
         if has_names:
             model.feature_names_in_ = _read_feature_names(reader, model.n_features_in_)
+            if model._state.is_fitted():
+                model._state.record_fit(model.n_features_in_, model.feature_names_in_)
         if table_output:
             _ = model.set_output(transform="table")
             has_request = reader.boolean()
@@ -720,11 +722,13 @@ struct QuadraticDiscriminantAnalysisSchema[
             if has_covariance:
                 model.covariance_ = _read_class_arrays[Self.dtype](archive, "covariance_", classes, [features, features])
             expected_arrays = 4 + Int(has_covariance)
-            model._state.record_fit(1, features)
+            model._state.record_fit(features)
         if has_name_flag:
             has_names = reader.boolean()
         if has_names:
             model.feature_names_in_ = _read_feature_names(reader, model.n_features_in_)
+            if model._state.is_fitted():
+                model._state.record_fit(model.n_features_in_, model.feature_names_in_)
         if has_request:
             _ = model.set_score_request(sample_weight=_read_score_request(reader))
         reader.finish()

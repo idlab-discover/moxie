@@ -9,7 +9,7 @@ from moxie.base import (
     EstimatorTags, EstimatorTagsProvider, InputTags, NumericClassifierClasses,
     TargetTags,
 )
-from moxie.utils.validation import FittedState, check_is_fitted
+from moxie.utils.validation import FittedState, check_consistent_length, check_is_fitted
 from moxie.compose._table import ColumnTable
 from moxie.metadata_routing import (
     FitScoreMetadataRequest,
@@ -17,7 +17,7 @@ from moxie.metadata_routing import (
     SampleWeightRequest,
     SampleWeightUpdate,
 )
-from moxie._feature_metadata import FeatureNamesOut, InputFeatureCount
+from moxie.utils.validation import FeatureNamesOut, InputFeatureCount
 from moxie._discriminant_analysis_contracts import LinearDiscriminantTransformer
 from moxie.warnings import FitWarning
 from ._labels import (
@@ -37,7 +37,6 @@ from ._work import (
     matrix,
     vector,
     input_matrix,
-    check_named_input,
     cast_array,
     widen,
     matmul,
@@ -568,11 +567,7 @@ struct LinearDiscriminantAnalysis[
 
     def get_n_features_in(self) raises -> Int:
         """sklearn's `n_features_in_` through the shared InputFeatureCount contract; raises before fit."""
-        if not self._state.is_fitted():
-            raise Error(
-                "NotFittedError: This LinearDiscriminantAnalysis instance is not fitted yet."
-                " Call 'fit' with appropriate arguments before using this estimator."
-            )
+        self._state.check_fitted[Self]()
         return self.n_features_in_
 
     def _validate_params(self) raises:
@@ -654,22 +649,19 @@ struct LinearDiscriminantAnalysis[
     def _fit_named(
         mut self, X: ColumnTable[Self.dtype], y: List[Self.L],
     ) raises -> NDArray[Self.dtype]:
-        var names = X.schema().names.copy()
         var values = X._numeric_input()
-        self._fit(values, y)
-        self.feature_names_in_ = names^
+        self._fit(values, y, X.schema().names.copy())
         return values^
 
-    def _fit(mut self, X: NDArray[Self.dtype], y: List[Self.L]) raises:
+    def _fit(
+        mut self, X: NDArray[Self.dtype], y: List[Self.L],
+        feature_names: Optional[List[String]] = None,
+    ) raises:
         self._validate_params()
         var work = input_matrix(X, ESTIMATOR, min_samples=2)
         var n = work.shape[0]
         var p = work.shape[1]
-        if len(y) != n:
-            raise Error(
-                String("ValueError: Found input variables with inconsistent numbers of samples: [")
-                + String(n, ", ", len(y), "]")
-            )
+        check_consistent_length(n, len(y))
         validate_list_labels(y)
         var classes = sorted_unique(y)
         var codes = encode_labels(y, classes)
@@ -727,14 +719,14 @@ struct LinearDiscriminantAnalysis[
         self.n_features_in_ = p
         self._max_components = max_components
         self._fitted_solver = self.solver
-        self._state.record_fit(n, p, n_targets=len(y))
+        self.feature_names_in_ = feature_names.copy()
+        self._state.record_fit(p, feature_names)
         self.fit_warnings = warnings^
 
     # ----- inference -----------------------------------------------------
 
     def _check_named_input(self, X: ColumnTable[Self.dtype]) raises:
-        _ = self.get_n_features_in()
-        check_named_input(X, self.feature_names_in_)
+        self._state.check_feature_names[Self](X.schema().names.copy())
 
     def decision_function(self, X: ColumnTable[Self.dtype]) raises -> NDArray[Self.dtype]:
         self._check_named_input(X)
@@ -769,17 +761,9 @@ struct LinearDiscriminantAnalysis[
         return self.score(X._numeric_input(), y, sample_weight)
 
     def _check_input(self, X: NDArray[Self.dtype]) raises -> Work:
-        if not self._state.is_fitted():
-            raise Error(
-                "NotFittedError: This LinearDiscriminantAnalysis instance is not fitted yet."
-                " Call 'fit' with appropriate arguments before using this estimator."
-            )
+        self._state.check_fitted[Self]()
         var work = input_matrix(X, ESTIMATOR)
-        if work.shape[1] != self.n_features_in_:
-            raise Error(
-                String("ValueError: X has ", work.shape[1], " features, but LinearDiscriminantAnalysis")
-                + String(" is expecting ", self.n_features_in_, " features as input.")
-            )
+        self._state.check_n_features[Self](work.shape[1])
         return work^
 
     def _scores(self, X: NDArray[Self.dtype]) raises -> Work:
@@ -1004,19 +988,7 @@ struct LinearDiscriminantAnalysis[
         self, input_features: Optional[List[String]] = None
     ) raises -> List[String]:
         """['lineardiscriminantanalysis0', ...] for the `_max_components` outputs."""
-        if not self._state.is_fitted():
-            raise Error(
-                "NotFittedError: This LinearDiscriminantAnalysis instance is not fitted yet."
-                " Call 'fit' with appropriate arguments before using this estimator."
-            )
-        if Bool(input_features) and Bool(self.feature_names_in_):
-            if input_features.value() != self.feature_names_in_.value():
-                raise Error("ValueError: input_features is not equal to feature_names_in_")
-        if input_features and len(input_features.value()) != self.n_features_in_:
-            raise Error(
-                String("ValueError: input_features should have length equal to number of features (")
-                + String(self.n_features_in_, "), got ", len(input_features.value()))
-            )
+        _ = self._state.feature_names_in[Self](input_features, generate_names=False)
         return Self._component_names(self._max_components)
 
     @staticmethod

@@ -806,8 +806,8 @@
       },
       "assets": {
         "licenses/scikit-learn.txt": "LICENSES/scikit-learn.txt",
-        "licenses/random_projection.txt": "docs/random_projection/THIRD_PARTY_NOTICES",
-        "licenses/isotonic.txt": "docs/isotonic/THIRD_PARTY_NOTICES",
+        "licenses/random_projection.txt": "LICENSES/random_projection-THIRD_PARTY_NOTICES",
+        "licenses/isotonic.txt": "LICENSES/isotonic-THIRD_PARTY_NOTICES",
         "licenses/naive-bayes-scikit-learn.txt": "LICENSES/naive-bayes-scikit-learn.txt",
         "licenses/multiclass-sklearn.txt": "LICENSES/multiclass-scikit-learn.txt",
         "licenses/multioutput-scikit-learn.txt": "LICENSES/multioutput-scikit-learn.txt",
@@ -1376,16 +1376,6 @@
       }
     },
     {
-      "assets": {},
-      "exports": {
-        "packages": {},
-        "schema": 1
-      },
-      "id": "assembly",
-      "modules": {},
-      "path": "shared/assembly"
-    },
-    {
       "assets": {
         "licenses/preprocessing-sklearn.txt": "families/preprocessing/LICENSES/sklearn.txt",
         "licenses/preprocessing-scipy.txt": "families/preprocessing/LICENSES/scipy.txt",
@@ -1543,7 +1533,7 @@
       "modules": {},
       "assets": {
         "licenses/Balsa-LICENSE": "third_party/balsa/LICENSE",
-        "licenses/Balsa-Treelite.txt": "third_party/balsa/Treelite.txt"
+        "licenses/Balsa-Treelite.txt": "third_party/balsa/LICENSES/Treelite.txt"
       },
       "exports": null
     },

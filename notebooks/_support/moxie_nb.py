@@ -33,9 +33,19 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
 DEPS = ROOT / "builds/deps"
+PKGS = ROOT / "builds/pkgs"
 SUPPORT = Path(__file__).resolve().parent
-sys.path.insert(0, str(ROOT / "tools"))
+sys.path.insert(0, str(SUPPORT))
+import assemble  # noqa: E402
 from compiler_limits import compiler_command  # noqa: E402
+
+# Mojo 1.2 dependencies, pinned as git submodules under third_party/.
+PACKAGES = {
+    "numojo": "third_party/numojo/numojo",
+    "numax": "third_party/numax/numax",
+    "balsa": "third_party/balsa/src/balsa",
+    "mojo_snappy": "third_party/mojo-snappy/src/mojo_snappy",
+}
 
 _SESSION = None
 
@@ -79,10 +89,11 @@ class Session:
     # -- native programs -----------------------------------------------
     def run_mojo(self, name, source, expect_fail=False, timeout=1800):
         _assemble()
+        packages = _packages()
         program = self.dir / f"{name}.mojo"
         binary = self.dir / f"{name}.bin"
         program.write_text(source)
-        inputs = [source.encode(), (DEPS / "ASSEMBLY.json").read_bytes()]
+        inputs = [source.encode(), (DEPS / "ASSEMBLY.json").read_bytes(), packages.encode()]
         inputs += [p.read_bytes() for p in sorted(SUPPORT.glob("*.mojo"))]
         digest = hashlib.sha256(b"\0".join(inputs)).hexdigest()
         stamp = self.dir / f"{name}.sha256"
@@ -94,7 +105,7 @@ class Session:
         if not (binary.exists() and stamp.exists() and stamp.read_text() == digest):
             build = subprocess.run(
                 compiler_command(["mojo", "build", "-O3", "--fp-mode=contract=off",
-                                  "-I", DEPS, "-I", SUPPORT, program, "-o", binary]),
+                                  "-I", PKGS, "-I", DEPS, "-I", SUPPORT, program, "-o", binary]),
                 cwd=ROOT, capture_output=True, text=True)
             if build.returncode != 0:
                 failure = "compilation failed\n" + build.stdout + build.stderr
@@ -203,9 +214,29 @@ def load_ipython_extension(ipython):
 
 
 def _assemble():
-    subprocess.run([sys.executable, ROOT / "shared/assembly/tools/assemble_family.py",
-                    "--consumer", ROOT, "--lock", ROOT / "DEPENDENCIES.json",
-                    "--output", DEPS], cwd=ROOT, check=True, capture_output=True)
+    assemble.assemble(ROOT, ROOT / "DEPENDENCIES.json", DEPS)
+
+
+def _packages():
+    """Build each third_party package once per checkout state; return a combined digest."""
+    PKGS.mkdir(parents=True, exist_ok=True)
+    digests = []
+    for name, path in PACKAGES.items():
+        source = ROOT / path
+        if not source.is_dir():
+            raise RuntimeError(f"missing {path}: run `git submodule update --init`")
+        files = sorted(p for p in source.rglob("*.mojo") if p.is_file())
+        state = hashlib.sha256(b"\0".join(
+            str(p.relative_to(source)).encode() + b"\0" + p.read_bytes() for p in files)).hexdigest()
+        package, stamp = PKGS / f"{name}.mojoc", PKGS / f"{name}.sha256"
+        if not (package.exists() and stamp.exists() and stamp.read_text() == state):
+            build = subprocess.run(compiler_command(["mojo", "precompile", source, "-o", package]),
+                                   cwd=ROOT, capture_output=True, text=True)
+            if build.returncode != 0:
+                raise RuntimeError(f"mojo precompile {path} failed\n{build.stdout}{build.stderr}")
+            stamp.write_text(state)
+        digests.append(f"{name}:{state}")
+    return "\n".join(digests)
 
 
 def _fmt(value):

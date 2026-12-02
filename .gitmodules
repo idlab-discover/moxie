@@ -1,0 +1,12 @@
+[submodule "third_party/numojo"]
+	path = third_party/numojo
+	url = https://github.com/Mojo-Numerics-and-Algorithms-group/NuMojo.git
+[submodule "third_party/numax"]
+	path = third_party/numax
+	url = https://github.com/ehsanmok/numax.git
+[submodule "third_party/balsa"]
+	path = third_party/balsa
+	url = https://github.com/idlab-discover/balsa.git
+[submodule "third_party/mojo-snappy"]
+	path = third_party/mojo-snappy
+	url = https://github.com/idlab-discover/mojo-snappy.git

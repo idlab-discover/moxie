@@ -8,7 +8,7 @@ __pycache__/
 builds/
 benchmarks/
 profiling/
-docs/private/
+**/docs/private/
 
 # Algorithm comparison sources (at any nesting depth)
 references/

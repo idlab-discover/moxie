@@ -184,7 +184,9 @@ var codes = ordinal.fit_transform(X)         # [[1], [-1], [0]]
 - KBinsDiscretizer: weighted quantile/k-means on columns with tied values and
   unequal weights can differ from sklearn (sklearn itself is CPU-dependent
   there). The nested KMeans convergence warning is not reported. The k-means
-  strategy uses a private 1-D Lloyd implementation, not `moxie.cluster.KMeans`.
+  strategy runs `moxie.cluster.KMeans`, whose centering sums are sequential
+  where NumPy sums a single column pairwise, so k-means edges can differ from
+  sklearn by a few ulps; bin assignments are unaffected.
 - SplineTransformer and PolynomialFeatures use the fitted basis/expansion: refit
   after changing `degree`, knots, `extrapolation` or `include_bias`. `order` and
   `handle_missing` changes apply immediately.

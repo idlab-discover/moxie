@@ -1,7 +1,6 @@
-# Adapted from scikit-learn sklearn/preprocessing/_discretization.py,
-# sklearn/utils/_indexing.py (resample) and sklearn/cluster/_kmeans.py,
-# _k_means_lloyd.pyx, _k_means_common.pyx (single-run Lloyd); authors:
-# scikit-learn developers. SPDX-License-Identifier: BSD-3-Clause.
+# Adapted from scikit-learn sklearn/preprocessing/_discretization.py and
+# sklearn/utils/_indexing.py (resample); authors: scikit-learn developers.
+# SPDX-License-Identifier: BSD-3-Clause.
 # NumPy mean/var reduction rules: Copyright (c) 2005-2025, NumPy Developers
 # (BSD-3-Clause, LICENSES/numpy.txt). Percentiles and linspace live in
 # `_percentiles`, pairwise sums and sorting in `_special_math`.
@@ -12,12 +11,9 @@ reference uses: uniform, k-means and weighted-quantile edges are computed in
 the input dtype, unweighted quantile edges in Float64. See
 docs/preprocessing.md for the native representation and adaptations.
 
-The 1-D k-means below is a family-local stand-in for the future
-`moxie.cluster.KMeans` dependency (docs/plumbing.md: bins depends on
-cluster.kmeans). It reproduces only sklearn's call
-`KMeans(n_clusters, init=<uniform midpoints>, n_init=1).fit(column[:, None],
-sample_weight)`: explicit init, one run, algorithm='lloyd', max_iter=300,
-tol=1e-4 scaled by the column variance, single-threaded accumulation.
+The k-means strategy makes sklearn's call through `moxie.cluster.KMeans`:
+`KMeans(n_bins, init=<uniform midpoints>, n_init=1).fit(column[:, None],
+sample_weight)`.
 """
 from moxie.utils.validation import FeatureNamesOut as NativeFeatureNamesOut
 from moxie.base import (
@@ -28,7 +24,8 @@ from moxie.metadata_routing import FitMetadataRequestProvider, SampleWeightReque
 from std.utils import Variant
 from moxie.compose._table import ColumnTable
 from numojo import NDArray, Shape
-from std.math import sqrt, isinf, isnan, inf
+from std.math import isinf, isnan, inf
+from moxie.cluster._kmeans import KMeans, KMeansInit, KMeansNInit
 from moxie.utils._random import RandomState, check_random_state
 from moxie.preprocessing._base import Preprocessor
 from moxie.preprocessing._common import (
@@ -44,171 +41,6 @@ from moxie.warnings import FitWarning
 
 
 comptime _OWNER = "KBinsDiscretizer"
-comptime _MAX_ITER = 300
-comptime _KMEANS_TOL = 1e-4
-
-
-def _reduce_mean[T: DType](total: Scalar[T], count: Int) -> Scalar[T]:
-    """`umr_sum(...) / rcount` in NumPy mean/var: the intp divisor promotes the
-    division to Float64 and the result is cast back into the input dtype."""
-    return Scalar[T](Float64(total) / Float64(count))
-
-
-# ---------------------------------------------------------------------------
-# 1-D Lloyd k-means (local stand-in for cluster.KMeans, see module docstring)
-
-
-def _assign[T: DType](x: NDArray[T], n: Int, centers: List[Scalar[T]], mut labels: List[Int32]):
-    """E-step with distances formed as the reference gemm does: ||c||^2 - 2 x c."""
-    var k = len(centers)
-    var norms = List[Scalar[T]](capacity=k)
-    for j in range(k):
-        norms.append(centers[j] * centers[j])
-    for i in range(n):
-        var xi = x.unsafe_get(i)
-        var best = norms[0] + Scalar[T](-2) * (xi * centers[0])
-        var label = 0
-        for j in range(1, k):
-            var d = norms[j] + Scalar[T](-2) * (xi * centers[j])
-            if d < best:
-                best = d
-                label = j
-        labels[i] = Int32(label)
-
-
-def _lloyd_iter[T: DType](
-    x: NDArray[T], w: NDArray[T], n: Int, centers_old: List[Scalar[T]],
-    mut centers_new: List[Scalar[T]], mut weight_in_clusters: List[Scalar[T]],
-    mut labels: List[Int32], mut center_shift: List[Scalar[T]],
-):
-    """One `lloyd_iter_chunked_dense` step with one thread: E-step, weighted
-    M-step, empty-cluster relocation, averaging and center shifts."""
-    var k = len(centers_old)
-    _assign(x, n, centers_old, labels)
-    for j in range(k):
-        centers_new[j] = 0
-        weight_in_clusters[j] = 0
-    for i in range(n):
-        var label = Int(labels[i])
-        weight_in_clusters[label] += w.unsafe_get(i)
-        centers_new[label] += x.unsafe_get(i) * w.unsafe_get(i)
-    # _relocate_empty_clusters_dense
-    var n_empty = 0
-    for j in range(k):
-        if weight_in_clusters[j] == 0:
-            n_empty += 1
-    if n_empty > 0:
-        var max_distance = Scalar[T](0)
-        for i in range(n):
-            var diff = x.unsafe_get(i) - centers_old[Int(labels[i])]
-            var dist = diff * diff
-            if i == 0 or dist > max_distance:
-                max_distance = dist
-        if max_distance != 0:
-            # The n_empty farthest samples by decreasing distance. NumPy's
-            # argpartition leaves the order of tied distances unspecified;
-            # ties here take the lowest sample index.
-            var far = List[Int](capacity=n_empty)
-            for _ in range(n_empty):
-                var best = -1
-                var best_distance = Scalar[T](0)
-                for i in range(n):
-                    var taken = False
-                    for f in far:
-                        if f == i:
-                            taken = True
-                            break
-                    if taken:
-                        continue
-                    var diff = x.unsafe_get(i) - centers_old[Int(labels[i])]
-                    var dist = diff * diff
-                    if best == -1 or dist > best_distance:
-                        best = i
-                        best_distance = dist
-                far.append(best)
-            var idx = 0
-            for j in range(k):
-                if weight_in_clusters[j] != 0:
-                    continue
-                var far_idx = far[idx]
-                idx += 1
-                var weight = w.unsafe_get(far_idx)
-                var old = Int(labels[far_idx])
-                var xw = x.unsafe_get(far_idx) * weight
-                centers_new[old] -= xw
-                centers_new[j] = xw
-                weight_in_clusters[j] = weight
-                weight_in_clusters[old] -= weight
-    # _average_centers: sequential and in place, exactly like the reference.
-    var argmax_weight = 0
-    for j in range(1, k):
-        if weight_in_clusters[j] > weight_in_clusters[argmax_weight]:
-            argmax_weight = j
-    for j in range(k):
-        if weight_in_clusters[j] > 0:
-            # C: `alpha = 1.0 / w` divides in double, then stores into T.
-            var alpha = Scalar[T](1.0 / Float64(weight_in_clusters[j]))
-            centers_new[j] *= alpha
-        else:
-            centers_new[j] = centers_new[argmax_weight]
-    # _center_shift (Euclidean distance of one feature; libm sqrt in double).
-    for j in range(k):
-        var diff = centers_new[j] - centers_old[j]
-        center_shift[j] = Scalar[T](sqrt(Float64(diff * diff)))
-
-
-def _kmeans_1d[T: DType](
-    mut x: NDArray[T], w: NDArray[T], n: Int, init: List[Scalar[T]],
-) raises -> List[Scalar[T]]:
-    """Centers of `KMeans(len(init), init=init, n_init=1).fit(x[:n, None], w)`.
-
-    `x` is scratch: it is centered in place, as the reference centers its copy.
-    Returns unsorted centers in the original coordinates.
-    """
-    var k = len(init)
-    if n < k:
-        raise Error("ValueError: n_samples=" + String(n) + " should be >= n_clusters=" + String(k) + ".")
-    # _tolerance: mean(np.var(X, axis=0)) * tol, evaluated in T.
-    var mean = _reduce_mean(pairwise_sum_in(x, 0, n), n)
-    var squares = vector[T](n)
-    for i in range(n):
-        var d = x.unsafe_get(i) - mean
-        squares.unsafe_set(i, d * d)
-    var variance = _reduce_mean(pairwise_sum_in(squares, 0, n), n)
-    var tol = variance * Scalar[T](_KMEANS_TOL)
-    # Center the data and the init on the column mean.
-    for i in range(n):
-        x.unsafe_set(i, x.unsafe_get(i) - mean)
-    var centers = List[Scalar[T]](capacity=k)
-    for j in range(k):
-        centers.append(init[j] - mean)
-    var centers_new = List[Scalar[T]](length=k, fill=Scalar[T](0))
-    var weight_in_clusters = List[Scalar[T]](length=k, fill=Scalar[T](0))
-    var center_shift = List[Scalar[T]](length=k, fill=Scalar[T](0))
-    var labels = List[Int32](length=n, fill=Int32(-1))
-    var labels_old = List[Int32](length=n, fill=Int32(-1))
-    var shifts = vector[T](k)
-    for _ in range(_MAX_ITER):
-        _lloyd_iter(x, w, n, centers, centers_new, weight_in_clusters, labels, center_shift)
-        var previous = centers^
-        centers = centers_new^
-        centers_new = previous^
-        var same = True
-        for i in range(n):
-            if labels[i] != labels_old[i]:
-                same = False
-                break
-        if same:
-            break  # strict convergence
-        for j in range(k):
-            shifts.unsafe_set(j, center_shift[j] * center_shift[j])
-        if pairwise_sum_in(shifts, 0, k) <= tol:
-            break
-        for i in range(n):
-            labels_old[i] = labels[i]
-    for j in range(k):
-        centers[j] = centers[j] + mean
-    return centers^
 
 
 # ---------------------------------------------------------------------------
@@ -529,7 +361,7 @@ struct KBinsDiscretizer[dtype: DType = DType.float64, out_dtype: DType = dtype](
         var kmeans = self.strategy == "kmeans"
         var plain_quantile = self.strategy == "quantile" and not weighted
         var weighted_quantile = self.strategy == "quantile" and weighted
-        var column = vector[T](n_eff if kmeans else 0)
+        var column = matrix[T](n_eff if kmeans else 1, 1)
         var column_weights = vector[T](n_eff if kmeans else 0)
         var ordered = vector[DType.float64](n_eff if plain_quantile else 0)
         var weight_list = List[Scalar[T]]()
@@ -590,14 +422,20 @@ struct KBinsDiscretizer[dtype: DType = DType.float64, out_dtype: DType = dtype](
                 for edge in weighted_percentile_column(X, j, weight_list, ranks, method == 1):
                     edges.append(Float64(edge))
             else:
+                if n_eff < nb:
+                    raise Error("ValueError: n_samples=" + String(n_eff) + " should be >= n_clusters=" + String(nb) + ".")
                 var uniform = linspace_scalar[T](col_min, col_max, nb + 1)
-                var init = List[Scalar[T]](capacity=nb)
+                var init = matrix[T](nb, 1)
                 for k in range(nb):
-                    init.append((uniform[k + 1] + uniform[k]) * Scalar[T](0.5))
-                var centers = _kmeans_1d(column, column_weights, n_eff, init)
+                    init.unsafe_set(k, (uniform[k + 1] + uniform[k]) * Scalar[T](0.5))
+                var km = KMeans[T](nb, init=KMeansInit[T](init^), n_init=KMeansNInit(1))
+                if weighted:
+                    _ = km.fit(column, sample_weight=Optional[NDArray[T]](column_weights.copy()))
+                else:
+                    _ = km.fit(column)
                 var sorted_centers = vector[DType.float64](nb)
                 for k in range(nb):
-                    sorted_centers.unsafe_set(k, Float64(centers[k]))
+                    sorted_centers.unsafe_set(k, Float64(km.cluster_centers_.unsafe_get(k)))
                 sort_prefix(sorted_centers, nb)
                 edges.append(Float64(col_min))
                 for k in range(nb - 1):

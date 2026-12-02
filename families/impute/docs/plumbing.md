@@ -54,16 +54,18 @@ mutation and overlapping in-place operations are outside the shared contract.
 | `validate_matrix(x)` | Any dtype; nonempty rank 2, otherwise ValueError-prefixed Error |
 | `validate_indices(indices, p)` | List[Int] must be ascending, unique, in `[0,p)`; empty allowed |
 | `select_features(x, indices)` | Independent `(n,len(indices))`, including zero output columns; numeric or Boolean dtype preserved |
-| `FeatureLayout()` | Unfitted, independent List[Int] metadata and foundation FittedState |
-| `layout.fit(mask, keep_empty_features=False, features="missing-only", error_on_new=True)` | Replaces metadata transactionally; invalid fit preserves previous state |
-| `layout.set_retained(indices)` | Owned sorted original-index subset, for statistics-dependent invalidity; requires fitted state |
-| `layout.check_mask(mask)` | Validates rank, samples, original feature count, fitted state and unexpected missing features |
-| `layout.indicator(mask)` | Independent Boolean `(n,k)` in fitted indicator order |
-| `append_indicator(filled, original_mask, layout)` | Filled must be `(n,r)`, already selected; returns owned numeric `(n,r+k)`, appended bools cast to input dtype |
+| `FeatureLayout()` | Unfitted, independent List[Int] metadata and foundation `FittedState` (`layout.state`) |
+| `layout.fit(mask, keep_empty_features=False, features="missing-only", error_on_new=True, feature_names=None)` | Replaces metadata transactionally, recording the feature count and optional names in `state`; invalid fit preserves previous state |
+| `layout.set_retained[E](indices)` | Owned sorted original-index subset, for statistics-dependent invalidity; requires fitted state |
+| `layout.check_mask[E](mask)` | Validates fitted state, rank, samples, original feature count and unexpected missing features |
+| `layout.indicator[E](mask)` | Independent Boolean `(n,k)` in fitted indicator order |
+| `append_indicator[E](filled, original_mask, layout)` | Filled must be `(n,r)`, already selected; returns owned numeric `(n,r+k)`, appended bools cast to input dtype |
 | `ImputationStep[Model](feat_idx, neighbor_feat_idx, estimator, n_features)` | Moves an owned fitted model; copies predictor indices, checks bounds/duplicates/target exclusion; predictor order is preserved |
 
 `FeatureLayout.retained_features`, `indicator_features`, `empty_features` use
 original feature indices. `state.n_features_in_` is the original feature count.
+`E` is the public estimator on whose behalf a check raises; fitted and
+feature-count errors carry scikit-learn's messages for that class.
 Fields are inspectable metadata; callers must use fit/set_retained to mutate
 mappings and preserve their invariants. A layout copy owns independent Lists.
 These Lists are domain metadata, not another generic array implementation.

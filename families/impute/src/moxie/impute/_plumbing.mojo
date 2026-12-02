@@ -99,7 +99,7 @@ struct FeatureLayout(Copyable, Movable):
     def fit(
         mut self, mask: nm.NDArray[DType.bool], *,
         keep_empty_features: Bool = False, features: String = "missing-only",
-        error_on_new: Bool = True,
+        error_on_new: Bool = True, feature_names: Optional[List[String]] = None,
     ) raises:
         validate_matrix(mask)
         if features != "all" and features != "missing-only":
@@ -117,19 +117,20 @@ struct FeatureLayout(Copyable, Movable):
                 next_layout.retained_features.append(j)
             if next_layout.all_features or count > 0:
                 next_layout.indicator_features.append(j)
-        next_layout.state.record_fit(mask.shape[0], mask.shape[1])
+        next_layout.state.record_fit(mask.shape[1], feature_names)
         self = next_layout^
 
-    def set_retained(mut self, indices: List[Int]) raises:
+    def set_retained[E: AnyType](mut self, indices: List[Int]) raises:
         """Simple's custom statistic may discard additional invalid columns."""
-        if not self.state.is_fitted():
-            raise Error("NotFittedError: fit layout before setting retained features")
+        self.state.check_fitted[E]()
         validate_indices(indices, self.state.n_features_in_.value())
         self.retained_features = indices.copy()
 
-    def check_mask(self, mask: nm.NDArray[DType.bool]) raises:
+    def check_mask[E: AnyType](self, mask: nm.NDArray[DType.bool]) raises:
+        """Fitted and feature-count checks on behalf of estimator `E`."""
+        self.state.check_fitted[E]()
         validate_matrix(mask)
-        self.state.check_features(mask.shape[1])
+        self.state.check_n_features[E](mask.shape[1])
         if self.error_on_new and not self.all_features:
             var next_feature = 0
             for j in range(mask.shape[1]):
@@ -141,18 +142,18 @@ struct FeatureLayout(Copyable, Movable):
                     if mask.unsafe_get(i * Int(mask.strides[0]) + j * Int(mask.strides[1])):
                         raise Error("ValueError: new missing feature at transform")
 
-    def indicator(self, mask: nm.NDArray[DType.bool]) raises -> nm.NDArray[DType.bool]:
-        self.check_mask(mask)
+    def indicator[E: AnyType](self, mask: nm.NDArray[DType.bool]) raises -> nm.NDArray[DType.bool]:
+        self.check_mask[E](mask)
         return select_features(mask, self.indicator_features)
 
 
-def append_indicator[dtype: DType](
+def append_indicator[dtype: DType, //, E: AnyType](
     filled: nm.NDArray[dtype], original_mask: nm.NDArray[DType.bool],
     layout: FeatureLayout,
 ) raises -> nm.NDArray[dtype]:
     """Filled already contains retained columns; append original mask columns."""
     comptime assert dtype == DType.float32 or dtype == DType.float64 or dtype == DType.int8 or dtype == DType.int16 or dtype == DType.int32 or dtype == DType.int64 or dtype == DType.uint8 or dtype == DType.uint16 or dtype == DType.uint32 or dtype == DType.uint64
-    layout.check_mask(original_mask)
+    layout.check_mask[E](original_mask)
     if filled.ndim != 2:
         raise Error("ValueError: expected a rank-2 filled matrix")
     if filled.shape[0] != original_mask.shape[0] or filled.shape[1] != len(layout.retained_features):

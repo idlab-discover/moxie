@@ -68,9 +68,9 @@ def dense[dtype: DType]() raises where dtype == DType.float32 or dtype == DType.
     emit(selected_array[Table])
 
     var renamed = ColumnTable(query_values, ["middle", "left", "right"])
-    with assert_raises(contains="differ from fitted names"):
+    with assert_raises(contains="ValueError: The feature names should match those that were passed during fit."):
         _ = model.transform_table(renamed)
-    with assert_raises(contains="differ from fitted names"):
+    with assert_raises(contains="ValueError: The feature names should match those that were passed during fit."):
         _ = model.transform_output(renamed)
     with assert_raises(contains="ValueError"):
         _ = model.set_output(transform="pandas")
@@ -78,7 +78,7 @@ def dense[dtype: DType]() raises where dtype == DType.float32 or dtype == DType.
     assert_true(model.transform_output(query).isa[Table]())
     assert_equal(model.transform(query_values).shape, nm.Shape(2, 2))
     _ = model.set_output(transform="default")
-    with assert_raises(contains="differ from fitted names"):
+    with assert_raises(contains="ValueError: The feature names should match those that were passed during fit."):
         _ = model.transform_output(renamed)
     var default_query = model.transform_output(query)
     emit(default_query[Mask])
@@ -149,7 +149,7 @@ def mixed_numeric[dtype: DType]() raises where dtype == DType.float32 or dtype =
     emit(labeled[Table])
 
     var renamed = ColumnTable(nm.ones[dtype](nm.Shape(3, 4)), ["rate", "count", "active", "price"])
-    with assert_raises(contains="differ from fitted names"):
+    with assert_raises(contains="ValueError: The feature names should match those that were passed during fit."):
         _ = model.transform(renamed)
     var unsupported = ColumnTable(nm.ones[dtype](nm.Shape(3, 3)), ["count", "rate", "active"])
     var price: List[Optional[String]] = ["one", None, "one"]
@@ -219,7 +219,7 @@ def heterogeneous[dtype: DType]() raises where dtype == DType.float32 or dtype =
     var renamed = ColumnTable(nm.ones[dtype](nm.Shape(3, 8)), [
         "rate", "label", "color", "price", "count", "active", "fraction", "amount",
     ])
-    with assert_raises(contains="differ from fitted names"):
+    with assert_raises(contains="ValueError: The feature names should match those that were passed during fit."):
         _ = model.transform(renamed)
 
     var finite_input = ColumnTable(nm.zeros[dtype](nm.Shape(3, 1)), ["n"])

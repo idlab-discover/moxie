@@ -159,7 +159,7 @@ def check_numeric_columns[dtype: DType]() raises where dtype == DType.float32 or
     reordered.add_numeric("count", nm.array[DType.int64]([-99, 10], [2]))
     reordered.add_numeric("mass", nm.array[DType.float32]([12, -99], [2]))
     reordered.add_numeric("active", nm.array[DType.bool]([False, True], [2]))
-    with assert_raises(contains="input_features differ"):
+    with assert_raises(contains="ValueError: The feature names should match those that were passed during fit."):
         _ = model.transform(reordered)
     var invalid = query.copy()
     invalid.add_strings("label", [String("a"), String("b")])

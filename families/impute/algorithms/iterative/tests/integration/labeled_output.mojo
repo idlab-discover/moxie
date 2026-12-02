@@ -88,9 +88,9 @@ def check[dtype: DType]() raises:
         _ = named.transform(named_query)
     emit_values(named.fit_transform(training), named.get_feature_names_out())
     assert_equal(named.feature_names_in_.value(), names)
-    with assert_raises(contains="input_features differ from fitted names"):
+    with assert_raises(contains="ValueError: The feature names should match those that were passed during fit."):
         _ = named.transform(reordered)
-    with assert_raises(contains="requires numeric storage"):
+    with assert_raises(contains="ValueError: The feature names should match those that were passed during fit.\nFeature names unseen at fit time:\n- label\n"):
         _ = named.transform(mixed)
     with assert_raises(contains="requires numeric storage"):
         _ = named.fit(mixed)
@@ -128,7 +128,7 @@ def check_selected_output[dtype: DType]() raises:
     var named = model.fit_transform_output(training)
     assert_true(named.isa[Table]())
     emit(named[Table])
-    with assert_raises(contains="input_features differ from fitted names"):
+    with assert_raises(contains="ValueError: The feature names should match those that were passed during fit."):
         _ = model.transform_output(reordered)
 
     var fresh = clone(model)
@@ -173,7 +173,7 @@ def check_numeric_table[dtype: DType]() raises:
     reordered.add_numeric("age", nm.array[DType.int64]([2, 4], [2]))
     reordered.add_numeric("empty", nm.array[DType.float32]([3, 0], [2]))
     reordered.add_numeric("count", nm.full[DType.float64](nm.Shape(2), nan))
-    with assert_raises(contains="input_features differ from fitted names"):
+    with assert_raises(contains="ValueError: The feature names should match those that were passed during fit."):
         _ = model.transform(reordered)
     var replay = model.transform_output(query)
     emit(replay[ColumnTable[dtype]])

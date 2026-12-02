@@ -2,11 +2,12 @@
 import numojo as nm
 from std.math import isfinite
 from moxie._categorical import CategoricalColumn, NumericCategories
-from moxie._feature_metadata import EstimatorClassName, FeatureNamesOut
+from moxie.utils.validation import (
+    EstimatorClassName, FeatureNamesOut, FittedState, check_array_shape,
+)
 from moxie.compose._table import ColumnTable
 from moxie.impute._base import Imputer
 from moxie.impute._simple import _dropped_feature_warnings
-from moxie.utils.validation import FittedState
 from moxie.warnings import FitWarning
 
 
@@ -95,9 +96,8 @@ struct CategoricalNumericImputer[dtype: DType = DType.int64](
 
     @staticmethod
     def _rows(X: Self.Input) raises -> Int:
-        if len(X) == 0 or X[0].rows() == 0:
-            raise Error("ValueError: input must have samples and features")
-        var rows = X[0].rows()
+        var rows = X[0].rows() if len(X) != 0 else 0
+        check_array_shape[Self](rows, len(X))
         for column in X:
             if column.rows() != rows:
                 raise Error("ValueError: categorical columns must have matching rows")
@@ -170,7 +170,7 @@ struct CategoricalNumericImputer[dtype: DType = DType.int64](
             var fill_value = self._params.fill_value.or_else(Self.Value(0))
             if self._params.strategy == "constant" and not isfinite(fill_value):
                 raise Error("ValueError: categorical fill_value must be finite")
-        var rows = Self._rows(X)
+        _ = Self._rows(X)
         var statistics = List[Optional[Self.Value]](capacity=len(X))
         var retained = List[Int]()
         for j in range(len(X)):
@@ -179,7 +179,7 @@ struct CategoricalNumericImputer[dtype: DType = DType.int64](
                 retained.append(j)
             statistics.append(value)
         var warnings = _dropped_feature_warnings(retained, len(X), names, self._params.strategy)
-        self._state.record_fit(rows, len(X))
+        self._state.record_fit(len(X), names)
         self.statistics_ = statistics^
         self.n_features_in_ = len(X)
         self.feature_names_in_ = names^
@@ -216,7 +216,7 @@ struct CategoricalNumericImputer[dtype: DType = DType.int64](
         return Self.Column(domain, codes)
 
     def transform(self, X: Self.Input) raises -> Self.Transformed:
-        self._state.check_features(len(X))
+        self._state.check_n_features[Self](len(X))
         _ = Self._rows(X)
         var result = Self.Transformed(capacity=len(X))
         for j in range(len(X)):
@@ -231,8 +231,7 @@ struct CategoricalNumericImputer[dtype: DType = DType.int64](
     def transform[table_dtype: DType](self, X: ColumnTable[table_dtype]) raises -> Self.Transformed:
         var schema = X.schema()
         ref names = schema.names
-        self._state.check_features(len(names))
-        self._check_input_names(names)
+        self._state.check_input[Self](len(names), names.copy())
         return self.transform(Self._table_columns(X, len(names)))
 
     def fit_transform[table_dtype: DType](
@@ -261,19 +260,10 @@ struct CategoricalNumericImputer[dtype: DType = DType.int64](
         var columns = self.fit_transform(X, y)
         return Self._labeled_result[table_dtype](columns, self.get_feature_names_out(), X.rows())
 
-    def _check_input_names(self, names: List[String]) raises:
-        if self.feature_names_in_ and names != self.feature_names_in_.value():
-            raise Error("ValueError: input_features differ from fitted names")
-
     def get_feature_names_out(self, input_features: Optional[List[String]] = None) raises -> List[String]:
-        self._state.check_features(self.n_features_in_)
-        if input_features:
-            if len(input_features.value()) != self.n_features_in_:
-                raise Error("ValueError: input_features length mismatch")
-            self._check_input_names(input_features.value())
-        var names = input_features.copy() if input_features else self.feature_names_in_.copy()
+        var names = self._state.feature_names_in[Self](input_features)
         var result = List[String]()
         for j in range(self.n_features_in_):
             if self.statistics_[j]:
-                result.append(names.value()[j] if names else "x" + String(j))
+                result.append(names[j])
         return result^

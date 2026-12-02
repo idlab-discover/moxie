@@ -6,6 +6,11 @@ from moxie.impute._plumbing import (
 )
 
 
+struct Owner:
+    """Estimator type named in layout errors."""
+    pass
+
+
 def numeric[dtype: DType]() raises:
     var x = nm.zeros[dtype](nm.Shape(2, 3))
     # Missing in columns 0 and 2; column 2 entirely empty.
@@ -22,17 +27,17 @@ def numeric[dtype: DType]() raises:
     assert_true(mask.unsafe_get(0))
     assert_false(mask.unsafe_get(1))
     var layout = FeatureLayout()
-    with assert_raises():
-        _ = layout.indicator(mask)
-    with assert_raises():
-        layout.set_retained([0])
+    with assert_raises(contains="NotFittedError: This Owner instance is not fitted yet."):
+        _ = layout.indicator[Owner](mask)
+    with assert_raises(contains="NotFittedError: This Owner instance is not fitted yet."):
+        layout.set_retained[Owner]([0])
     layout.fit(mask, error_on_new=False)
     assert_equal(layout.retained_features, [0, 1])
     assert_equal(layout.indicator_features, [0, 2])
     assert_equal(layout.empty_features, [2])
     var filled = select_features(x, layout.retained_features)
     filled.unsafe_set(0, 7)
-    var out = append_indicator(filled, mask, layout)
+    var out = append_indicator[Owner](filled, mask, layout)
     assert_equal(out.shape[0], 2)
     assert_equal(out.shape[1], 4)
     assert_equal(out.unsafe_get(0), 7)
@@ -47,11 +52,11 @@ def numeric[dtype: DType]() raises:
     filled.unsafe_set(0, 8)
     assert_equal(out.unsafe_get(0), 7)
     var copied = layout.copy()
-    copied.set_retained([1])
+    copied.set_retained[Owner]([1])
     assert_equal(layout.retained_features, [0, 1])
     assert_equal(copied.retained_features, [1])
     with assert_raises():
-        copied.set_retained([1, 1])
+        copied.set_retained[Owner]([1, 1])
     assert_equal(copied.retained_features, [1])
     with assert_raises():
         layout.fit(mask, features="invalid")
@@ -60,15 +65,15 @@ def numeric[dtype: DType]() raises:
     new_mask.unsafe_set(1, True)
     layout.fit(mask)
     with assert_raises():
-        _ = layout.indicator(new_mask)
+        _ = layout.indicator[Owner](new_mask)
     layout.fit(mask, features="all", keep_empty_features=True)
     assert_equal(layout.retained_features, [0, 1, 2])
-    var all_indicators = layout.indicator(new_mask)
+    var all_indicators = layout.indicator[Owner](new_mask)
     assert_equal(all_indicators.shape[1], 3)
     var plain = nm.zeros[DType.bool](nm.Shape(2, 3))
     layout.fit(plain)
     assert_equal(len(layout.indicator_features), 0)
-    var no_indicators = layout.indicator(plain)
+    var no_indicators = layout.indicator[Owner](plain)
     assert_equal(no_indicators.shape[1], 0)
     var empty = nm.zeros[DType.bool](nm.Shape(2, 3))
     for i in range(6):
@@ -76,18 +81,18 @@ def numeric[dtype: DType]() raises:
     layout.fit(empty)
     var no_features = select_features(x, layout.retained_features)
     assert_equal(no_features.shape[1], 0)
-    var only_indicators = append_indicator(no_features, empty, layout)
+    var only_indicators = append_indicator[Owner](no_features, empty, layout)
     assert_equal(only_indicators.shape[1], 3)
     for i in range(6):
         assert_equal(only_indicators.unsafe_get(i), 1)
     with assert_raises():
-        _ = append_indicator(x, empty, layout)
+        _ = append_indicator[Owner](x, empty, layout)
     var wrong = nm.zeros[DType.bool](nm.Shape(1, 2))
-    with assert_raises():
-        _ = layout.indicator(wrong)
+    with assert_raises(contains="ValueError: X has 2 features, but Owner is expecting 3 features as input."):
+        _ = layout.indicator[Owner](wrong)
     var wrong_rows = nm.zeros[dtype](nm.Shape(1, 0))
     with assert_raises():
-        _ = append_indicator(wrong_rows, empty, layout)
+        _ = append_indicator[Owner](wrong_rows, empty, layout)
     var vector = nm.zeros[dtype](nm.Shape(3))
     with assert_raises():
         _ = missing_mask(vector, marker)
@@ -125,7 +130,7 @@ def numeric[dtype: DType]() raises:
     var mask_view = bm.view_with_layout(nm.Shape(2, 2), nm.NDArrayStrides(-4, 2), 8)
     layout.fit(mask_view, error_on_new=False)
     assert_equal(layout.indicator_features, [0])
-    var joined = append_indicator(strided, mask_view, layout)
+    var joined = append_indicator[Owner](strided, mask_view, layout)
     assert_equal(joined.unsafe_get(2), 1)
     assert_equal(joined.unsafe_get(5), 0)
 

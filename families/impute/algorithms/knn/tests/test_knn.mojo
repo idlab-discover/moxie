@@ -143,7 +143,7 @@ def check_integer_promotion() raises:
     refit.fit_named(X, names)
     assert_equal(refit.feature_names_in_.value(), names)
     assert_equal(refit.transform_table(X).schema().names, names)
-    with assert_raises(contains="feature_names length mismatch"):
+    with assert_raises(contains="ValueError: feature_names has 1 entries for 3 features"):
         refit.fit_named(X, ["wrong"])
     assert_equal(refit.feature_names_in_.value(), names)
     var empty = nm.zeros[DType.int32](nm.Shape(4, 0))
@@ -199,7 +199,7 @@ def check_selected_output[dtype: DType]() raises:
     _ = model.set_output(transform="default")
     assert_true(copied.transform_output(named).isa[Table]())
     assert_true(model.transform_output(named).isa[Array]())
-    with assert_raises(contains="differ from fitted names"):
+    with assert_raises(contains="ValueError: The feature names should match those that were passed during fit."):
         _ = model.transform_output(reordered)
     assert_equal(model.transform_table(named).schema().names, fitted[Table].schema().names)
     print("PASS: KNN runtime output selection, clone, copy, and named replay", dtype)

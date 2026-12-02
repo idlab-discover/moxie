@@ -3,7 +3,7 @@ import numojo as nm
 from std.collections import Set
 from std.math import isfinite
 from std.utils import Variant
-from moxie._feature_metadata import FeatureNamesOut
+from moxie.utils.validation import check_2d, check_feature_names_length, FeatureNamesOut, check_array_shape
 from moxie.base import ConfigurableTransformOutput, LabeledTransformer
 from moxie.compose._table import ColumnTable
 from moxie.warnings import FitWarning
@@ -193,7 +193,7 @@ struct SimpleImputer[
 
     def get_statistics(self) raises -> Self.Statistics:
         """Return an owned snapshot with the fitted strategy's native dtype."""
-        self._layout.state.check_features(self.n_features_in_)
+        self._layout.state.check_fitted[Self]()
         if self._params.strategy == "constant":
             var constants = Self.ConstantStatistics(capacity=self.n_features_in_)
             for _ in range(self.n_features_in_):
@@ -238,6 +238,8 @@ struct SimpleImputer[
         mut self, X: Self.Input, y: Optional[Self.Target] = None,
         names: Optional[List[String]] = None,
     ) raises:
+        if X.ndim == 2:
+            check_array_shape[Self](X.shape[0], X.shape[1])
         var strategy = self._params.strategy
         if strategy != "mean" and strategy != "median" and strategy != "most_frequent" and strategy != "constant" and strategy != "callable":
             raise Error("ValueError: unknown imputation strategy")
@@ -265,7 +267,7 @@ struct SimpleImputer[
                 return
         var mask = _indicator_mask(X, self._params.missing_values)
         var layout = FeatureLayout()
-        layout.fit(mask, keep_empty_features=self._params.keep_empty_features, error_on_new=False)
+        layout.fit(mask, keep_empty_features=self._params.keep_empty_features, error_on_new=False, feature_names=names)
         var statistics = nm.zeros[DType.float64](nm.Shape(X.shape[1]))
         var retained = List[Int]()
         for j in range(X.shape[1]):
@@ -320,7 +322,7 @@ struct SimpleImputer[
             statistics.unsafe_set(j, value)
             if self._params.keep_empty_features or value == value:
                 retained.append(j)
-        layout.set_retained(retained)
+        layout.set_retained[Self](retained)
         var indicator: Optional[MissingIndicator[Self.dtype]] = None
         if self._params.add_indicator:
             var next_indicator = MissingIndicator[Self.dtype](missing_values=self._params.missing_values, error_on_new=False)
@@ -335,8 +337,8 @@ struct SimpleImputer[
         self.fit_warnings = warnings^
 
     def fit_named(mut self, X: Self.Input, feature_names: List[String], y: Optional[Self.Target] = None) raises:
-        if X.ndim != 2 or len(feature_names) != X.shape[1]:
-            raise Error("ValueError: feature_names length mismatch")
+        check_2d[Self](X.ndim)
+        check_feature_names_length(len(feature_names), X.shape[1])
         self._fit(X, y, Optional(feature_names.copy()))
 
     def transform(self, X: Self.Input) raises -> Self.Transformed:
@@ -349,9 +351,7 @@ struct SimpleImputer[
 
     def transform(self, X: Self._DenseTable) raises -> Self.Transformed where Self._floating:
         """Impute numeric table columns after checking fitted names in order."""
-        self._layout.state.check_features(self.n_features_in_)
-        if self.feature_names_in_ and X.schema().names != self.feature_names_in_.value():
-            raise Error("ValueError: input_features differ from fitted names")
+        self._layout.state.check_feature_names[Self](X.schema().names.copy())
         return self.transform(X._numeric_input())
 
     def transform[output_dtype: DType](self, X: nm.NDArray[output_dtype]) raises -> nm.NDArray[output_dtype]:
@@ -361,7 +361,7 @@ struct SimpleImputer[
 
     def transform_inplace(self, mut X: Self.Input) raises where Self._floating:
         """Replace missing values in a writable array without changing its shape."""
-        self._layout.state.check_features(X.shape[1] if X.ndim == 2 else 0)
+        self._layout.state.check_n_features[Self](X.shape[1] if X.ndim == 2 else 0)
         if self._params.add_indicator or len(self._layout.retained_features) != X.shape[1]:
             raise Error("ValueError: in-place imputation requires all features retained and add_indicator=False")
         if not X.flags.WRITEABLE:
@@ -378,12 +378,12 @@ struct SimpleImputer[
         return _indicator_mask(X, marker)
 
     def _transform[output_dtype: DType](self, X: nm.NDArray[output_dtype]) raises -> nm.NDArray[output_dtype]:
-        self._layout.state.check_features(X.shape[1] if X.ndim == 2 else 0)
+        self._layout.state.check_n_features[Self](X.shape[1] if X.ndim == 2 else 0)
         var mask = self._transform_mask(X)
         var result = select_features(X, self._layout.retained_features)
         self._fill_missing(result, mask)
         if self._params.add_indicator:
-            return append_indicator(result, mask, self._layout)
+            return append_indicator[Self](result, mask, self._layout)
         return result^
 
     def _fill_missing[output_dtype: DType](
@@ -502,7 +502,7 @@ struct SimpleImputer[
         self.fit_named(self._promote_boolean_input(X), feature_names, y)
 
     def transform(self, X: nm.NDArray[DType.bool]) raises -> Self.Transformed where Self.dtype == DType.float64:
-        self._layout.state.check_features(X.shape[1] if X.ndim == 2 else 0)
+        self._layout.state.check_n_features[Self](X.shape[1] if X.ndim == 2 else 0)
         return self.transform(self._promote_boolean_input(X))
 
     def fit_transform(
@@ -541,7 +541,7 @@ struct SimpleImputer[
             return self._inverse_transform(arrays[nm.NDArray[DType.float64]])
 
     def _inverse_transform[input_dtype: DType](self, X: nm.NDArray[input_dtype]) raises -> nm.NDArray[DType.float64]:
-        self._layout.state.check_features(self.n_features_in_)
+        self._layout.state.check_fitted[Self]()
         if not self._params.add_indicator:
             raise Error("ValueError: inverse_transform requires add_indicator=True")
         var n_retained = len(self._layout.retained_features)
@@ -582,20 +582,7 @@ struct SimpleImputer[
         return result^
 
     def get_feature_names_out(self, input_features: Optional[List[String]] = None) raises -> List[String]:
-        self._layout.state.check_features(self.n_features_in_)
-        var names = List[String]()
-        if input_features:
-            if len(input_features.value()) != self.n_features_in_:
-                raise Error("ValueError: input_features length mismatch")
-            names = input_features.value().copy()
-            if self.feature_names_in_:
-                if names != self.feature_names_in_.value():
-                    raise Error("ValueError: input_features differ from fitted names")
-        elif self.feature_names_in_:
-            names = self.feature_names_in_.value().copy()
-        else:
-            for j in range(self.n_features_in_):
-                names.append("x" + String(j))
+        var names = self._layout.state.feature_names_in[Self](input_features)
         var result = List[String]()
         for j in range(self.n_features_in_):
             if self.statistics_.unsafe_get(j) == self.statistics_.unsafe_get(j):

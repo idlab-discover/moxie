@@ -154,7 +154,7 @@ def named_table_input() raises:
     var reordered = Table(zeros[DType.float64](Shape(2, 0)), [])
     reordered.add_strings("label", ["", "z"])
     reordered.add_categorical("color", categorical_column(query_colors))
-    with assert_raises(contains="differ from fitted names"):
+    with assert_raises(contains="ValueError: The feature names should match those that were passed during fit."):
         _ = model.transform(reordered)
     var wrong_type = Table(zeros[DType.float64](Shape(2, 1)), ["color"])
     wrong_type.add_strings("label", ["", "z"])
@@ -182,7 +182,7 @@ def named_table_input() raises:
     var fitted_mask = indicator.fit_transform_output(train)
     assert_equal(fitted_mask[Table].schema().names, ["missingindicator_color"])
     assert_equal(indicator.fit(train).transform_table(query).schema().names, ["missingindicator_color"])
-    with assert_raises(contains="differ from fitted names"):
+    with assert_raises(contains="ValueError: The feature names should match those that were passed during fit."):
         _ = indicator.transform(reordered)
     assert_equal(indicator.feature_names_in_.value(), ["color", "label"])
     _ = indicator.fit(StringMatrix(["new", "a"], 1, 2))
@@ -204,7 +204,7 @@ def named_table_input() raises:
     mixed_query.add_categorical("empty", categorical_column(query_empty))
     emit(categorical.transform_table(mixed_query))
     assert_equal(categorical.fit(train).transform(query)[0].get(0).value(), "amber")
-    with assert_raises(contains="differ from fitted names"):
+    with assert_raises(contains="ValueError: The feature names should match those that were passed during fit."):
         _ = categorical.transform(reordered)
     with assert_raises(contains="TypeError"):
         _ = categorical.fit(wrong_type)

@@ -2,7 +2,7 @@
 import numojo as nm
 from std.math import isnan, isfinite
 from std.utils import Variant
-from moxie._feature_metadata import FeatureNamesOut
+from moxie.utils.validation import check_2d, check_feature_names_length, FeatureNamesOut, check_array_shape
 from moxie.base import ConfigurableTransformOutput, LabeledTransformer
 from moxie.compose._table import ColumnTable
 from moxie.impute._base import Imputer
@@ -165,12 +165,20 @@ struct KNNImputer[
         self.fit_named(X._numeric_input(), X.schema().names, y)
         return self
 
-    def _fit(mut self, X: Self.Input, y: Optional[Self.Target] = None) raises:
+    def _fit(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+        names: Optional[List[String]] = None,
+    ) raises:
+        if X.ndim == 2:
+            check_array_shape[Self](X.shape[0], X.shape[1])
         var metric = self._configured_metric()
         var mask = missing_mask(X, self._params.missing_values)
         metric.validate_features(X.shape[1])
         var layout = FeatureLayout()
-        layout.fit(mask, keep_empty_features=self._params.keep_empty_features, error_on_new=False)
+        layout.fit(
+            mask, keep_empty_features=self._params.keep_empty_features,
+            error_on_new=False, feature_names=names,
+        )
         var snapshot = self._normalized(X, mask)
         var indicator: Optional[MissingIndicator[Self.dtype]] = None
         if self._params.add_indicator:
@@ -183,26 +191,25 @@ struct KNNImputer[
         self._layout = layout^
         self.indicator_ = indicator^
         self.n_features_in_ = X.shape[1]
-        self.feature_names_in_ = None
+        self.feature_names_in_ = names.copy()
 
     def fit_named(mut self, X: Self.Input, feature_names: List[String], y: Optional[Self.Target] = None) raises:
-        if X.ndim != 2 or len(feature_names) != X.shape[1]:
-            raise Error("ValueError: feature_names length mismatch")
-        _ = self.fit(X, y)
-        self.feature_names_in_ = feature_names.copy()
+        check_2d[Self](X.ndim)
+        check_feature_names_length(len(feature_names), X.shape[1])
+        self._fit(X, y, Optional(feature_names.copy()))
 
     def transform(self, X: Self.Input) raises -> Self.Transformed:
-        self._layout.state.check_features(X.shape[1] if X.ndim == 2 else 0)
+        self._layout.state.check_n_features[Self](X.shape[1] if X.ndim == 2 else 0)
         var mask = missing_mask(X, self._params.missing_values)
         var query = self._normalized(X, mask)
         var output = select_features(X, self._layout.retained_features)
         self._fill_missing(output, query, mask)
-        if self._params.add_indicator: return append_indicator(output, mask, self._layout)
+        if self._params.add_indicator: return append_indicator[Self](output, mask, self._layout)
         return output^
 
     def transform_inplace(self, mut X: Self.Input) raises:
         """Impute a writable floating array without changing its shape."""
-        self._layout.state.check_features(X.shape[1] if X.ndim == 2 else 0)
+        self._layout.state.check_n_features[Self](X.shape[1] if X.ndim == 2 else 0)
         if self._params.add_indicator or len(self._layout.retained_features) != X.shape[1]:
             raise Error("ValueError: in-place imputation requires all features retained and add_indicator=False")
         if not X.flags.WRITEABLE:
@@ -305,9 +312,7 @@ struct KNNImputer[
 
     def transform(self, X: Self.LabeledOutput) raises -> Self.Transformed:
         """Impute numeric table columns after checking fitted names in order."""
-        self._layout.state.check_features(self.n_features_in_)
-        if self.feature_names_in_ and X.schema().names != self.feature_names_in_.value():
-            raise Error("ValueError: input_features differ from fitted names")
+        self._layout.state.check_feature_names[Self](X.schema().names.copy())
         return self.transform(X._numeric_input())
 
     def fit_transform(mut self, X: Self.Input, y: Optional[Self.Target] = None) raises -> Self.Transformed:
@@ -443,20 +448,7 @@ struct KNNImputer[
     def _output_feature_names(
         self, input_features: Optional[List[String]], *, include_kept_empty: Bool,
     ) raises -> List[String]:
-        self._layout.state.check_features(self.n_features_in_)
-        var names = List[String]()
-        if input_features:
-            ref supplied = input_features.value()
-            if len(supplied) != self.n_features_in_:
-                raise Error("ValueError: input_features length mismatch")
-            if self.feature_names_in_ and supplied != self.feature_names_in_.value():
-                raise Error("ValueError: input_features differ from fitted names")
-            names = supplied.copy()
-        elif self.feature_names_in_:
-            names = self.feature_names_in_.value().copy()
-        else:
-            for j in range(self.n_features_in_):
-                names.append("x" + String(j))
+        var names = self._layout.state.feature_names_in[Self](input_features)
         var result = List[String]()
         var omit_empty = self._params.keep_empty_features and not include_kept_empty
         for j in self._layout.retained_features:

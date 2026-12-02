@@ -25,7 +25,9 @@ from moxie.metadata_routing import (
     SampleWeightRequest,
     UnsupervisedFitWeightRouter,
 )
-from moxie._feature_metadata import FeatureNamesOut
+from moxie.utils.validation import (
+    FeatureNamesOut, FittedState, check_array_shape,
+)
 from moxie.utils._random import RandomState, check_random_state
 from moxie.linear_model._bayes import BayesianRidge
 from moxie.preprocessing._special_math import ndtr, ndtri, pairwise_sum_in
@@ -340,6 +342,7 @@ struct IterativeImputer[
     var imputation_sequence_: List[Self.Step]
     var n_iter_: Int
     var n_features_with_missing_: Int
+    var _state: FittedState
     var n_features_in_: Int
     var feature_names_in_: Optional[List[String]]
     var indicator_: Optional[MissingIndicator[Self.dtype]]
@@ -396,6 +399,7 @@ struct IterativeImputer[
         self.imputation_sequence_ = List[Self.Step]()
         self.n_iter_ = 0
         self.n_features_with_missing_ = 0
+        self._state = FittedState()
         self.n_features_in_ = 0
         self.feature_names_in_ = None
         self.indicator_ = None
@@ -478,12 +482,11 @@ struct IterativeImputer[
         return cloned^
 
     def __sklearn_is_fitted__(self) -> Bool:
-        return self.n_features_in_ != 0
+        return self._state.is_fitted()
 
     def get_random_state(self) raises -> RandomState:
         """Return an independent snapshot of the fitted generator's current state."""
-        if not self.__sklearn_is_fitted__():
-            raise Error("NotFittedError: IterativeImputer")
+        self._state.check_fitted[Self]()
         if self._params.random_state or self._params.random_state_snapshot:
             if self._posterior_stream:
                 return self._posterior_stream.value().snapshot()
@@ -568,7 +571,7 @@ struct IterativeImputer[
         self, var filled: Self.Input, original_mask: nm.NDArray[DType.bool],
     ) raises -> Self.Transformed:
         if self._params.add_indicator:
-            return append_indicator(filled, original_mask, self.initial_imputer_._layout)
+            return append_indicator[Self](filled, original_mask, self.initial_imputer_._layout)
         return filled^
 
     def _fit_step[F: Self._FitRegressor](
@@ -866,11 +869,14 @@ struct IterativeImputer[
         mut self, X: Self.Input, names: Optional[List[String]], fit_regressor: F,
     ) raises -> Self.Transformed:
         self._validate_params()
+        if X.ndim == 2:
+            check_array_shape[Self](X.shape[0], X.shape[1])
         var next = self.__sklearn_clone__()
         if names:
             next.initial_imputer_.fit_named(X, names.value())
         else:
             _ = next.initial_imputer_.fit(X)
+        next._state.record_fit(X.shape[1], names)
         next.feature_names_in_ = names.copy()
         next.n_features_in_ = X.shape[1]
         var original_mask = missing_mask(X, self._params.missing_values)
@@ -906,11 +912,9 @@ struct IterativeImputer[
         return result^
 
     def transform(self, X: Self.Input) raises -> Self.Transformed:
-        if not self.__sklearn_is_fitted__():
-            raise Error("NotFittedError: IterativeImputer")
+        self._state.check_fitted[Self]()
         var original_mask = missing_mask(X, self._params.missing_values)
-        if X.shape[1] != self.n_features_in_:
-            raise Error("ValueError: input feature count differs from fitted data")
+        self._state.check_n_features[Self](X.shape[1])
         var filled = self.initial_imputer_.transform(X)
         var mask = self._initial_mask(original_mask)
         if self.n_iter_ > 0 and not nm.all(mask):
@@ -924,12 +928,8 @@ struct IterativeImputer[
 
     def transform(self, X: Self.LabeledOutput) raises -> Self.Transformed:
         """Replay on a dense table, checking any fitted names in order."""
-        if not self.__sklearn_is_fitted__():
-            raise Error("NotFittedError: IterativeImputer")
-        var values = X._numeric_input()
-        if self.feature_names_in_ and X.schema().names != self.feature_names_in_.value():
-            raise Error("ValueError: input_features differ from fitted names")
-        return self.transform(values)
+        self._state.check_feature_names[Self](X.schema().names.copy())
+        return self.transform(X._numeric_input())
 
     def _replay(
         self, mut filled: Self.Input, mask: nm.NDArray[DType.bool],
@@ -1134,12 +1134,10 @@ struct IterativeImputer[
     def get_feature_names_out(
         self, input_features: Optional[List[String]] = None,
     ) raises -> List[String]:
-        var names = self.initial_imputer_.get_feature_names_out(input_features)
+        var source_names = self._state.feature_names_in[Self](input_features)
+        var names = self.initial_imputer_.get_feature_names_out(source_names.copy())
         if self.indicator_:
-            var source_names = input_features.copy()
-            if not source_names:
-                source_names = self.feature_names_in_.copy()
-            var indicators = self.indicator_.value().get_feature_names_out(source_names)
+            var indicators = self.indicator_.value().get_feature_names_out(source_names^)
             for name in indicators:
                 names.append(name)
         return names^

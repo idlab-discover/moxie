@@ -5,7 +5,7 @@ from moxie._categorical import (
     CategoricalColumn, CategoryDomain, NumericCategories, StringCategories,
 )
 from moxie.compose._table import ColumnSchema, ColumnTable
-from moxie._feature_metadata import FeatureNamesOut
+from moxie.utils.validation import check_2d, check_feature_names_length, FeatureNamesOut, check_array_shape
 from moxie.base import (
     ConfigurableTransformOutput, FitTransformer, LabeledTransformer,
     TransformerMixin, UnsupervisedEstimator,
@@ -183,16 +183,22 @@ struct MissingIndicator[dtype: DType = DType.float64](
     def __sklearn_is_fitted__(self) -> Bool:
         return self._layout.state.is_fitted()
 
-    def fit_mask(mut self, mask: nm.NDArray[DType.bool]) raises:
+    def fit_mask(
+        mut self, mask: nm.NDArray[DType.bool],
+        feature_names: Optional[List[String]] = None,
+    ) raises:
         if self._params.sparse.isa[String]():
             if self._params.sparse[String] != "auto":
                 raise Error("ValueError: sparse must be a Bool or 'auto'")
         elif self._params.sparse[Bool]:
             raise Error("ValueError: sparse output is deferred; select sparse=False or 'auto'")
-        self._layout.fit(mask, features=self._params.features, error_on_new=self._params.error_on_new)
+        self._layout.fit(
+            mask, features=self._params.features, error_on_new=self._params.error_on_new,
+            feature_names=feature_names,
+        )
         self.features_ = self._layout.indicator_features.copy()
         self.n_features_in_ = mask.shape[1]
-        self.feature_names_in_ = None
+        self.feature_names_in_ = feature_names.copy()
 
     def fit[
         origin: MutOrigin,
@@ -205,9 +211,14 @@ struct MissingIndicator[dtype: DType = DType.float64](
         self._fit(X, y)
         return self
 
-    def _fit(mut self, X: Self.Input, y: Optional[Self.Target] = None) raises:
+    def _fit(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+        feature_names: Optional[List[String]] = None,
+    ) raises:
+        if X.ndim == 2:
+            check_array_shape[Self](X.shape[0], X.shape[1])
         var mask = _indicator_mask(X, self._params.missing_values)
-        self.fit_mask(mask)
+        self.fit_mask(mask, feature_names)
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin](
         ref[origin] self, ref[x_origin] X: Self._DenseTable,
@@ -222,29 +233,25 @@ struct MissingIndicator[dtype: DType = DType.float64](
     ) raises -> Self.Transformed where Self._floating:
         var schema = X.schema()
         var mask = _table_indicator_mask(X, schema, self._params.missing_values)
-        self.fit_mask(mask)
-        self.feature_names_in_ = schema.names.copy()
+        self.fit_mask(mask, schema.names.copy())
         return mask^
 
     def fit_named(mut self, X: Self.Input, feature_names: List[String], y: Optional[Self.Target] = None) raises:
-        if X.ndim != 2 or len(feature_names) != X.shape[1]:
-            raise Error("ValueError: feature_names length mismatch")
-        _ = self.fit(X, y)
-        self.feature_names_in_ = feature_names.copy()
+        check_2d[Self](X.ndim)
+        check_feature_names_length(len(feature_names), X.shape[1])
+        self._fit(X, y, feature_names.copy())
 
     def transform(self, X: Self.Input) raises -> Self.Transformed:
-        self._layout.state.check_features(X.shape[1] if X.ndim == 2 else 0)
+        self._layout.state.check_n_features[Self](X.shape[1] if X.ndim == 2 else 0)
         var mask = _indicator_mask(X, self._params.missing_values)
-        return self._layout.indicator(mask)
+        return self._layout.indicator[Self](mask)
 
     def transform(
         self, X: Self._DenseTable,
     ) raises -> Self.Transformed where Self._floating:
         var schema = X.schema()
-        self._layout.state.check_features(len(schema.names))
-        if self.feature_names_in_ and schema.names != self.feature_names_in_.value():
-            raise Error("ValueError: input_features differ from fitted names")
-        return self._layout.indicator(
+        self._layout.state.check_input[Self](len(schema.names), schema.names.copy())
+        return self._layout.indicator[Self](
             _table_indicator_mask(X, schema, self._params.missing_values),
         )
 
@@ -256,7 +263,7 @@ struct MissingIndicator[dtype: DType = DType.float64](
         mut self, X: Self._DenseTable, y: Optional[Self.Target] = None,
     ) raises -> Self.Transformed where Self._floating:
         var mask = self._fit_table_mask(X)
-        return self._layout.indicator(mask)
+        return self._layout.indicator[Self](mask)
 
     def set_output[origin: MutOrigin](
         ref[origin] self, *, transform: Optional[String] = None,
@@ -338,23 +345,21 @@ struct MissingIndicator[dtype: DType = DType.float64](
     def fit_named[Domain: CategoryDomain](
         mut self, X: List[CategoricalColumn[Domain]], feature_names: List[String],
     ) raises:
-        if len(feature_names) != len(X):
-            raise Error("ValueError: feature_names length mismatch")
-        _ = self.fit(X)
-        self.feature_names_in_ = feature_names.copy()
+        check_feature_names_length(len(feature_names), len(X))
+        self.fit_mask(self._categorical_mask(X), feature_names.copy())
 
     def transform[Domain: CategoryDomain](
         self, X: List[CategoricalColumn[Domain]],
     ) raises -> Self.Transformed:
-        self._layout.state.check_features(len(X))
-        return self._layout.indicator(self._categorical_mask(X))
+        self._layout.state.check_n_features[Self](len(X))
+        return self._layout.indicator[Self](self._categorical_mask(X))
 
     def fit_transform[Domain: CategoryDomain](
         mut self, X: List[CategoricalColumn[Domain]],
     ) raises -> Self.Transformed:
         var mask = self._categorical_mask(X)
         self.fit_mask(mask)
-        return self._layout.indicator(mask)
+        return self._layout.indicator[Self](mask)
 
     def transform_output[Domain: CategoryDomain](
         self, X: List[CategoricalColumn[Domain]],
@@ -377,20 +382,7 @@ struct MissingIndicator[dtype: DType = DType.float64](
         return _indicator_table(self.fit_transform(X), self.get_feature_names_out())
 
     def get_feature_names_out(self, input_features: Optional[List[String]] = None) raises -> List[String]:
-        self._layout.state.check_features(self.n_features_in_)
-        var names = List[String]()
-        if input_features:
-            if len(input_features.value()) != self.n_features_in_:
-                raise Error("ValueError: input_features length mismatch")
-            names = input_features.value().copy()
-            if self.feature_names_in_:
-                if names != self.feature_names_in_.value():
-                    raise Error("ValueError: input_features differ from fitted names")
-        elif self.feature_names_in_:
-            names = self.feature_names_in_.value().copy()
-        else:
-            for j in range(self.n_features_in_):
-                names.append("x" + String(j))
+        var names = self._layout.state.feature_names_in[Self](input_features)
         var result = List[String]()
         for j in self.features_:
             result.append("missingindicator_" + names[j])

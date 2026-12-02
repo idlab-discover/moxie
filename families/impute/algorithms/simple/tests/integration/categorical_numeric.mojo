@@ -103,9 +103,9 @@ def compare[dtype: DType](lo: Scalar[dtype], hi: Scalar[dtype], extra: Scalar[dt
                 print(model.fit_warnings[0].message)
                 print(named.fit_warnings[0].message)
             assert_equal(named.transform(named_query)[0].domain().size(), replay[0].domain().size())
-            with assert_raises(contains="input_features differ from fitted names"):
+            with assert_raises(contains="ValueError: The feature names should match those that were passed during fit."):
                 _ = named.transform(reordered)
-            with assert_raises(contains="input_features differ from fitted names"):
+            with assert_raises(contains="ValueError: input_features is not equal to feature_names_in_"):
                 _ = named.get_feature_names_out(reordered.schema().names.copy())
             with assert_raises(contains="TypeError"):
                 _ = named.fit(wrong_kind)
@@ -123,7 +123,7 @@ def compare[dtype: DType](lo: Scalar[dtype], hi: Scalar[dtype], extra: Scalar[dt
             assert_false(Bool(X[0].get(1)))
             assert_false(Bool(Z[0].get(1)))
             assert_false(clone(model).__sklearn_is_fitted__())
-            with assert_raises(contains="feature count differs"):
+            with assert_raises(contains="features, but SimpleImputer is expecting"):
                 _ = model.transform([Z[0].copy()])
             with assert_raises(contains="matching rows"):
                 _ = model.fit([X[0].copy(), Z[1].copy(), X[2].copy()])
@@ -150,7 +150,7 @@ def compare[dtype: DType](lo: Scalar[dtype], hi: Scalar[dtype], extra: Scalar[dt
     var dropped = empty.fit_transform_table(all_missing)
     assert_equal(dropped.rows(), 4)
     assert_equal(len(dropped.schema().names), 0)
-    with assert_raises(contains="samples and features"):
+    with assert_raises(contains="ValueError: Found array with 0 sample(s) (shape=(0, 0)) while a minimum of 1 is required by SimpleImputer."):
         _ = empty.fit([])
 
 

@@ -3,7 +3,7 @@ import numojo as nm
 from std.collections import Set
 from std.utils import Variant
 from moxie._categorical import CategoricalColumn, StringCategories, categorical_column
-from moxie._feature_metadata import EstimatorClassName, FeatureNamesOut
+from moxie.utils.validation import check_feature_names_length, EstimatorClassName, FeatureNamesOut, check_array_shape
 from moxie.base import (
     ConfigurableTransformOutput, FitTransformer, LabeledTransformer,
     TransformerMixin, UnsupervisedEstimator,
@@ -112,14 +112,6 @@ def _string_table_input[dtype: DType](X: ColumnTable[dtype], width: Int) raises 
     return _string_matrix(X._string_categories(indices))
 
 
-def _check_string_table_features(
-    layout: FeatureLayout, names: List[String], fitted_names: Optional[List[String]],
-) raises:
-    layout.state.check_features(len(names))
-    if fitted_names and names != fitted_names.value():
-        raise Error("ValueError: input_features differ from fitted names")
-
-
 struct _StringResult[mixed_output: Bool](Copyable, Movable):
     """Retained value columns followed logically by Boolean indicator columns."""
 
@@ -179,6 +171,7 @@ struct StringSimpleParams(Copyable, Movable):
 
 struct _StringSimpleImputer[mixed_output: Bool](
     Imputer, Copyable, Movable, LabeledTransformer, ConfigurableTransformOutput,
+    EstimatorClassName,
 ):
     """Impute strings, with opt-in typed support for numeric zero fills."""
 
@@ -266,6 +259,10 @@ struct _StringSimpleImputer[mixed_output: Bool](
         """Copy this configuration into an unfitted categorical pipeline stage."""
         return CategoricalStringImputer(rebind[StringSimpleImputer](self))
 
+    @staticmethod
+    def name() -> String:
+        return "SimpleImputer"
+
     def __sklearn_is_fitted__(self) -> Bool:
         return self._layout.state.is_fitted()
 
@@ -301,9 +298,13 @@ struct _StringSimpleImputer[mixed_output: Bool](
     ) raises:
         if self._params.strategy != "most_frequent" and self._params.strategy != "constant":
             raise Error("ValueError: StringSimpleImputer supports only most_frequent and constant; select strategy explicitly")
+        check_array_shape[Self](X.rows(), X.columns())
         var mask = X.missing_mask(self._params.missing_values)
         var layout = FeatureLayout()
-        layout.fit(mask, keep_empty_features=self._params.keep_empty_features, error_on_new=False)
+        layout.fit(
+            mask, keep_empty_features=self._params.keep_empty_features,
+            error_on_new=False, feature_names=names,
+        )
         comptime if not Self.mixed_output:
             if self._params.strategy == "most_frequent" and self._params.keep_empty_features and len(layout.empty_features) != 0:
                 raise Error(
@@ -360,12 +361,11 @@ struct _StringSimpleImputer[mixed_output: Bool](
         self.fit_warnings = warnings^
 
     def fit_named(mut self, X: Self.Input, feature_names: List[String], y: Optional[Self.Target] = None) raises:
-        if len(feature_names) != X.columns():
-            raise Error("ValueError: feature_names length mismatch")
+        check_feature_names_length(len(feature_names), X.columns())
         self._fit(X, y, Optional(feature_names.copy()))
 
     def transform(self, X: Self.Input) raises -> Self.Transformed:
-        self._layout.state.check_features(X.columns())
+        self._layout.state.check_n_features[Self](X.columns())
         var mask = X.missing_mask(self._params.missing_values)
         var cells = List[Optional[Self.Values.Cell]](
             capacity=X.rows() * len(self._layout.retained_features)
@@ -383,7 +383,7 @@ struct _StringSimpleImputer[mixed_output: Bool](
         var values = Self.Values(cells, X.rows(), len(self._layout.retained_features))
         var indicators = nm.zeros[DType.bool](nm.Shape(X.rows(), 0))
         if self._params.add_indicator:
-            indicators = self._layout.indicator(mask)
+            indicators = self._layout.indicator[Self](mask)
         return Self.Transformed(values^, indicators^)
 
     def fit_transform(mut self, X: Self.Input, y: Optional[Self.Target] = None) raises -> Self.Transformed:
@@ -392,7 +392,7 @@ struct _StringSimpleImputer[mixed_output: Bool](
 
     def transform[dtype: DType](self, X: ColumnTable[dtype]) raises -> Self.Transformed:
         var names = X.schema().names.copy()
-        _check_string_table_features(self._layout, names, self.feature_names_in_)
+        self._layout.state.check_input[Self](len(names), names.copy())
         return self.transform(_string_table_input(X, len(names)))
 
     def fit_transform[dtype: DType](
@@ -479,26 +479,13 @@ struct _StringSimpleImputer[mixed_output: Bool](
         return self.transform_output(X)
 
     def inverse_transform(self, X: Self.Transformed) raises -> StringMatrix:
-        self._layout.state.check_features(self.n_features_in_)
+        self._layout.state.check_fitted[Self]()
         if not self._params.add_indicator:
             raise Error("ValueError: inverse_transform requires add_indicator=True")
         raise Error("ValueError: inverse_transform is unsupported for strings; the reference inverse requires numeric values")
 
     def get_feature_names_out(self, input_features: Optional[List[String]] = None) raises -> List[String]:
-        self._layout.state.check_features(self.n_features_in_)
-        var names = List[String]()
-        if input_features:
-            if len(input_features.value()) != self.n_features_in_:
-                raise Error("ValueError: input_features length mismatch")
-            names = input_features.value().copy()
-            if self.feature_names_in_:
-                if names != self.feature_names_in_.value():
-                    raise Error("ValueError: input_features differ from fitted names")
-        elif self.feature_names_in_:
-            names = self.feature_names_in_.value().copy()
-        else:
-            for j in range(self.n_features_in_):
-                names.append("x" + String(j))
+        var names = self._layout.state.feature_names_in[Self](input_features)
         var result = List[String]()
         for j in self._layout.retained_features:
             result.append(names[j])
@@ -579,7 +566,7 @@ struct CategoricalStringImputer(Imputer, FeatureNamesOut, EstimatorClassName, Co
         return columns^
 
     def transform(self, X: Self.Input) raises -> Self.Transformed:
-        self._imputer._layout.state.check_features(len(X))
+        self._imputer._layout.state.check_n_features[Self](len(X))
         return Self._categorical_result(self._imputer.transform(_string_matrix(X)))
 
     def fit_transform(mut self, X: Self.Input, y: Optional[Self.Target] = None) raises -> Self.Transformed:
@@ -634,7 +621,8 @@ struct StringIndicatorParams(Copyable, Movable):
 
 struct StringMissingIndicator(
     UnsupervisedEstimator, TransformerMixin, FitTransformer, FeatureNamesOut,
-    LabeledTransformer, ConfigurableTransformOutput, Copyable, Movable,
+    LabeledTransformer, ConfigurableTransformOutput, EstimatorClassName,
+    Copyable, Movable,
 ):
     comptime Params = StringIndicatorParams
     comptime Input = StringMatrix
@@ -710,19 +698,29 @@ struct StringMissingIndicator(
         result._table_output = self._table_output
         return result^
 
+    @staticmethod
+    def name() -> String:
+        return "MissingIndicator"
+
     def __sklearn_is_fitted__(self) -> Bool:
         return self._layout.state.is_fitted()
 
-    def fit_mask(mut self, mask: nm.NDArray[DType.bool]) raises:
+    def fit_mask(
+        mut self, mask: nm.NDArray[DType.bool],
+        feature_names: Optional[List[String]] = None,
+    ) raises:
         if self._params.sparse.isa[String]():
             if self._params.sparse[String] != "auto":
                 raise Error("ValueError: sparse must be a Bool or 'auto'")
         elif self._params.sparse[Bool]:
             raise Error("ValueError: sparse output is deferred; select sparse=False or 'auto'")
-        self._layout.fit(mask, features=self._params.features, error_on_new=self._params.error_on_new)
+        self._layout.fit(
+            mask, features=self._params.features, error_on_new=self._params.error_on_new,
+            feature_names=feature_names,
+        )
         self.features_ = self._layout.indicator_features.copy()
         self.n_features_in_ = mask.shape[1]
-        self.feature_names_in_ = None
+        self.feature_names_in_ = feature_names.copy()
 
     def fit[
         origin: MutOrigin,
@@ -735,20 +733,22 @@ struct StringMissingIndicator(
         self._fit(X, y)
         return self
 
-    def _fit(mut self, X: Self.Input, y: Optional[Self.Target] = None) raises:
+    def _fit(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+        feature_names: Optional[List[String]] = None,
+    ) raises:
+        check_array_shape[Self](X.rows(), X.columns())
         var mask = X.missing_mask(self._params.missing_values)
-        self.fit_mask(mask)
+        self.fit_mask(mask, feature_names)
 
     def fit_named(mut self, X: Self.Input, feature_names: List[String], y: Optional[Self.Target] = None) raises:
-        if len(feature_names) != X.columns():
-            raise Error("ValueError: feature_names length mismatch")
-        _ = self.fit(X, y)
-        self.feature_names_in_ = feature_names.copy()
+        check_feature_names_length(len(feature_names), X.columns())
+        self._fit(X, y, feature_names.copy())
 
     def transform(self, X: Self.Input) raises -> Self.Transformed:
-        self._layout.state.check_features(X.columns())
+        self._layout.state.check_n_features[Self](X.columns())
         var mask = X.missing_mask(self._params.missing_values)
-        return self._layout.indicator(mask)
+        return self._layout.indicator[Self](mask)
 
     def fit_transform(mut self, X: Self.Input, y: Optional[Self.Target] = None) raises -> Self.Transformed:
         _ = self.fit(X, y)
@@ -767,20 +767,19 @@ struct StringMissingIndicator(
         var names = X.schema().names.copy()
         var matrix = _string_table_input(X, len(names))
         var mask = matrix.missing_mask(self._params.missing_values)
-        self.fit_mask(mask)
-        self.feature_names_in_ = names^
+        self.fit_mask(mask, names^)
         return mask^
 
     def transform[dtype: DType](self, X: ColumnTable[dtype]) raises -> Self.Transformed:
         var names = X.schema().names.copy()
-        _check_string_table_features(self._layout, names, self.feature_names_in_)
+        self._layout.state.check_input[Self](len(names), names.copy())
         return self.transform(_string_table_input(X, len(names)))
 
     def fit_transform[dtype: DType](
         mut self, X: ColumnTable[dtype], y: Optional[Self.Target] = None,
     ) raises -> Self.Transformed:
         var mask = self._fit_table_mask(X)
-        return self._layout.indicator(mask)
+        return self._layout.indicator[Self](mask)
 
     def transform_table[dtype: DType](self, X: ColumnTable[dtype]) raises -> Self.LabeledOutput:
         return _indicator_table(self.transform(X), self.get_feature_names_out())
@@ -832,20 +831,7 @@ struct StringMissingIndicator(
         return _indicator_table(self.fit_transform(X, y), self.get_feature_names_out())
 
     def get_feature_names_out(self, input_features: Optional[List[String]] = None) raises -> List[String]:
-        self._layout.state.check_features(self.n_features_in_)
-        var names = List[String]()
-        if input_features:
-            if len(input_features.value()) != self.n_features_in_:
-                raise Error("ValueError: input_features length mismatch")
-            names = input_features.value().copy()
-            if self.feature_names_in_:
-                if names != self.feature_names_in_.value():
-                    raise Error("ValueError: input_features differ from fitted names")
-        elif self.feature_names_in_:
-            names = self.feature_names_in_.value().copy()
-        else:
-            for j in range(self.n_features_in_):
-                names.append("x" + String(j))
+        var names = self._layout.state.feature_names_in[Self](input_features)
         var result = List[String]()
         for j in self.features_:
             result.append("missingindicator_" + names[j])

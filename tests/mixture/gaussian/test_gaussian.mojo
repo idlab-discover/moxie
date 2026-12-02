@@ -105,7 +105,7 @@ def parameters_and_errors() raises:
     var model = GaussianMixture[DType.float64](2, random_state=0)
     var scalar = zeros[DType.float64](Shape(ndim=0, initialized=True))
     assert_equal(scalar.ndim, 0)
-    with assert_raises(contains="NotFittedError"):
+    with assert_raises(contains="NotFittedError: This GaussianMixture instance is not fitted yet."):
         _ = model.predict(X)
     with assert_raises(contains="NotFittedError"):
         _ = model.score_samples(X)
@@ -115,9 +115,9 @@ def parameters_and_errors() raises:
         _ = model.bic(scalar)
     with assert_raises(contains="NotFittedError"):
         _ = model.aic(scalar)
-    with assert_raises(contains="ValueError"):
-        _ = model.fit(zeros[DType.float64](Shape(1, 2)))  # fewer than 2 samples
-    with assert_raises(contains="n_samples >= n_components"):
+    with assert_raises(contains="ValueError: Found array with 1 sample(s) (shape=(1, 2)) while a minimum of 2 is required by GaussianMixture."):
+        _ = model.fit(zeros[DType.float64](Shape(1, 2)))
+    with assert_raises(contains="ValueError: Expected n_samples >= n_components but got n_components = 5, n_samples = 4"):
         fit_new(GaussianMixture[DType.float64](5), zeros[DType.float64](Shape(4, 2)))
     var with_nan = X.copy()
     with_nan.unsafe_set(3, Float64(0) / Float64(0))
@@ -128,7 +128,7 @@ def parameters_and_errors() raises:
         _ = model.bic(scalar)
     with assert_raises(contains="expected dense rank-2"):
         _ = model.aic(scalar)
-    with assert_raises(contains="feature count"):
+    with assert_raises(contains="ValueError: X has 3 features, but GaussianMixture is expecting 2 features as input."):
         _ = model.predict(zeros[DType.float64](Shape(3, 3)))
     with assert_raises(contains="Invalid value for 'n_samples'"):
         _ = model.sample(0)

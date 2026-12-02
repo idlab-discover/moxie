@@ -1,11 +1,13 @@
 from numojo import zeros, arange, Shape, Item, NDArray, NDArrayStrides
 from moxie.mixture._contracts import covariance_shape, check_shape, check_input, snapshot, EMControl
+from moxie.mixture import GaussianMixture
 from std.testing import assert_equal, assert_true, assert_raises
 
 def contracts[dtype: DType]() raises:
+    comptime Owner = GaussianMixture[dtype]
     var x = arange[dtype](12).reshape(Shape(3, 4))
-    check_input(x, 3)
-    check_input(x, 1, False, 4)
+    check_input[Owner](x, 3)
+    check_input[Owner](x, 1, False, 4)
     for kind in [String("full"), String("tied"), String("diag"), String("spherical")]:
         var shape = covariance_shape(kind, 2, 4)
         var a = zeros[dtype](shape)
@@ -18,7 +20,7 @@ def contracts[dtype: DType]() raises:
     view[Item(0, 0)] = 11
     assert_equal(x.item(0, 0), 11)
     var strided = x.view_with_layout(Shape(3, 2), NDArrayStrides(4, -2), 3)
-    check_input(strided)
+    check_input[Owner](strided)
     var saved = snapshot(strided)
     strided[Item(0, 0)] = 42
     assert_equal(saved.item(0, 0), 3)
@@ -26,26 +28,26 @@ def contracts[dtype: DType]() raises:
         check_shape(x, Shape(12))
     with assert_raises():
         check_shape(x, Shape(4, 3))
+    with assert_raises(contains="ValueError: Expected n_samples >= n_components but got n_components = 4, n_samples = 3"):
+        check_input[Owner](x, 4)
+    with assert_raises(contains="ValueError: X has 4 features, but GaussianMixture is expecting 3 features as input."):
+        check_input[Owner](x, 1, False, 3)
+    with assert_raises(contains="ValueError: Found array with 1 sample(s) (shape=(1, 4)) while a minimum of 2 is required by GaussianMixture."):
+        check_input[Owner](zeros[dtype](Shape(1, 4)))
+    check_input[Owner](zeros[dtype](Shape(1, 4)), 1, False, 4)
     with assert_raises():
-        check_input(x, 4)
+        check_input[Owner](zeros[dtype](Shape(0, 4)), 1, False)
     with assert_raises():
-        check_input(x, 1, False, 3)
+        check_input[Owner](zeros[dtype](Shape(2, 0)))
     with assert_raises():
-        check_input(zeros[dtype](Shape(1, 4)))
-    check_input(zeros[dtype](Shape(1, 4)), 1, False, 4)
-    with assert_raises():
-        check_input(zeros[dtype](Shape(0, 4)), 1, False)
-    with assert_raises():
-        check_input(zeros[dtype](Shape(2, 0)))
-    with assert_raises():
-        check_input(zeros[dtype](Shape(3)))
+        check_input[Owner](zeros[dtype](Shape(3)))
     var zero = SIMD[dtype, 1](0)
     x[Item(0, 0)] = 1 / zero
     with assert_raises():
-        check_input(x)
+        check_input[Owner](x)
     x[Item(0, 0)] = zero / zero
     with assert_raises():
-        check_input(x)
+        check_input[Owner](x)
 
 def main() raises:
     contracts[DType.float32]()

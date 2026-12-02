@@ -5,6 +5,7 @@ Behavioral reference: scikit-learn (BSD-3-Clause), see LICENSES/scikit-learn.txt
 from numojo import NDArray, Shape
 from std.math import isfinite
 from moxie.utils._random import RandomState
+from moxie.utils.validation import check_array_shape, check_n_features
 
 
 def covariance_shape(kind: String, components: Int, features: Int) raises -> Shape:
@@ -40,21 +41,27 @@ def check_fitted_layout(
         )
 
 
-def check_input[dtype: DType](x: NDArray[dtype], components: Int = 1,
-                             fitting: Bool = True, features: Int = -1) raises:
+def check_input[dtype: DType, //, E: AnyType](x: NDArray[dtype], components: Int = 1,
+                                 fitting: Bool = True, features: Int = -1) raises:
+    """`validate_data` for mixture `E` (fit requires two samples), then the
+    fit-time `n_samples >= n_components` check or the fitted feature count."""
     comptime assert dtype == DType.float32 or dtype == DType.float64
     if x.ndim != 2:
         raise Error("ValueError: expected dense rank-2 mixture input")
-    if x.shape[1] < 1 or x.shape[0] < (2 if fitting else 1):
-        raise Error("ValueError: insufficient samples or features")
-    if components < 1 or (fitting and x.shape[0] < components):
-        raise Error("ValueError: expected n_samples >= n_components >= 1")
-    if features >= 0 and x.shape[1] != features:
-        raise Error("ValueError: feature count differs from fitted data")
+    check_array_shape[E](x.shape[0], x.shape[1], ensure_min_samples=2 if fitting else 1)
     for i in range(x.shape[0]):
         for j in range(x.shape[1]):
             if not isfinite(x.unsafe_get(i * Int(x.strides[0]) + j * Int(x.strides[1]))):
                 raise Error("ValueError: mixture input must be finite")
+    if features >= 0:
+        check_n_features[E](x.shape[1], features)
+    if components < 1:
+        raise Error("ValueError: expected n_components >= 1")
+    if fitting and x.shape[0] < components:
+        raise Error(
+            "ValueError: Expected n_samples >= n_components but got n_components = "
+            + String(components) + ", n_samples = " + String(x.shape[0])
+        )
 
 
 def snapshot[dtype: DType](x: NDArray[dtype]) raises -> NDArray[dtype]:

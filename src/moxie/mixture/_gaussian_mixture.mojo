@@ -22,6 +22,7 @@ from std.math import sqrt, abs, log
 from moxie.utils._random import RandomState, check_random_state
 from moxie.base import FitPredictor
 from moxie.mixture._base import MixtureDensity, InformationCriteria
+from moxie.utils.validation import not_fitted_error
 from moxie.mixture._contracts import EMControl, check_fitted_layout, check_input, covariance_shape
 from moxie.mixture._em import MixtureEMModel, EMSettings, run_em, weighted_log_prob
 from moxie.mixture._gaussian_kernels import (
@@ -436,7 +437,7 @@ struct GaussianMixture[dtype: DType = DType.float64](MixtureDensity, FitPredicto
         var do_init = not (self.warm_start and self._fitted)
         if not do_init:
             self._check_fitted_layout()
-        check_input(X, self.n_components, fitting=True)
+        check_input[Self](X, self.n_components, fitting=True)
         var n_features = X.shape[1]
         var weights_init = Optional[NDArray[Self.dtype]](None)
         var means_init = Optional[NDArray[Self.dtype]](None)
@@ -488,7 +489,7 @@ struct GaussianMixture[dtype: DType = DType.float64](MixtureDensity, FitPredicto
 
     def _check_fitted(self) raises:
         if not self._fitted:
-            raise Error("NotFittedError: This GaussianMixture instance is not fitted yet. Call 'fit' with appropriate arguments before using this estimator.")
+            raise not_fitted_error[Self]()
         self._check_fitted_layout()
 
     def _engine(self) raises -> GaussianEngine[Self.dtype]:
@@ -497,7 +498,7 @@ struct GaussianMixture[dtype: DType = DType.float64](MixtureDensity, FitPredicto
 
     def _weighted_log_prob(self, X: Self.Input) raises -> NDArray[Self.dtype]:
         self._check_fitted()
-        check_input(X, 1, fitting=False, features=self.n_features_in_)
+        check_input[Self](X, 1, fitting=False, features=self.n_features_in_)
         return weighted_log_prob(self._engine(), X)
 
     def predict(self, X: Self.Input) raises -> Self.Prediction:

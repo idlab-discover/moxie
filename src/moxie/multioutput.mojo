@@ -42,6 +42,9 @@ from moxie.model_selection._validation import (
     _align_class_response, _checked_prediction_splits, _scatter_prediction,
 )
 from moxie.warnings import FitWarning
+from moxie.utils.validation import (
+    check_array_shape, check_feature_names, check_n_features, not_fitted_error,
+)
 
 
 @fieldwise_init
@@ -135,13 +138,13 @@ def _fixed(value: Float64, width: Int) -> String:
     return text^
 
 
-def _features[dtype: DType](X: NDArray[dtype], expected: Optional[Int] = None) raises:
+def _features[E: AnyType, dtype: DType](X: NDArray[dtype], expected: Optional[Int] = None) raises:
+    """`check_array` minimums and `_check_n_features(reset=False)` on behalf of `E`."""
     if X.ndim != 2:
         raise Error("ValueError: X must be a matrix")
-    if X.shape[0] == 0 or X.shape[1] == 0:
-        raise Error("ValueError: X must be nonempty")
-    if expected and X.shape[1] != expected.value():
-        raise Error("ValueError: feature count differs from fit")
+    check_array_shape[E](X.shape[0], X.shape[1])
+    if expected:
+        check_n_features[E](X.shape[1], expected.value())
 
 
 def _string_output_count(labels: StringTarget, rows: Int) raises -> Int:
@@ -845,8 +848,7 @@ def _score[label: DType, classifier: Bool](y: NDArray[label], pred: NDArray[labe
 def _check_column_names[dtype: DType](
     X: ColumnTable[dtype], fitted_names: Optional[List[String]],
 ) raises:
-    if fitted_names and X.schema().names != fitted_names.value():
-        raise Error("ValueError: feature names must match the names and order used during fit")
+    check_feature_names(X.schema().names.copy(), fitted_names)
 
 
 struct MultiOutputRegressor[E: SupervisedEstimator & Predictor & Deinitable, dtype: DType = DType.float64, label: DType = dtype](
@@ -958,8 +960,8 @@ struct MultiOutputRegressor[E: SupervisedEstimator & Predictor & Deinitable, dty
 
     def _check(self, X: Self.Input) raises:
         if not self.__sklearn_is_fitted__():
-            raise Error("NotFittedError: call fit before inference")
-        _features(X, self.n_features_in_)
+            raise not_fitted_error[Self]()
+        _features[Self.E](X, self.n_features_in_)
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target) raises -> ref[self] Self:
         self._fit(X, y, None)
@@ -1096,7 +1098,7 @@ struct MultiOutputRegressor[E: SupervisedEstimator & Predictor & Deinitable, dty
     def _fit_columns[F: def(mut Self.E, Self.E.Target) raises -> None](
         mut self, X: Self.Input, y: Self.Target, fit_component: F,
     ) raises:
-        _features(X)
+        _features[Self.E](X)
         validate_targets(y, X.shape[0])
         _finite(y)
         var workers = output_workers(self.n_jobs, y.shape[1])
@@ -1128,7 +1130,7 @@ struct MultiOutputRegressor[E: SupervisedEstimator & Predictor & Deinitable, dty
         return _score[Self.label, False](y, prediction, sample_weight)
 
     def partial_fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target) raises -> ref[self] Self where conforms_to(Self.E, IncrementalRegressor):
-        _features(X, self.n_features_in_)
+        _features[Self.E](X, self.n_features_in_)
         self._partial_fit[weighted=False](X, y, None)
         return self
 
@@ -1138,7 +1140,7 @@ struct MultiOutputRegressor[E: SupervisedEstimator & Predictor & Deinitable, dty
         ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
         *, ref[weight_origin] sample_weight: Self.PartialFitWeight,
     ) raises -> ref[self] Self where conforms_to(Self.E, WeightedIncrementalRegressor):
-        _features(X, self.n_features_in_)
+        _features[Self.E](X, self.n_features_in_)
         _validate_incremental_weights(sample_weight, X.shape[0])
         comptime if Self.E.PartialFitWeight == NDArray[DType.float32]:
             var weights = _narrow_weights(sample_weight)
@@ -1179,7 +1181,7 @@ struct MultiOutputRegressor[E: SupervisedEstimator & Predictor & Deinitable, dty
         partial_fit_params: Self.PartialFitParams[],
     ) raises where conforms_to(Self.E, MultiOutputRegressorPartialFitParameters):
         """Apply a typed parent's resolved arguments to each output."""
-        _features(X, self.n_features_in_)
+        _features[Self.E](X, self.n_features_in_)
 
         def update(mut model: Self.E, column: Self.E.Target) raises {imm X, imm partial_fit_params}:
             model.partial_fit_with_params(rebind[Self.E.Input](X), column, partial_fit_params)
@@ -1477,8 +1479,8 @@ struct MultiOutputClassifier[
 
     def _check(self, X: Self.Input) raises:
         if not self.__sklearn_is_fitted__():
-            raise Error("NotFittedError: call fit before inference")
-        _features(X, self.n_features_in_)
+            raise not_fitted_error[Self]()
+        _features[Self.E](X, self.n_features_in_)
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target) raises -> ref[self] Self:
         self._fit(X, y, None)
@@ -1687,7 +1689,7 @@ struct MultiOutputClassifier[
     def _fit_columns[F: def(mut Self.E, Self.E.Target) raises -> None](
         mut self, X: Self.Input, y: Self.Target, fit_component: F,
     ) raises:
-        _features(X)
+        _features[Self.E](X)
         var outputs = Self._output_count(y, X.shape[0])
         var workers = output_workers(self.n_jobs, outputs)
         var models = clone_outputs(self.estimator, outputs)
@@ -1793,7 +1795,7 @@ struct MultiOutputClassifier[
         return result^
 
     def partial_fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target, classes: Optional[Self.Classes] = None) raises -> ref[self] Self where conforms_to(Self.E, IncrementalClassifier):
-        _features(X, self.n_features_in_)
+        _features[Self.E](X, self.n_features_in_)
         self._partial_fit[weighted=False](X, y, classes, None)
         return self
 
@@ -1804,7 +1806,7 @@ struct MultiOutputClassifier[
         classes: Optional[Self.Classes] = None,
         *, ref[weight_origin] sample_weight: Self.PartialFitWeight,
     ) raises -> ref[self] Self where conforms_to(Self.E, WeightedIncrementalClassifier):
-        _features(X, self.n_features_in_)
+        _features[Self.E](X, self.n_features_in_)
         _validate_incremental_weights(sample_weight, X.shape[0])
         comptime if Self.E.PartialFitWeight == List[Float64]:
             var weights = sample_weight.tolist()
@@ -1848,7 +1850,7 @@ struct MultiOutputClassifier[
         partial_fit_params: Self.PartialFitParams[],
     ) raises where conforms_to(Self.E, MultiOutputClassifierPartialFitParameters):
         """Apply a typed parent's resolved arguments to each output."""
-        _features(X, self.n_features_in_)
+        _features[Self.E](X, self.n_features_in_)
 
         def update(
             mut model: Self.E, target: Self._NativeTarget, known: Optional[Self._NativeTarget],
@@ -2263,8 +2265,8 @@ struct RegressorChain[
 
     def _check(self, X: Self.Input) raises:
         if not self.__sklearn_is_fitted__():
-            raise Error("NotFittedError: call fit before inference")
-        _features(X, self.n_features_in_)
+            raise not_fitted_error[Self]()
+        _features[Self](X, self.n_features_in_)
         _finite(X)
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target) raises -> ref[self] Self:
@@ -2442,7 +2444,7 @@ struct RegressorChain[
         comptime assert CV.Input == Self._AugmentedInput, "CV provider input must match chain feature dtype"
         comptime assert CV.Target == Self.Target, "CV provider target type mismatch"
         comptime assert CV.Response == Self._AugmentedInput, "CV provider returns a chain feature-dtype vector"
-        _features(X)
+        _features[Self](X)
         _finite(X)
         validate_targets(y, X.shape[0])
         _finite(y)
@@ -2731,8 +2733,8 @@ struct ClassifierChain[
 
     def _check(self, X: Self.Input) raises:
         if not self.__sklearn_is_fitted__():
-            raise Error("NotFittedError: call fit before inference")
-        _features(X, self.n_features_in_)
+            raise not_fitted_error[Self]()
+        _features[Self](X, self.n_features_in_)
         _finite(X)
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target) raises -> ref[self] Self:
@@ -2930,7 +2932,7 @@ struct ClassifierChain[
         comptime assert CV.Input == Self._AugmentedInput, "CV provider input must match chain feature dtype"
         comptime assert CV.Target == Self._EncodedTarget, "CV provider target type mismatch"
         comptime assert CV.Response == Self._AugmentedInput, "CV provider returns a chain feature-dtype vector"
-        _features(X)
+        _features[Self](X)
         _finite(X)
         var outputs: Int
         comptime if Self.string_labels:

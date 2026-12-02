@@ -366,7 +366,7 @@ def check_mixed_tables(
     reordered.add_numeric("count", nm.array[DType.int64]([8, 0, 0], [3]))
     reordered.add_numeric("offset", nm.array[DType.float32]([0.5, 0.5, 0.5], [3]))
     reordered.add_numeric("flag", nm.array[DType.bool]([False, True, True], [3]))
-    with assert_raises(contains="feature names must match"):
+    with assert_raises(contains="ValueError: The feature names should match those that were passed during fit."):
         _ = cc.predict(reordered)
 
     var inc_reg = clone(reg)
@@ -442,7 +442,7 @@ def main() raises:
     _ = reg.fit(table, y)
     check_tags(reg, "MultiOutputRegressor", skip_test=False, fitted=True)
     assert_equal(reg.feature_names_in_.value()[0], "time")
-    with assert_raises(contains="feature names must match"):
+    with assert_raises(contains="ValueError: The feature names should match those that were passed during fit."):
         _ = reg.score(wrong_name, y)
     assert_equal(reg.score(table, y), Float64(1))
     assert_equal(len(reg.estimators_), 2)
@@ -459,7 +459,7 @@ def main() raises:
     assert_equal(rc.order_[0], 1)
     var pair = nm.zeros[DType.float64](Shape(4, 2))
     _ = rc.fit(ColumnTable(pair, List[String](["left", "right"])), y)
-    with assert_raises(contains="feature names must match"):
+    with assert_raises(contains="ValueError: The feature names should match those that were passed during fit."):
         _ = rc.predict(ColumnTable(pair, List[String](["right", "left"])))
     _ = rc.fit(table, y)
     var clf = MultiOutputClassifier(Nearest[DType.int64]())
@@ -476,9 +476,9 @@ def main() raises:
     _ = cc.fit(table, labels)
     check_tags(cc, "ClassifierChain", skip_test=True, fitted=True)
     assert_equal(cc.feature_names_in_.value()[0], "time")
-    with assert_raises(contains="feature names must match"):
+    with assert_raises(contains="ValueError: The feature names should match those that were passed during fit."):
         _ = cc.predict_log_proba(wrong_name)
-    with assert_raises(contains="feature names must match"):
+    with assert_raises(contains="ValueError: The feature names should match those that were passed during fit."):
         _ = clf.predict_proba(wrong_name)
     assert_equal(cc.score(table, labels), Float64(1))
     var proba = cc.predict_proba(X)
@@ -553,7 +553,7 @@ def main() raises:
     print("PARITY ClassifierChainCV", f.unsafe_get(0), f.unsafe_get(1), f.unsafe_get(2), f.unsafe_get(3), f.unsafe_get(4), f.unsafe_get(5))
     var inc = MultiOutputRegressor(Nearest[DType.float64]())
     _ = inc.partial_fit(table, y)
-    with assert_raises(contains="feature names must match"):
+    with assert_raises(contains="ValueError: The feature names should match those that were passed during fit."):
         _ = inc.partial_fit(wrong_name, y)
     _ = inc.partial_fit(X, y)
     assert_equal(inc.feature_names_in_.value()[0], "time")

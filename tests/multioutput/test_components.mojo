@@ -451,7 +451,7 @@ def main() raises:
     parity("ComponentsRegressorChain", chain.fit(X, Y).predict(X))
     print("PARITY ComponentsRegressorChainScore", chain.score(X, Y))
     var wrong = nm.zeros[DType.float64](Shape(2, FEATURES + 1))
-    with assert_raises(contains="feature count"):
+    with assert_raises(contains="ValueError: X has 4 features, but RegressorChain is expecting 3 features as input."):
         _ = chain.predict(wrong)
     var missing = X.copy()
     missing.unsafe_set(4, nan[DType.float64]())

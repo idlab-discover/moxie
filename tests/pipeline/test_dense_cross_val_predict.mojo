@@ -70,7 +70,7 @@ def check_regression() raises:
         _ = cross_val_predict[RegressionAdapter](
             model, X, y, adapter, fit_metadata=FloatArray(Shape(13)),
         )
-    with assert_raises(contains="inconsistent sample counts"):
+    with assert_raises(contains="ValueError: Found input variables with inconsistent numbers of samples: [12, 13]"):
         _ = cross_val_predict[RegressionAdapter](model, X, FloatArray(Shape(13)), adapter)
     with assert_raises(contains="method='predict' only"):
         _ = cross_val_predict[RegressionAdapter](model, X, y, adapter, method="predict_proba")

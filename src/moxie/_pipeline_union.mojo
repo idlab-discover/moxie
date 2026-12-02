@@ -9,7 +9,7 @@ from moxie.base import (
     TransformerMixin, FitTransformer, SupervisedEstimator, UnsupervisedEstimator,
     WeightedFitTransformer, WeightedUnsupervisedEstimator, clone,
 )
-from moxie._feature_metadata import FeatureNamesOut as UnionFeatureNames, InputFeatureCount
+from moxie.utils.validation import FeatureNamesOut as UnionFeatureNames, InputFeatureCount
 from moxie.frozen._base import FrozenEstimatorAPI
 from moxie._pipeline import (
     CompositionStep, PairParams, StepMode, validate_names, check_union_rows,
@@ -21,7 +21,7 @@ from moxie._pipeline import (
 from moxie.metadata_routing import (
     FitMetadataRequestProvider, FitTransformWeightRouter, SampleWeightRequest,
 )
-from moxie.utils.validation import check_is_fitted
+from moxie.utils.validation import check_feature_names_in, check_is_fitted
 
 comptime UnionWeights = Optional[Dict[String, Float64]]
 
@@ -478,16 +478,7 @@ struct UnionSentinel[dtype_: DType = DType.float64](UnionBranches, Copyable):
             return List[String]()
         if self.mode != StepMode.passthrough:
             raise Error("ValueError: invalid union sentinel mode")
-        var result = List[String]()
-        if input_features:
-            if self._n_features and len(input_features.value()) != self._n_features.value():
-                raise Error("ValueError: input_features length differs from n_features_in_")
-            result = input_features.value().copy()
-        else:
-            if not self._n_features:
-                raise Error("ValueError: supply input_features or fit the passthrough first")
-            for i in range(self._n_features.value()):
-                result.append("x" + String(i))
+        var result = check_feature_names_in(input_features, self._n_features, None)
         return _named_features(self.name, result^, prefix)
 
 

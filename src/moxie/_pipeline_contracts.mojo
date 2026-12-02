@@ -5,7 +5,7 @@ from moxie.base import (
     SampleScorer, SupervisedScorer,
     TransformerMixin, UnsupervisedScorer, WeightedUnsupervisedScorer,
 )
-from moxie._feature_metadata import FeatureNamesOut
+from moxie.utils.validation import FeatureNamesOut
 from moxie.utils.validation import check_is_fitted
 
 

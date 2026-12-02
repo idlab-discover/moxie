@@ -35,11 +35,11 @@ struct Probe(CompositionStep):
 
 def contracts() raises:
     var a = NamedStep("first", Probe(3))
-    a.estimator.state.record_fit(2, 4)
+    a.estimator.state.record_fit(4)
     var b = NamedStep("second", Probe(5))
-    b.estimator.state.record_fit(2, 4)
+    b.estimator.state.record_fit(4)
     var c = NamedStep("third", Probe(7))
-    c.estimator.state.record_fit(2, 4)
+    c.estimator.state.record_fit(4)
     var tree = StepPair(StepPair(a^, b^), c^)
     assert_true(tree.__sklearn_is_fitted__())
     var independent = clone(tree)

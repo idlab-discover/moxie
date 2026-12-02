@@ -1,5 +1,5 @@
 """Fitted metadata exposed by both dense searches and their composition traits."""
-from moxie._feature_metadata import InputFeatureCount
+from moxie.utils.validation import InputFeatureCount
 from moxie.base import NumericClassifierClasses, clone
 from moxie.linear_model import LogisticRegression
 from moxie.model_selection import DenseSupervisedAdapter, GridSearchCV, ParameterGrid, RandomizedSearchCV

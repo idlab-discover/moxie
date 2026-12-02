@@ -3,7 +3,7 @@
 from numojo import Item, NDArray
 from std.collections import Set
 from std.iter import downcast
-from moxie._feature_metadata import InputFeatureCount
+from moxie.utils.validation import InputFeatureCount
 from moxie.frozen._base import FrozenEstimatorAPI
 from moxie.base import (
     SampleWeightEstimator,

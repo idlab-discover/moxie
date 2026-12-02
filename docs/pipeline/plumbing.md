@@ -2,7 +2,7 @@
 
 Moxie owns `moxie.pipeline`, `_pipeline`, `_pipeline_contracts`,
 `_pipeline_sequential`, `_pipeline_union`, the factories (`_pipeline_api`), and shared
-`_feature_metadata` contracts. The implementations were integrated from
+`moxie.utils.validation` contracts. The implementations were integrated from
 `moxie-pipeline` commit `5a948f1`. The scikit-learn reference remains
 `4358542a1bd39af2e7e1cbace8b9fed067473c5b`; BSD notices remain in the source
 and `LICENSES/scikit-learn.txt`.
@@ -22,7 +22,7 @@ allowed. Pipeline has no drop mode; FeatureUnion supports drop and passthrough.
 The execution engines retain child-owned learned state and use shared foundation
 capability traits. Neither composition engine adds classifier semantics.
 
-Feature metadata has two independent capabilities in `_feature_metadata`:
+Feature metadata has two independent capabilities in `moxie.utils.validation`:
 
 - `FeatureNamesOut.get_feature_names_out(input_features=None)` returns an owned
   list. `UnionFeatureNames` remains an alias, preserving existing constituents.

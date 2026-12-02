@@ -36,7 +36,7 @@ def main() raises:
     var pipe = make_pipeline(SelectKBest(Scorer(), k=1), SVC())
     with assert_raises(contains="NotFittedError"):
         _ = pipe.predict(X)
-    with assert_raises(contains="inconsistent sample counts"):
+    with assert_raises(contains="ValueError: Found input variables with inconsistent numbers of samples: [40, 1]"):
         _ = pipe.fit(X, [9.0])
     assert_false(pipe.__sklearn_is_fitted__())
 

@@ -1,10 +1,8 @@
 # Adapted from scikit-learn; authors: scikit-learn developers.
 # SPDX-License-Identifier: BSD-3-Clause
 """make_pipeline/make_union: typed constructors with sklearn's automatic step names."""
-from std.iter import downcast
-from std.reflection import reflect
 from numojo import NDArray
-from moxie._feature_metadata import EstimatorClassName
+from moxie.utils.validation import estimator_name
 from moxie.base import TransformerMixin, SupervisedEstimator, UnsupervisedEstimator, Predictor
 from moxie._pipeline_sequential import Pipeline, UnsupervisedPipeline
 from moxie._pipeline_union import FeatureUnion, UnionStep, UnionPair, union_step
@@ -34,14 +32,6 @@ def _name_estimators(var names: List[String]) -> List[String]:
     return names^
 
 
-def _type_name[T: AnyType]() -> String:
-    comptime if conforms_to(T, EstimatorClassName):
-        return downcast[T, EstimatorClassName].name()
-    else:
-        comptime info = reflect[T]
-        return String(info.base_name())
-
-
 def make_pipeline[P: TransformerMixin & Deinitable, E: SupervisedEstimator & Predictor & Deinitable](
     var transformer: P, var estimator: E,
 ) raises -> Pipeline[P, E]:
@@ -51,7 +41,7 @@ def make_pipeline[P: TransformerMixin & Deinitable, E: SupervisedEstimator & Pre
     Two steps map to the typed two-stage Pipeline.
     `memory`, `transform_input` and `verbose` are not implemented by Pipeline.
     """
-    var names = _name_estimators([_type_name[P](), _type_name[E]()])
+    var names = _name_estimators([estimator_name[P](), estimator_name[E]()])
     return Pipeline(transformer^, estimator^, transformer_name=names[0], estimator_name=names[1])
 
 
@@ -60,7 +50,7 @@ def make_pipeline[
     E: UnsupervisedEstimator & Deinitable,
 ](var transformer: P, var estimator: E) raises -> UnsupervisedPipeline[P, E]:
     """Make an unsupervised pipeline with inferred sklearn step names."""
-    var names = _name_estimators([_type_name[P](), _type_name[E]()])
+    var names = _name_estimators([estimator_name[P](), estimator_name[E]()])
     return UnsupervisedPipeline(transformer^, estimator^, transformer_name=names[0], estimator_name=names[1])
 
 
@@ -70,7 +60,7 @@ def make_pipeline[
     E: SupervisedEstimator & Predictor & Deinitable,
 ](var first: A, var second: B, var estimator: E) raises -> Pipeline[A, Pipeline[B, E]]:
     """Compose two transformers and a supervised predictor using typed nesting."""
-    var names = _name_estimators([_type_name[A](), _type_name[B](), _type_name[E]()])
+    var names = _name_estimators([estimator_name[A](), estimator_name[B](), estimator_name[E]()])
     var tail = Pipeline(
         second^, estimator^, transformer_name=names[1], estimator_name=names[2],
     )
@@ -86,7 +76,7 @@ def make_pipeline[
     var first: A, var second: B, var estimator: E,
 ) raises -> UnsupervisedPipeline[A, UnsupervisedPipeline[B, E]]:
     """Compose two optional-target transformers and an unsupervised estimator."""
-    var names = _name_estimators([_type_name[A](), _type_name[B](), _type_name[E]()])
+    var names = _name_estimators([estimator_name[A](), estimator_name[B](), estimator_name[E]()])
     var tail = UnsupervisedPipeline(
         second^, estimator^, transformer_name=names[1], estimator_name=names[2],
     )
@@ -102,7 +92,7 @@ def make_union[
     verbose_feature_names_out: Bool = True,
 ) raises -> FeatureUnion[UnionStep[dtype, A], target_type]:
     """Make a single-branch FeatureUnion with its inferred name."""
-    var names = _name_estimators([_type_name[A]()])
+    var names = _name_estimators([estimator_name[A]()])
     return FeatureUnion[target_type=target_type](
         union_step[dtype](names[0], transformer^),
         n_jobs=n_jobs, verbose=verbose, verbose_feature_names_out=verbose_feature_names_out,
@@ -117,7 +107,7 @@ def make_union[
     verbose_feature_names_out: Bool = True,
 ) raises -> FeatureUnion[UnionPair[UnionStep[dtype, A], UnionStep[dtype, B]], target_type]:
     """Scikit-learn: make_union(*transformers, n_jobs=None, verbose=False, verbose_feature_names_out=True)."""
-    var names = _name_estimators([_type_name[A](), _type_name[B]()])
+    var names = _name_estimators([estimator_name[A](), estimator_name[B]()])
     var branches = UnionPair(union_step[dtype](names[0], first^), union_step[dtype](names[1], second^))
     return FeatureUnion[target_type=target_type](
         branches^, n_jobs=n_jobs, verbose=verbose, verbose_feature_names_out=verbose_feature_names_out,
@@ -132,7 +122,7 @@ def make_union[
     verbose_feature_names_out: Bool = True,
 ) raises -> FeatureUnion[UnionPair[UnionStep[dtype, A], UnionPair[UnionStep[dtype, B], UnionStep[dtype, C]]], target_type]:
     """Three-transformer make_union; the nested pairs form one flat branch list."""
-    var names = _name_estimators([_type_name[A](), _type_name[B](), _type_name[C]()])
+    var names = _name_estimators([estimator_name[A](), estimator_name[B](), estimator_name[C]()])
     var tail = UnionPair(union_step[dtype](names[1], second^), union_step[dtype](names[2], third^))
     return FeatureUnion[target_type=target_type](
         UnionPair(union_step[dtype](names[0], first^), tail^),

@@ -186,7 +186,7 @@ and then the final estimator, including nested pipelines. Each step must opt
 into the shared `UnionFeatureNames` trait (also used by
 FeatureUnion). Its signature is
 `get_feature_names_out(self, input_features: Optional[List[String]] = None)
-raises -> List[String]`. The historical name remains an alias of `moxie._feature_metadata.FeatureNamesOut`.
+raises -> List[String]`. The historical name remains an alias of `moxie.utils.validation.FeatureNamesOut`.
 `ColumnTransformer` implements this optional-name contract directly. `None` uses
 learned/default names; an explicit empty list is validated as supplied.
 
@@ -222,7 +222,7 @@ The value is the first step's input width, even when that step changes the
 number of columns. A FeatureUnion prefix uses its own first-branch rule.
 
 For constituents with a stored attribute, `InputFeatureCount` from
-`moxie._feature_metadata` instead exposes `get_n_features_in(self) raises -> Int`.
+`moxie.utils.validation` instead exposes `get_n_features_in(self) raises -> Int`.
 `ColumnTransformer` implements it while retaining its public `n_features_in_`
 attribute. Pipeline and FeatureUnion recognize both count contracts and also
 implement `InputFeatureCount` themselves, so `FrozenEstimator` can read their

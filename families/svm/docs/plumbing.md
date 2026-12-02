@@ -40,8 +40,9 @@ and give engines contiguous numeric class codes 0..k-1 as a Dense vector.
 
 Borrow inputs for calls. `TrainingSnapshot(x, precomputed=False)` checks finite,
 nonempty rank-2 input and owns `x.copy()`. Its `n_train`, `n_features`, and
-`precomputed` metadata drive `validate_query(x)`. Precomputed training must be
-square; queries have n_train columns. It preserves NuMojo strides/offsets rather
+`precomputed` metadata drive `validate_query[E](x)`, which reports scikit-learn's
+`check_array` minimum and `_check_n_features` messages for the public estimator
+`E`. Precomputed training must be square; queries have n_train columns. It preserves NuMojo strides/offsets rather
 than promising contiguous storage. `.copy()` is independent; `.view()` is an
 explicit mutable alias. A strided copy may copy its whole backing allocation.
 Engine implementations may materialize contiguous data once where required;

@@ -38,7 +38,6 @@ def build():
     run('mojo','precompile','-I',ROOT/'builds/deps',ROOT/'builds/deps/moxie','-o',ROOT/'builds/moxie.mojoc')
     for src in native_tests() + sorted((ROOT/'tests').glob('*_driver.mojo')):
         compile_file(src,ROOT/'builds'/src.stem)
-    compile_file(ROOT/'examples/estimator.mojo',ROOT/'builds/example')
     compile_file(ROOT/'examples/plumbing.mojo',ROOT/'builds/plumbing')
 def test():
     for src in native_tests(): run(ROOT/'builds'/src.stem)

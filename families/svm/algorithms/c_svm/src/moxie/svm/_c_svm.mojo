@@ -4,8 +4,9 @@ import numojo as nm
 from std.math import log
 from moxie.compose._table import ColumnTable
 from moxie.base import ClassifierClasses, NumericClassifierClasses, WeightedSupervisedEstimator
-from moxie._feature_metadata import InputFeatureCount
+from moxie.utils.validation import InputFeatureCount
 from moxie.utils.validation import check_is_fitted
+from moxie.utils.validation import check_consistent_length, not_fitted_error
 from moxie.svm._contracts import Dense, Indices, KernelModel, KernelSpec, KernelOptions, KernelProvider, TrainingSnapshot, validate_matrix, validate_vector
 from moxie.svm._contracts import (
     _check_feature_names, _check_feature_names_width, _classifier_array_labels, _kernel_float64,
@@ -322,8 +323,7 @@ struct SVC[Label: Copyable & Comparable & Deinitable = Float64](
         var spec = KernelSpec(self.kernel.copy(), gamma, self.degree, self.coef0)
         spec.validate()
         var weights = _weights(X.shape[0], sample_weight)
-        if len(y) != X.shape[0]:
-            raise Error("ValueError: inconsistent target length")
+        check_consistent_length(X.shape[0], len(y))
         if self.decision_function_shape != "ovr" and self.decision_function_shape != "ovo":
             raise Error("ValueError: decision_function_shape must be ovr or ovo")
         var classes = _labels(y)
@@ -365,10 +365,10 @@ struct SVC[Label: Copyable & Comparable & Deinitable = Float64](
 
     def _raw_decisions(self, X: Dense) raises -> Dense:
         if not self._model:
-            raise Error("NotFittedError: estimator is not fitted")
+            raise not_fitted_error[Self]()
         if self.kernel == "callable":
             raise Error("ValueError: callable inference requires a KernelProvider")
-        self._snapshot.value().validate_query(X)
+        self._snapshot.value().validate_query[Self](X)
         var engine = LibSVM()
         return engine.decision_values(X, self._model.value(), self._kernel)
 
@@ -377,7 +377,7 @@ struct SVC[Label: Copyable & Comparable & Deinitable = Float64](
         if self.kernel != "linear":
             raise Error("AttributeError: coef_ is only available when using a linear kernel")
         if not self._model:
-            raise Error("NotFittedError: estimator is not fitted")
+            raise not_fitted_error[Self]()
         return linear_coefficients(self._model.value(), self._kernel, len(self.classes_))
 
     def fit[
@@ -438,7 +438,7 @@ struct SVC[Label: Copyable & Comparable & Deinitable = Float64](
     def predict[dtype: DType](
         self, X: nm.NDArray[dtype], *, feature_names: List[String],
     ) raises -> Self.Prediction:
-        _check_feature_names(
+        _check_feature_names[Self](
             X, feature_names, self.feature_names_in_, self.__sklearn_is_fitted__()
         )
         comptime if dtype == DType.float64:
@@ -450,7 +450,7 @@ struct SVC[Label: Copyable & Comparable & Deinitable = Float64](
     def decision_function[dtype: DType](
         self, X: nm.NDArray[dtype], *, feature_names: List[String],
     ) raises -> Dense:
-        _check_feature_names(
+        _check_feature_names[Self](
             X, feature_names, self.feature_names_in_, self.__sklearn_is_fitted__()
         )
         comptime if dtype == DType.float64:
@@ -462,7 +462,7 @@ struct SVC[Label: Copyable & Comparable & Deinitable = Float64](
     def predict_proba[dtype: DType](
         self, X: nm.NDArray[dtype], *, feature_names: List[String],
     ) raises -> Dense:
-        _check_feature_names(
+        _check_feature_names[Self](
             X, feature_names, self.feature_names_in_, self.__sklearn_is_fitted__()
         )
         comptime if dtype == DType.float64:
@@ -474,7 +474,7 @@ struct SVC[Label: Copyable & Comparable & Deinitable = Float64](
     def predict_log_proba[dtype: DType](
         self, X: nm.NDArray[dtype], *, feature_names: List[String],
     ) raises -> Dense:
-        _check_feature_names(
+        _check_feature_names[Self](
             X, feature_names, self.feature_names_in_, self.__sklearn_is_fitted__()
         )
         comptime if dtype == DType.float64:
@@ -487,7 +487,7 @@ struct SVC[Label: Copyable & Comparable & Deinitable = Float64](
         self, X: nm.NDArray[dtype], y: Self.Target, *, feature_names: List[String],
         sample_weight: Optional[Dense] = None,
     ) raises -> Float64:
-        _check_feature_names(
+        _check_feature_names[Self](
             X, feature_names, self.feature_names_in_, self.__sklearn_is_fitted__()
         )
         comptime if dtype == DType.float64:
@@ -500,7 +500,7 @@ struct SVC[Label: Copyable & Comparable & Deinitable = Float64](
         self, X: nm.NDArray[dtype], y: nm.NDArray[target_dtype],
         *, feature_names: List[String], sample_weight: Optional[Dense] = None,
     ) raises -> Float64:
-        _check_feature_names(
+        _check_feature_names[Self](
             X, feature_names, self.feature_names_in_, self.__sklearn_is_fitted__()
         )
         return self.score(X, y, sample_weight)
@@ -548,8 +548,7 @@ struct SVC[Label: Copyable & Comparable & Deinitable = Float64](
     def score(self, X: Dense, y: Self.Target, sample_weight: Optional[Dense] = None) raises -> Float64:
         var prediction = self.predict(X)
         var weights = _weights(X.shape[0], sample_weight)
-        if len(y) != X.shape[0]:
-            raise Error("ValueError: inconsistent target length")
+        check_consistent_length(len(y), X.shape[0])
         var numerator = Float64(0)
         var denominator = Float64(0)
         for i in range(len(y)):
@@ -565,8 +564,7 @@ struct SVC[Label: Copyable & Comparable & Deinitable = Float64](
     def score[Provider: KernelProvider](self, X: Dense, y: Self.Target, provider: Provider, sample_weight: Optional[Dense] = None) raises -> Float64:
         var prediction = self.predict(X, provider)
         var weights = _weights(X.shape[0], sample_weight)
-        if len(y) != X.shape[0]:
-            raise Error("ValueError: inconsistent target length")
+        check_consistent_length(len(y), X.shape[0])
         var numerator = Float64(0)
         var denominator = Float64(0)
         for i in range(len(y)):
@@ -603,10 +601,10 @@ struct SVC[Label: Copyable & Comparable & Deinitable = Float64](
 
     def _cross_kernel[Provider: KernelProvider](self, X: Dense, provider: Provider) raises -> Dense:
         if not self._model:
-            raise Error("NotFittedError: estimator is not fitted")
+            raise not_fitted_error[Self]()
         if self.kernel != "callable":
             raise Error("ValueError: provider requires fitted callable kernel")
-        self._snapshot.value().validate_query(X)
+        self._snapshot.value().validate_query[Self](X)
         var result = provider.evaluate(X, self._snapshot.value().x)
         validate_matrix(result, self._snapshot.value().n_train)
         if result.shape[0] != X.shape[0]:
@@ -1008,10 +1006,10 @@ struct SVR(
 
     def _raw_decisions(self, X: Dense) raises -> Dense:
         if not self._model:
-            raise Error("NotFittedError: estimator is not fitted")
+            raise not_fitted_error[Self]()
         if self.kernel == "callable":
             raise Error("ValueError: callable inference requires a KernelProvider")
-        self._snapshot.value().validate_query(X)
+        self._snapshot.value().validate_query[Self](X)
         var engine = LibSVM()
         return engine.decision_values(X, self._model.value(), self._kernel)
 
@@ -1020,7 +1018,7 @@ struct SVR(
         if self.kernel != "linear":
             raise Error("AttributeError: coef_ is only available when using a linear kernel")
         if not self._model:
-            raise Error("NotFittedError: estimator is not fitted")
+            raise not_fitted_error[Self]()
         return linear_coefficients(self._model.value(), self._kernel, 0)
 
     def fit[
@@ -1053,7 +1051,7 @@ struct SVR(
     def predict[dtype: DType](
         self, X: nm.NDArray[dtype], *, feature_names: List[String],
     ) raises -> Self.Prediction:
-        _check_feature_names(
+        _check_feature_names[Self](
             X, feature_names, self.feature_names_in_, self.__sklearn_is_fitted__()
         )
         comptime if dtype == DType.float64:
@@ -1065,7 +1063,7 @@ struct SVR(
     def decision_function[dtype: DType](
         self, X: nm.NDArray[dtype], *, feature_names: List[String],
     ) raises -> Dense:
-        _check_feature_names(
+        _check_feature_names[Self](
             X, feature_names, self.feature_names_in_, self.__sklearn_is_fitted__()
         )
         comptime if dtype == DType.float64:
@@ -1078,7 +1076,7 @@ struct SVR(
         self, X: nm.NDArray[dtype], y: nm.NDArray[target_dtype], *, feature_names: List[String],
         sample_weight: Optional[Dense] = None,
     ) raises -> Float64:
-        _check_feature_names(
+        _check_feature_names[Self](
             X, feature_names, self.feature_names_in_, self.__sklearn_is_fitted__()
         )
         return self.score(X, y, sample_weight)
@@ -1189,10 +1187,10 @@ struct SVR(
 
     def _cross_kernel[Provider: KernelProvider](self, X: Dense, provider: Provider) raises -> Dense:
         if not self._model:
-            raise Error("NotFittedError: estimator is not fitted")
+            raise not_fitted_error[Self]()
         if self.kernel != "callable":
             raise Error("ValueError: provider requires fitted callable kernel")
-        self._snapshot.value().validate_query(X)
+        self._snapshot.value().validate_query[Self](X)
         var result = provider.evaluate(X, self._snapshot.value().x)
         validate_matrix(result, self._snapshot.value().n_train)
         if result.shape[0] != X.shape[0]:

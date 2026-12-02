@@ -1,7 +1,7 @@
 """Fitted input width for SVM regressors and outlier detection."""
 
 from std.testing import assert_equal, assert_raises
-from moxie._feature_metadata import InputFeatureCount
+from moxie.utils.validation import InputFeatureCount
 from moxie.base import BaseEstimator, SupervisedEstimator, clone
 from moxie.frozen import FrozenEstimator
 from moxie.svm import LinearSVR, NuSVR, OneClassSVM, SVR

@@ -11,8 +11,9 @@ from moxie.metadata_routing import (
     SampleWeightUpdate,
 )
 from moxie.warnings import FitWarning
-from moxie._feature_metadata import InputFeatureCount
+from moxie.utils.validation import InputFeatureCount
 from moxie.utils.validation import check_is_fitted
+from moxie.utils.validation import check_consistent_length, not_fitted_error, check_n_features, check_array_shape
 from moxie.svm._contracts import Dense, LinearModel, LinearOptions, validate_matrix, validate_vector
 from moxie.svm._contracts import (
     _check_feature_names, _check_feature_names_width, _classifier_array_labels,
@@ -191,10 +192,14 @@ def _iteration(model: LinearModel) raises -> Int:
     return result
 
 
-def _decision(X: Dense, coef: Dense, intercept: Dense, n_features: Int) raises -> Dense:
+def _decision[E: AnyType](X: Dense, coef: Dense, intercept: Dense, n_features: Int) raises -> Dense:
+    """Linear decision for estimator `E`: fitted state, then `validate_data(reset=False)`."""
     if n_features == 0:
-        raise Error("NotFittedError: estimator is not fitted")
-    validate_matrix(X, n_features)
+        raise not_fitted_error[E]()
+    if X.ndim == 2:
+        check_array_shape[E](X.shape[0], X.shape[1])
+    validate_matrix(X)
+    check_n_features[E](X.shape[1], n_features)
     var matrix = coef.copy()
     if coef.ndim == 1:
         matrix = coef.reshape(nm.Shape(1, n_features))
@@ -383,8 +388,7 @@ struct LinearSVC[Label: Copyable & Comparable & Deinitable = Float64](
 
     def fit_with_random_state[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Dense, ref[y_origin] y: Self.Target, mut rng: RandomState, sample_weight: Optional[Dense] = None) raises -> ref[self] Self:
         validate_matrix(X)
-        if len(y) != X.shape[0]:
-            raise Error("ValueError: inconsistent target length")
+        check_consistent_length(X.shape[0], len(y))
         var classes = _labels(y)
         if len(classes) < 2:
             raise Error("ValueError: at least two classes required")
@@ -518,7 +522,7 @@ struct LinearSVC[Label: Copyable & Comparable & Deinitable = Float64](
     def decision_function[dtype: DType](
         self, X: nm.NDArray[dtype], *, feature_names: List[String],
     ) raises -> Dense:
-        _check_feature_names(
+        _check_feature_names[Self](
             X, feature_names, self.feature_names_in_, self.__sklearn_is_fitted__()
         )
         comptime if dtype == DType.float64:
@@ -530,7 +534,7 @@ struct LinearSVC[Label: Copyable & Comparable & Deinitable = Float64](
     def predict[dtype: DType](
         self, X: nm.NDArray[dtype], *, feature_names: List[String],
     ) raises -> Self.Prediction:
-        _check_feature_names(
+        _check_feature_names[Self](
             X, feature_names, self.feature_names_in_, self.__sklearn_is_fitted__()
         )
         comptime if dtype == DType.float64:
@@ -547,7 +551,7 @@ struct LinearSVC[Label: Copyable & Comparable & Deinitable = Float64](
         feature_names: List[String],
         sample_weight: Optional[Dense] = None,
     ) raises -> Float64:
-        _check_feature_names(
+        _check_feature_names[Self](
             X, feature_names, self.feature_names_in_, self.__sklearn_is_fitted__()
         )
         comptime if dtype == DType.float64:
@@ -560,13 +564,13 @@ struct LinearSVC[Label: Copyable & Comparable & Deinitable = Float64](
         self, X: nm.NDArray[dtype], y: nm.NDArray[target_dtype],
         *, feature_names: List[String], sample_weight: Optional[Dense] = None,
     ) raises -> Float64:
-        _check_feature_names(
+        _check_feature_names[Self](
             X, feature_names, self.feature_names_in_, self.__sklearn_is_fitted__()
         )
         return self.score(X, y, sample_weight)
 
     def decision_function(self, X: Dense) raises -> Dense:
-        return _decision(X, self.coef_, self.intercept_, self.n_features_in_)
+        return _decision[Self](X, self.coef_, self.intercept_, self.n_features_in_)
 
     def predict(self, X: Dense) raises -> Self.Prediction:
         var scores = self.decision_function(X)
@@ -585,8 +589,7 @@ struct LinearSVC[Label: Copyable & Comparable & Deinitable = Float64](
     def score(self, X: Dense, y: Self.Target, sample_weight: Optional[Dense] = None) raises -> Float64:
         var prediction = self.predict(X)
         var weights = _weights(X.shape[0], sample_weight)
-        if len(y) != X.shape[0]:
-            raise Error("ValueError: inconsistent target length")
+        check_consistent_length(len(y), X.shape[0])
         var numerator = Float64(0)
         var denominator = Float64(0)
         for i in range(len(y)):
@@ -888,7 +891,7 @@ struct LinearSVR(
     def predict[dtype: DType](
         self, X: nm.NDArray[dtype], *, feature_names: List[String],
     ) raises -> Self.Prediction:
-        _check_feature_names(
+        _check_feature_names[Self](
             X, feature_names, self.feature_names_in_, self.__sklearn_is_fitted__()
         )
         comptime if dtype == DType.float64:
@@ -905,13 +908,13 @@ struct LinearSVR(
         feature_names: List[String],
         sample_weight: Optional[Dense] = None,
     ) raises -> Float64:
-        _check_feature_names(
+        _check_feature_names[Self](
             X, feature_names, self.feature_names_in_, self.__sklearn_is_fitted__()
         )
         return self.score(X, y, sample_weight)
 
     def predict(self, X: Dense) raises -> Dense:
-        return _decision(X, self.coef_, self.intercept_, self.n_features_in_)
+        return _decision[Self](X, self.coef_, self.intercept_, self.n_features_in_)
 
     def score(self, X: Dense, y: Self.Target, sample_weight: Optional[Dense] = None) raises -> Float64:
         var prediction = self.predict(X)

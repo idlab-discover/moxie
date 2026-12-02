@@ -236,11 +236,11 @@ def _check_feature_names(X: Dense) raises:
     assert_true(not model.feature_names_in_)
     var expected = model.fit(X, y, feature_names=names).predict(X, feature_names=names)
     assert_true(model.predict(X) == expected)
-    with assert_raises(contains="same order"):
+    with assert_raises(contains="ValueError: The feature names should match those that were passed during fit.\nFeature names must be in the same order as they were in fit.\n"):
         _ = model.decision_function(X, feature_names=reordered)
     with assert_raises(contains="length must match"):
         _ = model.fit(X, y, feature_names=["length"])
-    with assert_raises(contains="inconsistent target"):
+    with assert_raises(contains="ValueError: Found input variables with inconsistent numbers of samples: ["):
         _ = model.fit(X, List[Float64](), feature_names=reordered)
     assert_true(model.feature_names_in_.value() == names)
     assert_true(not clone(model).feature_names_in_)

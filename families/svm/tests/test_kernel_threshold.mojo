@@ -3,7 +3,7 @@
 from moxie.base import (
     NumericClassifierClasses, ProbabilityAvailability, WeightedSupervisedEstimator, clone,
 )
-from moxie._feature_metadata import InputFeatureCount
+from moxie.utils.validation import InputFeatureCount
 from moxie.calibration import adapt_classifier
 from moxie.frozen import FrozenEstimator
 from moxie.model_selection import FixedThresholdClassifier, TunedThresholdClassifierCV

@@ -7,6 +7,7 @@ from moxie.svm._contracts import (
     Dense, KernelProvider, ClassPacking, WorkingSetState, KernelColumnCache,
 )
 from moxie.utils.extmath import row_squared_norms
+from moxie.svm import SVC
 
 # Raising probes establish signatures only. They are deliberately not solvers.
 @fieldwise_init
@@ -47,7 +48,7 @@ def main() raises:
     var copied = snapshot.copy()
     copied.x.unsafe_set(0, 7)
     assert_equal(snapshot.x.unsafe_get(0), 1.0)
-    snapshot.validate_query(x)
+    snapshot.validate_query[SVC[]](x)
     var norms = row_squared_norms(snapshot.x)
     assert_equal(norms.unsafe_get(0), 2.0)
     var owner = nm.arange[DType.float64](12).reshape(nm.Shape(3, 4))
@@ -76,9 +77,11 @@ def main() raises:
         _ = TrainingSnapshot(x, True)
     var gram = nm.ones[DType.float64](nm.Shape(3, 3))
     var precomputed = TrainingSnapshot(gram, True)
-    precomputed.validate_query(gram)
-    with assert_raises():
-        precomputed.validate_query(x)
+    precomputed.validate_query[SVC[]](gram)
+    with assert_raises(contains="ValueError: X has 2 features, but SVC is expecting 3 features as input."):
+        precomputed.validate_query[SVC[]](x)
+    with assert_raises(contains="ValueError: Found array with 0 sample(s) (shape=(0, 3)) while a minimum of 1 is required by SVC."):
+        precomputed.validate_query[SVC[]](nm.zeros[DType.float64](nm.Shape(0, 3)))
     var empty = nm.zeros[DType.float64](nm.Shape(0, 2))
     with assert_raises():
         validate_matrix(empty)

@@ -2,6 +2,10 @@
 import numojo as nm
 from std.math import isfinite
 
+from moxie.utils.validation import (
+    check_array_shape, check_feature_names, check_n_features, not_fitted_error,
+)
+
 comptime Dense = nm.NDArray[DType.float64]
 comptime Indices = nm.NDArray[DType.int64]
 
@@ -33,18 +37,17 @@ def _check_feature_names_width[dtype: DType](
         raise Error("ValueError: feature_names length must match X columns")
 
 
-def _check_feature_names[dtype: DType](
+def _check_feature_names[dtype: DType, //, E: AnyType](
     X: nm.NDArray[dtype],
     names: List[String],
     fitted_names: Optional[List[String]],
     fitted: Bool,
 ) raises:
+    """Fitted state, then `_check_feature_names(reset=False)` for estimator `E`."""
     if not fitted:
-        raise Error("NotFittedError: estimator is not fitted")
+        raise not_fitted_error[E]()
     _check_feature_names_width(X, names)
-    if fitted_names:
-        if names != fitted_names.value():
-            raise Error("ValueError: feature names must match those passed during fit, in the same order")
+    check_feature_names(Optional(names.copy()), fitted_names)
 
 
 def validate_vector(x: Dense, length: Int) raises:
@@ -137,8 +140,15 @@ struct TrainingSnapshot(Copyable, Movable):
         self.n_train = x.shape[0]
         self.precomputed = precomputed
 
-    def validate_query(self, x: Dense) raises:
-        validate_matrix(x, self.n_train if self.precomputed else self.n_features)
+    def validate_query[E: AnyType](self, x: Dense) raises:
+        """`validate_data(reset=False)` for estimator `E`: rank, minimums, finite, width.
+
+        A precomputed fit records `n_train` as its input width, as scikit-learn does.
+        """
+        if x.ndim == 2:
+            check_array_shape[E](x.shape[0], x.shape[1])
+        validate_matrix(x)
+        check_n_features[E](x.shape[1], self.n_train if self.precomputed else self.n_features)
 
 
 @fieldwise_init

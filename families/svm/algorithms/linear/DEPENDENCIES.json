@@ -59,9 +59,6 @@
         "moxie.compose._table": {
           "file": "src/moxie/compose/_table.mojo"
         },
-        "moxie._feature_metadata": {
-          "file": "src/moxie/_feature_metadata.mojo"
-        },
         "moxie.base": {
           "file": "src/moxie/base.mojo"
         },

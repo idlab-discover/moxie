@@ -131,7 +131,7 @@ def _check_classifier(X: Dense) raises:
     names[0] = "height"
     with assert_raises(contains="must match X columns"):
         _ = model.fit(X, y, feature_names=short_names)
-    with assert_raises(contains="target length"):
+    with assert_raises(contains="ValueError: Found input variables with inconsistent numbers of samples: [6, 0]"):
         _ = model.fit(X, List[String](), feature_names=wrong_names)
     assert_true(model.feature_names_in_.value() == names)
     _ = model.set_params(C=0.25, fit_intercept=False, max_iter=1)
@@ -273,7 +273,7 @@ def _check_regressor(X: Dense) raises:
     assert_true(restored.feature_names_in_.value() == names)
     _equal_array(restored.predict(X, feature_names=names), model.predict(X))
     assert_equal(restored.score(X, y, feature_names=names), model.score(X, y))
-    with assert_raises(contains="same order"):
+    with assert_raises(contains="ValueError: The feature names should match those that were passed during fit.\nFeature names unseen at fit time:\n- other\n"):
         _ = restored.score(X, y, feature_names=wrong_names)
     _equal_array(restored.predict(X.astype[DType.float32]()), model.predict(X.astype[DType.float32]()))
     assert_equal(restored.score(X, y), model.score(X, y))

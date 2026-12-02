@@ -3,7 +3,8 @@
 import numojo as nm
 from moxie.compose._table import ColumnTable
 from moxie.base import WeightedUnsupervisedEstimator
-from moxie._feature_metadata import InputFeatureCount
+from moxie.utils.validation import InputFeatureCount
+from moxie.utils.validation import not_fitted_error
 from moxie.svm._contracts import Dense, Indices, KernelModel, KernelSpec, KernelOptions, KernelProvider, TrainingSnapshot, validate_matrix, validate_vector
 from moxie.svm._contracts import (
     _check_feature_names, _check_feature_names_width, _kernel_float64,
@@ -240,10 +241,10 @@ struct OneClassSVM(
 
     def _raw_decisions(self, X: Dense) raises -> Dense:
         if not self._model:
-            raise Error("NotFittedError: estimator is not fitted")
+            raise not_fitted_error[Self]()
         if self.kernel == "callable":
             raise Error("ValueError: callable inference requires a KernelProvider")
-        self._snapshot.value().validate_query(X)
+        self._snapshot.value().validate_query[Self](X)
         var engine = LibSVM()
         return engine.decision_values(X, self._model.value(), self._kernel)
 
@@ -252,7 +253,7 @@ struct OneClassSVM(
         if self.kernel != "linear":
             raise Error("AttributeError: coef_ is only available when using a linear kernel")
         if not self._model:
-            raise Error("NotFittedError: estimator is not fitted")
+            raise not_fitted_error[Self]()
         return linear_coefficients(self._model.value(), self._kernel, 0)
 
     def fit[
@@ -292,7 +293,7 @@ struct OneClassSVM(
     def predict[dtype: DType](
         self, X: nm.NDArray[dtype], *, feature_names: List[String],
     ) raises -> Self.Prediction:
-        _check_feature_names(
+        _check_feature_names[Self](
             X, feature_names, self.feature_names_in_, self.__sklearn_is_fitted__()
         )
         comptime if dtype == DType.float64:
@@ -304,7 +305,7 @@ struct OneClassSVM(
     def decision_function[dtype: DType](
         self, X: nm.NDArray[dtype], *, feature_names: List[String],
     ) raises -> Dense:
-        _check_feature_names(
+        _check_feature_names[Self](
             X, feature_names, self.feature_names_in_, self.__sklearn_is_fitted__()
         )
         comptime if dtype == DType.float64:
@@ -316,7 +317,7 @@ struct OneClassSVM(
     def score_samples[dtype: DType](
         self, X: nm.NDArray[dtype], *, feature_names: List[String],
     ) raises -> Dense:
-        _check_feature_names(
+        _check_feature_names[Self](
             X, feature_names, self.feature_names_in_, self.__sklearn_is_fitted__()
         )
         comptime if dtype == DType.float64:
@@ -397,10 +398,10 @@ struct OneClassSVM(
 
     def _cross_kernel[Provider: KernelProvider](self, X: Dense, provider: Provider) raises -> Dense:
         if not self._model:
-            raise Error("NotFittedError: estimator is not fitted")
+            raise not_fitted_error[Self]()
         if self.kernel != "callable":
             raise Error("ValueError: provider requires fitted callable kernel")
-        self._snapshot.value().validate_query(X)
+        self._snapshot.value().validate_query[Self](X)
         var result = provider.evaluate(X, self._snapshot.value().x)
         validate_matrix(result, self._snapshot.value().n_train)
         if result.shape[0] != X.shape[0]:

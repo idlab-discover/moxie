@@ -3,6 +3,7 @@
 import numojo as nm
 from std.math import abs, isfinite, max
 from moxie.utils.extmath import sum_axis2d
+from moxie.utils.validation import check_consistent_length
 from moxie.svm._contracts import (
     Dense, _classifier_array_labels, _kernel_float64, validate_matrix,
 )
@@ -14,8 +15,7 @@ def l1_min_c[Label: Copyable & Comparable & Deinitable](
     fit_intercept: Bool = True, intercept_scaling: Float64 = 1.0,
 ) raises -> Float64:
     validate_matrix(X)
-    if len(y) != X.shape[0]:
-        raise Error("ValueError: inconsistent target length")
+    check_consistent_length(X.shape[0], len(y))
     if loss != "squared_hinge" and loss != "log":
         raise Error("ValueError: loss must be squared_hinge or log")
     if not isfinite(intercept_scaling) or intercept_scaling <= 0:

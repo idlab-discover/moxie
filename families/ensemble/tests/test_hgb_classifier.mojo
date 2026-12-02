@@ -30,9 +30,9 @@ def test_binary_lifecycle_and_pipeline() raises:
     var model = HistGradientBoostingClassifier(
         max_iter=4, min_samples_leaf=2, random_state=10
     )
-    with assert_raises(contains="NotFittedError"):
+    with assert_raises(contains="NotFittedError: This HistGradientBoostingClassifier instance is not fitted yet."):
         _ = model.predict_proba(X)
-    with assert_raises(contains="NotFittedError"):
+    with assert_raises(contains="NotFittedError: This HistGradientBoostingClassifier instance is not fitted yet."):
         _ = model.staged_decision_function(X)
     _ = model.fit(X, y.reshape(Shape(12, 1)))
     assert_equal(model.n_iter_, 4)

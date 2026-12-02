@@ -35,11 +35,11 @@ def test_fit_refit_clone_and_errors() raises:
     var model = BaggingClassifier[label_dtype=DType.int64](
         n_estimators=3, random_state=13
     )
-    with assert_raises(contains="NotFittedError"):
+    with assert_raises(contains="NotFittedError: This BaggingClassifier instance is not fitted yet."):
         _ = model.predict(X)
-    with assert_raises(contains="NotFittedError"):
+    with assert_raises(contains="NotFittedError: This BaggingClassifier instance is not fitted yet."):
         _ = model.estimators_samples_()
-    with assert_raises(contains="NotFittedError"):
+    with assert_raises(contains="NotFittedError: This BaggingClassifier instance is not fitted yet."):
         _ = model.classes_()
     assert_false(conforms_to(type_of(model), DecisionFunction))
     var named = ColumnTable(X, ["first", "second"])
@@ -51,13 +51,13 @@ def test_fit_refit_clone_and_errors() raises:
     assert_equal(model.classes_()[Item(1)], 12)
     assert_equal(model[-1].n_features_in_, 2)
     assert_equal(model.feature_names_in_.value()[0], "first")
-    with assert_raises(contains="feature names"):
+    with assert_raises(contains="ValueError: The feature names should match those that were passed during fit."):
         _ = model.predict(renamed)
-    with assert_raises(contains="sample counts"):
+    with assert_raises(contains="ValueError: Found input variables with inconsistent numbers of samples: [16, 2]"):
         _ = model.fit(X, zeros[DType.int64](Shape(2)))
     with assert_raises(contains="single classification target"):
         _ = model.fit(X, zeros[DType.int64](Shape(16, 2)))
-    with assert_raises(contains="feature count"):
+    with assert_raises(contains="ValueError: X has 3 features, but BaggingClassifier is expecting 2 features as input."):
         _ = model.predict(zeros[DType.float64](Shape(2, 3)))
     var fitted = model.copy()
     var unfitted = clone(model)

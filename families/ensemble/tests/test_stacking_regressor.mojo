@@ -39,11 +39,11 @@ def test_lifecycle_and_fitted_snapshots() raises:
     ref X = data[0]
     ref y = data[1]
     var model = _stacking()
-    with assert_raises(contains="NotFittedError"):
+    with assert_raises(contains="NotFittedError: This StackingRegressor instance is not fitted yet."):
         _ = model.predict(X)
-    with assert_raises(contains="NotFittedError"):
+    with assert_raises(contains="NotFittedError: This StackingRegressor instance is not fitted yet."):
         _ = model.final_estimator_()
-    with assert_raises(contains="NotFittedError"):
+    with assert_raises(contains="NotFittedError: This StackingRegressor instance is not fitted yet."):
         _ = model.estimators_[0]()
     with assert_raises(contains="requires a target"):
         _ = model.fit_transform(X)
@@ -56,9 +56,9 @@ def test_lifecycle_and_fitted_snapshots() raises:
     assert_equal(model.get_feature_names_out(), ["stackingregressor_linear", "stackingregressor_tree"])
     with assert_raises(contains="name does not match"):
         _ = model.named_estimators_[1]("linear")
-    with assert_raises(contains="input_features length"):
+    with assert_raises(contains="ValueError: input_features should have length equal to number of features (1), got 2"):
         _ = model.get_feature_names_out(Optional[List[String]](["a", "b"]))
-    with assert_raises(contains="feature count"):
+    with assert_raises(contains="ValueError: X has 2 features, but StackingRegressor is expecting 1 features as input."):
         _ = model.transform(full[DType.float64](Shape(10, 2), 0.0))
 
     var frozen = model.copy()
@@ -132,7 +132,7 @@ def test_prefit_custom_final_and_clone() raises:
     assert_false(model.final_estimator_().fit_intercept)
     var unfitted = clone(model)
     assert_false(unfitted.__sklearn_is_fitted__())
-    with assert_raises(contains="prefit member tree is unfitted"):
+    with assert_raises(contains="NotFittedError: This DecisionTreeRegressor instance is not fitted yet."):
         _ = unfitted.fit(X, y)
 
 

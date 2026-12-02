@@ -5,7 +5,7 @@
 from std.utils import Variant
 from numojo import NDArray, NDArrayStrides, Shape
 from moxie._categorical import categorical_column
-from moxie._feature_metadata import FeatureNamesOut, InputFeatureCount
+from moxie.utils.validation import check_2d, FeatureNamesOut, InputFeatureCount
 from moxie.utils._random import RandomState, check_random_state
 from moxie.base import (
     BaseEstimator, ConfigurableTransformOutput, FeatureImportancesProvider,
@@ -21,7 +21,10 @@ from moxie.preprocessing import OneHotEncoder
 from moxie.preprocessing._vocabulary import NumericKind
 from moxie.preprocessing._scalers import _table_output_mode
 from moxie.tree._classes import SampleCount, _float32_features
-from moxie.utils.validation import check_is_fitted
+from moxie.utils.validation import (
+    check_array_shape, check_feature_names, check_feature_names_in, check_is_fitted,
+    check_n_features,
+)
 
 
 struct RandomTreesEmbedding[feature_dtype: DType = DType.float64](
@@ -141,6 +144,7 @@ struct RandomTreesEmbedding[feature_dtype: DType = DType.float64](
         return self._engine.base.estimator_
 
     def estimators_samples_(self) raises -> List[Indices]:
+        check_is_fitted(self)
         return self._engine.estimators_samples_()
 
     def get_n_features_in(self) raises -> Int:
@@ -217,8 +221,8 @@ struct RandomTreesEmbedding[feature_dtype: DType = DType.float64](
             )
         if p.n_estimators < 1:
             raise Error("ValueError: n_estimators must be positive")
-        if X.ndim != 2 or X.shape[0] == 0 or X.shape[1] == 0:
-            raise Error("ValueError: X must be a nonempty matrix")
+        check_2d[Self](X.ndim)
+        check_array_shape[Self](X.shape[0], X.shape[1])
         if p.n_jobs.or_else(1) == 0 or p.verbose < 0:
             raise Error("ValueError: n_jobs must be nonzero and verbose nonnegative")
 
@@ -236,9 +240,8 @@ struct RandomTreesEmbedding[feature_dtype: DType = DType.float64](
         if p.warm_start and self.__sklearn_is_fitted__():
             if p.n_estimators < len(self):
                 raise Error("ValueError: n_estimators cannot decrease during a warm start")
-            self._engine._encoder.check_feature_names(names)
-            if X.shape[1] != self.n_features_in_:
-                raise Error("ValueError: warm start requires the fitted feature count")
+            check_feature_names(names, self.feature_names_in_)
+            check_n_features[Self](X.shape[1], self.n_features_in_)
             engine.base.estimators_ = self._engine.base.estimators_.copy()
 
         var features = _float32_features(X, writable=False)
@@ -278,15 +281,16 @@ struct RandomTreesEmbedding[feature_dtype: DType = DType.float64](
 
     def apply(self, X: Self.Input) raises -> Indices:
         check_is_fitted(self)
-        if X.ndim != 2 or X.shape[0] == 0 or X.shape[1] != self.n_features_in_:
-            raise Error("ValueError: prediction requires nonempty X with fitted feature count")
+        check_2d[Self](X.ndim)
+        check_array_shape[Self](X.shape[0], X.shape[1])
+        check_n_features[Self](X.shape[1], self.n_features_in_)
         if self._params.n_jobs.or_else(1) == 0:
             raise Error("ValueError: n_jobs must be nonzero")
         return self._engine.apply(_float32_features(X, writable=False))
 
     def apply(self, X: ColumnTable[Self.feature_dtype]) raises -> Indices:
         check_is_fitted(self)
-        self._engine._encoder.check_feature_names(X.schema().names.copy())
+        check_feature_names(X.schema().names.copy(), self.feature_names_in_)
         return self.apply(X._numeric_input())
 
     def get_feature_names_out(self, input_features: List[String]) raises -> List[String]:
@@ -296,10 +300,10 @@ struct RandomTreesEmbedding[feature_dtype: DType = DType.float64](
         self, input_features: Optional[List[String]] = None,
     ) raises -> List[String]:
         check_is_fitted(self)
-        if input_features:
-            if len(input_features.value()) != self.n_features_in_:
-                raise Error("ValueError: input_features must match the fitted feature count")
-            self._engine._encoder.check_feature_names(input_features)
+        _ = check_feature_names_in(
+            input_features, Optional[Int](self.n_features_in_), self.feature_names_in_,
+            generate_names=False,
+        )
         var names = List[String](capacity=self._n_features_out)
         for tree in range(len(self.one_hot_encoder_.categories_)):
             for leaf in self.one_hot_encoder_.categories_[tree]:

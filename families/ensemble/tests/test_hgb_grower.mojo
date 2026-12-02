@@ -202,7 +202,7 @@ def test_raw_numeric_prediction_snapshots_updated_leaf_values() raises:
     assert_equal(actual.unsafe_get(3), -17.0)
     with assert_raises(contains="feature count"):
         _ = raw.predict(NDArray[DType.float64](Shape(1, 2)))
-    with assert_raises(contains="NotFittedError"):
+    with assert_raises(contains="NotFittedError: This _BinMapper instance is not fitted yet."):
         _ = make_raw_tree(grown.tree, _BinMapper(n_bins=5))
     with assert_raises(contains="numeric split"):
         _ = make_raw_tree(grown.tree, mapper)

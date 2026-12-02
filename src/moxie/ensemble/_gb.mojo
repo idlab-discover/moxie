@@ -19,6 +19,11 @@ from moxie.tree import DecisionTreeRegressor, TreeInputEncoder
 from moxie.tree._classes import FeatureCount, SampleCount
 from moxie.tree._records import Features, Indices, SPLIT_LEAF, Values
 from moxie.tree._tree import Tree
+from moxie.utils.validation import (
+    check_2d,
+    check_array_shape, check_consistent_length, check_feature_names, check_n_features,
+    not_fitted_error,
+)
 from moxie.warnings import FitWarning
 
 from ._base import EnsembleRegressor, StagedPredictor
@@ -226,8 +231,7 @@ def _boosting_weights_view(weights: Values) raises -> Optional[Values]:
 def _named_boosting_input[dtype: DType](
     X: ColumnTable[dtype], fitted_names: Optional[List[String]],
 ) raises -> NDArray[dtype]:
-    if fitted_names and X.schema().names != fitted_names.value():
-        raise Error("ValueError: feature names must match the names and order used during fit")
+    check_feature_names(X.schema().names.copy(), fitted_names)
     return X._numeric_input()
 
 
@@ -342,7 +346,12 @@ struct GradientBoostingRegressor[
 
     def _check_fitted(self) raises:
         if not self._state:
-            raise Error("NotFittedError: GradientBoostingRegressor must be fitted")
+            raise not_fitted_error[Self]()
+
+    def _check_input(self, X: Self.Input) raises:
+        check_2d[Self](X.ndim)
+        check_array_shape[Self](X.shape[0], X.shape[1])
+        check_n_features[Self](X.shape[1], self.n_features_in_)
 
     @staticmethod
     def _encode(X: Self.Input, features: Int, *, allow_nan: Bool = False) raises -> Features:
@@ -505,14 +514,13 @@ struct GradientBoostingRegressor[
     ) raises -> ref[self] Self:
         ref params = self._params
         params._validate()
-        if X.ndim != 2 or X.shape[1] == 0:
-            raise Error("ValueError: X must be a nonempty matrix")
+        check_2d[Self](X.ndim)
+        check_array_shape[Self](X.shape[0], X.shape[1])
         var columns = X.shape[1]
         var features = Self._encode(X, columns)
         if y.ndim != 1 and (y.ndim != 2 or y.shape[1] != 1):
             raise Error("ValueError: y must be a vector or single-column matrix")
-        if y.shape[0] != features.shape[0]:
-            raise Error("ValueError: y must have one entry per row")
+        check_consistent_length(features.shape[0], y.shape[0])
         var target = y.view_with_layout(Shape(y.shape[0]), NDArrayStrides(y.strides[0]), y.offset)
         for i in range(target.size):
             if not isfinite(_at(target, i)):
@@ -782,6 +790,7 @@ struct GradientBoostingRegressor[
 
     def predict(self, X: Self.Input) raises -> Self.Prediction:
         self._check_fitted()
+        self._check_input(X)
         var encoded = Self._encode(X, self.n_features_in_)
         ref state = self._state.value()
         var raw = Self._initial_predictions(state, encoded)
@@ -791,6 +800,7 @@ struct GradientBoostingRegressor[
 
     def staged_predict(self, X: Self.Input) raises -> Self.Stages:
         self._check_fitted()
+        self._check_input(X)
         var encoded = Self._encode(X, self.n_features_in_)
         ref state = self._state.value()
         var stages = Self.Stages(capacity=len(state.trees))
@@ -802,6 +812,7 @@ struct GradientBoostingRegressor[
 
     def apply(self, X: Self.Input) raises -> Values:
         self._check_fitted()
+        self._check_input(X)
         var encoded = Self._encode(X, self.n_features_in_, allow_nan=True)
         ref trees = self._state.value().trees
         var count = len(trees)

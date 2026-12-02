@@ -56,9 +56,9 @@ def test_fit_clone_refit_and_validation() raises:
     comptime assert conforms_to(Voting, NumericClassifierClasses)
     comptime assert conforms_to(Voting, ProbabilityAvailability)
     assert_false(model.has_predict_proba())
-    with assert_raises(contains="NotFittedError"):
+    with assert_raises(contains="NotFittedError: This VotingClassifier instance is not fitted yet."):
         _ = model.classes_()
-    with assert_raises(contains="NotFittedError"):
+    with assert_raises(contains="NotFittedError: This VotingClassifier instance is not fitted yet."):
         _ = model.predict(X)
     with assert_raises(contains="requires a target"):
         _ = model.fit_transform(X)
@@ -74,9 +74,9 @@ def test_fit_clone_refit_and_validation() raises:
         _ = model.named_estimators_[1]("tree")
     with assert_raises(contains="AttributeError"):
         _ = model.predict_proba(X)
-    with assert_raises(contains="feature count"):
+    with assert_raises(contains="ValueError: X has 2 features, but VotingClassifier is expecting 1 features as input."):
         _ = model.predict(full[DType.float64](Shape(6, 2), 1))
-    with assert_raises(contains="input_features length"):
+    with assert_raises(contains="ValueError: input_features should have length equal to number of features (1), got 2"):
         _ = model.get_feature_names_out(Optional[List[String]](["one", "two"]))
     var copied = model.copy()
     var params = model.get_params()
@@ -150,7 +150,7 @@ def test_pipeline_and_zero_sum_soft_weights() raises:
     _ = model.fit(X, y)
     with assert_raises(contains="weights sum to zero"):
         _ = model.predict_proba(X)
-    with assert_raises(contains="flattened soft transform"):
+    with assert_raises(contains="ValueError: get_feature_names_out is not supported when `voting='soft'` and `flatten_transform=False`"):
         _ = model.get_feature_names_out()
     var transformed = model.transform(X)
     assert_equal(transformed[Values].shape, Shape(2, 6, 2))

@@ -47,9 +47,9 @@ def test_lifecycle_binary_probabilities_and_names() raises:
     ref y = data[1]
     var model = _stacking()
     assert_true(model.has_predict_proba())
-    with assert_raises(contains="NotFittedError"):
+    with assert_raises(contains="NotFittedError: This StackingClassifier instance is not fitted yet."):
         _ = model.predict(X)
-    with assert_raises(contains="NotFittedError"):
+    with assert_raises(contains="NotFittedError: This StackingClassifier instance is not fitted yet."):
         _ = model.classes_()
     with assert_raises(contains="requires a target"):
         _ = model.fit_transform(X)
@@ -63,7 +63,7 @@ def test_lifecycle_binary_probabilities_and_names() raises:
     assert_equal(meta.item(4, 0), fitted.value().predict_proba(X).item(4, 1))
     with assert_raises(contains="name does not match"):
         _ = model.named_estimators_[0]("tree")
-    with assert_raises(contains="feature count"):
+    with assert_raises(contains="ValueError: X has 2 features, but StackingClassifier is expecting 1 features as input."):
         _ = model.transform(full[DType.float64](Shape(18, 2), 0))
     var snapshot = model.copy()
     var params = model.get_params()
@@ -133,7 +133,7 @@ def test_prefit_and_custom_final() raises:
     assert_equal(model.predict_proba(X).item(17, 1), 1.0)
     var unfitted = clone(model)
     assert_false(unfitted.__sklearn_is_fitted__())
-    with assert_raises(contains="prefit member linear is unfitted"):
+    with assert_raises(contains="NotFittedError: This LogisticRegression instance is not fitted yet."):
         _ = unfitted.fit(X, y)
 
 

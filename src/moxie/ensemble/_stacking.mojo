@@ -27,7 +27,10 @@ from moxie.model_selection import (
     cross_val_predict,
     select_rows,
 )
-from moxie.utils.validation import FittedState
+from moxie.utils.validation import (
+    check_2d,
+    FittedState, check_array_shape, check_consistent_length, not_fitted_error,
+)
 
 comptime _Values = NDArray[DType.float64]
 comptime _Regressor = RegressorMixin & Copyable & Deinitable
@@ -258,33 +261,32 @@ struct StackingRegressor[
 
     def n_features_in_(self) raises -> Int:
         if not self._state.n_features_in_:
-            raise Error("NotFittedError: call fit before inspection")
-        ref width = self._state.n_features_in_.value()
-        return width
+            raise Error("AttributeError: StackingRegressor object has no attribute n_features_in_")
+        return self._state.n_features_in_.value()
 
     def estimators_[index: Int](self) raises -> Optional[Self.Es[index]]:
         """Return a fitted member snapshot, or None for a dropped slot."""
         if not self._fitted:
-            raise Error("NotFittedError: call fit before inspection")
+            raise not_fitted_error[Self]()
         ref members = self._fitted.value()
         if not self._active[index]:
             return None
         return members[index].copy()
 
     def named_estimators_[index: Int](self, name: String) raises -> Optional[Self.Es[index]]:
-        _ = self.n_features_in_()
+        self._state.check_fitted[Self]()
         if self._fitted_names[index] != name:
             raise Error("ValueError: name does not match the estimator slot")
         return self.estimators_[index]()
 
     def final_estimator_(self) raises -> Self.Final:
         if not self._final:
-            raise Error("NotFittedError: call fit before inspection")
+            raise not_fitted_error[Self]()
         ref final = self._final.value()
         return final.copy()
 
     def stack_method_(self) raises -> List[String]:
-        _ = self.n_features_in_()
+        self._state.check_fitted[Self]()
         var methods = List[String]()
         for active in self._active:
             if active:
@@ -292,23 +294,16 @@ struct StackingRegressor[
         return methods^
 
     def get_feature_names_out(self, input_features: Optional[List[String]] = None) raises -> List[String]:
-        var width = self.n_features_in_()
-        if input_features:
-            ref features = input_features.value()
-            if len(features) != width:
-                raise Error("ValueError: input_features length differs from fit")
+        var features_in = self._state.feature_names_in[Self](
+            input_features, generate_names=self._passthrough,
+        )
         var names = List[String]()
         for i in range(len(self._active)):
             if self._active[i]:
                 names.append(String(t"stackingregressor_{self._fitted_names[i]}"))
         if self._passthrough:
-            if input_features:
-                ref features = input_features.value()
-                for name in features:
-                    names.append(name.copy())
-            else:
-                for column in range(width):
-                    names.append(String(t"x{column}"))
+            for name in features_in:
+                names.append(name.copy())
         return names^
 
     def _active_members(self) raises -> List[Bool]:
@@ -363,10 +358,16 @@ struct StackingRegressor[
         if y.ndim == 2 and y.shape[1] == 1:
             self._fit(X, y.reshape(Shape(y.shape[0])), weights)
             return
-        if X.ndim != 2 or y.ndim != 1:
-            raise Error("ValueError: expected rank-2 features and a rank-1 target")
+        check_2d[Self](X.ndim)
+        if y.ndim != 1:
+            var dims = String()
+            for axis in range(y.ndim):
+                dims += ("" if axis == 0 else ", ") + String(y.shape[axis])
+            raise Error("ValueError: y should be a 1d array, got an array of shape (" + dims + ") instead.")
+        check_array_shape[Self](X.shape[0], X.shape[1])
+        check_consistent_length(X.shape[0], y.size)
         var state = FittedState()
-        state.record_fit(X.shape[0], X.shape[1], n_targets=y.size)
+        state.record_fit(X.shape[1])
         if weights:
             ref sample_weight = weights.value()
             if sample_weight.ndim != 1 or sample_weight.size != y.size:
@@ -395,7 +396,7 @@ struct StackingRegressor[
                     print(t"[StackingRegressor] Processing {self._params.names[i]}")
                 if prefit:
                     if not members[i].__sklearn_is_fitted__():
-                        raise Error(t"NotFittedError: prefit member {self._params.names[i]} is unfitted")
+                        raise not_fitted_error[Member]()
                     response = rebind_var[Self.Prediction](members[i].predict(features))
                 else:
                     comptime Adapter = _StackingPrediction[Member, Self.dtype]
@@ -428,11 +429,10 @@ struct StackingRegressor[
 
     def transform(self, X: Self.Input) raises -> Self.Transformed:
         if not self._fitted:
-            raise Error("NotFittedError: call fit before inference")
+            raise not_fitted_error[Self]()
         ref members = self._fitted.value()
-        if X.ndim != 2:
-            raise Error("ValueError: expected rank-2 features")
-        self._state.check_features(X.shape[1])
+        check_2d[Self](X.ndim)
+        self._state.check_n_features[Self](X.shape[1])
         var meta = Self._meta_features(X, self._active, self._passthrough)
         var column = 0
         comptime for i in range(len(Self.Es)):
@@ -460,7 +460,7 @@ struct StackingRegressor[
 
     def predict(self, X: Self.Input) raises -> Self.Prediction:
         if not self._final:
-            raise Error("NotFittedError: call fit before inference")
+            raise not_fitted_error[Self]()
         ref final = self._final.value()
         var meta = self.transform(X)
         return rebind_var[Self.Prediction](final.predict(rebind[Self.Final.Input](meta)))

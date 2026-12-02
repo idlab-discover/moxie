@@ -75,7 +75,7 @@ def test_named_float64_strided_input() raises:
     for i in range(16):
         assert_equal(named_scores[Item(i)], dense_scores[Item(i)])
     var reordered = ColumnTable(X, ["second", "first"])
-    with assert_raises(contains="feature names"):
+    with assert_raises(contains="ValueError: The feature names should match those that were passed during fit."):
         _ = model.predict(reordered)
     _ = model.fit(X)
     assert_true(not model.feature_names_in_)

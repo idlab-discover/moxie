@@ -19,9 +19,9 @@ def test_fit_and_clone() raises:
         X[Item(i, 1)] = Float64(i % 5)
         y[Item(i, 0)] = Float64(i * i)
     var model = BaggingRegressor(n_estimators=3, random_state=13)
-    with assert_raises(contains="NotFittedError"):
+    with assert_raises(contains="NotFittedError: This BaggingRegressor instance is not fitted yet."):
         _ = model.predict(X)
-    with assert_raises(contains="NotFittedError"):
+    with assert_raises(contains="NotFittedError: This BaggingRegressor instance is not fitted yet."):
         _ = model.estimators_samples_()
     var named = ColumnTable(X, ["first", "second"])
     var renamed = ColumnTable(X, ["second", "first"])
@@ -30,7 +30,7 @@ def test_fit_and_clone() raises:
     assert_equal(len(model), 3)
     assert_equal(model[-1].n_features_in_, 2)
     assert_equal(model.feature_names_in_.value()[0], "first")
-    with assert_raises(contains="feature names"):
+    with assert_raises(contains="ValueError: The feature names should match those that were passed during fit."):
         _ = model.predict(renamed)
     var fitted_copy = model.copy()
     var unfitted = clone(model)
@@ -66,9 +66,9 @@ def test_validation_preserves_fitted_members() raises:
     _ = model.set_params(max_samples=MaxSamples(12), max_features=Variant[Int, Float64](3))
     with assert_raises(contains="max_features"):
         _ = model.fit(X, y)
-    with assert_raises(contains="sample counts"):
+    with assert_raises(contains="ValueError: Found input variables with inconsistent numbers of samples: [12, 11]"):
         _ = model.fit(X, zeros[DType.float64](Shape(11)))
-    with assert_raises(contains="feature count"):
+    with assert_raises(contains="ValueError: X has 3 features, but BaggingRegressor is expecting 2 features as input."):
         _ = model.predict(zeros[DType.float64](Shape(2, 3)))
     assert_equal(len(model), 2)
     assert_equal(model.predict(X)[Item(1)], 0.0)

@@ -20,7 +20,7 @@ def test_perfect_fit_and_refit() raises:
     var X = zeros[DType.float64](Shape(8, 2))
     var y = ones[DType.float64](Shape(8))
     var model = AdaBoostRegressor(random_state=17)
-    with assert_raises(contains="NotFittedError"):
+    with assert_raises(contains="NotFittedError: This AdaBoostRegressor instance is not fitted yet."):
         _ = model.predict(X)
     _ = model.fit(X, y)
     assert_equal(len(model), 1)
@@ -35,7 +35,7 @@ def test_perfect_fit_and_refit() raises:
     assert_equal(stages[0].item(0), 1.0)
     assert_equal(model.staged_score(X, y)[0], 1.0)
     var fresh = clone(model)
-    with assert_raises(contains="NotFittedError"):
+    with assert_raises(contains="NotFittedError: This AdaBoostRegressor instance is not fitted yet."):
         _ = fresh.predict(X)
     _ = model.set_params(n_estimators=2, loss="square")
     _ = model.fit(X, y.reshape(Shape(8, 1)))
@@ -48,7 +48,7 @@ def test_failed_refits_preserve_state() raises:
     var y = ones[DType.float64](Shape(8))
     var model = AdaBoostRegressor(random_state=17)
     _ = model.fit(X, y)
-    with assert_raises(contains="sample counts"):
+    with assert_raises(contains="ValueError: Found input variables with inconsistent numbers of samples: [8, 0]"):
         _ = model.fit(X, zeros[DType.float64](Shape(0)))
     with assert_raises(contains="single target"):
         _ = model.fit(X, zeros[DType.float64](Shape(8, 2)))
@@ -65,7 +65,7 @@ def test_failed_refits_preserve_state() raises:
     invalid.unsafe_set(0, inf[DType.float64]())
     with assert_raises(contains="finite"):
         _ = model.fit(invalid, y)
-    with assert_raises(contains="feature count"):
+    with assert_raises(contains="ValueError: X has 1 features, but AdaBoostRegressor is expecting 2 features as input."):
         _ = model.predict(zeros[DType.float64](Shape(8, 1)))
     with assert_raises(contains="IndexError"):
         _ = model[1]
@@ -93,7 +93,7 @@ def test_named_float32_and_strided_bootstrap() raises:
     assert_equal(model.feature_names_in_.value()[0], "feature")
     assert_equal(model.staged_score(table, y)[0], 1.0)
     var named_copy = model.copy()
-    with assert_raises(contains="feature names"):
+    with assert_raises(contains="ValueError: The feature names should match those that were passed during fit."):
         _ = model.predict(renamed)
     assert_false(Bool(clone(model).feature_names_in_))
 

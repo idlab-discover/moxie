@@ -17,7 +17,10 @@ from moxie.compose import ColumnTable
 from moxie.metrics import r2_score
 from moxie.model_selection import IndexArray, select_rows
 from moxie.tree import DecisionTreeRegressor, ExtraTreeRegressor
-from moxie.utils.validation import FittedState, check_is_fitted
+from moxie.utils.validation import (
+    check_2d,
+    FittedState, check_array_shape, check_consistent_length, check_is_fitted,
+)
 from moxie.warnings import FitWarning
 
 from ._base import StagedPredictor
@@ -183,8 +186,8 @@ struct AdaBoostRegressor[
 
     @staticmethod
     def _shape(X: Self.Input) raises -> Tuple[Int, Int]:
-        if X.ndim != 2 or X.shape[0] == 0 or X.shape[1] == 0:
-            raise Error("ValueError: X must be a nonempty feature matrix")
+        check_2d[Self](X.ndim)
+        check_array_shape[Self](X.shape[0], X.shape[1])
         for row in range(X.shape[0]):
             for column in range(X.shape[1]):
                 if not isfinite(X[Item(row, column)]):
@@ -291,8 +294,9 @@ struct AdaBoostRegressor[
         var (rows, columns) = Self._shape(X)
         if y.ndim != 1 and (y.ndim != 2 or y.shape[1] != 1):
             raise Error("ValueError: AdaBoostRegressor requires a single target")
+        check_consistent_length(rows, y.shape[0])
         var state = FittedState()
-        state.record_fit(rows, columns, n_targets=y.size)
+        state.record_fit(columns, names.copy())
 
         var target = _Values(Shape(rows))
         for row in range(rows):
@@ -415,7 +419,7 @@ struct AdaBoostRegressor[
     def _member_predictions(self, X: Self.Input) raises -> List[_Values]:
         check_is_fitted(self)
         var (rows, columns) = Self._shape(X)
-        self._state.check_features(columns)
+        self._state.check_n_features[Self](columns)
         var predictions = List[_Values](capacity=len(self))
         for member in self.estimators_:
             predictions.append(Self._member_prediction(member, X, rows))

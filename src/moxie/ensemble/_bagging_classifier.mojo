@@ -31,7 +31,7 @@ from moxie.compose import ColumnTable
 from moxie.metrics import accuracy_score
 from moxie.model_selection import select_rows
 from moxie.tree import DecisionTreeClassifier, ExtraTreeClassifier
-from moxie.utils.validation import FittedState, check_is_fitted
+from moxie.utils.validation import FittedState, check_consistent_length, check_is_fitted
 
 from ._aggregation import ForestAggregator, argmax_rows
 from ._bagging import (
@@ -516,7 +516,7 @@ struct BaggingClassifier[
         names: Optional[List[String]],
         stream: Optional[Pointer[RandomState, rng_origin]],
     ) raises:
-        _validate_bagging_X(X)
+        _validate_bagging_X[Self](X)
         var encoding = Self._encode(y)
         var codes: Indices
         var classes: Int
@@ -541,7 +541,8 @@ struct BaggingClassifier[
         var n = X.shape[0]
         var width = X.shape[1]
         var next_state = FittedState()
-        next_state.record_fit(n, width, n_targets=codes.size)
+        check_consistent_length(n, codes.size)
+        next_state.record_fit(width, names.copy())
         ref p = self._params
         if p.oob_score:
             validate_oob(p.bootstrap, p.warm_start, bagging=True)
@@ -562,7 +563,7 @@ struct BaggingClassifier[
 
         var prior = len(self) if p.warm_start else 0
         if prior > 0:
-            self._state.check_features(width)
+            self._state.check_input[Self](width, names.copy())
             if classes != self.n_classes_:
                 raise Error("ValueError: warm start requires the same classes")
             var previous = Self._codes(encoding, self.classes_())
@@ -571,15 +572,6 @@ struct BaggingClassifier[
                     raise Error(
                         "ValueError: warm start requires the same classes"
                     )
-            if (
-                Bool(names)
-                and Bool(self.feature_names_in_)
-                and self.feature_names_in_.value() != names.value()
-            ):
-                raise Error(
-                    "ValueError: feature names must match the names and order"
-                    " used during fit"
-                )
         var count = additional_estimators(p.n_estimators, prior, p.warm_start)
         if count == 0:
             warn(
@@ -776,8 +768,8 @@ struct BaggingClassifier[
 
     def _check_input(self, X: Self.Input) raises:
         check_is_fitted(self)
-        _validate_bagging_X(X)
-        self._state.check_features(X.shape[1])
+        _validate_bagging_X[Self](X)
+        self._state.check_n_features[Self](X.shape[1])
 
     def _probabilities[logarithmic: Bool](self, X: Self.Input) raises -> Values:
         self._check_input(X)

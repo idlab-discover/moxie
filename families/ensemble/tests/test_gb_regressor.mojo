@@ -19,17 +19,17 @@ def test_unfitted_clone_and_repeat_fit() raises:
         X.unsafe_set(i, Float64(i))
         y.unsafe_set(i, Float64(i * i))
     var model = GradientBoostingRegressor(n_estimators=3, random_state=31)
-    with assert_raises(contains="NotFittedError"):
+    with assert_raises(contains="NotFittedError: This GradientBoostingRegressor instance is not fitted yet."):
         _ = model.predict(X)
-    with assert_raises(contains="NotFittedError"):
+    with assert_raises(contains="NotFittedError: This GradientBoostingRegressor instance is not fitted yet."):
         _ = model.staged_predict(X)
-    with assert_raises(contains="NotFittedError"):
+    with assert_raises(contains="NotFittedError: This GradientBoostingRegressor instance is not fitted yet."):
         _ = model.apply(X)
-    with assert_raises(contains="NotFittedError"):
+    with assert_raises(contains="NotFittedError: This GradientBoostingRegressor instance is not fitted yet."):
         _ = model.estimators_()
-    with assert_raises(contains="NotFittedError"):
+    with assert_raises(contains="NotFittedError: This GradientBoostingRegressor instance is not fitted yet."):
         _ = model.init_()
-    with assert_raises(contains="NotFittedError"):
+    with assert_raises(contains="NotFittedError: This GradientBoostingRegressor instance is not fitted yet."):
         _ = model.get_feature_importances()
 
     _ = model.fit(X, y)
@@ -205,7 +205,7 @@ def test_custom_initializer_lifecycle() raises:
     var model = GradientBoostingRegressor(
         init=initializer.copy(), n_estimators=1, learning_rate=0.0, random_state=7, warm_start=True,
     )
-    with assert_raises(contains="NotFittedError"):
+    with assert_raises(contains="NotFittedError: This GradientBoostingRegressor instance is not fitted yet."):
         _ = model.initial_estimator_()
     var table = ColumnTable(X, ["feature"])
     _ = model.fit(table, y)

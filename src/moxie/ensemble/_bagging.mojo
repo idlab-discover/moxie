@@ -13,7 +13,10 @@ from moxie.compose import ColumnTable
 from moxie.metrics import r2_score
 from moxie.model_selection import select_rows
 from moxie.tree import DecisionTreeRegressor, ExtraTreeRegressor
-from moxie.utils.validation import FittedState, check_is_fitted
+from moxie.utils.validation import (
+    check_2d,
+    FittedState, check_array_shape, check_consistent_length, check_is_fitted,
+)
 
 from ._aggregation import ForestAggregator, constant_denominators, new_oob
 from ._engine_api import SeededEstimator
@@ -91,9 +94,9 @@ def _draw_seeds(mut rng: RandomState, prior: Int, count: Int) raises -> List[Int
     return seeds^
 
 
-def _validate_bagging_X[dtype: DType](X: NDArray[dtype]) raises:
-    if X.ndim != 2 or X.shape[0] == 0 or X.shape[1] == 0:
-        raise Error("ValueError: X must be a nonempty feature matrix")
+def _validate_bagging_X[E: AnyType, dtype: DType](X: NDArray[dtype]) raises:
+    check_2d[E](X.ndim)
+    check_array_shape[E](X.shape[0], X.shape[1])
 
 
 def _prepare_bagging_draws(
@@ -377,13 +380,14 @@ struct BaggingRegressor[
         mut self, X: Self.Input, y: Values, weights: Optional[Values],
         names: Optional[List[String]], stream: Optional[Pointer[RandomState, rng_origin]],
     ) raises:
-        _validate_bagging_X(X)
+        _validate_bagging_X[Self](X)
         var next_state = FittedState()
         if y.ndim != 1 and y.ndim != 2:
             raise Error("ValueError: y must be a vector or matrix")
         var n = X.shape[0]
         var width = X.shape[1]
-        next_state.record_fit(n, width, n_targets=y.shape[0])
+        check_consistent_length(n, y.shape[0])
+        next_state.record_fit(width, names.copy())
         var outputs = y.shape[1] if y.ndim == 2 else 1
         if outputs == 0:
             raise Error("ValueError: y must have at least one output")
@@ -400,17 +404,9 @@ struct BaggingRegressor[
 
         var prior = len(self) if p.warm_start else 0
         if prior > 0:
-            self._state.check_features(width)
+            self._state.check_input[Self](width, names.copy())
             if outputs != self._n_outputs:
                 raise Error("ValueError: warm start requires the same number of outputs")
-            if (
-                Bool(self.feature_names_in_)
-                and Bool(names)
-                and self.feature_names_in_.value() != names.value()
-            ):
-                raise Error(
-                    "ValueError: feature names must match the names and order used during fit"
-                )
         var count = additional_estimators(p.n_estimators, prior, p.warm_start)
         if count == 0:
             warn(
@@ -535,8 +531,8 @@ struct BaggingRegressor[
 
     def predict(self, X: Self.Input) raises -> Values:
         check_is_fitted(self)
-        _validate_bagging_X(X)
-        self._state.check_features(X.shape[1])
+        _validate_bagging_X[Self](X)
+        self._state.check_n_features[Self](X.shape[1])
         var n = X.shape[0]
         var aggregator = ForestAggregator()
         var sums = nm.zeros[DType.float64](Shape(n, self._n_outputs))

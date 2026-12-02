@@ -53,7 +53,7 @@ def main() raises:
     if model.n_classes_ == 1:
         names[0] = "renamed"
         var renamed = ColumnTable(X, names)
-        with assert_raises(contains="feature names"):
+        with assert_raises(contains="ValueError: The feature names should match those that were passed during fit."):
             _ = model.predict_proba(renamed)
     print(
         len(model),

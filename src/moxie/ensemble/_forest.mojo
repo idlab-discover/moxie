@@ -11,6 +11,11 @@ from moxie.ensemble._engine_api import DenseForestInspection
 from moxie.ensemble._records import Features, Values, Indices
 from moxie.ensemble._forest_engine import ForestEngine, ForestClassWeight
 from moxie.ensemble._sampling import MaxSamples, class_weight_factors
+from moxie.utils.validation import (
+    check_2d,
+    EstimatorClassName, check_array_shape, check_consistent_length, check_is_fitted,
+    check_n_features,
+)
 
 struct _NullableForestParam[T: Copyable & Deinitable](Copyable, Movable, Defaultable):
     """Distinguish an omitted keyword from an explicit None reset."""
@@ -60,7 +65,7 @@ struct Forest[
     classifier: Bool, extra: Bool = False, multi_output: Bool = False,
     label_dtype: DType = DType.float64, string_labels: Bool = False,
     feature_dtype: DType = DType.float32,
-](Copyable, BaseEstimator, FeatureImportancesProvider, Predictor, SupervisedEstimator, SupervisedScorer, WeightedSupervisedEstimator, DenseForestInspection, ProbabilisticEnsemble where classifier, LogProbabilityPredictor where classifier, EnsembleRegressor where not classifier, Sized):
+](Copyable, BaseEstimator, FeatureImportancesProvider, Predictor, SupervisedEstimator, SupervisedScorer, WeightedSupervisedEstimator, DenseForestInspection, EstimatorClassName, ProbabilisticEnsemble where classifier, LogProbabilityPredictor where classifier, EnsembleRegressor where not classifier, Sized):
     """Float32 or Float64 features; Float64 regression targets or typed class labels.
 
     multi_output selects classifier result types. Classifier labels are Float64
@@ -284,8 +289,19 @@ struct Forest[
     def __sklearn_is_fitted__(self) -> Bool:
         return self._engine.is_fitted()
 
+    @staticmethod
+    def name() -> String:
+        var family = "ExtraTrees" if Self.extra else "RandomForest"
+        return family + ("Classifier" if Self.classifier else "Regressor")
+
+    def _check_input(self, X: Self.Input) raises:
+        check_is_fitted(self)
+        check_2d[Self](X.ndim)
+        check_array_shape[Self](X.shape[0], X.shape[1])
+        check_n_features[Self](X.shape[1], self.n_features_in_)
+
     def get_feature_importances(self) raises -> Self.FeatureImportances:
-        self._engine._ready()
+        check_is_fitted(self)
         return self.feature_importances_.copy()
 
     def __len__(self) -> Int:
@@ -301,6 +317,7 @@ struct Forest[
         return self._engine.base.estimator_
 
     def estimators_samples_(self) raises -> List[Indices]:
+        check_is_fitted(self)
         return self._engine.estimators_samples_()
 
     @staticmethod
@@ -350,8 +367,11 @@ struct Forest[
         # serially here, with the same seeds and therefore the same results.
         if self.n_jobs and self.n_jobs.value() == 0:
             raise Error("ValueError: n_jobs == 0 in Parallel has no meaning")
+        check_2d[Self](X.ndim)
+        check_array_shape[Self](X.shape[0], X.shape[1])
         var labels = Self.Labels()
         var rows = labels._target_rows(y)
+        check_consistent_length(X.shape[0], rows)
         var outputs = labels._target_columns(y)
         if outputs == 0:
             raise Error("ValueError: y must have at least one output")
@@ -431,9 +451,11 @@ struct Forest[
                 self.oob_prediction_ = self._engine.oob_prediction_.reshape(nm.Shape(rows)) if outputs == 1 else self._engine.oob_prediction_.copy()
 
     def apply(self, X: Self.Input) raises -> Indices:
+        self._check_input(X)
         return self._engine.apply(Self._tree_features(X))
 
     def predict_proba(self, X: Self.Input) raises -> Self.Probabilities where Self.classifier:
+        self._check_input(X)
         var result = self._engine.predict_proba(Self._tree_features(X))
         comptime if Self.multi_output:
             return rebind[Self.Probabilities](result).copy()
@@ -454,6 +476,7 @@ struct Forest[
         return result^
 
     def predict(self, X: Self.Input) raises -> Self.Prediction:
+        self._check_input(X)
         comptime if not Self.classifier:
             var result = self._engine.predict(Self._tree_features(X))
             return rebind[Self.Prediction](result.reshape(nm.Shape(X.shape[0])) if self.n_outputs_ == 1 else result^).copy()

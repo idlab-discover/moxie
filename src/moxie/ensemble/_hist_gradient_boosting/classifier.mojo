@@ -14,6 +14,7 @@ from moxie.utils.multiclass import LabelIndex, StringTarget, encode_column
 from moxie.utils._random import RandomState
 from moxie.base import NumericClassifierClasses, WeightedSupervisedEstimator
 from moxie.compose._table import ColumnTable
+from moxie.utils.validation import check_consistent_length, check_n_features, not_fitted_error
 from moxie.metrics import (
     accuracy_score,
     adjusted_mutual_info_score,
@@ -456,9 +457,7 @@ struct HistGradientBoostingClassifier[
 
     def get_classes(self) raises -> Self.Target:
         if not self._model:
-            raise Error(
-                "NotFittedError: HistGradientBoostingClassifier must be fitted"
-            )
+            raise not_fitted_error[Self]()
         comptime if Self.string_labels:
             return rebind_var[Self.Target](
                 StringTarget(rebind[List[String]](self.classes_))
@@ -469,16 +468,18 @@ struct HistGradientBoostingClassifier[
     @staticmethod
     def _check_target(y: Self.Target, rows: Int) raises:
         var valid: Bool
+        var count: Int
         comptime if Self.string_labels:
             ref labels = rebind[StringTarget](y)
-            valid = labels.columns() == 1 and labels.rows() == rows
+            valid = labels.columns() == 1
+            count = labels.rows()
         else:
             ref labels = rebind[NDArray[Self.label_dtype]](y)
-            valid = (
-                labels.ndim == 1 or (labels.ndim == 2 and labels.shape[1] == 1)
-            ) and labels.size == rows
+            valid = labels.ndim == 1 or (labels.ndim == 2 and labels.shape[1] == 1)
+            count = labels.shape[0] if labels.ndim > 0 else labels.size
         if not valid:
             raise Error("ValueError: y must have one label per sample")
+        check_consistent_length(rows, count)
 
     @staticmethod
     def _check_weights(weights: Optional[_Values], rows: Int) raises:
@@ -572,15 +573,14 @@ struct HistGradientBoostingClassifier[
         y_val: Optional[Self.Target] = None,
         var sample_weight_val: Optional[Self.SampleWeight] = None,
     ) raises -> ref[self] Self:
-        _BinMapper._check_matrix(X)
+        _BinMapper._check_matrix[Self](X)
         var categorical = _categorical_mask(self._params.categorical_features, X.shape[1])
         var encoder = _CategoryEncoder(X, categorical, self._params.max_bins)
         var validation: Optional[Self.Input] = None
         if X_val:
             ref features = X_val.value()
-            _BinMapper._check_matrix(features)
-            if features.shape[1] != X.shape[1]:
-                raise Error("ValueError: validation feature count must match training")
+            _BinMapper._check_matrix[Self](features)
+            check_n_features[Self](features.shape[1], X.shape[1])
             validation = encoder.transform(features)
         self._fit_input(
             encoder.transform(X), y, sample_weight, validation^, y_val,
@@ -604,7 +604,7 @@ struct HistGradientBoostingClassifier[
         var categorical = _categorical_mask(self._params.categorical_features, width, schema.copy())
         var encoder = _CategoryEncoder(X, schema, categorical, self._params.max_bins)
         var values = encoder.transform(X, names)
-        _BinMapper._check_matrix(values)
+        _BinMapper._check_matrix[Self](values)
         var validation: Optional[Self.Input] = None
         if X_val:
             validation = encoder.transform(X_val.value(), names)
@@ -650,11 +650,8 @@ struct HistGradientBoostingClassifier[
                     " early_stopping=True or auto"
                 )
             ref val_features = X_val.value()
-            _BinMapper._check_matrix(val_features)
-            if val_features.shape[1] != X.shape[1]:
-                raise Error(
-                    "ValueError: validation feature count must match training"
-                )
+            _BinMapper._check_matrix[Self](val_features)
+            check_n_features[Self](val_features.shape[1], X.shape[1])
             Self._check_target(y_val.value(), val_features.shape[0])
             Self._check_weights(sample_weight_val, val_features.shape[0])
 
@@ -992,14 +989,9 @@ struct HistGradientBoostingClassifier[
 
     def _check_predict(self, X: Self.Input) raises:
         if not self._model:
-            raise Error(
-                "NotFittedError: HistGradientBoostingClassifier must be fitted"
-            )
-        _BinMapper._check_matrix(X)
-        if X.shape[1] != self._model.value().n_features:
-            raise Error(
-                "ValueError: prediction feature count must match training"
-            )
+            raise not_fitted_error[Self]()
+        _BinMapper._check_matrix[Self](X)
+        check_n_features[Self](X.shape[1], self._model.value().n_features)
 
     @staticmethod
     def _apply_stage(
@@ -1311,7 +1303,7 @@ struct HistGradientBoostingClassifier[
 
     def _prepare_input(self, X: ColumnTable[Self.feature_dtype]) raises -> Self.Input:
         if not self._model:
-            raise Error("NotFittedError: HistGradientBoostingClassifier must be fitted")
+            raise not_fitted_error[Self]()
         var encoded = self._model.value().encoder.transform(X, self.feature_names_in_)
         self._check_predict(encoded)
         return encoded^

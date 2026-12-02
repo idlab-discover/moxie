@@ -27,6 +27,10 @@ from moxie.model_selection import SplitSize, StratifiedShuffleSplit
 from moxie.tree._classes import DecisionTreeClassifier, FeatureCount, SampleCount
 from moxie.tree._records import Features, Indices, Values
 from moxie.tree._tree import Tree
+from moxie.utils.validation import (
+    check_2d,
+    check_array_shape, check_consistent_length, check_n_features, not_fitted_error,
+)
 from moxie.warnings import FitWarning
 
 from ._base import DecisionEnsemble, StagedPredictor
@@ -379,7 +383,7 @@ struct GradientBoostingClassifier[
 
     def _check_fitted(self) raises:
         if not self._state:
-            raise Error("NotFittedError: GradientBoostingClassifier must be fitted")
+            raise not_fitted_error[Self]()
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
         ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
@@ -529,8 +533,8 @@ struct GradientBoostingClassifier[
     ) raises -> ref[self] Self:
         ref params = self._params
         params._validate()
-        if X.ndim != 2 or X.shape[1] == 0:
-            raise Error("ValueError: X must be a nonempty matrix")
+        check_2d[Self](X.ndim)
+        check_array_shape[Self](X.shape[0], X.shape[1])
         var columns = X.shape[1]
         var features = GradientBoostingRegressor[Self.feature_dtype]._encode(X, columns)
         var fitted_classes: Self.Classes
@@ -539,8 +543,9 @@ struct GradientBoostingClassifier[
         var column_vector: Bool
         comptime if Self.string_labels:
             ref labels = rebind[StringTarget](y)
-            if labels.columns() != 1 or labels.rows() != features.shape[0]:
+            if labels.columns() != 1:
                 raise Error("ValueError: y must have one label per row")
+            check_consistent_length(features.shape[0], labels.rows())
             var encoding = encode_column(labels)
             class_count = encoding.index.counts.size
             codes = encoding.index.inverse.copy()
@@ -549,8 +554,9 @@ struct GradientBoostingClassifier[
         else:
             ref labels = rebind[NDArray[Self.label_dtype]](y)
             var valid_rank = labels.ndim == 1 or (labels.ndim == 2 and labels.shape[1] == 1)
-            if not valid_rank or labels.shape[0] != features.shape[0]:
+            if not valid_rank:
                 raise Error("ValueError: y must have one label per row")
+            check_consistent_length(features.shape[0], labels.shape[0])
             var encoding = encode_column(labels)
             class_count = encoding.index.counts.size
             codes = encoding.index.inverse.copy()
@@ -858,6 +864,9 @@ struct GradientBoostingClassifier[
 
     def _encoded(self, X: Self.Input, *, allow_nan: Bool = False) raises -> Features:
         self._check_fitted()
+        check_2d[Self](X.ndim)
+        check_array_shape[Self](X.shape[0], X.shape[1])
+        check_n_features[Self](X.shape[1], self.n_features_in_)
         return GradientBoostingRegressor[Self.feature_dtype]._encode(
             X, self.n_features_in_, allow_nan=allow_nan,
         )

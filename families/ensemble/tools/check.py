@@ -49,7 +49,6 @@ def build():
                    'hgb_grower_driver','hgb_losses_driver','hgb_classification_driver',
                    'hgb_regressor_driver','hgb_classifier_driver','gb_regressor_driver','gb_classifier_driver'):
         compile_file(ROOT/'tests'/(driver+'.mojo'),ROOT/'builds'/driver)
-    compile_file(ROOT/'examples/estimator.mojo',ROOT/'builds/example')
     compile_file(ROOT/'examples/plumbing.mojo',ROOT/'builds/plumbing_example')
     compile_file(ROOT/'examples/forest_engine.mojo',ROOT/'builds/forest_engine_example')
 

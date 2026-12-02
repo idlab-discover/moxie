@@ -28,11 +28,11 @@ def test_defaults_and_fit_errors() raises:
     assert_equal(model.get_params().n_estimators, 100)
     assert_equal(model.get_params().max_depth.value(), 5)
     assert_true(model.get_params().sparse_output)
-    with assert_raises(contains="NotFittedError"):
+    with assert_raises(contains="NotFittedError: This RandomTreesEmbedding instance is not fitted yet."):
         _ = model.transform(X)
-    with assert_raises(contains="NotFittedError"):
+    with assert_raises(contains="NotFittedError: This RandomTreesEmbedding instance is not fitted yet."):
         _ = model.get_feature_names_out()
-    with assert_raises(contains="NotFittedError"):
+    with assert_raises(contains="NotFittedError: This RandomTreesEmbedding instance is not fitted yet."):
         _ = model.get_feature_importances()
     with assert_raises(contains="sparse_output=False"):
         _ = model.fit(X)
@@ -44,7 +44,7 @@ def test_defaults_and_fit_errors() raises:
         _ = model.fit(X)
     _ = model.set_params(n_estimators=2, random_state=Optional[Int](31)).fit(X)
     var vector = X.view_with_layout(Shape(X.shape[0]), NDArrayStrides(X.strides[0]), X.offset)
-    with assert_raises(contains="fitted feature count"):
+    with assert_raises(contains="ValueError: Expected 2D array, got 1D array instead."):
         _ = model.apply(vector)
     _ = model.set_params(n_jobs=Optional[Int](0))
     with assert_raises(contains="n_jobs"):
@@ -61,11 +61,11 @@ def test_named_inputs_outputs_and_clone() raises:
     var names = model.get_feature_names_out(raw_names)
     assert_equal(len(names), output.shape[1])
     assert_equal(names, model.transform_table(X).schema().names)
-    with assert_raises(contains="feature names"):
+    with assert_raises(contains="ValueError: The feature names should match those that were passed during fit."):
         _ = model.transform(ColumnTable(X, ["second", "first"]))
-    with assert_raises(contains="feature names"):
+    with assert_raises(contains="ValueError: input_features is not equal to feature_names_in_"):
         _ = model.get_feature_names_out(["second", "first"])
-    with assert_raises(contains="feature count"):
+    with assert_raises(contains="ValueError: input_features is not equal to feature_names_in_"):
         _ = model.get_feature_names_out([])
     with assert_raises(contains="IndexError"):
         _ = model[3].get_n_leaves()
@@ -131,7 +131,7 @@ def test_warm_failure_and_ordinary_refit() raises:
     assert_equal(len(model), 3)
     assert_equal(model.get_feature_names_out(), before)
     _ = model.set_params(n_estimators=5)
-    with assert_raises(contains="feature count"):
+    with assert_raises(contains="ValueError: X has 3 features, but RandomTreesEmbedding is expecting 2 features as input."):
         _ = model.fit(zeros[DType.float64](Shape(12, 3)))
     assert_equal(len(model), 3)
 

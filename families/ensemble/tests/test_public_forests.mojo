@@ -155,7 +155,7 @@ def float64_features() raises:
     var wide = RandomForestRegressor[DType.float64](5, random_state=12)
     var standard = RandomForestRegressor(5, random_state=12)
     regressor_contract(wide)
-    with assert_raises(contains="NotFittedError"):
+    with assert_raises(contains="NotFittedError: This RandomForestRegressor instance is not fitted yet."):
         _ = wide.predict(X)
     var weights = nm.full[DType.float64](nm.Shape(12), 2)
     _ = wide.fit(X, y, sample_weight=weights)

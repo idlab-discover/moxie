@@ -21,9 +21,9 @@ def test_fit_clone_and_parameter_changes() raises:
         X.unsafe_set(2 * i, Float64(i))
         y.unsafe_set(i, Float64(i))
     var model = HistGradientBoostingRegressor(max_iter=4, min_samples_leaf=2, random_state=10)
-    with assert_raises(contains="NotFittedError"):
+    with assert_raises(contains="NotFittedError: This HistGradientBoostingRegressor instance is not fitted yet."):
         _ = model.predict(X)
-    with assert_raises(contains="NotFittedError"):
+    with assert_raises(contains="NotFittedError: This HistGradientBoostingRegressor instance is not fitted yet."):
         _ = model.staged_predict(X)
     fit_generic(model, X, y)
     assert_equal(model.n_iter_, 4)

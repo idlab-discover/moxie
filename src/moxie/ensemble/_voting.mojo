@@ -24,7 +24,10 @@ from moxie.base import (
 )
 from moxie.ensemble._plumbing import validate_names
 from moxie.metrics import accuracy_score, r2_score
-from moxie.utils.validation import FittedState
+from moxie.utils.validation import (
+    check_2d,
+    FittedState, check_array_shape, check_consistent_length, not_fitted_error,
+)
 
 
 def _voting_members(
@@ -140,7 +143,7 @@ struct VotingRegressor[dtype: DType, *Es: RegressorMixin & Copyable & Deinitable
 
     def n_features_in_(self) raises -> Int:
         if not self._state.n_features_in_:
-            raise Error("NotFittedError: call fit before inspection")
+            raise Error("AttributeError: VotingRegressor object has no n_features_in_ attribute.")
         return self._state.n_features_in_.value()
 
     def _active_members(self) raises -> List[Bool]:
@@ -158,10 +161,16 @@ struct VotingRegressor[dtype: DType, *Es: RegressorMixin & Copyable & Deinitable
             self._fit(X, y.reshape(Shape(y.shape[0])), weights)
             return
         var active = self._active_members()
-        if X.ndim != 2 or y.ndim != 1:
-            raise Error("ValueError: expected rank-2 features and a rank-1 target")
+        check_2d[Self](X.ndim)
+        if y.ndim != 1:
+            var dims = String()
+            for axis in range(y.ndim):
+                dims += ("" if axis == 0 else ", ") + String(y.shape[axis])
+            raise Error("ValueError: y should be a 1d array, got an array of shape (" + dims + ") instead.")
+        check_array_shape[Self](X.shape[0], X.shape[1])
+        check_consistent_length(X.shape[0], y.shape[0])
         var state = FittedState()
-        state.record_fit(X.shape[0], X.shape[1], n_targets=y.shape[0])
+        state.record_fit(X.shape[1])
         if weights:
             ref sample_weight = weights.value()[]
             if sample_weight.ndim != 1 or sample_weight.size != y.size:
@@ -213,7 +222,7 @@ struct VotingRegressor[dtype: DType, *Es: RegressorMixin & Copyable & Deinitable
     def named_estimators_[index: Int](self, name: String) raises -> Optional[Self.Es[index]]:
         """Inspect a fitted slot by name and compile-time tuple index."""
         if not self._fitted:
-            raise Error("NotFittedError: call fit before inspection")
+            raise not_fitted_error[Self]()
         if self._fitted_names[index] != name:
             raise Error("ValueError: name does not match the estimator slot")
         return self.estimators_[index]()
@@ -221,18 +230,14 @@ struct VotingRegressor[dtype: DType, *Es: RegressorMixin & Copyable & Deinitable
     def estimators_[index: Int](self) raises -> Optional[Self.Es[index]]:
         """Return an owned fitted member or None for a dropped slot."""
         if not self._fitted:
-            raise Error("NotFittedError: call fit before inspection")
+            raise not_fitted_error[Self]()
         ref members = self._fitted.value()
         if not self._active[index]:
             return None
         return members[index].copy()
 
     def get_feature_names_out(self, input_features: Optional[List[String]] = None) raises -> List[String]:
-        var width = self.n_features_in_()
-        if input_features:
-            ref features = input_features.value()
-            if len(features) != width:
-                raise Error("ValueError: input_features length differs from fit")
+        _ = self._state.feature_names_in[Self](input_features, generate_names=False)
         var names = List[String]()
         for i in range(len(self._fitted_names)):
             if self._active[i]:
@@ -241,11 +246,10 @@ struct VotingRegressor[dtype: DType, *Es: RegressorMixin & Copyable & Deinitable
 
     def _collect[transform: Bool](self, X: Self.Input) raises -> Self.Target:
         if not self._fitted:
-            raise Error("NotFittedError: call fit before inference")
+            raise not_fitted_error[Self]()
         ref members = self._fitted.value()
-        if X.ndim != 2:
-            raise Error("ValueError: expected rank-2 features")
-        self._state.check_features(X.shape[1])
+        check_2d[Self](X.ndim)
+        self._state.check_n_features[Self](X.shape[1])
         var rows = X.shape[0]
         var active_count = 0
         var result: Self.Target
@@ -516,12 +520,12 @@ struct VotingClassifier[
 
     def n_features_in_(self) raises -> Int:
         if not self._state.n_features_in_:
-            raise Error("NotFittedError: call fit before inspection")
+            raise Error("AttributeError: VotingClassifier object has no n_features_in_ attribute.")
         return self._state.n_features_in_.value()
 
     def classes_(self) raises -> Self.Target:
         if not self._classes:
-            raise Error("NotFittedError: call fit before inspection")
+            raise not_fitted_error[Self]()
         return self._classes.value().copy()
 
     def get_classes(self) raises -> Self.Target:
@@ -585,13 +589,14 @@ struct VotingClassifier[
                 "verbose",
             ],
         )
-        if X.ndim != 2:
-            raise Error("ValueError: expected rank-2 features")
+        check_2d[Self](X.ndim)
         var encoded = Self._encode(y)
         ref codes = encoded[0]
-        var state = FittedState()
+        check_array_shape[Self](X.shape[0], X.shape[1])
         var rows = codes.size
-        state.record_fit(X.shape[0], X.shape[1], n_targets=rows)
+        check_consistent_length(X.shape[0], rows)
+        var state = FittedState()
+        state.record_fit(X.shape[1])
         if weights:
             var pointer = weights.value()
             if pointer[].ndim != 1 or pointer[].size != rows:
@@ -664,14 +669,14 @@ struct VotingClassifier[
     def named_estimators_[
         index: Int
     ](self, name: String) raises -> Optional[Self.Es[index]]:
-        _ = self.n_features_in_()
+        self._state.check_fitted[Self]()
         if self._fitted_names[index] != name:
             raise Error("ValueError: name does not match the estimator slot")
         return self.estimators_[index]()
 
     def estimators_[index: Int](self) raises -> Optional[Self.Es[index]]:
         if not self._fitted:
-            raise Error("NotFittedError: call fit before inspection")
+            raise not_fitted_error[Self]()
         if not self._active[index]:
             return None
         return self._fitted.value()[index].copy()
@@ -679,18 +684,14 @@ struct VotingClassifier[
     def get_feature_names_out(
         self, input_features: Optional[List[String]] = None
     ) raises -> List[String]:
-        var width = self.n_features_in_()
-        if input_features:
-            ref names = input_features.value()
-            if len(names) != width:
-                raise Error(
-                    "ValueError: input_features length differs from fit"
-                )
+        self._state.check_fitted[Self]()
         var soft = self._params.voting == "soft"
         if soft and not self._params.flatten_transform:
             raise Error(
-                "ValueError: feature names require a flattened soft transform"
+                "ValueError: get_feature_names_out is not supported when"
+                " `voting='soft'` and `flatten_transform=False`"
             )
+        _ = self._state.feature_names_in[Self](input_features, generate_names=False)
         var names = List[String]()
         for i in range(len(self._fitted_names)):
             if self._active[i]:
@@ -710,10 +711,9 @@ struct VotingClassifier[
         return count
 
     def _check_input(self, X: Self.Input) raises:
-        _ = self.n_features_in_()
-        if X.ndim != 2:
-            raise Error("ValueError: expected rank-2 features")
-        self._state.check_features(X.shape[1])
+        self._state.check_fitted[Self]()
+        check_2d[Self](X.ndim)
+        self._state.check_n_features[Self](X.shape[1])
 
     def _weight(self, index: Int) raises -> Float64:
         if self._params.weights:

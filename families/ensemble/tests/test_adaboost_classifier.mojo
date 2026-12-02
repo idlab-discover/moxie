@@ -26,7 +26,7 @@ def test_named_features() raises:
         random_state=99,
     )
     assert_true(not model.feature_names_in_)
-    with assert_raises(contains="NotFittedError"):
+    with assert_raises(contains="NotFittedError: This AdaBoostClassifier instance is not fitted yet."):
         _ = model.predict(table)
 
     var stream = RandomState(17)
@@ -42,9 +42,9 @@ def test_named_features() raises:
     assert_equal(model.score(X, y), 1.0)
     assert_true(Bool(model.feature_names_in_))
     assert_equal(model.feature_names_in_.value(), List[String](["signal", "constant"]))
-    with assert_raises(contains="feature names"):
+    with assert_raises(contains="ValueError: The feature names should match those that were passed during fit."):
         _ = model.predict(reordered)
-    with assert_raises(contains="feature names"):
+    with assert_raises(contains="ValueError: The feature names should match those that were passed during fit."):
         _ = model.staged_predict_proba(renamed)
     with assert_raises(contains="sample weights"):
         _ = model.fit(renamed, y, sample_weight=nm.zeros[DType.float64](Shape(6)))
@@ -75,7 +75,7 @@ def main() raises:
         _ = model.predict(X)
         raise Error("test failed: accepted unfitted prediction")
     except error:
-        assert_true(String(error).startswith("NotFittedError"))
+        assert_true(String(error).startswith("NotFittedError: This AdaBoostClassifier instance"))
     _ = model.fit(X, y)
     assert_equal(len(model), 1)
     assert_equal(model.n_classes_, 2)

@@ -15,7 +15,10 @@ from moxie.base import FitPredictor, WeightedUnsupervisedEstimator
 from moxie.compose import ColumnTable
 from moxie.tree import ExtraTreeRegressor, TreeInputEncoder
 from moxie.tree._tree import Tree
-from moxie.utils.validation import check_is_fitted
+from moxie.utils.validation import (
+    check_2d,
+    check_array_shape, check_feature_names, check_is_fitted, check_n_features,
+)
 
 from ._bagging import (
     _BaggingDraws, _FeatureCount, _draw_seeds, _feature_count,
@@ -217,7 +220,7 @@ struct IsolationForest[feature_dtype: DType = DType.float64](
         mut self, X: Self.Input, weights: Optional[Values], names: Optional[List[String]],
         stream: Optional[Pointer[RandomState, rng_origin]],
     ) raises:
-        _validate_bagging_X(X)
+        _validate_bagging_X[Self](X)
         ref p = self._params
         var n = X.shape[0]
         var width = X.shape[1]
@@ -242,14 +245,9 @@ struct IsolationForest[feature_dtype: DType = DType.float64](
         if weights:
             check_sample_weight(weights.value(), n)
         var prior = len(self) if p.warm_start else 0
-        if prior > 0 and (
-            self.n_features_in_ != width
-            or (
-                Bool(self.feature_names_in_) and Bool(names)
-                and self.feature_names_in_.value() != names.value()
-            )
-        ):
-            raise Error("ValueError: warm start requires the fitted feature count and order")
+        if prior > 0:
+            check_feature_names(names, self.feature_names_in_)
+            check_n_features[Self](width, self.n_features_in_)
         var count = additional_estimators(p.n_estimators, prior, p.warm_start)
 
         # Integer seeds restart for the bagging phase. Borrowed or global streams
@@ -386,6 +384,9 @@ struct IsolationForest[feature_dtype: DType = DType.float64](
 
     def score_samples(self, X: Self.Input) raises -> Values:
         check_is_fitted(self)
+        check_2d[Self](X.ndim)
+        check_array_shape[Self](X.shape[0], X.shape[1])
+        check_n_features[Self](X.shape[1], self.n_features_in_)
         var encoded = Self._encode(X, self.n_features_in_)
         var result = zeros[DType.float64](Shape(encoded.shape[0]))
         Self._accumulate(encoded, self.estimators_, self.estimators_features_, self._paths, result)

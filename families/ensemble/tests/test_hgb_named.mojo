@@ -55,7 +55,7 @@ def test_regression_names_follow_successful_fits() raises:
     ref table = data[0]
     ref targets = data[1]
     var model = HistGradientBoostingRegressor(max_iter=3, min_samples_leaf=2, random_state=8)
-    with assert_raises(contains="NotFittedError"):
+    with assert_raises(contains="NotFittedError: This HistGradientBoostingRegressor instance is not fitted yet."):
         _ = model.predict(table)
     _ = model.fit(table, targets, sample_weight=data[3].view())
     var names: List[String] = ["signal", "code"]
@@ -64,7 +64,7 @@ def test_regression_names_follow_successful_fits() raises:
     assert_false(Bool(clone_model.feature_names_in_))
     var matrix = table._numeric_input()
     var renamed = ColumnTable(matrix, ["code", "signal"])
-    with assert_raises(contains="feature names"):
+    with assert_raises(contains="ValueError: The feature names should match those that were passed during fit."):
         _ = model.staged_predict(renamed)
     var missing = _Values(Shape(1))
     with assert_raises(contains="ValueError"):

@@ -28,7 +28,10 @@ from moxie.ensemble._plumbing import next_estimator_seed
 from moxie.ensemble._sampling import check_sample_weight, numpy_sum
 from moxie.metrics import accuracy_score
 from moxie.tree import DecisionTreeClassifier, ExtraTreeClassifier
-from moxie.utils.validation import FittedState, check_is_fitted
+from moxie.utils.validation import (
+    check_2d,
+    FittedState, check_array_shape, check_consistent_length, check_is_fitted,
+)
 from moxie.warnings import FitWarning
 
 
@@ -238,8 +241,8 @@ struct AdaBoostClassifier[
 
     @staticmethod
     def _shape(X: Self.Input) raises -> Tuple[Int, Int]:
-        if X.ndim != 2 or X.shape[0] == 0 or X.shape[1] == 0:
-            raise Error("ValueError: X must be a nonempty feature matrix")
+        check_2d[Self](X.ndim)
+        check_array_shape[Self](X.shape[0], X.shape[1])
         for row in range(X.shape[0]):
             for column in range(X.shape[1]):
                 if not isfinite(X[Item(row, column)]):
@@ -346,8 +349,9 @@ struct AdaBoostClassifier[
             ref labels = rebind[NumericEncoding[Self.label_dtype]](encoding)
             target = labels.index.inverse.view()
             count = labels.classes.size
+        check_consistent_length(rows, target.size)
         var state = FittedState()
-        state.record_fit(rows, columns, n_targets=target.size)
+        state.record_fit(columns, names.copy())
 
         var limit = self._params.n_estimators
         var rate = self._params.learning_rate
@@ -448,7 +452,7 @@ struct AdaBoostClassifier[
     def _decisions[staged: Bool](self, X: Self.Input) raises -> List[_Values]:
         check_is_fitted(self)
         var (rows, features) = Self._shape(X)
-        self._state.check_features(features)
+        self._state.check_n_features[Self](features)
         var count = self.n_classes_
         var result = List[_Values]()
         ref encoding = self._encoding.value()

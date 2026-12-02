@@ -26,9 +26,9 @@ def test_weighted_strided_binary_and_clone() raises:
     var model = GradientBoostingClassifier[label_dtype=DType.int64](
         n_estimators=4, criterion="friedman_mse", random_state=4,
     )
-    with assert_raises(contains="NotFittedError"):
+    with assert_raises(contains="NotFittedError: This GradientBoostingClassifier instance is not fitted yet."):
         _ = model.predict_proba(view)
-    with assert_raises(contains="NotFittedError"):
+    with assert_raises(contains="NotFittedError: This GradientBoostingClassifier instance is not fitted yet."):
         _ = model.get_classes()
     _ = model.fit(view, y, sample_weight=weight)
     assert_equal(model.score(view, y, weight.copy()), 1.0)
@@ -87,9 +87,9 @@ def test_invalid_inputs_and_column_target() raises:
     var model = GradientBoostingClassifier[DType.float32](
         n_estimators=1, random_state=7,
     )
-    with assert_raises(contains="NotFittedError"):
+    with assert_raises(contains="NotFittedError: This GradientBoostingClassifier instance is not fitted yet."):
         _ = model.staged_predict(X)
-    with assert_raises(contains="NotFittedError"):
+    with assert_raises(contains="NotFittedError: This GradientBoostingClassifier instance is not fitted yet."):
         _ = model.staged_decision_function(X)
     _ = model.fit(X, y)
     assert_equal(model.fit_warnings[0].category, "DataConversionWarning")
@@ -218,7 +218,7 @@ def test_custom_initializer_lifecycle_and_validation() raises:
         init=supplied.copy(), n_estimators=1, warm_start=True,
     )
     assert_equal(model.get_params().init[_StridedInitializer].fitted_rows, 0)
-    with assert_raises(contains="NotFittedError"):
+    with assert_raises(contains="NotFittedError: This GradientBoostingClassifier instance is not fitted yet."):
         _ = model.initial_estimator_()
     _ = model.fit(X, y)
     assert_equal(supplied.fitted_rows, 99)

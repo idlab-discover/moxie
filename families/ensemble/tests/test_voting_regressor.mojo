@@ -27,11 +27,11 @@ def test_lifecycle_configuration_and_inspection() raises:
         X.unsafe_set(row, Float64(row))
         y.unsafe_set(row, Float64(row * row))
     var model = _voting()
-    with assert_raises(contains="NotFittedError"):
+    with assert_raises(contains="NotFittedError: This VotingRegressor instance is not fitted yet."):
         _ = model.predict(X)
-    with assert_raises(contains="NotFittedError"):
+    with assert_raises(contains="NotFittedError: This VotingRegressor instance is not fitted yet."):
         _ = model.estimators_[0]()
-    with assert_raises(contains="NotFittedError"):
+    with assert_raises(contains="AttributeError: VotingRegressor object has no n_features_in_ attribute."):
         _ = model.n_features_in_()
     with assert_raises(contains="requires a target"):
         _ = model.fit_transform(X)
@@ -43,7 +43,7 @@ def test_lifecycle_configuration_and_inspection() raises:
     for row in range(6):
         assert_almost_equal(prediction.item(row), (columns.item(row, 0) + columns.item(row, 1)) / 2)
     assert_equal(model.get_feature_names_out(), ["votingregressor_linear", "votingregressor_tree"])
-    with assert_raises(contains="input_features length"):
+    with assert_raises(contains="ValueError: input_features should have length equal to number of features (1), got 2"):
         _ = model.get_feature_names_out(Optional[List[String]](["x", "extra"]))
 
     var fitted = model.named_estimators_[1]("tree")
@@ -95,9 +95,9 @@ def test_invalid_config_and_failed_fit() raises:
     _ = model.set_params(params)
     with assert_raises(contains="one sample weight"):
         _ = model.fit(X, y, sample_weight=X)
-    with assert_raises(contains="feature count"):
+    with assert_raises(contains="ValueError: X has 2 features, but VotingRegressor is expecting 1 features as input."):
         _ = model.predict(full[DType.float64](Shape(6, 2), 2.0))
-    with assert_raises(contains="different sample counts"):
+    with assert_raises(contains="ValueError: Found input variables with inconsistent numbers of samples: [6, 2]"):
         _ = model.fit(X, full[DType.float64](Shape(2), 2.0))
     assert_equal(model.predict(X).item(0), 3.0)
     params.weights = Optional[List[Float64]]([Float64(1), Float64(-1)])

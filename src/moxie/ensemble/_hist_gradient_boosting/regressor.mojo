@@ -13,6 +13,7 @@ from numojo import NDArray, Shape, full
 from moxie.utils._random import RandomState
 from moxie.base import WeightedSupervisedEstimator
 from moxie.compose._table import ColumnTable
+from moxie.utils.validation import check_consistent_length, check_n_features, not_fitted_error
 from moxie.metrics import explained_variance_score, max_error, median_absolute_error
 from moxie.tree._classes import DecisionTreeRegressor
 
@@ -64,8 +65,9 @@ def _add_prediction(mut raw: _Values, increment: _Values):
 def _validate_target(
     loss: _RegressionLoss, y: _Values, rows: Int, weights: Optional[_Values]
 ) raises:
-    if y.ndim != 1 or y.size != rows:
+    if y.ndim != 1:
         raise Error("ValueError: y must be a vector with one entry per sample")
+    check_consistent_length(rows, y.size)
     loss.validate_targets(y, weights)
 
 
@@ -386,15 +388,14 @@ struct HistGradientBoostingRegressor[feature_dtype: DType = DType.float64](
         *, var X_val: Optional[Self.Input] = None, var y_val: Optional[Self.Target] = None,
         var sample_weight_val: Optional[Self.SampleWeight] = None,
     ) raises -> ref[self] Self:
-        _BinMapper._check_matrix(X)
+        _BinMapper._check_matrix[Self](X)
         var categorical = _categorical_mask(self._params.categorical_features, X.shape[1])
         var encoder = _CategoryEncoder(X, categorical, self._params.max_bins)
         var validation: Optional[Self.Input] = None
         if X_val:
             ref features = X_val.value()
-            _BinMapper._check_matrix(features)
-            if features.shape[1] != X.shape[1]:
-                raise Error("ValueError: validation feature count must match training")
+            _BinMapper._check_matrix[Self](features)
+            check_n_features[Self](features.shape[1], X.shape[1])
             validation = encoder.transform(features)
         self._fit_input(
             encoder.transform(X), y, sample_weight, validation^, y_val^,
@@ -418,7 +419,7 @@ struct HistGradientBoostingRegressor[feature_dtype: DType = DType.float64](
         var categorical = _categorical_mask(self._params.categorical_features, width, schema.copy())
         var encoder = _CategoryEncoder(X, schema, categorical, self._params.max_bins)
         var values = encoder.transform(X, names)
-        _BinMapper._check_matrix(values)
+        _BinMapper._check_matrix[Self](values)
         var validation: Optional[Self.Input] = None
         if X_val:
             validation = encoder.transform(X_val.value(), names)
@@ -457,9 +458,8 @@ struct HistGradientBoostingRegressor[feature_dtype: DType = DType.float64](
         if X_val:
             if self._params.early_stopping.isa[Bool]() and not early:
                 raise Error("ValueError: explicit validation requires early_stopping=True or auto")
-            _BinMapper._check_matrix(X_val.value())
-            if X_val.value().shape[1] != X.shape[1]:
-                raise Error("ValueError: validation feature count must match training")
+            _BinMapper._check_matrix[Self](X_val.value())
+            check_n_features[Self](X_val.value().shape[1], X.shape[1])
             _validate_target(loss, y_val.value(), X_val.value().shape[0], sample_weight_val)
             validation = _Validation[Self.feature_dtype](
                 X_val.take(), y_val.take(), sample_weight_val^
@@ -595,10 +595,9 @@ struct HistGradientBoostingRegressor[feature_dtype: DType = DType.float64](
 
     def _check_predict(self, X: Self.Input) raises:
         if not self._model:
-            raise Error("NotFittedError: HistGradientBoostingRegressor must be fitted")
-        _BinMapper._check_matrix(X)
-        if X.shape[1] != self._model.value().n_features:
-            raise Error("ValueError: prediction feature count must match training")
+            raise not_fitted_error[Self]()
+        _BinMapper._check_matrix[Self](X)
+        check_n_features[Self](X.shape[1], self._model.value().n_features)
 
     @staticmethod
     def _raw_predictions(X: Self.Input, baseline: Float64, trees: List[_RawTree]) raises -> _Values:
@@ -644,7 +643,7 @@ struct HistGradientBoostingRegressor[feature_dtype: DType = DType.float64](
 
     def _prepare_input(self, X: ColumnTable[Self.feature_dtype]) raises -> Self.Input:
         if not self._model:
-            raise Error("NotFittedError: HistGradientBoostingRegressor must be fitted")
+            raise not_fitted_error[Self]()
         var encoded = self._model.value().encoder.transform(X, self.feature_names_in_)
         self._check_predict(encoded)
         return encoded^

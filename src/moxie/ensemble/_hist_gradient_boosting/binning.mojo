@@ -8,6 +8,7 @@ from std.math import floor, isfinite, isnan, nan
 from numojo import NDArray, Shape
 from moxie.utils._random import check_random_state
 from moxie.ensemble._sampling import check_sample_weight, normalized_weights
+from moxie.utils.validation import check_2d, check_array_shape, not_fitted_error
 
 comptime _ALMOST_INF = Float64(1e300)
 comptime _EPSILON = Float64(2.220446049250313e-16)
@@ -182,7 +183,7 @@ struct _BinMapper(Copyable, Movable):
         sample_weight: Optional[_Weights] = None,
     ) raises -> ref[self] Self:
         comptime assert dtype in (DType.float32, DType.float64), "binning requires Float32 or Float64"
-        self._check_matrix(X)
+        Self._check_matrix[Self](X)
         if self.n_bins < 3 or self.n_bins > 256:
             raise Error("ValueError: n_bins must be between 3 and 256")
         if self.subsample and self.subsample.value() < 1:
@@ -245,10 +246,13 @@ struct _BinMapper(Copyable, Movable):
 
     def transform[dtype: DType](self, X: NDArray[dtype]) raises -> NDArray[DType.uint8]:
         comptime assert dtype in (DType.float32, DType.float64), "binning requires Float32 or Float64"
-        self._check_matrix(X)
+        Self._check_matrix[Self](X)
         self._require_fitted()
         if X.shape[1] != len(self.bin_thresholds_):
-            raise Error("ValueError: transform requires the fitted feature count")
+            raise Error(
+                "ValueError: This estimator was fitted with " + String(len(self.bin_thresholds_))
+                + " features but " + String(X.shape[1]) + " got passed to transform()"
+            )
 
         var binned = NDArray[DType.uint8](Shape(X.shape[0], X.shape[1]), order="F")
         for feature in range(X.shape[1]):
@@ -279,9 +283,9 @@ struct _BinMapper(Copyable, Movable):
 
     def _require_fitted(self) raises:
         if not self.bin_thresholds_:
-            raise Error("NotFittedError: _BinMapper must be fitted")
+            raise not_fitted_error[Self]()
 
     @staticmethod
-    def _check_matrix[dtype: DType](X: NDArray[dtype]) raises:
-        if X.ndim != 2 or X.shape[0] == 0 or X.shape[1] == 0:
-            raise Error("ValueError: X must be a nonempty rank-2 matrix")
+    def _check_matrix[E: AnyType, dtype: DType](X: NDArray[dtype]) raises:
+        check_2d[E](X.ndim)
+        check_array_shape[E](X.shape[0], X.shape[1])

@@ -29,7 +29,10 @@ from moxie.model_selection import (
     PredictionAdapter, TypedScorer, cross_val_predict, select_rows,
 )
 from moxie.multiclass import pairwise_input
-from moxie.utils.validation import FittedState
+from moxie.utils.validation import (
+    check_2d,
+    FittedState, check_array_shape, check_consistent_length, not_fitted_error,
+)
 
 comptime _Values = NDArray[DType.float64]
 comptime _Float32 = NDArray[DType.float32]
@@ -356,13 +359,12 @@ struct StackingClassifier[
         return self._state.is_fitted()
 
     def n_features_in_(self) raises -> Int:
-        if self._state.n_features_in_:
-            ref width = self._state.n_features_in_.value()
-            return width
-        raise Error("NotFittedError: call fit before inspection")
+        if not self._state.n_features_in_:
+            raise Error("AttributeError: StackingClassifier object has no attribute n_features_in_")
+        return self._state.n_features_in_.value()
 
     def classes_(self) raises -> Self.Target:
-        _ = self.n_features_in_()
+        self._state.check_fitted[Self]()
         ref encoding = self._encoding.value()
         comptime if Self.string_labels:
             return rebind_var[Self.Target](StringTarget(rebind[StringEncoding](encoding).classes))
@@ -373,23 +375,23 @@ struct StackingClassifier[
         return self.classes_()
 
     def estimators_[index: Int](self) raises -> Optional[Self.Es[index]]:
-        _ = self.n_features_in_()
+        self._state.check_fitted[Self]()
         if self._widths[index] == 0:
             return None
         return self._fitted.value()[index].copy()
 
     def named_estimators_[index: Int](self, name: String) raises -> Optional[Self.Es[index]]:
-        _ = self.n_features_in_()
+        self._state.check_fitted[Self]()
         if self._fitted_names[index] != name:
             raise Error("ValueError: name does not match the estimator slot")
         return self.estimators_[index]()
 
     def final_estimator_(self) raises -> Self.Final:
-        _ = self.n_features_in_()
+        self._state.check_fitted[Self]()
         return self._final.value().copy()
 
     def stack_method_(self) raises -> List[String]:
-        _ = self.n_features_in_()
+        self._state.check_fitted[Self]()
         var methods = List[String]()
         for i in range(len(self._widths)):
             if self._widths[i]:
@@ -397,9 +399,9 @@ struct StackingClassifier[
         return methods^
 
     def get_feature_names_out(self, input_features: Optional[List[String]] = None) raises -> List[String]:
-        var width = self.n_features_in_()
-        if input_features and len(input_features.value()) != width:
-            raise Error("ValueError: input_features length differs from fit")
+        var features_in = self._state.feature_names_in[Self](
+            input_features, generate_names=self._passthrough,
+        )
         var names = List[String]()
         for i in range(len(self._widths)):
             var count = self._widths[i]
@@ -409,13 +411,8 @@ struct StackingClassifier[
                 for column in range(count):
                     names.append(String(t"stackingclassifier_{self._fitted_names[i]}{column}"))
         if self._passthrough:
-            if input_features:
-                ref features = input_features.value()
-                for name in features:
-                    names.append(name.copy())
-            else:
-                for column in range(width):
-                    names.append(String(t"x{column}"))
+            for name in features_in:
+                names.append(name.copy())
         return names^
 
     def _active_members(self) raises -> List[Bool]:
@@ -508,8 +505,8 @@ struct StackingClassifier[
         return output^
 
     def _fit(mut self, X: Self.Input, y: Self.Target, weights: Optional[_Values]) raises:
-        if X.ndim != 2:
-            raise Error("ValueError: expected rank-2 features")
+        check_2d[Self](X.ndim)
+        check_array_shape[Self](X.shape[0], X.shape[1])
         var active = self._active_members()
         var encoding = Self._encode(y)
         # Both encodings share the same index contract. The class count comes
@@ -524,8 +521,9 @@ struct StackingClassifier[
             ref encoded = rebind[NumericEncoding[Self.label_dtype]](encoding)
             codes = encoded.index.inverse.view()
             count = encoded.classes.size
+        check_consistent_length(X.shape[0], codes.size)
         var state = FittedState()
-        state.record_fit(X.shape[0], X.shape[1], n_targets=codes.size)
+        state.record_fit(X.shape[1])
         if weights:
             ref weight = weights.value()
             if weight.ndim != 1 or weight.size != codes.size:
@@ -555,7 +553,7 @@ struct StackingClassifier[
                     print(t"[StackingClassifier] Processing {name}")
                 if prefit:
                     if not members[i].__sklearn_is_fitted__():
-                        raise Error(t"NotFittedError: prefit member {name} is unfitted")
+                        raise not_fitted_error[Member]()
                     response = _response(members[i], features, method)
                 else:
                     var pairwise = pairwise_input(members[i])
@@ -611,10 +609,9 @@ struct StackingClassifier[
             return rebind[NumericEncoding[Self.label_dtype]](encoding).classes.size
 
     def transform(self, X: Self.Input) raises -> Self.Transformed:
-        _ = self.n_features_in_()
-        if X.ndim != 2:
-            raise Error("ValueError: expected rank-2 features")
-        self._state.check_features(X.shape[1])
+        self._state.check_fitted[Self]()
+        check_2d[Self](X.ndim)
+        self._state.check_n_features[Self](X.shape[1])
         ref members = self._fitted.value()
         var responses = List[_Values]()
         var count = self._class_count()

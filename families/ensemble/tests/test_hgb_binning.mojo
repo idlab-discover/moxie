@@ -11,9 +11,9 @@ def test_layout_and_lifecycle() raises:
         data.unsafe_set(i, Float32(i))
     var reversed = data.view_with_layout(Shape(3, 2), NDArrayStrides(-2, 1), 4)
     var mapper = _BinMapper(n_bins=5)
-    with assert_raises(contains="NotFittedError"):
+    with assert_raises(contains="NotFittedError: This _BinMapper instance is not fitted yet."):
         _ = mapper.transform(reversed)
-    with assert_raises(contains="NotFittedError"):
+    with assert_raises(contains="NotFittedError: This _BinMapper instance is not fitted yet."):
         _ = mapper.make_known_categories_bitsets()
 
     var binned = mapper.fit(reversed).transform(reversed)
@@ -30,7 +30,9 @@ def test_layout_and_lifecycle() raises:
     var other = NDArray[DType.float64](Shape(2, 1))
     other.unsafe_set(0, 10)
     other.unsafe_set(1, 20)
-    with assert_raises(contains="fitted feature count"):
+    with assert_raises(
+        contains="ValueError: This estimator was fitted with 2 features but 1 got passed to transform()"
+    ):
         _ = mapper.transform(other)
     _ = mapper.fit(other)
     assert_equal(len(mapper.bin_thresholds_), 1)
@@ -80,7 +82,7 @@ def test_degenerate_columns_and_validation() raises:
     weights.unsafe_set(0, -1)
     with assert_raises(contains="nonnegative"):
         _ = mapper.fit(data, sample_weight=weights.view())
-    with assert_raises(contains="nonempty rank-2"):
+    with assert_raises(contains="ValueError: Expected 2D array, got 1D array instead."):
         _ = mapper.fit(weights)
     with assert_raises(contains="sample_weight.shape"):
         _ = mapper.fit(data, sample_weight=NDArray[DType.float64](Shape(1)))

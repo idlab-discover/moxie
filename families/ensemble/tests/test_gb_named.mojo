@@ -45,7 +45,7 @@ def test_named_regressor_fit_lifecycle() raises:
     var model = GradientBoostingRegressor[DType.float32](
         n_estimators=4, warm_start=True, random_state=7,
     )
-    with assert_raises(contains="NotFittedError"):
+    with assert_raises(contains="NotFittedError: This GradientBoostingRegressor instance is not fitted yet."):
         _ = model.staged_predict(table)
     _ = model.fit(table, y, sample_weight=data[3])
     var names: List[String] = ["count", "signal"]
@@ -54,7 +54,7 @@ def test_named_regressor_fit_lifecycle() raises:
     var fitted_copy = model.copy()
     var matrix = table._numeric_input()
     var renamed = ColumnTable(matrix, ["signal", "count"])
-    with assert_raises(contains="feature names"):
+    with assert_raises(contains="ValueError: The feature names should match those that were passed during fit."):
         _ = model.predict(renamed)
     assert_equal(model.predict(table).unsafe_get(0), model.predict(matrix).unsafe_get(0))
     assert_equal(model.apply(renamed).unsafe_get(0), model.apply(matrix).unsafe_get(0))
@@ -78,7 +78,7 @@ def test_named_classifier_validation_and_monitor() raises:
     ref table = data[0]
     ref y = data[2]
     var model = GradientBoostingClassifier(n_estimators=5, random_state=7)
-    with assert_raises(contains="NotFittedError"):
+    with assert_raises(contains="NotFittedError: This GradientBoostingClassifier instance is not fitted yet."):
         _ = model.predict_proba(table)
     _ = model.fit(table, y, sample_weight=data[3], monitor=_stop)
     assert_equal(model.n_estimators_, 3)
@@ -87,9 +87,9 @@ def test_named_classifier_validation_and_monitor() raises:
     assert_false(Bool(clone(model).feature_names_in_))
     var matrix = table._numeric_input()
     var renamed = ColumnTable(matrix, ["other", "signal"])
-    with assert_raises(contains="feature names"):
+    with assert_raises(contains="ValueError: The feature names should match those that were passed during fit."):
         _ = model.staged_decision_function(renamed)
-    with assert_raises(contains="feature names"):
+    with assert_raises(contains="ValueError: The feature names should match those that were passed during fit."):
         _ = model.score(renamed, y)
     var text = table.copy()
     text.add_strings("text", List[String](length=44, fill="word"))

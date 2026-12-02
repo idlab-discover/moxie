@@ -11,7 +11,7 @@ from std.utils import Variant
 from moxie.base import WeightedSupervisedEstimator
 from moxie.model_selection._indices import IndexSplit
 from moxie.model_selection._split import select_rows
-from moxie.utils.validation import check_is_fitted
+from moxie.utils.validation import EstimatorClassName, check_is_fitted
 
 from ._base import LinearRegressor
 from ._contracts import validate_weights, validate_xy
@@ -172,7 +172,7 @@ def _fold_errors[dtype: DType, //, multitask: Bool](
 
 
 struct _CoordinateCV[lasso: Bool, dtype: DType, multitask: Bool = False](
-    Copyable, LinearRegressor, WeightedSupervisedEstimator,
+    Copyable, EstimatorClassName, LinearRegressor, WeightedSupervisedEstimator,
 ):
     comptime Input = NDArray[Self.dtype]
     comptime Target = NDArray[Self.dtype]
@@ -182,6 +182,10 @@ struct _CoordinateCV[lasso: Bool, dtype: DType, multitask: Bool = False](
     comptime _gap_dtype = DType.float64 if Self.multitask else Self.dtype
     comptime _base_name = "LassoCV" if Self.lasso else "ElasticNetCV"
     comptime _name = ("MultiTask" + Self._base_name) if Self.multitask else Self._base_name
+
+    @staticmethod
+    def name() -> String:
+        return Self._name
 
     var _params: Self.Params
     var alphas_: NDArray[DType.float64]

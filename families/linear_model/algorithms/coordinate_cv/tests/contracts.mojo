@@ -13,7 +13,7 @@ def check[dtype: DType]() raises:
     var y = array[dtype]("[2,4,6,8,10,12,14,16]")
     var grid: List[Float64] = [0.125, 0.5, 0.125]
     var model = LassoCV[dtype](alphas=grid^, cv=2)
-    with assert_raises(contains="NotFittedError"):
+    with assert_raises(contains="NotFittedError: This LassoCV instance is not fitted yet."):
         _ = model.predict(X)
     _ = model.fit(X, y)
     assert_equal(model.n_features_in_, 2)

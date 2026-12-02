@@ -22,7 +22,7 @@ def contracts[dtype: DType]() raises:
     y.unsafe_set(2, 1)
 
     var model = Lars[dtype](fit_intercept=False, copy_X=False, eps=0)
-    with assert_raises(contains="NotFittedError"):
+    with assert_raises(contains="NotFittedError: This Lars instance is not fitted yet."):
         _ = model.predict(X)
     assert_equal(model.fit(X, y).predict(X).shape, Shape(4))
     assert_equal(model.coef_.shape, Shape(3))

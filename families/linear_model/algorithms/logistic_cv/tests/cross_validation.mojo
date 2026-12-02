@@ -112,7 +112,7 @@ def penalty_contract[dtype: DType]() raises:
     var params = unfitted.get_params()
     assert_equal(params.penalty, String("l1"))
     assert_true(not unfitted.__sklearn_is_fitted__())
-    with assert_raises(contains="NotFittedError"):
+    with assert_raises(contains="NotFittedError: This LogisticRegressionCV instance is not fitted yet."):
         _ = unfitted.legacy_attributes()
     params.penalty = "elasticnet"
     _ = model.set_params(params)

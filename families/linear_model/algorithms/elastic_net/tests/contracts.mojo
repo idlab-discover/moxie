@@ -60,7 +60,7 @@ def contracts[dtype: DType]() raises:
     with assert_raises():
         a.fit(X, Y, sample_weight=zeros[dtype](Shape(5)))
     assert_equal(a.coef_.shape[0], 2)
-    with assert_raises(contains="features"):
+    with assert_raises(contains="ValueError: X has 3 features, but Lasso is expecting 2 features as input."):
         _ = a.predict(zeros[dtype](Shape(2, 3)))
     with assert_raises(contains="warm_start"):
         model.fit(X, Y)
@@ -274,7 +274,7 @@ def path_contracts[dtype: DType]() raises:
         _ = lasso_path(X, y, n_alphas=0)
     with assert_raises(contains="positive=True requires a vector target"):
         _ = enet_path(X, y.reshape(Shape(5, 1)), positive=True)
-    with assert_raises(contains="sample counts"):
+    with assert_raises(contains="ValueError: Found input variables with inconsistent numbers of samples"):
         _ = enet_path(X, zeros[dtype](Shape(3)))
     with assert_raises(contains="n_features"):
         _ = lasso_path(X, y, coef_init=zeros[dtype](Shape(3)))

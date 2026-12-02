@@ -10,7 +10,7 @@ from std.sys import num_logical_cores
 
 from moxie.model_selection._indices import IndexSplit
 from moxie.model_selection._split import KFold, select_rows
-from moxie.utils.validation import check_is_fitted
+from moxie.utils.validation import EstimatorClassName, check_is_fitted
 from moxie.warnings import FitWarning
 
 from ._base import LinearRegressor
@@ -154,13 +154,17 @@ struct _FoldSlot[dtype: DType](Movable):
     var error: Optional[String]
 
 
-struct _LeastAngleCV[lasso: Bool, dtype: DType](Copyable, LinearRegressor):
+struct _LeastAngleCV[lasso: Bool, dtype: DType](Copyable, EstimatorClassName, LinearRegressor):
     comptime Input = NDArray[Self.dtype]
     comptime Target = NDArray[Self.dtype]
     comptime Prediction = NDArray[Self.dtype]
     comptime SampleWeight = NDArray[Self.dtype]
     comptime Params = LeastAngleCVParams[Self.dtype]
     comptime _name = "LassoLarsCV" if Self.lasso else "LarsCV"
+
+    @staticmethod
+    def name() -> String:
+        return Self._name
 
     var _params: Self.Params
     var alpha_: Scalar[Self.dtype]

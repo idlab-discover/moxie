@@ -2,6 +2,8 @@
 from numojo import NDArray
 from std.math import isfinite
 
+from moxie.utils.validation import check_consistent_length
+
 
 def validate_xy[dtype: DType](X: NDArray[dtype], y: NDArray[dtype]) raises:
     comptime assert dtype == DType.float32 or dtype == DType.float64
@@ -11,8 +13,7 @@ def validate_xy[dtype: DType](X: NDArray[dtype], y: NDArray[dtype]) raises:
         raise Error("ValueError: X must have samples and features")
     if y.ndim != 1 and y.ndim != 2:
         raise Error("ValueError: y must have rank one or two")
-    if y.shape[0] != X.shape[0]:
-        raise Error("ValueError: inconsistent sample counts")
+    check_consistent_length(X.shape[0], y.shape[0])
     if y.ndim == 2:
         if y.shape[1] == 0:
             raise Error("ValueError: y must have targets")

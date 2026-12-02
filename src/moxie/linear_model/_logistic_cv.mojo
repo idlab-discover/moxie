@@ -9,7 +9,7 @@ from std.sys import num_logical_cores
 from std.utils import Variant
 
 from moxie.utils._libm import pow_float64
-from moxie._feature_metadata import InputFeatureCount
+from moxie.utils.validation import InputFeatureCount, not_fitted_error
 from moxie.utils._random import check_random_state
 from moxie.base import NumericClassifierClasses, WeightedSupervisedEstimator
 from moxie.metrics._brier import brier_score_loss, d2_brier_score
@@ -799,7 +799,7 @@ struct LogisticRegressionCV[
 
     def _check_fitted(self) raises:
         if not self.__sklearn_is_fitted__():
-            raise Error("NotFittedError: LogisticRegressionCV is not fitted")
+            raise not_fitted_error[Self]()
 
     def _decision_matrix(self, X: Self.Input) raises -> Self.Decision:
         self._check_fitted()

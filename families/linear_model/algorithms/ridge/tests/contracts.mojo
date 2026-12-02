@@ -123,7 +123,7 @@ def errors_and_lifecycle() raises:
     assert_equal(copy.get_params().solver, "svd")
     copy.set_params(solver=Optional(String("lsqr")))
     assert_equal(model.solver, "svd")
-    with assert_raises(contains="features"):
+    with assert_raises(contains="ValueError: X has 3 features, but Ridge is expecting 2 features as input."):
         _ = model.predict(matrix[DType.float64](1, 3, [1.0, 2.0, 3.0]))
     # ridge_regression: no intercept; lsqr reports iterations only on request.
     var result = ridge_regression(d[0], d[1], 1.0, solver="lsqr", return_n_iter=True)

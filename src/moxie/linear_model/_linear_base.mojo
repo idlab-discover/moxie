@@ -363,13 +363,24 @@ def public_prediction[dtype: DType](decision: NDArray[dtype], vector_target: Boo
 
 
 def check_predict_input[dtype: DType](X: NDArray[dtype], n_features_in: Int, owner: String) raises:
-    """Validate inference input: dense matrix, finite, fitted feature count."""
+    """Validate inference input: dense matrix, finite, fitted feature count.
+
+    `owner` is the public scikit-learn class name (parameterised structs such as
+    `Lars`/`LassoLars` share one struct); the messages match `check_array` and
+    `_check_n_features`.
+    """
     if X.ndim != 2:
         raise Error(String("ValueError: ", owner, ": expected a 2-D array X, got rank ", X.ndim))
     if X.shape[0] == 0:
-        raise Error(String("ValueError: ", owner, ": X has 0 samples; a minimum of 1 is required"))
+        raise Error(String(
+            "ValueError: Found array with 0 sample(s) (shape=(0, ", X.shape[1],
+            ")) while a minimum of 1 is required by ", owner, ".",
+        ))
     if X.shape[1] != n_features_in:
-        raise Error(String("ValueError: ", owner, ": X has ", X.shape[1], " features, but it is expecting ", n_features_in, " features as input"))
+        raise Error(String(
+            "ValueError: X has ", X.shape[1], " features, but ", owner,
+            " is expecting ", n_features_in, " features as input.",
+        ))
     check_finite(X, "X", owner)
 
 

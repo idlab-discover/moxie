@@ -7,7 +7,7 @@ from std.math import isfinite
 from numojo import NDArray, NDArrayStrides, Shape, zeros
 
 from moxie.utils._random import check_random_state
-from moxie.utils.validation import check_is_fitted
+from moxie.utils.validation import EstimatorClassName, check_is_fitted
 from moxie.warnings import FitWarning
 
 from ._base import LinearRegressor
@@ -75,13 +75,17 @@ def _jitter_target[dtype: DType](
     return result^
 
 
-struct _LeastAngle[lasso: Bool, dtype: DType](Copyable, LinearRegressor):
+struct _LeastAngle[lasso: Bool, dtype: DType](Copyable, EstimatorClassName, LinearRegressor):
     comptime Input = NDArray[Self.dtype]
     comptime Target = NDArray[Self.dtype]
     comptime Prediction = NDArray[Self.dtype]
     comptime SampleWeight = NDArray[Self.dtype]
     comptime Params = LeastAngleParams[Self.dtype]
     comptime _name = "LassoLars" if Self.lasso else "Lars"
+
+    @staticmethod
+    def name() -> String:
+        return Self._name
 
     var _params: Self.Params
     var coef_: NDArray[Self.dtype]

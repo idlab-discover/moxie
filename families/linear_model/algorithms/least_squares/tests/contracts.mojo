@@ -72,7 +72,7 @@ def intercept_and_shapes[dtype: DType]() raises:
     assert_almost_equal(Float64(model.intercept_.unsafe_get(1)), 1.0, atol=1e-4)
     assert_equal(model.predict(X).shape[1], 2)
     # Feature-count and finiteness checks at inference.
-    with assert_raises(contains="features"):
+    with assert_raises(contains="ValueError: X has 3 features, but LinearRegression is expecting 2 features as input."):
         _ = model.predict(matrix[dtype](1, 3, [1.0, 2.0, 3.0]))
     with assert_raises(contains="NaN"):
         _ = model.predict(matrix[dtype](1, 2, [1.0, Float64("nan")]))

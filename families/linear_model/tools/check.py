@@ -95,10 +95,9 @@ def main():
         assemble(ROOT)
         run(['mojo','precompile',ROOT/'builds/deps/moxie','-I',ROOT/'builds/deps','-o',ROOT/'builds/moxie.mojoc'])
     if build:
-        compile(ROOT/'examples/estimator.mojo',ROOT/'builds/example')
         compile(ROOT/'examples/dense_estimators.mojo',ROOT/'builds/dense_estimators')
         compile(ROOT/'examples/dense_ownership.mojo',ROOT/'builds/dense_ownership')
-    for name in ['contracts','capabilities','family','plumbing','linear_base','fluent']:
+    for name in ['capabilities','family','plumbing','linear_base','fluent']:
         if build: compile(ROOT/f'tests/test_{name}.mojo',ROOT/f'builds/test_{name}')
         if mode=='test': run([ROOT/f'builds/test_{name}'])
     if mode=='start': run([ROOT/'builds/dense_estimators'])

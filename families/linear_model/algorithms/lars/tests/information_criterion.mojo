@@ -56,7 +56,7 @@ def contracts[dtype: DType]() raises:
     with assert_raises(contains="one-column"):
         _ = copied.fit(X, wrong_target)
     assert_equal(copied.predict(X).unsafe_get(0), 3)
-    with assert_raises(contains="features"):
+    with assert_raises(contains="ValueError: X has 3 features, but LassoLarsIC is expecting 2 features as input."):
         _ = copied.predict(zeros[dtype](Shape(5, 3)))
     var first_fit = copied.coef_.copy()
     _ = copied.fit(X, y, copy_X=True)

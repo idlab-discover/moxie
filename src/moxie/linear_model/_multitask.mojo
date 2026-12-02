@@ -18,7 +18,7 @@ from moxie.linear_model._linear_base import (
     r2_score,
     set_intercept,
 )
-from moxie.utils.validation import check_is_fitted
+from moxie.utils.validation import EstimatorClassName, check_is_fitted
 from numojo import NDArray, Shape, zeros
 
 
@@ -48,7 +48,7 @@ struct MultiTaskLassoParams(Copyable, Movable):
 
 
 struct _MultiTask[lasso: Bool, dtype: DType = DType.float64](
-    Copyable, LinearRegressor, WeightedSupervisedEstimator
+    Copyable, EstimatorClassName, LinearRegressor, WeightedSupervisedEstimator
 ):
     comptime Input = NDArray[Self.dtype]
     comptime Target = NDArray[Self.dtype]
@@ -57,6 +57,10 @@ struct _MultiTask[lasso: Bool, dtype: DType = DType.float64](
     comptime Params = MultiTaskLassoParams if Self.lasso else MultiTaskElasticNetParams
     comptime path = enet_path[Self.dtype]
     comptime _name = "MultiTaskLasso" if Self.lasso else "MultiTaskElasticNet"
+
+    @staticmethod
+    def name() -> String:
+        return Self._name
 
     var alpha: Float64
     var l1_ratio: Float64

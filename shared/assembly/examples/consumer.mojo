@@ -24,12 +24,10 @@ def probe[dtype: DType]() raises:
 def main() raises:
     var state = FittedState()
     with assert_raises():
-        state.check_features(3)
+        state.check_n_features[FittedState](3)
+    state.record_fit(3)
     with assert_raises():
-        state.record_fit(0, 3)
-    state.record_fit(2, 3)
-    with assert_raises():
-        state.check_features(2)
+        state.check_n_features[FittedState](2)
     state.reset()
     assert_equal(state.is_fitted(), False)
     probe[DType.float32]()

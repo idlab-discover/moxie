@@ -1,6 +1,6 @@
 """A contract demonstration, not an implementation of a sklearn algorithm."""
 from moxie.base import RegressorMixin, clone
-from moxie.utils.validation import FittedState, check_is_fitted
+from moxie.utils.validation import FittedState, check_consistent_length, check_is_fitted
 
 
 @fieldwise_init
@@ -52,7 +52,8 @@ struct DemoRegressor(RegressorMixin):
         ref[x_origin] X: Self.Input,
         ref[y_origin] y: Self.Target,
     ) raises -> ref[self] Self:
-        self._state.record_fit(len(X), 1, n_targets=len(y))
+        check_consistent_length(len(X), len(y))
+        self._state.record_fit(1)
         return self
 
     def predict(self, X: Self.Input) raises -> Self.Prediction:

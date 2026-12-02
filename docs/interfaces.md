@@ -71,10 +71,24 @@ conditionally available method can expose the same query for its active child.
 
 Constructor names/defaults and learned public names such as `classes_`, `coef_`,
 `intercept_`, and `n_features_in_` follow scikit-learn. Algorithms expose these
-attributes themselves; traits cannot enforce runtime fields. `FittedState` is
-an optional composition helper for ordinary nonempty tabular inputs. It records
-feature counts only after successful validation, checks inference dimensions,
-and can reset. Estimators with different validation rules need their own checks.
+attributes themselves; traits cannot enforce runtime fields.
+
+`moxie.utils.validation` is the one fitted-state and input-validation
+vocabulary, mirroring `sklearn.utils.validation`. `FittedState` holds
+`n_features_in_` and optional `feature_names_in_`; `record_fit` replaces both
+(call it after the input is validated) and `reset` clears them. Its checks take
+the owning estimator type for the message and raise `NotFittedError` before
+fit: `check_n_features[E]` (`_check_n_features`), `check_feature_names[E]`
+(`_check_feature_names`), `check_input[E]` (both, as `validate_data` with
+`reset=False`) and `feature_names_in[E]` (`_check_feature_names_in`). Free
+functions cover the same checks for estimators that store the attributes
+differently, plus `check_is_fitted`, `not_fitted_error[E]`, `check_2d[E]` (the
+`check_array` rank check), `check_array_shape[E]` (the `check_array` minimums),
+`check_consistent_length` and `check_feature_names_length` (explicit fit-time
+names, Moxie's stand-in for DataFrame columns). `estimator_name[E]`
+is `type(estimator).__name__`: the struct name, or `EstimatorClassName.name()`.
+The same module holds the optional metadata traits `FeatureNamesOut`,
+`InputFeatureCount` and `EstimatorClassName` that generic compositions dispatch on.
 
 Density scoring is estimator-specific: `KernelDensity.score` sums sample log
 likelihoods, while mixture models average them. Their common trait must not
@@ -123,8 +137,16 @@ process-wide warning filters and emission.
   deep traversal; the base trait alone does not supply it. `Params` is
   `Copyable & Deinitable`, so meta-estimators need no struct-level `where`
   clause on their components' records.
-- Errors currently use Mojo `Error` with descriptive `NotFittedError` or
-  `ValueError` prefixes, not Python exception classes.
+- Errors are Mojo `Error` values whose text is the Python exception class,
+  `": "`, then scikit-learn's message (`"NotFittedError: This KMeans instance is
+  not fitted yet. ..."`, `"ValueError: X has 2 features, but KMeans is expecting
+  3 features as input."`). Where scikit-learn names the class, Moxie uses
+  `estimator_name[E]`. scikit-learn's feature-name *warnings* (names at fit but
+  not at predict, or the reverse) have no native channel; those inputs are
+  accepted silently. `check_feature_names_in(..., generate_names=False)` returns
+  an empty list where scikit-learn returns `None`. `check_2d` omits the
+  `array=...` dump from scikit-learn's "Expected 2D array" message. Tests
+  assert the prefix plus scikit-learn's wording.
 - Optional capabilities are compile-time traits. A concrete algorithm must
   additionally enforce configuration-dependent availability (SVC probability,
   LOF novelty, solver-dependent transforms, etc.).

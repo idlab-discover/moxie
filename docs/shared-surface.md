@@ -15,7 +15,7 @@ individual APIs and remaining gaps against the reference revision in
 | `BaseEstimator` | `moxie.base.BaseEstimator` trait | Adapted: typed `Params` for `get_params`/`set_params` (see [interfaces](interfaces.md)); no repr, HTML repr, `_get_param_names` or metadata routing |
 | `ClassifierMixin`, `RegressorMixin` | traits of the same names | Adapted: `score` is accuracy / R² and takes optional typed weights |
 | `ClusterMixin`, `DensityMixin`, `OutlierMixin`, `TransformerMixin` | traits of the same names | Adapted: `fit_transform` is the separate `FitTransformer` trait; `OutlierMixin` has no default `fit_predict`; no `set_output` |
-| `OneToOneFeatureMixin`, `ClassNamePrefixFeaturesOutMixin` | family `get_feature_names_out` methods, `moxie._feature_metadata.FeatureNamesOut` | Adapted: each estimator implements the naming rule itself |
+| `OneToOneFeatureMixin`, `ClassNamePrefixFeaturesOutMixin` | family `get_feature_names_out` methods, `moxie.utils.validation.FeatureNamesOut` | Adapted: each estimator implements the naming rule itself |
 | `MetaEstimatorMixin`, `MultiOutputMixin` | none | Deferred: they only set Python tags, which are outside the scaffold |
 | `BiclusterMixin` | none | Deferred with the cluster family's biclustering estimators |
 | `is_clusterer` | `moxie.base.is_clusterer` | Uses `ClusterIdentity`, including frozen clusterers and unsupervised pipelines with a clusterer as the final step |

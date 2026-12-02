@@ -143,9 +143,6 @@
         "moxie._pipeline": {
           "file": "src/moxie/_pipeline.mojo"
         },
-        "moxie._feature_metadata": {
-          "file": "src/moxie/_feature_metadata.mojo"
-        },
         "moxie.frozen._base": {
           "file": "src/moxie/frozen/_base.mojo"
         },
@@ -1461,9 +1458,6 @@
         },
         "moxie.preprocessing._label": {
           "file": "src/moxie/preprocessing/_label.mojo"
-        },
-        "moxie.preprocessing._metadata": {
-          "file": "src/moxie/preprocessing/_metadata.mojo"
         },
         "moxie.preprocessing._optimize": {
           "file": "src/moxie/preprocessing/_optimize.mojo"

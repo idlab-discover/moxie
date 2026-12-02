@@ -16,10 +16,12 @@ from moxie.base import (
     LabeledTransformer,
     UnsupervisedEstimator,
 )
-from moxie._feature_metadata import (
+from moxie.utils.validation import (
     EstimatorClassName,
     FeatureNamesOut,
+    FittedState,
     InputFeatureCount,
+    check_consistent_length,
 )
 from moxie.compose._table import ColumnTable
 from moxie.cross_decomposition._base import (
@@ -37,16 +39,12 @@ from moxie.cross_decomposition._contracts import Matrix, PairedScores
 from moxie.cross_decomposition._pls import (
     PLSEngine,
     as_target_matrix,
-    check_consistent_length,
     check_matrix,
-    check_named_input,
     check_n_components_bound,
-    check_n_features,
     check_positive_int,
     check_target,
     compact_float64,
     normalized,
-    not_fitted_error,
     prefixed_feature_names,
     write_back_float64,
 )
@@ -102,7 +100,7 @@ struct PLSSVD[dtype: DType = DType.float64](
     var _y_mean: Matrix
     var _x_std: Matrix
     var _y_std: Matrix
-    var _fitted: Bool
+    var _state: FittedState
     var _table_output: Bool
 
     def __init__(
@@ -127,7 +125,7 @@ struct PLSSVD[dtype: DType = DType.float64](
         self._y_mean = nm.zeros[DType.float64](Shape(0))
         self._x_std = nm.zeros[DType.float64](Shape(0))
         self._y_std = nm.zeros[DType.float64](Shape(0))
-        self._fitted = False
+        self._state = FittedState()
         self._table_output = False
 
     @staticmethod
@@ -175,7 +173,7 @@ struct PLSSVD[dtype: DType = DType.float64](
         return cloned^
 
     def __sklearn_is_fitted__(self) -> Bool:
-        return self._fitted
+        return self._state.is_fitted()
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
         ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target
@@ -244,7 +242,7 @@ struct PLSSVD[dtype: DType = DType.float64](
         check_matrix(values, "X", Self.name(), 2)
         var names = X.schema().names.copy()
         self._fit_checked_features(values, y)
-        self.feature_names_in_ = names^
+        self._record_feature_names(names^)
         return values^
 
     def _fit_named_target[y_dtype: DType](
@@ -267,7 +265,7 @@ struct PLSSVD[dtype: DType = DType.float64](
         var target = y._numeric_input()
         var names = X.schema().names.copy()
         self._fit_checked_features(values, target)
-        self.feature_names_in_ = names^
+        self._record_feature_names(names^)
         return (values^, target^)
 
     def fit_inplace[y_dtype: DType, origin: MutOrigin](
@@ -303,7 +301,7 @@ struct PLSSVD[dtype: DType = DType.float64](
         check_matrix(values, "X", Self.name(), 2)
         var names = X.schema().names.copy()
         self._fit_inplace_checked_features(values, y)
-        self.feature_names_in_ = names^
+        self._record_feature_names(names^)
         return self
 
     def fit_inplace[y_dtype: DType, origin: MutOrigin](
@@ -328,7 +326,7 @@ struct PLSSVD[dtype: DType = DType.float64](
         var target = _mutable_table_workspace(y)
         var names = X.schema().names.copy()
         self._fit_inplace_checked_features(values, target)
-        self.feature_names_in_ = names^
+        self._record_feature_names(names^)
         return self
 
     def _validate_params(self) raises:
@@ -353,11 +351,15 @@ struct PLSSVD[dtype: DType = DType.float64](
         self._y_std = scaling.y_std.copy()
         self.n_features_in_ = xk.shape[1]
         self.feature_names_in_ = None
-        self._fitted = True
+        self._state.record_fit(xk.shape[1])
+
+    def _record_feature_names(mut self, var names: List[String]) raises:
+        """Attach the fitted table's column names after a successful fit."""
+        self._state.record_fit(self.n_features_in_, names.copy())
+        self.feature_names_in_ = names^
 
     def _check_named_input(self, X: ColumnTable[Self.dtype]) raises:
-        _ = self.get_n_features_in()
-        check_named_input(X, self.feature_names_in_)
+        self._state.check_feature_names[Self](X.schema().names.copy())
 
     def as_table_transformer(var self) -> TableProjection[Self]:
         """Move this estimator into a pipeline step with labeled X output."""
@@ -578,10 +580,9 @@ struct PLSSVD[dtype: DType = DType.float64](
 
     def transform(self, X: Self.Input) raises -> Self.Transformed:
         """((X - x_mean) / x_std) @ x_weights_, shape (n, n_components)."""
-        if not self._fitted:
-            raise not_fitted_error(Self.name())
+        self._state.check_fitted[Self]()
         check_matrix(X, "X", Self.name(), 1)
-        check_n_features(X.shape[1], self.n_features_in_, Self.name())
+        self._state.check_n_features[Self](X.shape[1])
         var xr = normalized(compact_float64(X), self._x_mean, self._x_std, divide=True)
         return xr @ self.x_weights_
 
@@ -797,17 +798,12 @@ struct PLSSVD[dtype: DType = DType.float64](
 
     def get_n_features_in(self) raises -> Int:
         """scikit-learn's `n_features_in_` (InputFeatureCount); raises before fit."""
-        if not self._fitted:
-            raise not_fitted_error(Self.name())
+        self._state.check_fitted[Self]()
         return self.n_features_in_
 
     def get_feature_names_out(
         self, input_features: Optional[List[String]] = None
     ) raises -> List[String]:
         """['plssvd0', 'plssvd1', ...]."""
-        if not self._fitted:
-            raise not_fitted_error(Self.name())
-        return prefixed_feature_names(
-            Self.name(), self.x_weights_.shape[1], self.n_features_in_,
-            input_features, self.feature_names_in_,
-        )
+        _ = self._state.feature_names_in[Self](input_features, generate_names=False)
+        return prefixed_feature_names(Self.name(), self.x_weights_.shape[1])

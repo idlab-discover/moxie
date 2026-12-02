@@ -10,17 +10,17 @@ and pseudoinverse rotations. All fit arithmetic is Float64, as in scikit-learn.
 Factorizations use mojo-linalg's economy Jacobi `svd` and its minimum-norm
 `SVDFactor.solve`, which provides the pseudoinverse with an explicit cutoff.
 """
-from std.builtin.sort import sort
-from std.collections import Set
 from std.math import sqrt, isfinite, isnan
 import numojo as nm
 from numojo import NDArray, Shape
 from moxie._linalg import svd, SVDFactor
 from moxie.base import FitTransformer, LabeledTransformer
-from moxie._feature_metadata import (
+from moxie.utils.validation import (
     EstimatorClassName,
     FeatureNamesOut,
+    FittedState,
     InputFeatureCount,
+    check_consistent_length,
 )
 from moxie.metadata_routing import (
     FitScoreMetadataRequest,
@@ -654,48 +654,11 @@ def check_target[dtype: DType](y: NDArray[dtype], estimator: String) raises:
     check_finite(y, "y")
 
 
-def check_consistent_length(n_x: Int, n_y: Int, n_weights: Optional[Int] = None) raises:
-    var weight_count = n_weights.or_else(n_x)
-    if n_x != n_y or n_x != weight_count:
-        var suffix = ", " + String(weight_count) if n_weights else ""
-        raise Error(
-            "ValueError: Found input variables with inconsistent numbers of"
-            " samples: ["
-            + String(n_x)
-            + ", "
-            + String(n_y)
-            + suffix
-            + "]"
-        )
-
-
 def as_target_matrix(y: Matrix) raises -> Matrix:
     """Float64 target as (n,q): rank-1 (n,) becomes an independent (n,1)."""
     if y.ndim == 1:
         return y.reshape(Shape(y.shape[0], 1))
     return y.copy()
-
-
-def not_fitted_error(estimator: String) -> Error:
-    return Error(
-        "NotFittedError: This "
-        + estimator
-        + " instance is not fitted yet. Call 'fit' with appropriate arguments"
-        " before using this estimator."
-    )
-
-
-def check_n_features(n_features: Int, expected: Int, estimator: String) raises:
-    if n_features != expected:
-        raise Error(
-            "ValueError: X has "
-            + String(n_features)
-            + " features, but "
-            + estimator
-            + " is expecting "
-            + String(expected)
-            + " features as input."
-        )
 
 
 def check_n_components_bound(n_components: Int, bound: Int) raises:
@@ -788,10 +751,12 @@ def _check_score_lengths[weight_dtype: DType, weight_origin: ImmOrigin](
             "TypeError: Input should have at least 1 dimension i.e. satisfy "
             "`len(x.shape) > 0`."
         )
-    var n_weights = Optional[Int]()
     if sample_weight:
-        n_weights = sample_weight.value()[].shape[0]
-    check_consistent_length(n.value(), prediction.shape[0], n_weights)
+        check_consistent_length(
+            n.value(), prediction.shape[0], sample_weight.value()[].shape[0]
+        )
+    else:
+        check_consistent_length(n.value(), prediction.shape[0])
 
 
 def _r2_score[dtype: DType, weight_dtype: DType, weight_origin: ImmOrigin](
@@ -905,68 +870,8 @@ def _r2_score_arrays[dtype: DType, weight_dtype: DType, weight_origin: ImmOrigin
     return total / Float64(q)
 
 
-def _feature_name_difference(names: List[String], reference: List[String]) -> List[String]:
-    var known = Set[String]()
-    for name in reference:
-        known.add(name)
-    var difference = List[String]()
-    for name in names:
-        if name not in known:
-            difference.append(name)
-    sort(difference)
-    return difference^
-
-
-def _append_feature_names(mut message: String, heading: String, names: List[String]):
-    if len(names) == 0:
-        return
-    message += heading + "\n"
-    for i in range(min(len(names), 5)):
-        message += "- " + names[i] + "\n"
-    if len(names) > 5:
-        message += "- ...\n"
-
-
-def check_named_input[dtype: DType](
-    X: ColumnTable[dtype], fitted_names: Optional[List[String]]
-) raises:
-    if not fitted_names:
-        return
-    var schema = X.schema()
-    ref expected = fitted_names.value()
-    if schema.names == expected:
-        return
-
-    # Match the named-column diagnostics in sklearn.utils.validation.
-    var unexpected = _feature_name_difference(schema.names, expected)
-    var missing = _feature_name_difference(expected, schema.names)
-    var message = "ValueError: The feature names should match those that were passed during fit.\n"
-    if len(unexpected) == 0 and len(missing) == 0:
-        message += "Feature names must be in the same order as they were in fit.\n"
-    else:
-        _append_feature_names(message, "Feature names unseen at fit time:", unexpected)
-        _append_feature_names(message, "Feature names seen at fit time, yet now missing:", missing)
-    raise Error(message^)
-
-
-def prefixed_feature_names(
-    class_name: String,
-    n_features_out: Int,
-    n_features_in: Int,
-    input_features: Optional[List[String]],
-    fitted_names: Optional[List[String]],
-) raises -> List[String]:
-    """Generate component names after validating any explicit input names."""
-    if Bool(fitted_names) and Bool(input_features) and input_features.value() != fitted_names.value():
-        raise Error("ValueError: input_features is not equal to feature_names_in_")
-    if input_features and len(input_features.value()) != n_features_in:
-        raise Error(
-            "ValueError: input_features should have length equal to number of"
-            " features ("
-            + String(n_features_in)
-            + "), got "
-            + String(len(input_features.value()))
-        )
+def prefixed_feature_names(class_name: String, n_features_out: Int) -> List[String]:
+    """`ClassNamePrefixFeaturesOutMixin` names: '<lowercase class name>0', ..."""
     var prefix = class_name.lower()
     var names = List[String](capacity=n_features_out)
     for k in range(n_features_out):
@@ -1207,7 +1112,7 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
     var _x_std: Matrix
     var _y_std: Matrix
     var _predict_1d: Bool
-    var _fitted: Bool
+    var _state: FittedState
     var _table_output: Bool
     var _score_request: SampleWeightRequest
     var _transform_request: MetadataRequest["copy"]
@@ -1273,7 +1178,7 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
         self._x_std = _vector(0)
         self._y_std = _vector(0)
         self._predict_1d = False
-        self._fitted = False
+        self._state = FittedState()
         self._table_output = False
         self._score_request = SampleWeightRequest()
         self._transform_request = MetadataRequest["copy"]()
@@ -1421,7 +1326,7 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
         return cloned^
 
     def __sklearn_is_fitted__(self) -> Bool:
-        return self._fitted
+        return self._state.is_fitted()
 
     def _validate_params(self) raises:
         check_positive_int(self.n_components, "n_components", Self.name())
@@ -1516,7 +1421,7 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
         check_matrix(values, "X", Self.name(), 2)
         var names = X.schema().names.copy()
         self._fit_checked_features(values, y)
-        self.feature_names_in_ = names^
+        self._record_feature_names(names^)
         return values^
 
     def _fit_named_target[y_dtype: DType](
@@ -1539,7 +1444,7 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
         var target = y._numeric_input()
         var names = X.schema().names.copy()
         self._fit_checked_features(values, target)
-        self.feature_names_in_ = names^
+        self._record_feature_names(names^)
         return (values^, target^)
 
     def fit_inplace[y_dtype: DType, origin: MutOrigin](
@@ -1578,7 +1483,7 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
         check_matrix(values, "X", Self.name(), 2)
         var names = X.schema().names.copy()
         self._fit_inplace_checked_features(values, y)
-        self.feature_names_in_ = names^
+        self._record_feature_names(names^)
         return self
 
     def fit_inplace[y_dtype: DType, origin: MutOrigin](
@@ -1603,7 +1508,7 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
         var target = _mutable_table_workspace(y)
         var names = X.schema().names.copy()
         self._fit_inplace_checked_features(values, target)
-        self.feature_names_in_ = names^
+        self._record_feature_names(names^)
         return self
 
     def _check_fit_target[y_dtype: DType](self, X: Self.Input, y: NDArray[y_dtype]) raises:
@@ -1641,15 +1546,19 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
         self.n_features_in_ = xk.shape[1]
         self.feature_names_in_ = None
         self._predict_1d = was_1d
-        self._fitted = True
+        self._state.record_fit(xk.shape[1])
+
+    def _record_feature_names(mut self, var names: List[String]) raises:
+        """Attach the fitted table's column names after a successful fit."""
+        self._state.record_fit(self.n_features_in_, names.copy())
+        self.feature_names_in_ = names^
 
     # -- inference ---------------------------------------------------------
 
     def _check_inference_input(self, X: Self.Input) raises:
-        if not self._fitted:
-            raise not_fitted_error(Self.name())
+        self._state.check_fitted[Self]()
         check_matrix(X, "X", Self.name(), 1)
-        check_n_features(X.shape[1], self.n_features_in_, Self.name())
+        self._state.check_n_features[Self](X.shape[1])
 
     def _normalized_y[y_dtype: DType, //, broadcast_single_target: Bool = False](
         self, y: NDArray[y_dtype],
@@ -1679,8 +1588,7 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
             )
 
     def _check_named_input(self, X: ColumnTable[Self.dtype]) raises:
-        _ = self.get_n_features_in()
-        check_named_input(X, self.feature_names_in_)
+        self._state.check_feature_names[Self](X.schema().names.copy())
 
     def _named_workspace(self, mut X: ColumnTable[Self.dtype]) raises -> Self.Input:
         """Share writable matrix storage, or gather individually stored columns."""
@@ -2262,14 +2170,12 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
         d: DType
     ](self, X: NDArray[d]) raises -> Matrix:
         """X_scores @ x_loadings_.T * x_std + x_mean (exact only when k = p)."""
-        if not self._fitted:
-            raise not_fitted_error(Self.name())
+        self._state.check_fitted[Self]()
         return self._reconstruct(X, self.x_loadings_, self._x_std, self._x_mean, "X")
 
     def inverse_transform[d: DType](self, X: ColumnTable[d]) raises -> Matrix:
         """Reconstruct X from a score table in its column order."""
-        if not self._fitted:
-            raise not_fitted_error(Self.name())
+        self._state.check_fitted[Self]()
         return self._reconstruct(
             X._numeric_input(), self.x_loadings_, self._x_std, self._x_mean, "X"
         )
@@ -2452,20 +2358,15 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
 
     def get_n_features_in(self) raises -> Int:
         """scikit-learn's `n_features_in_` (InputFeatureCount); raises before fit."""
-        if not self._fitted:
-            raise not_fitted_error(Self.name())
+        self._state.check_fitted[Self]()
         return self.n_features_in_
 
     def get_feature_names_out(
         self, input_features: Optional[List[String]] = None
     ) raises -> List[String]:
         """['<lowercase class name>0', ...] for each output component."""
-        if not self._fitted:
-            raise not_fitted_error(Self.name())
-        return prefixed_feature_names(
-            Self.name(), self.x_rotations_.shape[1], self.n_features_in_,
-            input_features, self.feature_names_in_,
-        )
+        _ = self._state.feature_names_in[Self](input_features, generate_names=False)
+        return prefixed_feature_names(Self.name(), self.x_rotations_.shape[1])
 
 
 comptime PLSRegression[dtype: DType = DType.float64] = _PLS[_REGRESSION, dtype]

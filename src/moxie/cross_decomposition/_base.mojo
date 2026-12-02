@@ -1,7 +1,7 @@
 """Capabilities shared by the dense cross-decomposition estimators."""
 from std.utils import Variant
 from numojo import NDArray
-from moxie._feature_metadata import EstimatorClassName, FeatureNamesOut, InputFeatureCount
+from moxie.utils.validation import EstimatorClassName, FeatureNamesOut, InputFeatureCount
 from moxie.base import RegressorMixin, SupervisedEstimator, TransformerMixin, UnsupervisedEstimator, clone
 from moxie.compose._table import ColumnTable
 from moxie.cross_decomposition._contracts import Matrix, PairedScores

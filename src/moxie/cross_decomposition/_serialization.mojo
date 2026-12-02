@@ -359,7 +359,7 @@ struct _PLSSchema[flavor: Int, dtype: DType = DType.float64](ModelSchema):
         model._x_std = _read_array(archive, "_x_std", p, positive=True)
         model._y_std = _read_array(archive, "_y_std", q, positive=True)
         model.n_features_in_ = p
-        model._fitted = True
+        model._state.record_fit(p, model.feature_names_in_)
         return model^
 
 
@@ -458,5 +458,5 @@ struct PLSSVDSchema[dtype: DType = DType.float64](ModelSchema):
         model._x_std = _read_array(archive, "_x_std", p, positive=True)
         model._y_std = _read_array(archive, "_y_std", q, positive=True)
         model.n_features_in_ = p
-        model._fitted = True
+        model._state.record_fit(p, model.feature_names_in_)
         return model^

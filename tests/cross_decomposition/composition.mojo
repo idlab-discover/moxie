@@ -15,7 +15,7 @@ from std.math import abs, cos, sin
 from std.utils import Variant
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
 from moxie.base import ConfigurableTransformOutput, LabeledTransformer, clone
-from moxie._feature_metadata import EstimatorClassName, FeatureNamesOut, InputFeatureCount
+from moxie.utils.validation import EstimatorClassName, FeatureNamesOut, InputFeatureCount
 from moxie.compose import ColumnEntry, ColumnTable, make_column_transformer
 from moxie.cross_decomposition import CrossDecompositionTransformer, PLSRegression, PLSCanonical, CCA, PLSSVD, TableProjection
 from moxie.frozen import FrozenEstimator

@@ -99,7 +99,7 @@ same steps give by hand.
   step, including nested pipelines, `clone` and typed `set_params` followed by
   a refit.
 * Estimators with `get_feature_names_out` conform to
-  `moxie._feature_metadata.FeatureNamesOut`, so ColumnTransformer and Pipeline
+  `moxie.utils.validation.FeatureNamesOut`, so ColumnTransformer and Pipeline
   forward their feature names.
 * `moxie.compose.ColumnTransformer` copies its components, which must be
   `Copyable`. Every dense `NDArray` transformer qualifies. `Copyable` reserves

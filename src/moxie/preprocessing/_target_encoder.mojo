@@ -22,7 +22,7 @@ n x p code or mask table and no n x classes indicator matrix.
 Explicit splits also retain their supplied index lists.
 See docs/api/encoders.md.
 """
-from moxie._feature_metadata import FeatureNamesOut as NativeFeatureNamesOut
+from moxie.utils.validation import FeatureNamesOut as NativeFeatureNamesOut
 from std.math import isnan
 from std.utils import Variant
 from numojo import NDArray, Shape, Item
@@ -40,8 +40,9 @@ from moxie.model_selection._split import (
 )
 from moxie.preprocessing._base import TargetPreprocessor
 from moxie.preprocessing._common import (
-    matrix, vector, check_fitted, check_names_length, feature_names_in,
+    matrix, vector, check_names_length,
 )
+from moxie.utils.validation import check_is_fitted, check_feature_names, check_feature_names_in
 from moxie.preprocessing._encoders import _EncoderCore, _table_columns
 from moxie.preprocessing._label import LabelKind, NumericLabels, LabelEncoder, LabelBinarizer, _check_kind_container
 from moxie.preprocessing._moments import _precision_sum
@@ -599,7 +600,7 @@ struct TargetEncoder[
 
     def get_target_mean(self) raises -> Self.TargetMean:
         """Return a scalar for binary or continuous targets, or owned class means."""
-        check_fitted(self._core.fitted, "TargetEncoder")
+        check_is_fitted(self)
         if self.target_type_ == "multiclass":
             return Self.TargetMean(self.target_mean_.copy())
         return Self.TargetMean(self.target_mean_.unsafe_get(0))
@@ -1174,8 +1175,8 @@ struct TargetEncoder[
 
     def transform(self, X: Self.Input) raises -> NDArray[DType.float64]:
         """Encode with `encodings_`; unknown categories get `target_mean_`."""
-        check_fitted(self._core.fitted, "TargetEncoder")
-        self._core.check_transform(X, "TargetEncoder")
+        check_is_fitted(self)
+        self._core.check_transform[Self](X)
         var n = X[0].rows()
         var width = self.target_mean_.size
         var out_width = len(X) * width
@@ -1203,10 +1204,9 @@ struct TargetEncoder[
     def _transform_table_columns[input_dtype: DType](
         self, X: ColumnTable[input_dtype],
     ) raises -> Self.Input:
-        check_fitted(self._core.fitted, "TargetEncoder")
+        check_is_fitted(self)
         var schema = X.schema()
-        if self.feature_names_in_ and schema.names != self.feature_names_in_.value():
-            raise Error("ValueError: feature names must match feature_names_in_ in order")
+        check_feature_names(schema.names.copy(), self.feature_names_in_)
         return _table_columns[Self.K.Domain](X, len(schema.names))
 
     def transform_table[input_dtype: DType](
@@ -1229,8 +1229,8 @@ struct TargetEncoder[
 
     def get_feature_names_out(self, input_features: Optional[List[String]] = None) raises -> List[String]:
         """Input names; a multiclass target gives `<feature>_<class>` per class."""
-        check_fitted(self._core.fitted, "TargetEncoder")
-        var names = feature_names_in(self.n_features_in_, self.feature_names_in_, input_features)
+        check_is_fitted(self)
+        var names = check_feature_names_in(input_features, self.n_features_in_, self.feature_names_in_)
         if self.target_type_ != "multiclass":
             return names^
         ref classes = rebind[Self.Y.Labels](self.classes_.value())

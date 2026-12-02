@@ -123,7 +123,7 @@ def test_one_hot_transform_warning() raises:
     var swapped = ColumnTable(zeros[DType.float64](Shape(2, 0)), [])
     swapped.add_categorical("size", unseen[1])
     swapped.add_categorical("color", unseen[0])
-    with assert_raises(contains="feature_names_in_"):
+    with assert_raises(contains="ValueError: The feature names should match those that were passed during fit.\nFeature names must be in the same order as they were in fit."):
         _ = model.transform_with_warning(swapped)
     _ = model.set_params(handle_unknown="error")
     with assert_raises(contains="unknown categories"):
@@ -209,7 +209,7 @@ def test_labeled_output() raises:
     assert_equal(training.values().item(0, 5), 1)
     _ = onehot.fit(named)
     assert_equal(onehot.transform_table(named).values().item(0, 5), 1)
-    with assert_raises(contains="feature_names_in_"):
+    with assert_raises(contains="ValueError: The feature names should match those that were passed during fit.\nFeature names must be in the same order as they were in fit."):
         _ = onehot.transform_table(swapped)
     with assert_raises(contains="NotFittedError"):
         _ = clone(onehot).transform_table(X)
@@ -225,7 +225,7 @@ def test_labeled_output() raises:
     assert_equal(codes._numeric_categories[DType.int64]([0])[0].get(0).value(), 1)
     _ = ordinal.fit(named)
     assert_equal(ordinal.transform_table(named).schema().names[0], "color")
-    with assert_raises(contains="feature_names_in_"):
+    with assert_raises(contains="ValueError: The feature names should match those that were passed during fit.\nFeature names must be in the same order as they were in fit."):
         _ = ordinal.transform_table(swapped)
     with assert_raises(contains="NotFittedError"):
         _ = clone(ordinal).transform_table(X)
@@ -273,9 +273,9 @@ def test_runtime_output_selection() raises:
     var named_hot = fresh_hot.fit_transform_output(named)
     assert_equal(named_hot[HotTable].schema().names[0], "color_blue")
     assert_true(fresh_hot.set_output(transform="default").transform_output(named).isa[HotArray]())
-    with assert_raises(contains="feature_names_in_"):
+    with assert_raises(contains="ValueError: The feature names should match those that were passed during fit.\nFeature names must be in the same order as they were in fit."):
         _ = fresh_hot.transform_output(swapped)
-    with assert_raises(contains="feature_names_in_"):
+    with assert_raises(contains="ValueError: The feature names should match those that were passed during fit.\nFeature names must be in the same order as they were in fit."):
         _ = fresh_hot.transform(swapped)
     assert_true(onehot.transform_output(X).isa[HotTable]())
 
@@ -292,9 +292,9 @@ def test_runtime_output_selection() raises:
     assert_equal(positional_codes[OrdinalTable].schema().names[1], "x1")
     var output = ordinal.transform_output(named)
     assert_equal(output[OrdinalTable].schema().dtypes[1], "int64")
-    with assert_raises(contains="feature_names_in_"):
+    with assert_raises(contains="ValueError: The feature names should match those that were passed during fit.\nFeature names must be in the same order as they were in fit."):
         _ = ordinal.transform_output(swapped)
-    with assert_raises(contains="feature_names_in_"):
+    with assert_raises(contains="ValueError: The feature names should match those that were passed during fit.\nFeature names must be in the same order as they were in fit."):
         _ = ordinal.transform(swapped)
 
     var sparse = OneHotEncoder()

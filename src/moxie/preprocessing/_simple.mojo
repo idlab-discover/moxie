@@ -8,7 +8,7 @@ in-place methods and compile-time selection of returned norms.
 from std.utils import Variant
 from moxie.base import ConfigurableTransformOutput, LabeledTransformer
 from moxie.compose._table import ColumnTable
-from moxie._feature_metadata import FeatureNamesOut as NativeFeatureNamesOut
+from moxie.utils.validation import FeatureNamesOut as NativeFeatureNamesOut
 from moxie.metadata_routing import (
     MetadataRequest, MetadataRequestUpdate, TransformOutputCopyRequestProvider,
     TransformTableCopyRequestProvider,
@@ -16,10 +16,10 @@ from moxie.metadata_routing import (
 from numojo import NDArray, Shape
 from moxie.preprocessing._base import Preprocessor
 from moxie.preprocessing._common import (
-    at, put, matrix, vector, check_matrix, check_fitted, check_n_features,
-    check_names_length, feature_names_in, prefixed_feature_names,
+    at, put, matrix, vector, check_matrix, check_names_length, prefixed_feature_names,
     check_writable,
 )
+from moxie.utils.validation import check_is_fitted, check_n_features, check_feature_names_in, not_fitted_error
 from moxie.preprocessing import _dense_transforms as engine
 from moxie.preprocessing._scalers import _check_table_names, _table_output_mode
 
@@ -258,7 +258,7 @@ struct Normalizer[dtype: DType = DType.float64](
         var code = _norm_code(self.norm, "Normalizer")
         check_matrix(X, allow_nan=False)
         if self.n_features_in_ > 0:
-            check_n_features("Normalizer", self.n_features_in_, X.shape[1])
+            check_n_features[Self](X.shape[1], self.n_features_in_)
         return code
 
     def transform(self, X: Self.Input) raises -> Self.Transformed:
@@ -307,7 +307,8 @@ struct Normalizer[dtype: DType = DType.float64](
         return Self.LabeledOutput(self.transform(X, copy=copy), names)
 
     def transform_table(self, X: Self.LabeledOutput) raises -> Self.LabeledOutput:
-        check_fitted(self.n_features_in_ > 0, "Normalizer")
+        if self.n_features_in_ == 0:
+            raise not_fitted_error[Self]()
         _check_table_names(X, self.feature_names_in_)
         return self.transform_table(X.values())
 
@@ -340,8 +341,9 @@ struct Normalizer[dtype: DType = DType.float64](
         return self.transform_output(X.values())
 
     def get_feature_names_out(self, input_features: Optional[List[String]] = None) raises -> List[String]:
-        check_fitted(self.n_features_in_ > 0, "Normalizer")
-        return feature_names_in(self.n_features_in_, self.feature_names_in_, input_features)
+        if self.n_features_in_ == 0:
+            raise not_fitted_error[Self]()
+        return check_feature_names_in(input_features, self.n_features_in_, self.feature_names_in_)
 
 
 # ---------------------------------------------------------------------------
@@ -467,7 +469,7 @@ struct Binarizer[dtype: DType = DType.float64](
     def _check(self, X: Self.Input) raises:
         check_matrix(X, allow_nan=False)
         if self.n_features_in_ > 0:
-            check_n_features("Binarizer", self.n_features_in_, X.shape[1])
+            check_n_features[Self](X.shape[1], self.n_features_in_)
 
     def transform(self, X: Self.Input) raises -> Self.Transformed:
         self._check(X)
@@ -515,7 +517,8 @@ struct Binarizer[dtype: DType = DType.float64](
         return Self.LabeledOutput(self.transform(X, copy=copy), names)
 
     def transform_table(self, X: Self.LabeledOutput) raises -> Self.LabeledOutput:
-        check_fitted(self.n_features_in_ > 0, "Binarizer")
+        if self.n_features_in_ == 0:
+            raise not_fitted_error[Self]()
         _check_table_names(X, self.feature_names_in_)
         return self.transform_table(X.values())
 
@@ -548,8 +551,9 @@ struct Binarizer[dtype: DType = DType.float64](
         return self.transform_output(X.values())
 
     def get_feature_names_out(self, input_features: Optional[List[String]] = None) raises -> List[String]:
-        check_fitted(self.n_features_in_ > 0, "Binarizer")
-        return feature_names_in(self.n_features_in_, self.feature_names_in_, input_features)
+        if self.n_features_in_ == 0:
+            raise not_fitted_error[Self]()
+        return check_feature_names_in(input_features, self.n_features_in_, self.feature_names_in_)
 
 
 # ---------------------------------------------------------------------------
@@ -672,9 +676,9 @@ struct KernelCenterer[dtype: DType = DType.float64](
         return self
 
     def _center(self, X: Self.Input, mut out: NDArray[Self.dtype]) raises:
-        check_fitted(self.__sklearn_is_fitted__(), "KernelCenterer")
+        check_is_fitted(self)
         check_matrix(X, allow_nan=False)
-        check_n_features("KernelCenterer", self.n_features_in_, X.shape[1])
+        check_n_features[Self](X.shape[1], self.n_features_in_)
         var n_fit = Scalar[Self.dtype](self.K_fit_rows_.shape[0])
         for i in range(X.shape[0]):
             var row = Scalar[Self.dtype](0)
@@ -701,9 +705,9 @@ struct KernelCenterer[dtype: DType = DType.float64](
         return self.transform(X)
 
     def transform_inplace(self, mut X: Self.Input) raises:
-        check_fitted(self.__sklearn_is_fitted__(), "KernelCenterer")
+        check_is_fitted(self)
         check_matrix(X, allow_nan=False)
-        check_n_features("KernelCenterer", self.n_features_in_, X.shape[1])
+        check_n_features[Self](X.shape[1], self.n_features_in_)
         check_writable(X)
         var n_fit = Scalar[Self.dtype](self.K_fit_rows_.shape[0])
         for i in range(X.shape[0]):
@@ -751,7 +755,8 @@ struct KernelCenterer[dtype: DType = DType.float64](
         return Self.LabeledOutput(self.transform(X, copy=copy), names)
 
     def transform_table(self, X: Self.LabeledOutput) raises -> Self.LabeledOutput:
-        check_fitted(self.n_features_in_ > 0, "KernelCenterer")
+        if self.n_features_in_ == 0:
+            raise not_fitted_error[Self]()
         _check_table_names(X, self.feature_names_in_)
         return self.transform_table(X.values())
 
@@ -784,5 +789,5 @@ struct KernelCenterer[dtype: DType = DType.float64](
         return self.transform_output(X.values())
 
     def get_feature_names_out(self, input_features: Optional[List[String]] = None) raises -> List[String]:
-        check_fitted(self.__sklearn_is_fitted__(), "KernelCenterer")
+        check_is_fitted(self)
         return prefixed_feature_names("kernelcenterer", self.n_features_in_, self.n_features_in_, self.feature_names_in_, input_features)

@@ -17,7 +17,7 @@ Reuse `numojo.NDArray`, `Shape`, `Item` (Float32/64), the numerical owner's
 approved operations and `moxie.utils.extmath.sum_axis2d` / `row_squared_norms`.
 Read `docs/utils/numerics.md` for exclusions.
 Reuse `moxie.base`, `moxie.utils.validation.FittedState`, preprocessing `_base`,
-`_validation`, and `_metadata.FeatureNames` for estimator plumbing.
+and `_validation` for estimator plumbing.
 
 The authorized statistics owner supplies `_moments.MomentsStateV1`,
 `update_moments`, `update_moments_weighted`, `update_moments_scalar`,

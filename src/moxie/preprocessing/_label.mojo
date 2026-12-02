@@ -15,7 +15,8 @@ from std.sys import size_of
 from numojo import NDArray
 from moxie.utils.multiclass import StringTarget, encode_column, type_of_target as _engine_type_of_target
 from moxie.preprocessing._contracts import LabelTransformer
-from moxie.preprocessing._common import at, at1, matrix, vector, check_fitted, dtype_name
+from moxie.preprocessing._common import at, at1, matrix, vector, dtype_name
+from moxie.utils.validation import check_is_fitted
 from moxie.preprocessing._validation import require_dense_output
 from moxie.warnings import FitWarning
 
@@ -742,7 +743,7 @@ struct LabelEncoder[K: LabelKind = StringLabels, L: Copyable & Deinitable = K.La
 
     def transform(self, y: Self.L) raises -> NDArray[DType.int64]:
         """Codes of known labels; raises for labels absent from classes_."""
-        check_fitted(self._fitted, "LabelEncoder")
+        check_is_fitted(self)
         ref labels = rebind[Self.K.Labels](y)
         ref classes = rebind[Self.K.Labels](self.classes_)
         var n = Self.K.column_length(labels)
@@ -772,7 +773,7 @@ struct LabelEncoder[K: LabelKind = StringLabels, L: Copyable & Deinitable = K.La
 
     def inverse_transform(self, y: NDArray[DType.int64]) raises -> Self.L:
         """Labels for Int64 codes; raises for codes outside 0..n_classes-1."""
-        check_fitted(self._fitted, "LabelEncoder")
+        check_is_fitted(self)
         ref classes = rebind[Self.K.Labels](self.classes_)
         var n = _Codes.column_length(y)
         var k = Self.K.rows(classes)
@@ -917,7 +918,7 @@ struct LabelBinarizer[K: LabelKind = StringLabels, L: Copyable & Deinitable = K.
         return self.transform(y)
 
     def transform(self, y: Self.L) raises -> NDArray[DType.int64]:
-        check_fitted(self._fitted, "LabelBinarizer")
+        check_is_fitted(self)
         ref labels = rebind[Self.K.Labels](y)
         var y_type = Self.K.target_type(labels)
         if y_type.startswith("multilabel") and not self.y_type_.startswith("multilabel"):
@@ -939,7 +940,7 @@ struct LabelBinarizer[K: LabelKind = StringLabels, L: Copyable & Deinitable = K.
         floating dtype (Float32 for Float32 scores, else Float64).
         """
         comptime assert d == DType.int64 or d == DType.float32 or d == DType.float64, "Y must be Int64, Float32 or Float64"
-        check_fitted(self._fitted, "LabelBinarizer")
+        check_is_fitted(self)
         ref classes = rebind[Self.K.Labels](self.classes_)
         var k = Self.K.rows(classes)
         var cut = threshold.value() if threshold else Float64(self.pos_label + self.neg_label) / 2.0
@@ -1133,7 +1134,7 @@ struct MultiLabelBinarizer[K: LabelKind = StringLabels, L: Copyable & Deinitable
     def _transform[record_warning: Bool](
         self, y: List[List[Self.K.Value]], mut warning: Optional[FitWarning],
     ) raises -> Self.Encoded:
-        check_fitted(self._fitted, "MultiLabelBinarizer")
+        check_is_fitted(self)
         require_dense_output(self.sparse_output)
         ref classes = rebind[Self.K.Labels](self.classes_)
         var k = Self.K.rows(classes)
@@ -1169,7 +1170,7 @@ struct MultiLabelBinarizer[K: LabelKind = StringLabels, L: Copyable & Deinitable
 
     def inverse_transform(self, y: NDArray[DType.int64]) raises -> List[List[Self.K.Value]]:
         """Per row, the classes whose indicator is 1 (sklearn returns tuples)."""
-        check_fitted(self._fitted, "MultiLabelBinarizer")
+        check_is_fitted(self)
         ref classes = rebind[Self.K.Labels](self.classes_)
         var k = Self.K.rows(classes)
         if y.ndim != 2:

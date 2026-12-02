@@ -414,13 +414,13 @@ def test_set_output() raises:
     var model = FunctionTransformer(validate=True, feature_names_out="one-to-one")
     var plain = model.fit_transform_output(named)
     assert_equal(plain[Dense].item(3, 1), X.item(3, 1))
-    with assert_raises(contains="feature_names_in_"):
+    with assert_raises(contains="ValueError: The feature names should match those that were passed during fit.\nFeature names must be in the same order as they were in fit."):
         _ = model.transform_output(swapped)
 
     var training = model.set_output(transform="table").fit_transform_output(named)
     assert_equal(training[Table].schema().names, named.schema().names)
     assert_equal(training[Table].values().item(3, 1), X.item(3, 1))
-    with assert_raises(contains="feature_names_in_"):
+    with assert_raises(contains="ValueError: The feature names should match those that were passed during fit.\nFeature names must be in the same order as they were in fit."):
         _ = model.transform_output(swapped)
     with assert_raises(contains="output must be 'default' or 'table'"):
         _ = model.set_output(transform="pandas")

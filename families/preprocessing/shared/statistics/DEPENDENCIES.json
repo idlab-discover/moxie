@@ -113,9 +113,6 @@
         "moxie.preprocessing._contracts": {
           "file": "src/moxie/preprocessing/_contracts.mojo"
         },
-        "moxie.preprocessing._metadata": {
-          "file": "src/moxie/preprocessing/_metadata.mojo"
-        },
         "moxie.preprocessing._validation": {
           "file": "src/moxie/preprocessing/_validation.mojo"
         }

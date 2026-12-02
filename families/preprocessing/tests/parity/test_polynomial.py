@@ -411,7 +411,7 @@ for dt in (np.float32, np.float64):
             record(tag, 'selected_' + key, np.asarray(output))
             record(tag, 'selected_' + key + '_names', output_names)
         record(tag, 'reset_test', np.asarray(named_out))
-        record(tag, 'reordered', ('raises', 'feature names must match'))
+        record(tag, 'reordered', ('raises', 'The feature names should match those that were passed during fit.'))
         record(tag, 'mixed', ('raises', 'mixed ColumnTable'))
         record(tag, 'after_failed_fit_names', named_names)
         d.case(tag, f"""

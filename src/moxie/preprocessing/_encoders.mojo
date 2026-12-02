@@ -8,7 +8,7 @@ missing values, infrequent grouping, drop and unknown handling follow sklearn.
 Output is built feature by feature: besides the result, a transform holds one
 rows-long Int64 code vector. See docs/api/encoders.md.
 """
-from moxie._feature_metadata import FeatureNamesOut as NativeFeatureNamesOut
+from moxie.utils.validation import FeatureNamesOut as NativeFeatureNamesOut
 from std.math import isnan, isfinite, nan
 from std.utils import Variant
 from numojo import NDArray, Shape, Item
@@ -19,9 +19,10 @@ from moxie.base import ConfigurableTransformOutput, LabeledTransformer
 from moxie.compose._table import ColumnTable
 from moxie.preprocessing._base import InvertiblePreprocessor
 from moxie.preprocessing._common import (
-    matrix, vector, check_fitted, check_n_features, check_names_length,
-    feature_names_in, LabeledTable, labeled_table,
+    matrix, vector, check_names_length,
+    LabeledTable, labeled_table,
 )
+from moxie.utils.validation import check_is_fitted, check_n_features, check_feature_names, check_feature_names_in
 from moxie.preprocessing._scalers import _table_output_mode
 from moxie.preprocessing._validation import require_dense_output
 from moxie.preprocessing._vocabulary import (
@@ -168,9 +169,9 @@ struct _EncoderCore[K: CategoryKind](Copyable, Defaultable):
     def has_infrequent(self, i: Int) -> Bool:
         return self.infrequent_enabled and len(self.infrequent[i]) > 0
 
-    def check_transform(self, columns: List[CategoricalColumn[Self.K.Domain]], owner: String) raises:
+    def check_transform[E: AnyType](self, columns: List[CategoricalColumn[Self.K.Domain]]) raises:
         _ = Self.check_columns(columns)
-        check_n_features(owner, self.n_features(), len(columns))
+        check_n_features[E](len(columns), self.n_features())
 
     def encode(self, i: Int, column: CategoricalColumn[Self.K.Domain], handle_unknown: String) raises -> NDArray[DType.int64]:
         var has_unknown = False
@@ -583,10 +584,9 @@ struct OneHotEncoder[K: CategoryKind = StringKind, dtype: DType = DType.float64]
     def _transform_table_columns[input_dtype: DType](
         self, X: ColumnTable[input_dtype],
     ) raises -> Self.Input:
-        check_fitted(self._core.fitted, "OneHotEncoder")
+        check_is_fitted(self)
         var schema = X.schema()
-        if self.feature_names_in_ and schema.names != self.feature_names_in_.value():
-            raise Error("ValueError: feature names must match feature_names_in_ in order")
+        check_feature_names(schema.names.copy(), self.feature_names_in_)
         return _table_columns[Self.K.Domain](X, len(schema.names))
 
     def transform_table(self, X: Self.Input) raises -> Self.LabeledOutput:
@@ -671,8 +671,8 @@ struct OneHotEncoder[K: CategoryKind = StringKind, dtype: DType = DType.float64]
     def _transform(
         self, X: Self.Input, collect_unknown: Bool, mut unknown_columns: List[Int],
     ) raises -> Self.Transformed:
-        check_fitted(self._core.fitted, "OneHotEncoder")
-        self._core.check_transform(X, "OneHotEncoder")
+        check_is_fitted(self)
+        self._core.check_transform[Self](X)
         var mode = "infrequent_if_exist" if self.handle_unknown == "warn" else self.handle_unknown
         var rows = X[0].rows()
         var width = 0
@@ -718,7 +718,7 @@ struct OneHotEncoder[K: CategoryKind = StringKind, dtype: DType = DType.float64]
         return result^
 
     def inverse_transform(self, X: Self.Transformed) raises -> Self.Input:
-        check_fitted(self._core.fitted, "OneHotEncoder")
+        check_is_fitted(self)
         var width = 0
         for n in self._n_features_outs:
             width += n
@@ -767,8 +767,8 @@ struct OneHotEncoder[K: CategoryKind = StringKind, dtype: DType = DType.float64]
         return result^
 
     def get_feature_names_out(self, input_features: Optional[List[String]] = None) raises -> List[String]:
-        check_fitted(self._core.fitted, "OneHotEncoder")
-        var names = feature_names_in(self.n_features_in_, self.feature_names_in_, input_features)
+        check_is_fitted(self)
+        var names = check_feature_names_in(input_features, self.n_features_in_, self.feature_names_in_)
         var result = List[String]()
         for i in range(self._core.n_features()):
             for index in self._transformed_categories(i, True):
@@ -1016,10 +1016,9 @@ struct OrdinalEncoder[K: CategoryKind = StringKind, dtype: DType = DType.float64
     def _transform_table_columns[input_dtype: DType](
         self, X: ColumnTable[input_dtype],
     ) raises -> Self.Input:
-        check_fitted(self._core.fitted, "OrdinalEncoder")
+        check_is_fitted(self)
         var schema = X.schema()
-        if self.feature_names_in_ and schema.names != self.feature_names_in_.value():
-            raise Error("ValueError: feature names must match feature_names_in_ in order")
+        check_feature_names(schema.names.copy(), self.feature_names_in_)
         return _table_columns[Self.K.Domain](X, len(schema.names))
 
     def transform_table(self, X: Self.Input) raises -> Self.LabeledOutput:
@@ -1053,8 +1052,8 @@ struct OrdinalEncoder[K: CategoryKind = StringKind, dtype: DType = DType.float64
         return self.transform_output(columns)
 
     def transform(self, X: Self.Input) raises -> Self.Transformed:
-        check_fitted(self._core.fitted, "OrdinalEncoder")
-        self._core.check_transform(X, "OrdinalEncoder")
+        check_is_fitted(self)
+        self._core.check_transform[Self](X)
         var rows = X[0].rows()
         var p = len(X)
         var out = matrix[Self.dtype](rows, p)
@@ -1077,7 +1076,7 @@ struct OrdinalEncoder[K: CategoryKind = StringKind, dtype: DType = DType.float64
         return out^
 
     def inverse_transform(self, X: Self.Transformed) raises -> Self.Input:
-        check_fitted(self._core.fitted, "OrdinalEncoder")
+        check_is_fitted(self)
         var p = self._core.n_features()
         _check_encoded(X, p, True)
         var rows = X.shape[0]
@@ -1127,5 +1126,5 @@ struct OrdinalEncoder[K: CategoryKind = StringKind, dtype: DType = DType.float64
         return result^
 
     def get_feature_names_out(self, input_features: Optional[List[String]] = None) raises -> List[String]:
-        check_fitted(self._core.fitted, "OrdinalEncoder")
-        return feature_names_in(self.n_features_in_, self.feature_names_in_, input_features)
+        check_is_fitted(self)
+        return check_feature_names_in(input_features, self.n_features_in_, self.feature_names_in_)

@@ -6,7 +6,7 @@ Statistics come from the family's bounded-memory engines (`_moments`): fitting
 keeps O(features) state and never materializes masks, casts or residual
 tables. Affine application uses `_dense_transforms`. See docs/api/scalers.md.
 """
-from moxie._feature_metadata import FeatureNamesOut as NativeFeatureNamesOut, InputFeatureCount
+from moxie.utils.validation import FeatureNamesOut as NativeFeatureNamesOut, InputFeatureCount
 from std.math import sqrt, isnan, abs, inf, nan
 from std.utils import Variant
 from numojo import NDArray, Shape, NDArrayStrides
@@ -28,9 +28,9 @@ from moxie.metadata_routing import (
 )
 from moxie.preprocessing._base import InvertiblePreprocessor, OnlinePreprocessor
 from moxie.preprocessing._common import (
-    at, at1, matrix, vector, check_matrix, check_fitted, check_n_features,
-    check_names_length, feature_names_in, check_writable,
+    at, at1, matrix, vector, check_matrix, check_names_length, check_writable,
 )
+from moxie.utils.validation import check_is_fitted, check_n_features, check_feature_names, check_feature_names_in
 from moxie.preprocessing._moments import (
     MomentsStateV1, update_moments, update_moments_weighted, update_moments_scalar,
     ExtremaStateV1, update_extrema, robust_quantiles, nanmean_at, nanmean_std_at,
@@ -166,8 +166,7 @@ def _robust_affine[d: DType](
 def _check_table_names[dtype: DType](
     X: ColumnTable[dtype], fitted_names: Optional[List[String]],
 ) raises:
-    if fitted_names and X.schema().names != fitted_names.value():
-        raise Error("ValueError: feature names must match feature_names_in_ in order")
+    check_feature_names(X.schema().names.copy(), fitted_names)
 
 
 def _table_output_mode(
@@ -445,7 +444,7 @@ struct StandardScaler[dtype: DType = DType.float64](
         check_matrix(X, allow_nan=True)
         if reset or not self._state:
             return MomentsStateV1(X.shape[1], track_variance=self.with_std)
-        check_n_features("StandardScaler", self.n_features_in_, X.shape[1])
+        check_n_features[Self](X.shape[1], self.n_features_in_)
         var count_only = not self.with_mean and not self.with_std
         if count_only != self._count_only or (self.with_std and not self._state.value().track_variance):
             raise Error("ValueError: with_mean/with_std changed between partial_fit calls; call fit to restart")
@@ -797,9 +796,9 @@ struct StandardScaler[dtype: DType = DType.float64](
     # -- transformation -------------------------------------------------------
 
     def _check(self, X: Self.Input) raises:
-        check_fitted(self.__sklearn_is_fitted__(), "StandardScaler")
+        check_is_fitted(self)
         check_matrix(X, allow_nan=True, min_samples=0)
-        check_n_features("StandardScaler", self.n_features_in_, X.shape[1])
+        check_n_features[Self](X.shape[1], self.n_features_in_)
 
     def transform(self, X: Self.Input) raises -> Self.Transformed:
         self._check(X)
@@ -824,7 +823,7 @@ struct StandardScaler[dtype: DType = DType.float64](
         return Self.LabeledOutput(self._transform_named(X), self.get_feature_names_out())
 
     def _transform_named(self, X: Self.LabeledOutput) raises -> Self.Transformed:
-        check_fitted(self.__sklearn_is_fitted__(), "StandardScaler")
+        check_is_fitted(self)
         _check_table_names(X, self.feature_names_in_)
         return self.transform(X.values())
 
@@ -928,8 +927,8 @@ struct StandardScaler[dtype: DType = DType.float64](
         return self.n_features_in_
 
     def get_feature_names_out(self, input_features: Optional[List[String]] = None) raises -> List[String]:
-        check_fitted(self.__sklearn_is_fitted__(), "StandardScaler")
-        return feature_names_in(self.n_features_in_, self.feature_names_in_, input_features)
+        check_is_fitted(self)
+        return check_feature_names_in(input_features, self.n_features_in_, self.feature_names_in_)
 
 
 # ---------------------------------------------------------------------------
@@ -1042,7 +1041,7 @@ struct MinMaxScaler[dtype: DType = DType.float64](
         check_matrix(X, allow_nan=True)
         var first = reset or not self._state
         if not first:
-            check_n_features("MinMaxScaler", self.n_features_in_, X.shape[1])
+            check_n_features[Self](X.shape[1], self.n_features_in_)
         var state = ExtremaStateV1(X.shape[1]) if first else self._state.value().copy()
         update_extrema(X, state)
         var p = X.shape[1]
@@ -1113,10 +1112,10 @@ struct MinMaxScaler[dtype: DType = DType.float64](
         return self.transform(X)
 
     def _check(self, X: Self.Input, features: Bool) raises:
-        check_fitted(self.__sklearn_is_fitted__(), "MinMaxScaler")
+        check_is_fitted(self)
         check_matrix(X, allow_nan=True, min_samples=0)
         if features:
-            check_n_features("MinMaxScaler", self.n_features_in_, X.shape[1])
+            check_n_features[Self](X.shape[1], self.n_features_in_)
 
     def transform(self, X: Self.Input) raises -> Self.Transformed:
         self._check(X, True)
@@ -1132,7 +1131,7 @@ struct MinMaxScaler[dtype: DType = DType.float64](
         return Self.LabeledOutput(self._transform_named(X), self.get_feature_names_out())
 
     def _transform_named(self, X: Self.LabeledOutput) raises -> Self.Transformed:
-        check_fitted(self.__sklearn_is_fitted__(), "MinMaxScaler")
+        check_is_fitted(self)
         _check_table_names(X, self.feature_names_in_)
         return self.transform(X.values())
 
@@ -1192,8 +1191,8 @@ struct MinMaxScaler[dtype: DType = DType.float64](
         return self.n_features_in_
 
     def get_feature_names_out(self, input_features: Optional[List[String]] = None) raises -> List[String]:
-        check_fitted(self.__sklearn_is_fitted__(), "MinMaxScaler")
-        return feature_names_in(self.n_features_in_, self.feature_names_in_, input_features)
+        check_is_fitted(self)
+        return check_feature_names_in(input_features, self.n_features_in_, self.feature_names_in_)
 
 
 # ---------------------------------------------------------------------------
@@ -1287,7 +1286,7 @@ struct MaxAbsScaler[dtype: DType = DType.float64](
         check_matrix(X, allow_nan=True)
         var first = reset or not self._state
         if not first:
-            check_n_features("MaxAbsScaler", self.n_features_in_, X.shape[1])
+            check_n_features[Self](X.shape[1], self.n_features_in_)
         var state = ExtremaStateV1(X.shape[1]) if first else self._state.value().copy()
         update_extrema(X, state)
         var p = X.shape[1]
@@ -1352,9 +1351,9 @@ struct MaxAbsScaler[dtype: DType = DType.float64](
         return self.transform(X)
 
     def _check(self, X: Self.Input) raises:
-        check_fitted(self.__sklearn_is_fitted__(), "MaxAbsScaler")
+        check_is_fitted(self)
         check_matrix(X, allow_nan=True, min_samples=0)
-        check_n_features("MaxAbsScaler", self.n_features_in_, X.shape[1])
+        check_n_features[Self](X.shape[1], self.n_features_in_)
 
     def transform(self, X: Self.Input) raises -> Self.Transformed:
         self._check(X)
@@ -1372,7 +1371,7 @@ struct MaxAbsScaler[dtype: DType = DType.float64](
         return Self.LabeledOutput(self._transform_named(X), self.get_feature_names_out())
 
     def _transform_named(self, X: Self.LabeledOutput) raises -> Self.Transformed:
-        check_fitted(self.__sklearn_is_fitted__(), "MaxAbsScaler")
+        check_is_fitted(self)
         _check_table_names(X, self.feature_names_in_)
         return self.transform(X.values())
 
@@ -1433,8 +1432,8 @@ struct MaxAbsScaler[dtype: DType = DType.float64](
         return self.n_features_in_
 
     def get_feature_names_out(self, input_features: Optional[List[String]] = None) raises -> List[String]:
-        check_fitted(self.__sklearn_is_fitted__(), "MaxAbsScaler")
-        return feature_names_in(self.n_features_in_, self.feature_names_in_, input_features)
+        check_is_fitted(self)
+        return check_feature_names_in(input_features, self.n_features_in_, self.feature_names_in_)
 
 
 # ---------------------------------------------------------------------------
@@ -1609,9 +1608,9 @@ struct RobustScaler[dtype: DType = DType.float64](
         return self.transform(X)
 
     def _check(self, X: Self.Input) raises:
-        check_fitted(self._fitted, "RobustScaler")
+        check_is_fitted(self)
         check_matrix(X, allow_nan=True, min_samples=0)
-        check_n_features("RobustScaler", self.n_features_in_, X.shape[1])
+        check_n_features[Self](X.shape[1], self.n_features_in_)
 
     def transform(self, X: Self.Input) raises -> Self.Transformed:
         self._check(X)
@@ -1626,7 +1625,7 @@ struct RobustScaler[dtype: DType = DType.float64](
         return Self.LabeledOutput(self._transform_named(X), self.get_feature_names_out())
 
     def _transform_named(self, X: Self.LabeledOutput) raises -> Self.Transformed:
-        check_fitted(self.__sklearn_is_fitted__(), "RobustScaler")
+        check_is_fitted(self)
         _check_table_names(X, self.feature_names_in_)
         return self.transform(X.values())
 
@@ -1685,8 +1684,8 @@ struct RobustScaler[dtype: DType = DType.float64](
         return self.n_features_in_
 
     def get_feature_names_out(self, input_features: Optional[List[String]] = None) raises -> List[String]:
-        check_fitted(self._fitted, "RobustScaler")
-        return feature_names_in(self.n_features_in_, self.feature_names_in_, input_features)
+        check_is_fitted(self)
+        return check_feature_names_in(input_features, self.n_features_in_, self.feature_names_in_)
 
 
 # ---------------------------------------------------------------------------

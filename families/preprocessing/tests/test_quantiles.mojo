@@ -39,9 +39,9 @@ def test_labeled_output() raises:
     assert_equal(quantile.fit_transform_table(named).schema().names, names)
     assert_equal(power.fit_transform_table(named).schema().names, names)
     assert_equal(len(quantile.fit_warnings), 1)
-    with assert_raises(contains="feature names must match"):
+    with assert_raises(contains="ValueError: The feature names should match those that were passed during fit."):
         _ = quantile.transform_table(reordered)
-    with assert_raises(contains="feature names must match"):
+    with assert_raises(contains="ValueError: The feature names should match those that were passed during fit."):
         _ = power.transform_table(reordered)
     with assert_raises(contains="mixed ColumnTable"):
         _ = quantile.fit_transform_table(mixed)
@@ -360,9 +360,9 @@ def test_selected_output() raises:
     assert_true(fresh_power.fit_transform_output(named).isa[Table]())
     _ = quantile.set_output(transform="default")
     _ = power.set_output(transform="default")
-    with assert_raises(contains="feature names must match"):
+    with assert_raises(contains="ValueError: The feature names should match those that were passed during fit."):
         _ = quantile.transform_output(reordered)
-    with assert_raises(contains="feature names must match"):
+    with assert_raises(contains="ValueError: The feature names should match those that were passed during fit."):
         _ = power.transform_output(reordered)
     var named_quantile = quantile.fit_transform_output(named)
     var named_power = power.fit_transform_output(named)

@@ -168,7 +168,7 @@ def test_labeled_output() raises:
     assert_true(training.values().item(0, 0) != inference.values().item(0, 0))
     _ = model.fit(named, y)
     assert_same(model.transform_table(named).values(), inference.values())
-    with assert_raises(contains="feature_names_in_"):
+    with assert_raises(contains="ValueError: The feature names should match those that were passed during fit.\nFeature names must be in the same order as they were in fit."):
         _ = model.transform_table(swapped)
     with assert_raises(contains="NotFittedError"):
         _ = clone(model).transform_table(X)
@@ -206,9 +206,9 @@ def test_runtime_output() raises:
     assert_false(model.__sklearn_is_fitted__())
     var plain = model.fit_transform_output(named, y)
     assert_true(plain.isa[ArrayOutput]())
-    with assert_raises(contains="feature_names_in_"):
+    with assert_raises(contains="ValueError: The feature names should match those that were passed during fit.\nFeature names must be in the same order as they were in fit."):
         _ = model.transform_output(swapped)
-    with assert_raises(contains="feature_names_in_"):
+    with assert_raises(contains="ValueError: The feature names should match those that were passed during fit.\nFeature names must be in the same order as they were in fit."):
         _ = model.transform(swapped)
     var named_training = model.set_output(transform="table").fit_transform_output(named, y)
     assert_equal(named_training[TableOutput].schema().names[0], "color")

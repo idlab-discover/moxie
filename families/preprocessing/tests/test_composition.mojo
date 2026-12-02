@@ -8,7 +8,7 @@ tests/compose/pipeline/scaled_ridge_search.mojo.
 from numojo import NDArray, Shape, Item, zeros
 from std.testing import assert_equal, assert_true, assert_false
 from moxie.base import clone
-from moxie._feature_metadata import InputFeatureCount
+from moxie.utils.validation import InputFeatureCount
 from moxie.compose import ColumnTransformer, ColumnEntry, ColumnTable
 from moxie.linear_model import Ridge
 from moxie.pipeline import Pipeline, make_pipeline

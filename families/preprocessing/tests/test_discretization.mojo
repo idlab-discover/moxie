@@ -256,7 +256,7 @@ def test_labeled_output() raises:
     var fresh = clone(model)
     with assert_raises(contains="NotFittedError"):
         _ = fresh.transform_table(X)
-    with assert_raises(contains="feature names must match feature_names_in_ in order"):
+    with assert_raises(contains="ValueError: The feature names should match those that were passed during fit."):
         _ = model.transform_table(wrong_order)
     with assert_raises(contains="sample_weight.shape"):
         _ = model.fit(wrong_order, sample_weight=zeros[DType.float64](Shape(1)))
@@ -310,7 +310,7 @@ def test_selected_output() raises:
     assert_false(fresh.__sklearn_is_fitted__())
     assert_true(fresh.fit_transform_output(named).isa[Table]())
     _ = model.set_output(transform="default")
-    with assert_raises(contains="feature names must match"):
+    with assert_raises(contains="ValueError: The feature names should match those that were passed during fit."):
         _ = model.transform_output(reordered)
     var inferred = model.transform_output(named)
     assert_equal(inferred[Array].item(1, 0), trained[Table].values().item(1, 0))

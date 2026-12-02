@@ -1,7 +1,6 @@
 from numojo import NDArray, NDArrayStrides, Shape, full, zeros
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
 from moxie.preprocessing._validation import validate_dense, missing_at, require_dense_output, validate_category_code
-from moxie.preprocessing._metadata import FeatureNames
 from moxie.preprocessing._contracts import FeatureMoments, FeatureStatistics, CategoryVocabulary, DenseOutputBuilder, LabelTransformer
 
 struct VocabularyProbe(CategoryVocabulary):
@@ -113,29 +112,6 @@ def main() raises:
         validate_category_code(1, 1)
     with assert_raises():
         validate_category_code(-1, -1, allow_unknown=True)
-    var names = FeatureNames()
-    with assert_raises():
-        _ = names.get_feature_names_out()
-    names.record_fit(2, 2)
-    var generated = names.get_feature_names_out()
-    assert_equal(generated[0], "x0")
-    assert_equal(generated[1], "x1")
-    var supplied: List[String] = ["city", "東京"]
-    names.record_fit(2, 2, supplied.copy())
-    supplied[0] = "changed"
-    var output = names.get_feature_names_out()
-    assert_equal(output[0], "city")
-    output[0] = "also changed"
-    with assert_raises():
-        _ = names.get_feature_names_out(supplied.copy())
-    with assert_raises():
-        names.record_fit(0, 2)
-    assert_equal(names.get_feature_names_out()[0], "city")
-    names.record_fit(3, 1)
-    assert_equal(len(names.get_feature_names_out()), 1)
-    names.reset()
-    with assert_raises():
-        _ = names.get_feature_names_out()
     var count = full[DType.float64](Shape(2), 2)
     var mean = full[DType.float64](Shape(2), 3)
     var variance = zeros[DType.float64](Shape(2))

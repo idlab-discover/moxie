@@ -11,7 +11,7 @@ the instance may carry its own configuration. `Identity`, `Elementwise`,
 `ArrayFn` and `KwArrayFn` adapt plain `def` functions. Feature-name callables
 conform to `FeatureNamesCallable`. See docs/api/function.md.
 """
-from moxie._feature_metadata import FeatureNamesOut as NativeFeatureNamesOut
+from moxie.utils.validation import FeatureNamesOut as NativeFeatureNamesOut
 from std.math import isfinite, isnan
 from std.utils import Variant
 from numojo import NDArray, Shape, zeros
@@ -19,8 +19,9 @@ from moxie.base import ConfigurableTransformOutput, LabeledTransformer
 from moxie.compose._table import ColumnTable
 from moxie.preprocessing._base import InvertiblePreprocessor
 from moxie.preprocessing._common import (
-    LabeledTable, check_n_features, dtype_name, labeled_table,
+    LabeledTable, dtype_name, labeled_table,
 )
+from moxie.utils.validation import check_n_features, check_feature_names_in
 from moxie.preprocessing._scalers import _check_table_names, _table_output_mode
 from moxie.warnings import FitWarning
 
@@ -335,28 +336,6 @@ def _isclose[d: DType](a: Scalar[d], b: Scalar[d]) -> Bool:
         return (abs(fa - fb) <= 1e-9 + 1e-7 * abs(fb)) or fa == fb
 
 
-def _check_feature_names_in(
-    n_features_in: Optional[Int], feature_names_in: Optional[List[String]],
-    input_features: Optional[List[String]],
-) raises -> List[String]:
-    """sklearn `_check_feature_names_in` with an optional n_features_in_."""
-    if input_features:
-        var supplied = input_features.value().copy()
-        if feature_names_in and supplied != feature_names_in.value():
-            raise Error("ValueError: input_features is not equal to feature_names_in_")
-        if n_features_in and len(supplied) != n_features_in.value():
-            raise Error("ValueError: input_features should have length equal to number of features (" + String(n_features_in.value()) + "), got " + String(len(supplied)))
-        return supplied^
-    if feature_names_in:
-        return feature_names_in.value().copy()
-    if not n_features_in:
-        raise Error("ValueError: Unable to generate feature names without n_features_in_")
-    var generated = List[String]()
-    for k in range(n_features_in.value()):
-        generated.append("x" + String(k))
-    return generated^
-
-
 # ---------------------------------------------------------------------------
 # FunctionTransformer
 
@@ -583,7 +562,7 @@ struct FunctionTransformer[
         if self.validate:
             _check_array(X, estimator=True)
             if self.n_features_in_:
-                check_n_features(_NAME, self.n_features_in_.value(), X.shape[1])
+                check_n_features[Self](X.shape[1], self.n_features_in_.value())
         if self.func:
             return self.func.value()(X, self.kw_args)
         if self.kw_args:
@@ -624,6 +603,9 @@ struct FunctionTransformer[
         return labeled_table(self.transform(X), names)
 
     def transform_table(self, X: ColumnTable[Self.F.InDType]) raises -> Self.LabeledOutput:
+        # sklearn's set_output wrapper validates in transform before naming the output.
+        if self.validate:
+            _check_table_names(X, self.feature_names_in_)
         var input_names = X.schema().names.copy()
         var names = self.get_feature_names_out(input_names^)
         return labeled_table(self.transform(X.values()), names)
@@ -676,7 +658,7 @@ struct FunctionTransformer[
             raise Error("AttributeError: This 'FunctionTransformer' has no attribute 'get_feature_names_out'")
         var names: Optional[List[String]] = None
         if self.n_features_in_ or input_features:
-            names = _check_feature_names_in(self.n_features_in_, self.feature_names_in_, input_features)
+            names = check_feature_names_in(input_features, self.n_features_in_, self.feature_names_in_)
         if self.feature_names_out.is_one_to_one():
             if not names:
                 # sklearn returns np.asarray(None, dtype=object) here.

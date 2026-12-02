@@ -9,6 +9,7 @@ from numojo import NDArray, NDArrayStrides, Shape, zeros
 from std.math import isnan, isfinite
 from moxie.compose._table import ColumnTable
 from moxie.preprocessing._validation import validate_dense
+from moxie.utils.validation import check_feature_names_in
 
 
 comptime _FLOAT_ONLY = "preprocessing estimators accept Float32 or Float64 arrays"
@@ -110,41 +111,9 @@ def dtype_name[d: DType]() -> String:
         return String(d)
 
 
-def check_fitted(fitted: Bool, name: String) raises:
-    if not fitted:
-        raise Error("NotFittedError: This " + name + " instance is not fitted yet. Call 'fit' with appropriate arguments before using this estimator.")
-
-
-def check_n_features(name: String, expected: Int, actual: Int) raises:
-    if expected != actual:
-        raise Error("ValueError: X has " + String(actual) + " features, but " + name + " is expecting " + String(expected) + " features as input.")
-
-
 def check_names_length(names: List[String], n_features: Int) raises:
     if len(names) != n_features:
         raise Error("ValueError: feature_names length " + String(len(names)) + " does not match n_features " + String(n_features))
-
-
-def feature_names_in(
-    n_features_in: Int, feature_names_in_: Optional[List[String]],
-    input_features: Optional[List[String]], *, generate_names: Bool = True,
-) raises -> List[String]:
-    """sklearn `_check_feature_names_in`: validate or generate input names."""
-    if input_features:
-        var supplied = input_features.value().copy()
-        if feature_names_in_:
-            if supplied != feature_names_in_.value():
-                raise Error("ValueError: input_features is not equal to feature_names_in_")
-        if len(supplied) != n_features_in:
-            raise Error("ValueError: input_features should have length equal to number of features (" + String(n_features_in) + "), got " + String(len(supplied)))
-        return supplied^
-    if feature_names_in_:
-        return feature_names_in_.value().copy()
-    var generated = List[String]()
-    if generate_names:
-        for i in range(n_features_in):
-            generated.append("x" + String(i))
-    return generated^
 
 
 def prefixed_feature_names(
@@ -152,7 +121,9 @@ def prefixed_feature_names(
     feature_names_in_: Optional[List[String]], input_features: Optional[List[String]],
 ) raises -> List[String]:
     """sklearn ClassNamePrefixFeaturesOutMixin: `<lowercase class name><i>`."""
-    _ = feature_names_in(n_features_in, feature_names_in_, input_features, generate_names=False)
+    _ = check_feature_names_in(
+        input_features, n_features_in, feature_names_in_, generate_names=False,
+    )
     var names = List[String]()
     for i in range(n_features_out):
         names.append(prefix + String(i))

@@ -172,7 +172,7 @@ def test_labeled_output() raises:
     var normalized = normalizer.fit_transform_table(table)
     assert_equal(normalized.schema().names, ["left", "right"])
     assert_equal(normalized.values().item(0, 0), normalizer.transform(X).item(0, 0))
-    with assert_raises(contains="match feature_names_in_ in order"):
+    with assert_raises(contains="ValueError: The feature names should match those that were passed during fit.\nFeature names must be in the same order as they were in fit."):
         _ = normalizer.transform_table(reordered)
     var cloned = clone(normalizer)
     with assert_raises(contains="NotFittedError"):
@@ -185,12 +185,12 @@ def test_labeled_output() raises:
     assert_equal(binary.schema().names, ["left", "right"])
     assert_equal(binary.values().item(1, 1), Float64(1))
     assert_equal(table.values().item(1, 1), Float64(0.5))
-    with assert_raises(contains="match feature_names_in_ in order"):
+    with assert_raises(contains="ValueError: The feature names should match those that were passed during fit.\nFeature names must be in the same order as they were in fit."):
         _ = binarizer.transform_table(reordered)
 
     var centered = centerer.fit_transform_table(table)
     assert_equal(centered.schema().names, ["kernelcenterer0", "kernelcenterer1"])
-    with assert_raises(contains="match feature_names_in_ in order"):
+    with assert_raises(contains="ValueError: The feature names should match those that were passed during fit.\nFeature names must be in the same order as they were in fit."):
         _ = centerer.transform_table(reordered)
     var nonsquare = ColumnTable(matrix(3, 2), ["a", "b"])
     with assert_raises(contains="square"):
@@ -231,10 +231,10 @@ def test_runtime_output_selection() raises:
     with assert_raises(contains="output must be"):
         _ = normalizer.set_output(transform="pandas")
     assert_true(normalizer.set_output().transform_output(named).isa[Table]())
-    with assert_raises(contains="feature names must match"):
+    with assert_raises(contains="ValueError: The feature names should match those that were passed during fit."):
         _ = normalizer.transform_output(reordered)
     _ = normalizer.set_output(transform="default")
-    with assert_raises(contains="feature names must match"):
+    with assert_raises(contains="ValueError: The feature names should match those that were passed during fit."):
         _ = normalizer.transform_output(reordered)
     assert_true(normalizer.transform_output(named).isa[Array]())
     assert_equal(fitted[Table].schema().names, ["left", "right"])

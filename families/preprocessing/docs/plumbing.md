@@ -38,12 +38,12 @@ All private module names below are under `moxie.preprocessing`.
 | `_validation.missing_at[dtype](x, row, col) -> Bool` | Bounds/rank-checked lazy numeric mask; True iff that element is NaN, not infinity. Uses source strides/offset. No allocation or retained alias. |
 | `_validation.require_dense_output(sparse_output)` | False passes; True raises a descriptive error, including defaults requiring sparse output. |
 | `_validation.validate_category_code(code, size, *, allow_unknown=False)` | Integer code in `[0,size)`; optional private unknown sentinel -1; negative size always rejected. Missing and unknown are distinct. |
-| `_metadata.FeatureNames` | `record_fit(n_samples,n_features,names: Optional[List[String]]=None)` snapshots optional names after validation; `get_feature_names_out(input_features=None)` returns independent names or x0…xN. Supplied names must match known names and count; duplicates allowed. `reset()` restores unfitted state. |
 | `_contracts.FeatureMoments` | Constructor `(count,mean,variance)` borrows and copies three Float64 rank-1 NDArrays of equal feature length. Public fields have those names. Copies of the record own independent arrays. Shape validation only; it never computes/repairs statistics. |
 
 Validation errors use Mojo `Error` with ValueError/NotFittedError prefixes.
-`FeatureNames` uses foundation `FittedState`, but estimators expose their own
-`n_features_in_` and optional `feature_names_in_`. Failed validation leaves old
+Estimators expose their own `n_features_in_` and optional `feature_names_in_`;
+fitted, feature-count and feature-name checks use the shared
+`moxie.utils.validation` functions with scikit-learn's messages. Failed validation leaves old
 metadata intact; successful repeat fit replaces names, including removing old
 names on unnamed input. One-to-many encoders/polynomials generate their own
 output names and reuse input-name validation, not one-to-one output naming.

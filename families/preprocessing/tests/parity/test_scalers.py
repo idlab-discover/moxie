@@ -298,7 +298,7 @@ emit_names("names_after_failed_fit", model.get_feature_names_out())
         expect(tag, 'dense_names', dense_names, 'names')
         expect(tag, 'named_names', named_names, 'names')
         expect(tag, 'names_after_failed_fit', named_names, 'names')
-        expect(tag, 'reordered', 'feature names must match', 'error')
+        expect(tag, 'reordered', 'The feature names should match those that were passed during fit.', 'error')
         expect(tag, 'mixed', 'mixed ColumnTable', 'error')
 
 # Runtime output selection survives clone and refit, including weighted fitting.
@@ -418,7 +418,7 @@ emit("borrowed_input", X)
         expect(tag, 'copy_kept_table', 1, 'int')
         expect(tag, 'mixed', 'mixed ColumnTable', 'error')
         for key in ('reordered_table', 'reordered_default'):
-            expect(tag, key, 'feature names must match', 'error')
+            expect(tag, key, 'The feature names should match those that were passed during fit.', 'error')
         expect(tag, 'borrowed_input', X, dtype=dt)
         expect(tag, 'default_fit', ref.fit_transform(X), dtype=dt)
         if pd is not None:

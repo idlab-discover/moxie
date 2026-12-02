@@ -12,7 +12,7 @@
 See docs/api/polynomial.md for the native signatures, adaptations, memory
 bounds and verified tolerances.
 """
-from moxie._feature_metadata import FeatureNamesOut as NativeFeatureNamesOut
+from moxie.utils.validation import FeatureNamesOut as NativeFeatureNamesOut
 from std.math import isnan, isfinite, floor, nan
 from std.memory import bitcast
 from std.sys import size_of
@@ -28,9 +28,9 @@ from moxie.metadata_routing import (
 )
 from moxie.preprocessing._base import Preprocessor
 from moxie.preprocessing._common import (
-    at, at1, put, matrix, vector, check_fitted, check_n_features,
-    check_names_length, feature_names_in, dtype_name,
+    at, at1, put, matrix, vector, check_names_length, dtype_name,
 )
+from moxie.utils.validation import check_is_fitted, check_n_features, check_feature_names_in
 from moxie.preprocessing._scalers import _check_table_names, _table_output_mode
 from moxie.preprocessing._validation import require_dense_output
 from moxie.preprocessing._percentiles import (
@@ -531,7 +531,7 @@ struct PolynomialFeatures[dtype: DType = DType.float64](
         return Self.LabeledOutput(self._transform_named(X), self.get_feature_names_out())
 
     def _transform_named(self, X: Self.LabeledOutput) raises -> Self.Transformed:
-        check_fitted(self._fitted, "PolynomialFeatures")
+        check_is_fitted(self)
         _check_table_names(X, self.feature_names_in_)
         return self.transform(X.values())
 
@@ -561,10 +561,10 @@ struct PolynomialFeatures[dtype: DType = DType.float64](
 
     def transform(self, X: Self.Input) raises -> Self.Transformed:
         """Rows are expanded one at a time in an O(n_out_full) workspace."""
-        check_fitted(self._fitted, "PolynomialFeatures")
+        check_is_fitted(self)
         _check_shape(X, 1, "PolynomialFeatures")
         _check_finite(X, "ValueError: Input X contains NaN.", "X ")
-        check_n_features("PolynomialFeatures", self.n_features_in_, X.shape[1])
+        check_n_features[Self](X.shape[1], self.n_features_in_)
         if self._n_out_full < 0:
             raise Error("ValueError: the intermediate expansion up to degree " + String(self._max_degree) + " is too large to compute")
         var n = X.shape[0]
@@ -620,7 +620,7 @@ struct PolynomialFeatures[dtype: DType = DType.float64](
 
         Each call returns a fresh array computed from the fitted configuration.
         """
-        check_fitted(self._fitted, "PolynomialFeatures")
+        check_is_fitted(self)
         var p = self.n_features_in_
         var rows = self.n_output_features_
         if p > 0 and rows > Int.MAX // size_of[Int64]() // p:
@@ -643,8 +643,8 @@ struct PolynomialFeatures[dtype: DType = DType.float64](
 
     def get_feature_names_out(self, input_features: Optional[List[String]] = None) raises -> List[String]:
         """Names such as `x0^2 x1`; `1` for the bias column."""
-        check_fitted(self._fitted, "PolynomialFeatures")
-        var inputs = feature_names_in(self.n_features_in_, self.feature_names_in_, input_features)
+        check_is_fitted(self)
+        var inputs = check_feature_names_in(input_features, self.n_features_in_, self.feature_names_in_)
         var names = List[String]()
         if self._include_bias:
             names.append("1")
@@ -1445,7 +1445,7 @@ struct SplineTransformer[dtype: DType = DType.float64](
         return Self.LabeledOutput(self._transform_named(X), self.get_feature_names_out())
 
     def _transform_named(self, X: Self.LabeledOutput) raises -> Self.Transformed:
-        check_fitted(self._fitted, "SplineTransformer")
+        check_is_fitted(self)
         _check_table_names(X, self.feature_names_in_)
         return self.transform(X.values())
 
@@ -1486,10 +1486,10 @@ struct SplineTransformer[dtype: DType = DType.float64](
 
     def transform(self, X: Self.Input) raises -> Self.Transformed:
         """Spline values are computed in Float64 and stored in X's dtype."""
-        check_fitted(self._fitted, "SplineTransformer")
+        check_is_fitted(self)
         self._validate_transform_options()
         self._check_X(X, 1, False)
-        check_n_features("SplineTransformer", self.n_features_in_, X.shape[1])
+        check_n_features[Self](X.shape[1], self.n_features_in_)
         var n = X.shape[0]
         var p = X.shape[1]
         var n_splines = self.bsplines_[0].n_splines()
@@ -1560,8 +1560,8 @@ struct SplineTransformer[dtype: DType = DType.float64](
 
     def get_feature_names_out(self, input_features: Optional[List[String]] = None) raises -> List[String]:
         """`<feature>_sp_<j>` for each kept spline of each feature."""
-        check_fitted(self._fitted, "SplineTransformer")
-        var inputs = feature_names_in(self.n_features_in_, self.feature_names_in_, input_features)
+        check_is_fitted(self)
+        var inputs = check_feature_names_in(input_features, self.n_features_in_, self.feature_names_in_)
         var n_splines = self.bsplines_[0].n_splines()
         var keep = n_splines - (0 if self._include_bias else 1)
         var names = List[String]()

@@ -298,7 +298,7 @@ def test_standard_scaler_partial_fit_table[dtype: DType]() raises:
     assert_equal(model.n_samples_seen_.value(), 6.0)
 
     var reordered = ColumnTable(X, ["right", "left"])
-    with assert_raises(contains="feature names must match"):
+    with assert_raises(contains="ValueError: The feature names should match those that were passed during fit."):
         _ = model.partial_fit(reordered, sample_weight=2.0)
     var invalid = zeros[dtype](Shape(1))
     with assert_raises(contains="sample_weight.shape"):
@@ -471,7 +471,7 @@ def test_standard_scaler_selected_output[dtype: DType]() raises:
     assert_true(cloned_output.isa[Table]())
 
     _ = model.set_output(transform="default")
-    with assert_raises(contains="feature names must match"):
+    with assert_raises(contains="ValueError: The feature names should match those that were passed during fit."):
         _ = model.transform_output(reordered)
     var inference = model.transform_output(named)
     assert_equal(inference[Array].item(2, 0), cloned_output[Table].values().item(2, 0))
@@ -508,7 +508,7 @@ def test_standard_scaler_labeled_output[dtype: DType]() raises:
     assert_equal(inferred.values().item(2, 0), model.transform(named.values()).item(2, 0))
 
     var reordered = ColumnTable(X, ["height", "mass"])
-    with assert_raises(contains="feature_names_in_"):
+    with assert_raises(contains="ValueError: The feature names should match those that were passed during fit.\nFeature names must be in the same order as they were in fit."):
         _ = model.transform_table(reordered)
     var mixed = ColumnTable(X, ["mass", "height"])
     mixed.add_strings("label", ["a", "b", "c"])

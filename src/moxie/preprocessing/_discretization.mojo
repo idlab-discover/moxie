@@ -19,7 +19,7 @@ cluster.kmeans). It reproduces only sklearn's call
 sample_weight)`: explicit init, one run, algorithm='lloyd', max_iter=300,
 tol=1e-4 scaled by the column variance, single-threaded accumulation.
 """
-from moxie._feature_metadata import FeatureNamesOut as NativeFeatureNamesOut
+from moxie.utils.validation import FeatureNamesOut as NativeFeatureNamesOut
 from moxie.base import (
     ConfigurableTransformOutput, LabeledTransformer, WeightedFitTransformer,
     WeightedUnsupervisedEstimator,
@@ -32,9 +32,9 @@ from std.math import sqrt, isinf, isnan, inf
 from moxie.utils._random import RandomState, check_random_state
 from moxie.preprocessing._base import Preprocessor
 from moxie.preprocessing._common import (
-    at, at1, matrix, vector, check_matrix, check_fitted, check_n_features,
-    check_names_length, feature_names_in, dtype_name,
+    at, at1, matrix, vector, check_matrix, check_names_length, dtype_name,
 )
+from moxie.utils.validation import check_is_fitted, check_n_features, check_feature_names_in
 from moxie.preprocessing._special_math import pairwise_sum, pairwise_sum_in, sort_prefix
 from moxie.preprocessing._percentiles import (
     linspace_scalar, weighted_percentile_column, percentile_sorted, quantile_method_code,
@@ -799,7 +799,7 @@ struct KBinsDiscretizer[dtype: DType = DType.float64, out_dtype: DType = dtype](
         return Self.LabeledOutput(self._transform_named(X), self.get_feature_names_out())
 
     def _transform_named(self, X: Self.TableInput) raises -> Self.Transformed:
-        check_fitted(self.__sklearn_is_fitted__(), _OWNER)
+        check_is_fitted(self)
         _check_table_names(X, self.feature_names_in_)
         return self.transform(X.values())
 
@@ -856,9 +856,9 @@ struct KBinsDiscretizer[dtype: DType = DType.float64, out_dtype: DType = dtype](
 
         Values are first cast to `out_dtype`, as sklearn validates X with that dtype.
         """
-        check_fitted(self.__sklearn_is_fitted__(), _OWNER)
+        check_is_fitted(self)
         check_matrix(X, allow_nan=False)
-        check_n_features(_OWNER, self.n_features_in_, X.shape[1])
+        check_n_features[Self](X.shape[1], self.n_features_in_)
         var n = X.shape[0]
         var p = X.shape[1]
         if self.encode == "ordinal":
@@ -899,7 +899,7 @@ struct KBinsDiscretizer[dtype: DType = DType.float64, out_dtype: DType = dtype](
         all-zero block raises. Constant features invert to NaN.
         """
         comptime assert d == DType.float32 or d == DType.float64, "Float32/Float64 only"
-        check_fitted(self.__sklearn_is_fitted__(), _OWNER)
+        check_is_fitted(self)
         check_matrix(X, allow_nan=False)
         var n = X.shape[0]
         var p = self.n_bins_.shape[0]
@@ -948,8 +948,8 @@ struct KBinsDiscretizer[dtype: DType = DType.float64, out_dtype: DType = dtype](
 
     def get_feature_names_out(self, input_features: Optional[List[String]] = None) raises -> List[String]:
         """Ordinal: the input names. One-hot: `<name>_<bin as float>` (x0_0.0, x0_1.0, ...)."""
-        check_fitted(self.__sklearn_is_fitted__(), _OWNER)
-        var names = feature_names_in(self.n_features_in_, self.feature_names_in_, input_features)
+        check_is_fitted(self)
+        var names = check_feature_names_in(input_features, self.n_features_in_, self.feature_names_in_)
         if self.encode == "ordinal":
             return names^
         var result = List[String]()

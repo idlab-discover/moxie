@@ -43,8 +43,9 @@ Constructor names/defaults and learned public names such as `classes_`, `coef_`,
 `intercept_`, and `n_features_in_` follow scikit-learn. Algorithms expose these
 attributes themselves; traits cannot enforce runtime fields. `FittedState` is
 an optional composition helper for ordinary nonempty tabular inputs. It records
-feature counts only after successful validation, checks inference dimensions,
-and can reset. Estimators with different validation rules need their own checks.
+the feature count and optional names only after successful validation, checks
+inference input with scikit-learn's messages for the owning estimator, and can
+reset. Estimators with different validation rules need their own checks.
 
 Density scoring is estimator-specific: `KernelDensity.score` sums sample log
 likelihoods, while mixture models average them. Their common trait must not

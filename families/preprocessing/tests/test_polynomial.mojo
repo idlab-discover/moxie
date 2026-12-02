@@ -321,9 +321,9 @@ def test_selected_output() raises:
     assert_true(fresh_spline.fit_transform_output(X).isa[Table]())
     _ = poly.set_output(transform="default")
     _ = spline.set_output(transform="default")
-    with assert_raises(contains="feature names must match"):
+    with assert_raises(contains="ValueError: The feature names should match those that were passed during fit."):
         _ = poly.transform_output(reordered)
-    with assert_raises(contains="feature names must match"):
+    with assert_raises(contains="ValueError: The feature names should match those that were passed during fit."):
         _ = spline.transform_output(reordered)
     assert_equal(poly.transform_output(named)[Array].item(1, 4), default_poly[Array].item(1, 4))
     assert_equal(spline.fit_transform_output(named)[Array].item(1, 3), default_spline[Array].item(1, 3))

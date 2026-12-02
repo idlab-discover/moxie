@@ -15,7 +15,7 @@ guard) maximum-likelihood lambdas, then the family StandardScaler.
 
 See docs/api/quantiles.md for adaptations, memory and tolerances.
 """
-from moxie._feature_metadata import FeatureNamesOut as NativeFeatureNamesOut
+from moxie.utils.validation import FeatureNamesOut as NativeFeatureNamesOut
 from std.math import isnan, isinf, abs, inf, log
 from numojo import NDArray, Shape, NDArrayStrides
 from moxie.utils._random import RandomState, check_random_state
@@ -24,9 +24,9 @@ from std.utils import Variant
 from moxie.compose._table import ColumnTable
 from moxie.preprocessing._base import InvertiblePreprocessor
 from moxie.preprocessing._common import (
-    at, put, matrix, vector, check_matrix, check_fitted, check_n_features,
-    check_names_length, feature_names_in, check_writable,
+    at, put, matrix, vector, check_matrix, check_names_length, check_writable,
 )
+from moxie.utils.validation import check_is_fitted, check_n_features, check_feature_names_in
 from moxie.preprocessing._special_math import (
     fexp, fpow, flog1p, fexpm1, sign, ndtr, ndtri, boxcox, inv_boxcox,
     lambertw_m1, pairwise_sum, variance, logsumexp, logdiffexp, sort_prefix,
@@ -441,7 +441,7 @@ struct QuantileTransformer[dtype: DType = DType.float64](
         return Self.LabeledOutput(self._transform_named(X), self.get_feature_names_out())
 
     def _transform_named(self, X: Self.LabeledOutput) raises -> Self.Transformed:
-        check_fitted(self.__sklearn_is_fitted__(), "QuantileTransformer")
+        check_is_fitted(self)
         _check_table_names(X, self.feature_names_in_)
         return self.transform(X.values())
 
@@ -471,9 +471,9 @@ struct QuantileTransformer[dtype: DType = DType.float64](
     # -- transformation -------------------------------------------------------
 
     def _check(self, X: Self.Input) raises:
-        check_fitted(self._fitted, "QuantileTransformer")
+        check_is_fitted(self)
         check_matrix(X, allow_nan=True)
-        check_n_features("QuantileTransformer", self.n_features_in_, X.shape[1])
+        check_n_features[Self](X.shape[1], self.n_features_in_)
         _check_quantile_params(self.n_quantiles, self.output_distribution, None, None, "QuantileTransformer")
 
     def transform(self, X: Self.Input) raises -> Self.Transformed:
@@ -504,8 +504,8 @@ struct QuantileTransformer[dtype: DType = DType.float64](
         _quantile_into(X, target, self.quantiles_, self.references_, self.output_distribution == "normal", True)
 
     def get_feature_names_out(self, input_features: Optional[List[String]] = None) raises -> List[String]:
-        check_fitted(self._fitted, "QuantileTransformer")
-        return feature_names_in(self.n_features_in_, self.feature_names_in_, input_features)
+        check_is_fitted(self)
+        return check_feature_names_in(input_features, self.n_features_in_, self.feature_names_in_)
 
 
 def quantile_transform[dtype: DType](
@@ -1022,7 +1022,7 @@ struct PowerTransformer[dtype: DType = DType.float64](
         return Self.LabeledOutput(self._transform_named(X), self.get_feature_names_out())
 
     def _transform_named(self, X: Self.LabeledOutput) raises -> Self.Transformed:
-        check_fitted(self.__sklearn_is_fitted__(), "PowerTransformer")
+        check_is_fitted(self)
         _check_table_names(X, self.feature_names_in_)
         return self.transform(X.values())
 
@@ -1050,10 +1050,10 @@ struct PowerTransformer[dtype: DType = DType.float64](
         return Self.TransformOutput(values^)
 
     def _check(self, X: Self.Input) raises:
-        check_fitted(self._fitted, "PowerTransformer")
+        check_is_fitted(self)
         self._check_method()
         check_matrix(X, allow_nan=True)
-        check_n_features("PowerTransformer", self.n_features_in_, X.shape[1])
+        check_n_features[Self](X.shape[1], self.n_features_in_)
 
     def _forward(self, mut out: NDArray[Self.dtype]) raises:
         if self.lambdas_.ndim != 1 or self.lambdas_.shape[0] != out.shape[1]:
@@ -1112,8 +1112,8 @@ struct PowerTransformer[dtype: DType = DType.float64](
         self._backward(X)
 
     def get_feature_names_out(self, input_features: Optional[List[String]] = None) raises -> List[String]:
-        check_fitted(self._fitted, "PowerTransformer")
-        return feature_names_in(self.n_features_in_, self.feature_names_in_, input_features)
+        check_is_fitted(self)
+        return check_feature_names_in(input_features, self.n_features_in_, self.feature_names_in_)
 
 
 def power_transform[dtype: DType](X: NDArray[dtype], method: String = "yeo-johnson", *, standardize: Bool = True, copy: Bool = True) raises -> NDArray[dtype]:

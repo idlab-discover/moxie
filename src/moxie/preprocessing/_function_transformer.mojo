@@ -9,7 +9,7 @@ a callable is a value of a struct type conforming to `ArrayFunction`: the type
 fixes the input/output dtypes and the type of its keyword-argument record, and
 the instance may carry its own configuration. `Identity`, `Elementwise`,
 `ArrayFn` and `KwArrayFn` adapt plain `def` functions. Feature-name callables
-conform to `FeatureNamesCallable`. See docs/api/function.md.
+conform to `FeatureNamesCallable`. See docs/preprocessing.md.
 """
 from moxie.utils.validation import FeatureNamesOut as NativeFeatureNamesOut
 from std.math import isfinite, isnan

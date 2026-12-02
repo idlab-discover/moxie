@@ -1,4 +1,4 @@
-"""Interface trait for the frozen family; FrozenEstimator lives in _frozen. See docs/frozen/api.md."""
+"""Interface trait for the frozen family; FrozenEstimator lives in _frozen. See docs/frozen.md."""
 from moxie.base import BaseEstimator
 
 

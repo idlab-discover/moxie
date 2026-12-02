@@ -11,7 +11,7 @@ initialization and sampling are consumed from the shared Moxie mixture modules
 `_gaussian_mixture.sample_gaussian_mixture`); only the Bayesian updates live
 here. digamma/gammaln/betaln come from `moxie._special`.
 
-Mojo adaptations (docs/mixture/bayesian/api.md): compile-time dtype; `random_state:
+Mojo adaptations (docs/mixture.md): compile-time dtype; `random_state:
 Optional[Int]` plus `*_with_rng` methods borrowing a RandomState; scalar priors
 are `Optional[Float64]`; array priors are `Optional[NDArray[dtype]]`, with a
 spherical `covariance_prior` given as a shape-(1,) array; `weight_concentration_`

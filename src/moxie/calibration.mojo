@@ -1,4 +1,4 @@
-"""Native probability calibration. See docs/calibration/family.md for supported inputs."""
+"""Native probability calibration. See docs/calibration.md for supported inputs."""
 from ._calibration_cv import (
     CalibratedClassifier,
     CalibratedClassifierCV,

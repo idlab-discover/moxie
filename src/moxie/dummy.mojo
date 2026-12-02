@@ -2,7 +2,7 @@
 # Original authors: The scikit-learn developers.
 # SPDX-License-Identifier: BSD-3-Clause
 # See LICENSES/scikit-learn.txt for the retained notice.
-"""Dense baseline estimators. See docs/dummy/api.md for native type adaptations."""
+"""Dense baseline estimators. See docs/dummy.md for native type adaptations."""
 from moxie._dummy_contracts import BaselineClassifier, BaselineRegressor
 from moxie.utils.validation import InputFeatureCount
 from moxie.base import (

@@ -20,7 +20,7 @@ holds the result, one rows-long Int64 code vector, the numeric target (one
 Float64 or Int per row), a fold vector and one training-row list; there is no
 n x p code or mask table and no n x classes indicator matrix.
 Explicit splits also retain their supplied index lists.
-See docs/api/encoders.md.
+See docs/preprocessing.md.
 """
 from moxie.utils.validation import FeatureNamesOut as NativeFeatureNamesOut
 from std.math import isnan

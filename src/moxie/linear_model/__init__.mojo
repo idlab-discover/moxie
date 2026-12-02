@@ -1,4 +1,4 @@
-"""Supported dense linear models; see families/linear_model/docs/scope.md."""
+"""Supported dense linear models; see docs/linear_model.md."""
 from moxie.linear_model._bayes import BayesianRidge
 from moxie.linear_model._bayes import BayesianRidgeParams
 from moxie.linear_model._ridge_labels import ClassWeight

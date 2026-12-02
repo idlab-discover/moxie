@@ -1,114 +1,215 @@
-# Cross-cutting public API
+# Shared surface
 
-scikit-learn users import several modules outside the estimator families:
-`sklearn.base`, `sklearn.metrics`, `sklearn.utils`, `sklearn.datasets`,
-`sklearn.inspection` and `sklearn.exceptions`. This page describes the native
-entry points. The [coverage map](../api-coverage/shared_surface.md) records
-individual APIs and remaining gaps against the reference revision in
-[interfaces](interfaces.md). Estimator families document their own modules.
+Modules used across estimator families: `sklearn.base`, `sklearn.utils`,
+`sklearn.exceptions`, `sklearn.datasets`, `sklearn.inspection`, plus Moxie's
+shared label, random-state, categorical-column and special-function engines.
+Estimator traits and metadata routing are specified in
+[interfaces.md](interfaces.md); metrics are in [metrics.md](metrics.md).
 
 ## `sklearn.base`
 
-| Reference | Moxie | Status |
-| --- | --- | --- |
-| `clone(estimator, *, safe=True)` | `moxie.base.clone[E: BaseEstimator](estimator)` | Adapted: typed; there is no `safe=False` deep-copy fallback for non-estimators |
-| `BaseEstimator` | `moxie.base.BaseEstimator` trait | Adapted: typed `Params` for `get_params`/`set_params` (see [interfaces](interfaces.md)); no repr, HTML repr, `_get_param_names` or metadata routing |
-| `ClassifierMixin`, `RegressorMixin` | traits of the same names | Adapted: `score` is accuracy / R² and takes optional typed weights |
-| `ClusterMixin`, `DensityMixin`, `OutlierMixin`, `TransformerMixin` | traits of the same names | Adapted: `fit_transform` is the separate `FitTransformer` trait; `OutlierMixin` has no default `fit_predict`; no `set_output` |
-| `OneToOneFeatureMixin`, `ClassNamePrefixFeaturesOutMixin` | family `get_feature_names_out` methods, `moxie.utils.validation.FeatureNamesOut` | Adapted: each estimator implements the naming rule itself |
-| `MetaEstimatorMixin`, `MultiOutputMixin` | none | Deferred: they only set Python tags, which are outside the scaffold |
-| `BiclusterMixin` | none | Deferred with the cluster family's biclustering estimators |
-| `is_clusterer` | `moxie.base.is_clusterer` | Uses `ClusterIdentity`, including frozen clusterers and unsupervised pipelines with a clusterer as the final step |
-| `is_classifier`, `is_regressor`, `is_outlier_detector` | Functions of the same names in `moxie.base` | Accept a native `BaseEstimator` instance and query its compile-time mixin conformance. Supervised Pipeline follows its final estimator for classifier and regressor mixins, including through nesting. |
+| Reference | Moxie |
+| --- | --- |
+| `BaseEstimator`, `clone` | `moxie.base.BaseEstimator`, `clone[E](estimator)`. Typed `Params`; no `safe=False` deep-copy fallback, no repr |
+| `ClassifierMixin`, `RegressorMixin` | Traits of the same name; `score` is accuracy / R2 with optional typed weights |
+| `ClusterMixin`, `DensityMixin`, `OutlierMixin`, `TransformerMixin` | Traits of the same name. `fit_transform` is the separate `FitTransformer` trait; `OutlierMixin` has no default `fit_predict`; `set_output` is `ConfigurableTransformOutput` |
+| `is_classifier`, `is_regressor`, `is_outlier_detector`, `is_clusterer` | Same names in `moxie.base`; compile-time trait queries. Supervised Pipeline forwards its final step's classifier/regressor identity |
+| `__sklearn_tags__`, `get_tags` | Optional `EstimatorTagsProvider`; covers input ranks and target tags only |
+| `OneToOneFeatureMixin`, `ClassNamePrefixFeaturesOutMixin` | Each estimator implements `get_feature_names_out` (`moxie.utils.validation.FeatureNamesOut`) |
+| `MetaEstimatorMixin`, `MultiOutputMixin`, `BiclusterMixin` | Not provided (`TargetTags.multi_output` carries the flag where implemented) |
 
-## `sklearn.utils` and `sklearn.utils.validation`
+## Exceptions and warnings
 
-| Reference | Moxie | Status |
-| --- | --- | --- |
-| `check_random_state` | `moxie.utils.check_random_state` in the assembled package | Accepts None, Int, Optional[Int] or a mutable `moxie.utils._random.RandomState`. The handle owns a seeded stream, borrows a supplied stream or leases the process stream. See [random](utils/random.md). |
-| `check_is_fitted(estimator, attributes=None, *, msg=None, all_or_any=all)` | `moxie.utils.check_is_fitted(estimator, msg=None)` | Calls `__sklearn_is_fitted__`. The message begins with `NotFittedError:`. Pass `msg=String("Fit %(name)s first.")` for a custom message. |
-| `shuffle`, `resample` | none; `RandomState.permutation`/`shuffle` give the same index stream for one array | Deferred |
-| `compute_class_weight`, `compute_sample_weight` | family-private helpers (ensemble, linear_model) | Deferred as public functions |
-| `check_array`, `check_X_y`, `column_or_1d`, `check_consistent_length`, `type_of_target`, `unique_labels` | family validation helpers; `moxie.utils.multiclass.type_of_target` | Deferred as public functions; each estimator validates its typed inputs |
-| tags, `metadata_routing` | `moxie.base.get_tags`, `moxie.metadata_routing` | Optional typed tag and per-method request contracts in [interfaces](interfaces.md). |
-| `Bunch`, `all_estimators`, `estimator_html_repr`, `murmurhash3_32`, `gen_batches`, `gen_even_slices` | none | Deferred |
+There are no exception or warning classes. Errors are Mojo `Error` values
+whose message starts with the Python class name: `NotFittedError:`,
+`ValueError:`, `UnsetMetadataPassedError:`, `NotImplementedError:`, ... .
+Warnings (`ConvergenceWarning`, `UndefinedMetricWarning`, ...) are either
+recorded as `moxie.warnings.FitWarning` values on estimators that opt in (see
+[interfaces.md](interfaces.md#fit-warnings-moxiewarnings)) or printed to stderr
+with the category as prefix. There is no process-wide warning filter.
 
-Fitted-state checks use the estimator's explicit hook. The native API has no
-dynamic `attributes` lookup or `all_or_any` argument. Default and custom
-messages use the reflected native struct name without type parameters.
-Custom messages substitute every literal `%(name)s` and leave other text
-unchanged. Estimator-specific inference methods define their own errors.
+## `sklearn.utils`
 
-## `sklearn.metrics`
+The assembled `moxie.utils` package exports `FittedState`, `check_is_fitted`
+and `check_random_state`.
 
-[Dense classification metrics](metrics/classification.md) are available from
-`moxie.metrics`. The module exports agreement scores, confusion matrices,
-balanced accuracy, Matthews correlation, class likelihood ratios, precision,
-recall, F1, F-beta, Jaccard similarity, hinge loss, per-label precision/recall/F-score/support,
-and text and typed classification reports.
-These functions support sample weights. [Dense regression metrics](metrics/regression.md)
-include R², explained variance, mean and median absolute error, mean squared
-error, root mean squared error, and maximum error. Scalar metrics can be called
-from a `moxie.model_selection.TypedScorer`.
+| Reference | Moxie |
+| --- | --- |
+| `check_is_fitted(estimator, *, msg=None)` | `moxie.utils.check_is_fitted`. Uses `__sklearn_is_fitted__`; every literal `%(name)s` in `msg` becomes the estimator name. No `attributes` or `all_or_any` |
+| `validate_data`, `_check_n_features`, `_check_feature_names`, `_check_feature_names_in` | `moxie.utils.validation` (`FittedState` and free functions; see [interfaces.md](interfaces.md)) |
+| `check_consistent_length` | `moxie.utils.validation.check_consistent_length(*lengths: Int)` |
+| `check_random_state` | `moxie.utils.check_random_state`; see [random state](#random-state-moxieutils_random) |
+| `multiclass.type_of_target`, `check_classification_targets` | `moxie.utils.multiclass`; see [labels](#labels-moxieutilsmulticlass) |
+| `random.sample_without_replacement` | `RandomState.sample_without_replacement` |
+| `extmath` row norms, axis sums | `moxie.utils.extmath.row_squared_norms`, `sum_axis2d` (see [numerics.md](numerics.md)) |
+| `check_array`, `check_X_y`, `column_or_1d`, `check_scalar`, `assert_all_finite`, `as_float_array` | Not public; each estimator validates its typed inputs |
+| `compute_class_weight`, `compute_sample_weight` | Not public; family-private implementations |
+| `shuffle`, `resample`, `_safe_indexing`, `gen_batches`, `gen_even_slices` | Not provided; `RandomState.permutation` / `shuffle` give the index stream |
+| `unique_labels`, `is_multilabel`, `class_distribution` | Not public; `encode_column` and `type_of_target` cover the internal needs |
+| `Bunch`, `all_estimators`, `estimator_html_repr`, `murmurhash3_32`, `parallel`, `sparsefuncs`, `estimator_checks` | Not provided |
 
-Estimator `score` methods provide accuracy for `ClassifierMixin`, R² for
-`RegressorMixin`, and estimator-specific scores for other families.
-[Model selection](../families/model_selection/docs/plumbing.md) uses typed
-scorer structs. `get_scorer` and `get_scorer_names` expose the
-dense scorer registry, which includes [classification scores](metrics/classification.md#named-classification-scorers),
-[regression scores](metrics/regression.md#model-selection), and
-[clustering agreement scores](metrics/clustering.md#named-partition-scorers).
-The returned `NamedScorer` implements `TypedScorer`.
-[Custom scorers and scoring checks](metrics/classification.md#custom-scorers-and-scoring-checks)
-are available through `make_scorer` and `check_scoring`, with typed
-multimetric groups for cross-validation and search. Families also retain their
-private metric helpers. `moxie.calibration.calibration_curve` remains in the
-calibration module.
+## Random state (`moxie.utils._random`)
 
-[Dense log loss](metrics/log_loss.md), [Brier scores](metrics/brier.md), and
-[dense ranking metrics](metrics/ranking.md)
-are also available, including confusion counts at score thresholds, ROC AUC
-and average precision for multiclass and multilabel targets, multilabel
-coverage error, label ranking average precision, label ranking loss, and
-discounted and normalized discounted cumulative gain.
-[Dense clustering metrics](metrics/clustering.md) covers
-contingency and pair confusion matrices, Rand and adjusted Rand scores, and
-Fowlkes–Mallows, mutual information and its normalized and adjusted variants,
-homogeneity, completeness, V-measure, Calinski–Harabasz, Davies–Bouldin,
-and silhouette coefficients. [Dense pairwise distances](metrics/pairwise.md)
-include Euclidean, Manhattan, cosine, haversine and missing-aware Euclidean,
-plus matching-row Euclidean, Manhattan and cosine distances.
-[Dense pairwise kernels](metrics/pairwise.md#kernel-matrices) include the eight
-named kernels, string dispatch, precomputed matrices, and native callbacks.
-[Bicluster consensus](metrics/clustering.md#bicluster-consensus) uses Jaccard
-similarity or a typed callback. The [confusion matrix display](metrics/classification.md#confusion-matrix-display)
-and the binary [ROC](metrics/ranking.md#roc-curve-display),
-[precision-recall](metrics/ranking.md#precision-recall-display), and
-[DET](metrics/ranking.md#det-curve-display) displays render native SVG from
-predictions or a fitted classifier. The [prediction error display](metrics/regression.md#prediction-error-display)
-plots residuals or actual values against predictions for a single regression
-output. Remaining work includes additional pairwise distances and silhouette
-options, plus multi-curve and cross-validation displays.
+`RandomState(seed)` (seed 0 through 2**32-1) implements NumPy's legacy
+MT19937 `RandomState`, not the `Generator` API. Seeded integer and uniform
+streams match NumPy exactly; normal-based draws match to libm rounding.
+Draw methods mutate the receiver; `.copy()` snapshots the full state
+(624 words, position, cached normal).
 
-## `sklearn.datasets`
+| Method | Contract |
+| --- | --- |
+| `next_uint32()`, `random_sample()`, `uniform(low=0, high=1)` | Raw word; Float64 in [0, 1) with NumPy's 53-bit construction |
+| `randint(high)`, `randint(low, high)` | Native `Int`, high excluded |
+| `standard_normal()`, `normal(loc=0, scale=1)` | Polar method with cached second value |
+| `standard_gamma(shape)`, `gamma(shape, scale=1)` | Legacy gamma; shares the normal cache; parameters must be finite and nonnegative |
+| `poisson(lam=1)`, `binomial(n, p)` | Legacy multiplication/PTRS and inversion/BTPE |
+| `categorical(p)`, `multinomial(n, p, size=1)` | `p` is a rank-one Float64 `NDArray`; multinomial returns `(size, classes)` Int64 |
+| `choice(a, size=1, replace=True)`, `choice(a, p, ...)` | `a` is an `Int` population or a numeric vector; always returns a `(size,)` vector |
+| `shuffle(x)`, `permutation(n)`, `permutation(x)` | Rank one or two along axis 0; shuffle mutates, permutation copies |
+| `sample_without_replacement(n_population, n_samples, method="auto")` | sklearn's `auto`, `tracking_selection`, `pool`, `reservoir_sampling` with the same draw order |
+| `multivariate_normal(mean, cov, size=1, tol=1e-8, check_valid="raise")` | Float64 `(size, features)`; covariance factor from `moxie._linalg.svd` |
 
-There is no `moxie.datasets` module. Bundled loaders (`load_iris`,
-`load_digits`, ...), generators (`make_classification`, `make_blobs`,
-`make_moons`, ...), svmlight I/O and network fetchers are deferred. Tests and
-notebooks load data in Python and share it as NumPy files.
+Differences from NumPy: `size` is a single `Int` and results keep the leading
+sample dimension (no scalar result for omitted size); array-valued
+distribution parameters are not supported; NaN or infinite parameters raise
+instead of propagating. `multivariate_normal` defaults to
+`check_valid="raise"` (NumPy warns); `"warn"` prints
+`RuntimeWarning: covariance is not symmetric positive-semidefinite.` and
+continues as NumPy does. Its samples are reproducible but not equal to NumPy's
+because the SVD bases and signs differ (Jacobi vs LAPACK). Sparse
+`_random_choice_csc` is not provided. Invalid arguments raise `ValueError:`.
+NumPy-compatible arithmetic requires building consumers with
+`--fp-mode=contract=off` (the notebook harness does).
 
-## `sklearn.inspection`
+**Normalizing `random_state`.** `check_random_state` returns a move-only
+`RandomStateHandle`; access the generator as `rng[]`:
 
-There is no `moxie.inspection` module. `permutation_importance`,
-`partial_dependence`, `PartialDependenceDisplay` and `DecisionBoundaryDisplay`
-are deferred. Forest and tree impurity importances remain estimator attributes.
+| Argument | Behavior |
+| --- | --- |
+| omitted or `None` | Exclusive lease on a process-wide MT19937 stream; advances across calls |
+| `Int` | Fresh owned state each call (repeats the seed's sequence) |
+| `mut RandomState` | Borrows the caller's state and advances it |
+| `Optional[Int]` | Seed if present, otherwise the process stream |
 
-## `sklearn.exceptions`
+```mojo
+from moxie.utils._random import RandomState, check_random_state, seed_global_random_state
 
-Errors are Mojo `Error` values whose message starts with the Python class
-name, for example `NotFittedError:` or `ValueError:` (see
-[interfaces](interfaces.md)). There are no exception or warning classes.
-Warnings such as `ConvergenceWarning` are emitted by each family, as stderr
-messages or recorded warning lists; their family docs describe them.
-Estimators adopting the shared [fit warning contract](interfaces.md#fit-warnings)
-record reference categories and messages as `moxie.warnings.FitWarning` values.
+seed_global_random_state(42)          # reset the process stream
+with check_random_state(42) as rng:
+    print(rng[].standard_normal())
+var shared = RandomState(0)
+with check_random_state(shared) as rng:
+    print(rng[].random_sample())      # advances `shared`
+```
+
+The process stream is seeded once from a monotonic clock, not OS entropy.
+Nested or concurrent leases and reseeding during a lease raise
+`RuntimeError:`; pass the active `rng[]` down to nested algorithms. Estimators
+configured with an integer construct a fresh `RandomState` wherever
+scikit-learn calls `check_random_state(integer)`; with a mutable state they
+borrow it, so repeated calls advance it.
+
+Other primitives: `our_rand_r(mut state: UInt32) -> UInt32` is sklearn's
+XorShift step for tree and solver streams (the caller owns the state; do not
+assign the return value back). `NativeRandom(seed).step()` wraps the stdlib
+Philox generator for streams that need no NumPy compatibility.
+`entropy_state()` returns a clock-seeded `RandomState`.
+
+## Labels (`moxie.utils.multiclass`)
+
+Class-domain encoding shared by classifiers and splitters; not a public
+`LabelEncoder`. Numeric targets are NuMojo `NDArray` of `bool`, `int32`,
+`int64`, `float32` or `float64`, rank one or two. String targets use
+`StringTarget(values)` or `StringTarget(values, rows, columns)` (row-major),
+with `get`, `set`, `rows`, `columns`, `rank`, `values`.
+
+```mojo
+from moxie.utils.multiclass import StringTarget, encode_column
+
+var encoded = encode_column(StringTarget(["z", "a", "z"]))
+# encoded.classes == ["a", "z"]; encoded.index.inverse == [1, 0, 1]
+var restored = encoded.decode(encoded.index.inverse)
+```
+
+- `type_of_target(y)` returns sklearn's dense kinds: `binary`, `multiclass`,
+  `continuous`, their `-multioutput` forms, `multilabel-indicator`, `unknown`.
+  `check_classification_targets(y)` rejects continuous and unknown.
+- `encode_column(y, column=0, *, classification=True)` returns
+  `NumericEncoding[dtype]` or `StringEncoding`: sorted unique `classes` and a
+  `LabelIndex` with Int64 `inverse`, `counts`, `first_indices` and
+  `appearance_order`; `index.first_seen_codes()` gives codes in
+  first-appearance order. Rank-two targets are encoded one column at a time.
+- `encoding.encode(y, column=0)` maps into the existing domain and rejects
+  unseen labels; `encoding.decode(codes)` returns the original dtype or a
+  `StringTarget`.
+- `owned_target(y)` makes a compact independent copy.
+- Group identifiers: `encode_column(groups, classification=False)`; fractional
+  values stay distinct.
+
+NaN or infinite labels raise. Python objects, bytes, mixed types, null,
+sparse or ragged targets are not supported. Strings compare by UTF-8 bytes
+without normalization.
+
+## Categorical feature columns (`moxie._categorical`)
+
+Nullable categorical storage for feature columns, used by `ColumnTable` and
+categorical transformers (see [compose.md](compose.md),
+[preprocessing.md](preprocessing.md)). scikit-learn has no such class; category
+identity, sorting and validation follow `sklearn/utils/_encode.py`.
+
+```mojo
+from moxie._categorical import categorical_column
+
+var cells: List[Optional[String]] = [
+    Optional[String]("blue"), None, Optional[String]("amber"),
+]
+var color = categorical_column(cells)   # dictionary ["amber", "blue"], codes [1, -1, 0]
+var mask = color.missing_mask()         # rank-one Bool NDArray
+```
+
+- `categorical_column(List[Optional[String]])` or
+  `categorical_column(NDArray[bool|int64|float32|float64], missing=None)`
+  infers a sorted dictionary. For numeric input, NaN and masked cells are
+  missing; unmasked infinities raise.
+- Fixed dictionaries: `StringCategories(values)` (caller order) or
+  `NumericCategories[dtype](values)` (finite, sorted, unique), then
+  `CategoricalColumn[Domain].from_values(domain, values)` (unknown values raise)
+  or `CategoricalColumn(domain, codes)` with Int64 codes, `-1` for missing.
+- Accessors return independent copies: `rows()`, `domain()` (`size`, `get`,
+  `find` returning `-1` if absent, `values`), `codes()`, `get(row)`,
+  `values()`, `missing_mask()`, `take(indices)`; `set(row, value)` mutates one
+  cell.
+
+Missing values are excluded from the dictionary and coded `-1` (scikit-learn
+includes missing sentinels in its category arrays). Python `None`, NaN and
+`pandas.NA` are not distinguished; mixed-type columns, ordered categories and
+dtype promotion are not supported.
+
+## Special functions (`moxie._special`)
+
+Scalar CPU functions replacing the `scipy.special` calls estimators need:
+
+| Function | Notes |
+| --- | --- |
+| `gammainc(a, x)` (Float64 and Float32), `gammaincc`, `gammaincinv(a, p)`, `gammainccinv(a, q)` | Regularized incomplete gamma P, Q and inverses; `chi2.ppf(p, k) = 2*gammaincinv(k/2, p)` |
+| `digamma(x)`, `gammaln(x)`, `betaln(a, b)` | Special values follow SciPy (poles give inf or NaN) |
+| `bessel_kv(nu, x)`, `bessel_kv_scaled(nu, x)` | SciPy `kv` and `kve` |
+
+The incomplete gamma and Bessel functions raise `moxie._linalg.NumericalError`
+(kinds `domain`, `nonfinite_input`, `nonfinite_output`, `nonconvergence`)
+where SciPy returns NaN, for example `x < 0`. Accuracy is within about 1e-11
+relative of SciPy/mpmath for incomplete gamma (Float64) and about 1e-13 for
+Bessel. Known limit: `gammaincc` for tiny shapes (`a < 5e-7`, `x <= 1`) has
+only absolute accuracy near 1e-16. `betaln` lacks SciPy's asymptotic branch
+for `a > 1e6 b`. There is no broadcasting, complex input or log-space variant.
+
+## `sklearn.datasets`, `sklearn.inspection`, configuration
+
+There is no `moxie.datasets` or `moxie.inspection` module. Loaders,
+generators, svmlight I/O, fetchers, `permutation_importance`,
+`partial_dependence` and the inspection displays are not provided; notebooks
+load data in Python and pass NumPy files to Mojo. Forest and tree impurity
+importances are estimator attributes. `get_config`, `set_config`,
+`config_context`, `show_versions` and `sklearn.callback` have no native
+equivalent. `IterativeImputer` is imported directly from `moxie.impute`
+without an experimental enablement import.

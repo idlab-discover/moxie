@@ -1,4 +1,4 @@
-"""Pipeline family contracts and typed sequential execution. See docs/pipeline/sequential.md."""
+"""Pipeline family contracts and typed sequential execution. See docs/pipeline.md."""
 from ._pipeline_contracts import (
     FlatPipelineSlice, FlatPipelineSteps, NamedPipelineSteps, PipelineEstimator,
     PipelineSlice, PredictivePipeline, TransformingPipeline,

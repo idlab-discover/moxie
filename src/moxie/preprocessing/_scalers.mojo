@@ -4,7 +4,7 @@
 
 Statistics come from the family's bounded-memory engines (`_moments`): fitting
 keeps O(features) state and never materializes masks, casts or residual
-tables. Affine application uses `_dense_transforms`. See docs/api/scalers.md.
+tables. Affine application uses `_dense_transforms`. See docs/preprocessing.md.
 """
 from moxie.utils.validation import FeatureNamesOut as NativeFeatureNamesOut, InputFeatureCount
 from std.math import sqrt, isnan, abs, inf, nan

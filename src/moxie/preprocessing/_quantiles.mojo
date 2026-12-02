@@ -13,7 +13,7 @@ PowerTransformer: SciPy's Yeo-Johnson (`fminbound` with SciPy's overflow-safe
 bounds) and Box-Cox (`brent` from bracket (-2, 2) plus the `ymax` overflow
 guard) maximum-likelihood lambdas, then the family StandardScaler.
 
-See docs/api/quantiles.md for adaptations, memory and tolerances.
+See docs/preprocessing.md for adaptations, memory and tolerances.
 """
 from moxie.utils.validation import FeatureNamesOut as NativeFeatureNamesOut
 from std.math import isnan, isinf, abs, inf, log

@@ -5,7 +5,7 @@ lifecycle lives in `moxie.mixture._em`; numerical kernels in
 `moxie.mixture._gaussian_kernels` (re-exported here for the Bayesian mixture),
 `_precision`, `_responsibilities` and `_initialization`.
 
-Mojo adaptations (see docs/mixture/gaussian/api.md):
+Mojo adaptations (see docs/mixture.md):
 - `GaussianMixture[dtype]` is parametrized by Float32/Float64 at compile time;
   X, init arrays and learned arrays share that dtype. `sample` returns Float64
   points like the reference.

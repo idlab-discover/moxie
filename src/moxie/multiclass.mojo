@@ -1,4 +1,4 @@
-"""Multiclass meta-estimators following sklearn.multiclass; see docs/multiclass/family.md."""
+"""Multiclass meta-estimators following sklearn.multiclass; see docs/multiclass.md."""
 from moxie._classifier_binary_adapter import BinaryAdapter
 from moxie._multiclass_contracts import (
     PairwiseInput,

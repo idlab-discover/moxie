@@ -16,24 +16,29 @@ outputs. Start new ones from [`_support/TEMPLATE.ipynb`](_support/TEMPLATE.ipynb
 ## Running
 
 ```sh
-pixi run -e notebooks notebooks                    # execute every notebook in place
-pixi run -e notebooks notebooks notebooks/tree     # one family or file
-pixi run -e notebooks notebooks-lab                # browse interactively
+pixi run notebooks                    # execute every notebook in place
+pixi run notebooks notebooks/tree     # one family or file
+pixi run notebooks-lab                # browse interactively
 ```
 
-The `notebooks` environment adds Jupyter tooling to the default solve group,
-so Mojo, MAX, NumPy and scikit-learn versions match the default environment.
+Run `git submodule update --init` once so `third_party/` holds the pinned Mojo 1.2
+dependencies. Notebooks are the check during fast iteration: native test,
+parity and benchmark suites are not run.
 
 ## How `%%mojo` works
 
 `_support/moxie_nb.py` is an IPython extension. A `%%mojo <name>` cell:
 
-1. refreshes the Moxie assembly in `builds/deps` (same tool as `pixi run build`);
-2. compiles the cell with `mojo build -O3 --fp-mode=contract=off`, the
-   repository's compiler limits, and `-I builds/deps -I notebooks/_support`
-   (rebuilds only when the source or the assembly changed);
-3. runs the binary and prints its output;
-4. loads every array it saved into `nb.results[<name>]`.
+1. refreshes the Moxie assembly in `builds/deps` (`_support/assemble.py`, driven
+   by `DEPENDENCIES.json`);
+2. precompiles the `third_party/` dependencies into `builds/pkgs/*.mojoc` when
+   their Mojo sources changed;
+3. compiles the cell with `mojo build -O3 --fp-mode=contract=off`, the
+   compiler limits in `_support/compiler_limits.py`, and
+   `-I builds/pkgs -I builds/deps -I notebooks/_support` (rebuilds only when the
+   source, the assembly or a dependency changed);
+4. runs the binary and prints its output;
+5. loads every array it saved into `nb.results[<name>]`.
 
 Data crosses the boundary as `.npy` files under `builds/notebooks/<key>/`:
 `nb.share(X=X)` in Python, `load("X")` / `save("pred", array)` from

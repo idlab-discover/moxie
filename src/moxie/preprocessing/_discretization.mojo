@@ -10,7 +10,7 @@
 Fitting follows sklearn 4358542a operation by operation, in the precision the
 reference uses: uniform, k-means and weighted-quantile edges are computed in
 the input dtype, unweighted quantile edges in Float64. See
-docs/api/discretization.md for the native representation and adaptations.
+docs/preprocessing.md for the native representation and adaptations.
 
 The 1-D k-means below is a family-local stand-in for the future
 `moxie.cluster.KMeans` dependency (docs/plumbing.md: bins depends on

@@ -1,132 +1,138 @@
 # Native model files (experimental)
 
-`moxie.serialization` owns the shared binary container and schema adapter
-contract. Families own estimator identifiers, state schemas, reconstruction and
-semantic validation. Format version 1 is experimental and is not a stable release promise. It uses neither pickle nor safetensors.
-
-A family implements `ModelSchema`, with an associated `Model` type and static
-`encode(model) -> ModelArchive` / `decode(archive) -> Model` methods. Decode
-must check the exact estimator identifier and schema version, validate all state,
-and construct an independent estimator without calling fit. Constructor settings
-and learned state are distinct: settings changed after fitting must not overwrite
-learned state during reconstruction. Reject unknown fields/arrays unless the
-family explicitly defines forward-compatible behavior.
+`moxie.serialization` saves fitted or unfitted estimators to a native binary
+format and restores them without refitting. Format version 1 is
+**experimental**: files are not promised to load in later versions. It is not
+pickle, joblib or safetensors, and it cannot load scikit-learn models.
 
 ```mojo
 from moxie.serialization import save_model, load_model
 from moxie.dummy_serialization import DummyRegressorSchema
 
-# Compile against Moxie's builds/deps after pixi run build.
 save_model[DummyRegressorSchema](model, "baseline.moxie")
 var restored = load_model[DummyRegressorSchema]("baseline.moxie")
 var predictions = restored.predict(X)
 ```
 
-Loading requires the caller to choose a schema at compile time. File contents
-cannot import modules, name executable functions, or select arbitrary classes.
-There is no automatic heterogeneous estimator registry. Pipeline owns its future
-composition schema; fitted pipeline persistence is not implemented here.
+The caller chooses the schema at compile time. A file cannot name a type,
+module or function to load, and there is no registry of estimators.
 
-## Shared API
+## Schema contract
 
-- `ModelArchive(type_id, schema_version)` holds opaque manifest bytes and named
-  `ArrayPayload` records. `expect` checks family identity/version; `validate`
-  checks structural consistency and uniqueness.
-- `BinaryWriter` / `BinaryReader` encode/decode length-prefixed UTF-8 strings,
-  byte strings, signed 64-bit integers, unsigned 64-bit integers, strict boolean
-  values, and bit-exact 32/64-bit scalars. Reader methods check bounds before
-  access. Call `finish()` after reading a schema to reject surplus fields.
-- `archive.add_array[dtype](name, shape, values)` accepts spans in logical C
-  order. `archive.array(name).values[dtype]()` returns an independent scalar
-  list with a checked dtype. These are wire buffers, not a replacement numerical
-  array class. Storage adapters must traverse logical values, including strides.
-- `dumps` / `loads` handle memory; `save` / `load` handle one file;
-  `save_model[Schema]` / `load_model[Schema]` also invoke the family adapter.
-- Supported payload dtypes: Float32, Float64, Int32, Int64, UInt32, UInt64.
-  Payload scalars preserve every bit, including signed zero and NaN payloads.
-  Strings preserve UTF-8 bytes, including embedded NULs. Labels and optional
-  values use the family's manifest schema.
+Persistence is opt-in per estimator. A family implements `ModelSchema`:
 
-## Optional compression
-
-Import `SnappyCodec` from `moxie.serialization_snappy` and pass it as the second
-parameter to `save_model[Schema, SnappyCodec]` / `load_model[Schema, SnappyCodec]`,
-or the first parameter to `save`, `load`, `dumps`, and `loads`. A Snappy-enabled
-loader also accepts raw payloads. A raw-only loader explicitly rejects compressed
-payloads. Compression is per array, opt-in, and used only when it reduces bytes.
-The manifest stays uncompressed. No speed or universal size benefit is promised.
-
-The codec uses the published `mojo-snappy` 0.2.0 build `hb0f4dca_0` from
-`https://prefix.dev/modular-community`, compiled for Mojo 1.0.0. `pixi.toml`
-pins the version, build and channel; `pixi.lock` records the artifact and checksum.
-Run `pixi install` at the Moxie root before running standalone family builds.
-Assembly copies `.pixi/envs/default/lib/mojo/mojo_snappy.mojoc` into each
-consumer's `builds/deps`, alongside the Moxie modules. Compile consumers with
-`-I builds/deps` after `pixi run build`. The live `../../mojo-snappy` checkout
-is not consumed. Other source dependencies continue to use their live checkouts.
-
-The release's Apache-2.0 license and BSD-3-Clause notices are retained under
-`third_party/mojo-snappy` and copied into `builds/deps/licenses`. Raw and Snappy
-serialization remain available in the normal Mojo 1.0.0 build and test suite.
-
-Run the focused contracts separately with:
-
-```sh
-pixi run serialization-test --codec raw
-pixi run serialization-test --codec snappy
+```mojo
+trait ModelSchema:
+    comptime Model: Movable
+    @staticmethod
+    def encode(model: Self.Model) raises -> ModelArchive: ...
+    @staticmethod
+    def decode(archive: ModelArchive) raises -> Self.Model: ...
 ```
 
-Both commands assemble the current root manifest and compile the selected test;
-their dependencies, binaries and wire fixtures stay under `tests/builds` to avoid
-replacing the full build's assembly. The raw command also runs the independent
-wire-format oracle. They use the same locked environment and dependency assets
-as the full build. The Snappy test
-checks compressed round trips, raw-loader rejection and malformed payloads.
-The runner rejects unsupported compilers before assembly or compilation. Do not
-load the Mojo 1.0 compiled codec with Mojo 1.2; the precompiled package is
-incompatible with that compiler version. No Mojo 1.2 support is claimed.
+- `encode` writes the constructor configuration and, when fitted, the learned
+  state, under a stable estimator identifier and a positive schema version.
+- `decode` calls `archive.expect(type_id, schema_version)`, validates every
+  field and array (shapes, dtypes, ranges, consistency), and builds an
+  independent estimator without calling `fit`. Configuration and learned state
+  are restored separately; configuration changed after fitting must not
+  overwrite the learned state.
+- Unknown fields or arrays are rejected unless the family defines forward
+  compatibility. Changing a schema means a new version and an explicit
+  migration in the family.
+- Families test fitted and unfitted round trips and rejection of invalid
+  state.
+
+Shared building blocks:
+
+- `ModelArchive(type_id, schema_version)`: an opaque `manifest` byte string plus
+  named arrays. `add_array[dtype](name, shape, values)` takes values in logical
+  C order (adapters walk strided storage); `archive.array(name).values[dtype]()`
+  returns an independent `List` after checking the dtype; `validate()` checks
+  structure and unique names.
+- `BinaryWriter` / `BinaryReader` encode the manifest: `uint`, `integer`,
+  `boolean`, `bytes`, `string` (length-prefixed UTF-8) and bit-exact
+  `scalar[dtype]`. Reader methods check bounds; call `reader.finish()` to
+  reject trailing fields.
+- `dumps` / `loads` work in memory, `save` / `load` on one file, and
+  `save_model[Schema]` / `load_model[Schema]` add the schema step. All take
+  optional `LoadLimits`.
+
+Array dtypes: Float32, Float64, Int32, Int64, UInt32, UInt64. Every bit is
+preserved, including signed zero and NaN payloads; strings keep their UTF-8
+bytes. Labels, optional values and nested configuration are encoded in the
+family manifest.
+
+## Estimators with schemas
+
+| Module | Schemas |
+| --- | --- |
+| `moxie.dummy_serialization` (also `moxie`) | `DummyClassifierSchema`, `DummyRegressorSchema` |
+| `moxie.covariance` | `EmpiricalCovarianceSchema`, `ShrunkCovarianceSchema`, `LedoitWolfSchema`, `OASSchema`, `MinCovDetSchema`, `EllipticEnvelopeSchema`, `GraphicalLassoSchema`, `GraphicalLassoCVSchema` |
+| `moxie.cross_decomposition` | `PLSRegressionSchema`, `PLSCanonicalSchema`, `CCASchema`, `PLSSVDSchema` |
+| `moxie.cluster` | `KMeansSchema`, `MiniBatchKMeansSchema` |
+| `moxie.decomposition_serialization` | `PCASchema`, `IncrementalPCASchema`, `TruncatedSVDSchema`, `SparsePCASchema`, `MiniBatchSparsePCASchema`, `FactorAnalysisSchema`, `FastICASchema`, `KernelPCASchema`, `NMFSchema`, `MiniBatchNMFSchema`, `SparseCoderSchema`, `DictionaryLearningSchema`, `MiniBatchDictionaryLearningSchema`, `LatentDirichletAllocationSchema` |
+| `moxie.discriminant_analysis_serialization` | `LinearDiscriminantAnalysisSchema`, `QuadraticDiscriminantAnalysisSchema` |
+| `moxie.naive_bayes_serialization` | `GaussianNBSchema`, `MultinomialNBSchema`, `ComplementNBSchema`, `BernoulliNBSchema`, `CategoricalNBSchema` |
+| `moxie.isotonic_serialization` | `IsotonicRegressionSchema` |
+| `moxie.kernel_ridge_serialization` | `KernelRidgeSchema` |
+| `moxie.random_projection_serialization` | `GaussianRandomProjectionSchema`, `SparseRandomProjectionSchema` |
+| `moxie.mixture_serialization` | `GaussianMixtureSchema`, `BayesianGaussianMixtureSchema` |
+| `moxie.gaussian_process.serialization` | `GaussianProcessRegressorSchema`, `KernelSchema` |
+| `moxie.multiclass_serialization` | `OneVsRestClassifierSchema`, `OneVsOneClassifierSchema`, `OutputCodeClassifierSchema`, `BinaryAdapterSchema` |
+| `moxie.multioutput_serialization` | `MultiOutputClassifierSchema`, `MultiOutputRegressorSchema`, `ClassifierChainSchema`, `RegressorChainSchema` |
+| `moxie.calibration_serialization` | `Calibrated...Schema` aliases for `CalibratedClassifierCV` over LinearSVC, SVC, NuSVC, LDA, QDA and the naive Bayes classifiers, plain or frozen, with numeric, string or list labels |
+| `moxie.svm.linear_serialization` | `LinearSVCSchema`, `LinearSVRSchema` |
+| `moxie.svm.kernel_serialization` | `SVCSchema`, `NuSVCSchema`, `SVRSchema`, `NuSVRSchema`, `OneClassSVMSchema` |
+| `moxie.neural_network.rbm_serialization` | `BernoulliRBMSchema` |
+
+Most schemas take the feature dtype (`[dtype: DType = DType.float64]`);
+meta-estimator schemas are parameterized by their child schemas. Pipeline,
+FeatureUnion, ColumnTransformer, linear models, trees, ensembles and neighbors
+have no schema. Tree models export to text, DOT, SVG and Treelite instead (see
+[tree.md](tree.md)). External RNG streams are not saved.
+
+## Optional Snappy compression
+
+`moxie.serialization_snappy.SnappyCodec` compresses arrays with mojo-snappy
+(the `third_party/mojo-snappy` submodule, precompiled into `builds/pkgs` with
+the other dependencies; see [../README.md](../README.md)). Pass it as the
+codec parameter: `save_model[Schema, SnappyCodec]`,
+`load_model[Schema, SnappyCodec]`, or the first parameter of `save`, `load`,
+`dumps`, `loads`. Each array is compressed only if that makes it smaller; the
+manifest stays raw. A Snappy loader also reads raw files; the default
+`RawCodec` loader rejects compressed arrays. No size or speed benefit is
+promised. License notices:
+`third_party/mojo-snappy/LICENSE` and `THIRD_PARTY_NOTICES.md`.
 
 ## Wire format, version 1
 
-All integers and numerical values use little-endian order. No native pointers,
-compiler dtype enum ordinals, memory layouts, or process-dependent hashes are
-stored. Lengths/counts/versions/flags below are unsigned 64-bit words.
+Little-endian throughout; lengths, counts, versions and flags are UInt64.
+No pointers, compiler dtype ordinals or process-dependent hashes are stored.
 
-The 32-byte header contains the 8 bytes `MOXIEMDL`, container version `1`, body
-byte length, and IEEE CRC-32 of the complete body, zero-extended to 64 bits.
-The body contains, in order:
+- 32-byte header: magic `MOXIEMDL`, container version `1`, body length, and
+  the CRC-32 (IEEE) of the body.
+- Body: estimator ID (UTF-8), schema version, manifest bytes, array count;
+  then per array: name, dtype code, rank, dimensions, decoded byte length,
+  codec ID, stored length and stored bytes.
+- Dtype codes: 1 Float32, 2 Float64, 3 Int32, 4 Int64, 5 UInt32, 6 UInt64.
+  Codec IDs: 0 raw, 1 Snappy raw block.
+- Rank-zero arrays hold one scalar; any zero dimension gives an empty array.
+  Dimensions are at most 2^31-1; names and IDs at most 4096 bytes; array
+  names are nonempty and unique. Trailing data, unknown versions, dtypes and
+  codecs are rejected.
 
-1. UTF-8 estimator ID (byte length then bytes), positive family schema version,
-   opaque manifest (byte length then bytes), and array count.
-2. For each array: UTF-8 name, dtype code, rank, dimensions, decoded byte length,
-   codec ID, stored byte length, and stored bytes.
+## Limits and safety
 
-Dtype codes are 1=Float32, 2=Float64, 3=Int32, 4=Int64, 5=UInt32, 6=UInt64.
-Codec IDs are 0=raw, 1=mojo-snappy raw block. Rank-zero arrays contain one scalar;
-any zero dimension makes an empty array. Dimensions are bounded to 2^31−1.
-Array names are nonempty and unique. Estimator IDs and array names are at most
-4096 UTF-8 bytes. No trailing data is accepted. Versions and unknown dtypes or
-codecs fail explicitly. Schema migration requires an explicit family adapter.
+Default `LoadLimits(file_bytes=256 MiB, decoded_bytes=256 MiB,
+manifest_bytes=8 MiB, payloads=1024, rank=32)`; pass smaller limits for
+untrusted input. The checksum is verified before parsing, and shape products
+and decoded sizes are checked before any payload allocation. These limit data
+size, not total process memory.
 
-## Bounds and limitations
-
-Default `LoadLimits`: 256 MiB file, 256 MiB aggregate decoded array bytes,
-8 MiB manifest, 1024 arrays, rank 32. Pass smaller limits when appropriate.
-File reads use bounded chunks. The checksum is checked before parsing the body;
-shape products, encoded lengths and aggregate decoded sizes are checked before
-allocating decoded payloads. Snappy's advertised size must equal the container's
-size before decompression. These are data limits, not an exact process RSS cap:
-input, decoded arrays, reconstruction and transient copies may coexist.
-
-CRC detects accidental corruption; it does not authenticate the producer.
-Semantic checks belong to family adapters. Saving validates/encodes before
-opening the destination, but a failed write can leave a partial file; replacement
-is not transactional. Uncompressed files are copied on load. Memory mapping,
-streaming array access, arbitrary object graphs, sparse payloads, shared object
-identity and external RNG stream snapshots are not implemented.
-
-Run `pixi run build` and `pixi run test`. Tests cover byte-exact round trips,
-all supported dtypes, empty arrays, malformed structure with recomputed checksums,
-truncation at every offset, corruption at every byte, limits, codec rejection,
-Snappy round trips and an independent Python struct/zlib wire oracle. Python is
-validation/build tooling only. Real Dummy estimator round-trip tests live in `tests/dummy/serialization.mojo`.
+Malformed, truncated or over-limit input raises an `Error` prefixed
+`ModelFormatError:`. The CRC detects accidental corruption only; it does not authenticate the
+file. Semantic validation is the schema's job. Saving encodes before opening
+the destination, but a failed write can leave a partial file (no atomic
+replace). Not supported: memory mapping, streaming access, sparse arrays,
+arbitrary object graphs and shared object identity.

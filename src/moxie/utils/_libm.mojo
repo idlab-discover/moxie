@@ -7,7 +7,7 @@ LLVM's `llvm.exp` / `llvm.pow` intrinsics, which call the platform libm
 Numax `core.libm.exp` disagree, glibc is correctly rounded on 2,981 and Numax
 on 19; Numax's exp falls back to `std.math.exp` below Float64. `std.math.log`,
 `log1p`, `log10`, `expm1` and `erf` are accurate on 1.2 and are used directly.
-Measurements: `docs/utils/numerics.md`, "Scalar transcendental imports".
+Measurements: `docs/numerics.md`, "Scalar transcendental imports".
 """
 from std.sys import llvm_intrinsic
 

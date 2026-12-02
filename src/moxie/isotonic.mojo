@@ -1,6 +1,6 @@
 """Pure Mojo weighted isotonic regression and linear interpolation.
 
-Float32/Float64 NDArray trait interface with retained List overloads; see docs/isotonic/api.md.
+Float32/Float64 NDArray trait interface with retained List overloads; see docs/isotonic.md.
 Behavior follows sklearn.isotonic (BSD-3-Clause; see docs/isotonic/THIRD_PARTY_NOTICES).
 """
 from std.math import isfinite, isnan, sqrt

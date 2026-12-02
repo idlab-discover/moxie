@@ -11,7 +11,7 @@ Chi-squared quantities follow from chi2.cdf(x, k) = P(k/2, x/2).
 
 The P kernel came from Moxie's former `shared/special`; the Q and inverse
 routines from mojo-linalg `feat/covariance-incomplete-gamma` (be27952).
-Comparison with SciPy that chose this P: `docs/utils/special.md`.
+Comparison with SciPy that chose this P: `docs/shared-surface.md`.
 """
 from std.math import abs, expm1, isfinite, isnan, lgamma, log, sqrt
 from moxie.utils._libm import exp

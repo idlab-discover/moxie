@@ -6,7 +6,7 @@ Input is one Moxie `CategoricalColumn` per feature, all of one kind
 (`StringKind` or `NumericKind[dtype]`). Category inference, explicit categories,
 missing values, infrequent grouping, drop and unknown handling follow sklearn.
 Output is built feature by feature: besides the result, a transform holds one
-rows-long Int64 code vector. See docs/api/encoders.md.
+rows-long Int64 code vector. See docs/preprocessing.md.
 """
 from moxie.utils.validation import FeatureNamesOut as NativeFeatureNamesOut
 from std.math import isnan, isfinite, nan

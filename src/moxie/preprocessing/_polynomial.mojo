@@ -9,7 +9,7 @@
 # Developers; see LICENSES/numpy.txt.
 """PolynomialFeatures and SplineTransformer on dense NuMojo arrays.
 
-See docs/api/polynomial.md for the native signatures, adaptations, memory
+See docs/preprocessing.md for the native signatures, adaptations, memory
 bounds and verified tolerances.
 """
 from moxie.utils.validation import FeatureNamesOut as NativeFeatureNamesOut

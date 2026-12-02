@@ -1,4 +1,4 @@
-"""Family capability traits for sklearn.multiclass; see docs/multiclass/family.md."""
+"""Family capability traits for sklearn.multiclass; see docs/multiclass.md."""
 from moxie.base import ClassifierMixin, DecisionFunction, ProbabilityPredictor
 
 

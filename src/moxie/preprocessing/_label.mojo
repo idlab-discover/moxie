@@ -8,7 +8,7 @@ Labels are target-only (`fit(y)`), typed by a label kind: `StringLabels`
 Sorted class domains and target kinds come from the shared engine
 `moxie.utils.multiclass`; this module adds sklearn's NaN/infinity rules for
 LabelEncoder, class lookup by value and the binarization semantics.
-See docs/api/labels.md.
+See docs/preprocessing.md.
 """
 from std.math import isnan, isfinite
 from std.sys import size_of

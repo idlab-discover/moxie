@@ -1,4 +1,4 @@
-from moxie._feature_metadata import FeatureNamesOut
+from moxie.utils.validation import FeatureNamesOut
 from moxie.base import ConfigurableTransformOutput, UnsupervisedEstimator
 from moxie.metadata_routing import MetadataRequest, TransformCopyRequestProvider
 from numojo import NDArray

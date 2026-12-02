@@ -96,7 +96,7 @@ def main() raises:
     )
 
     var invalid = table([missing], [0], ["blue"], 0)
-    with assert_raises(contains="wrong feature count"):
+    with assert_raises(contains="ValueError: Dictionary and X have different numbers of features:"):
         _ = model.fit_transform_table(invalid)
     var after_failed_refit = model.transform_table(test)
     ref unchanged_output = after_failed_refit.values()

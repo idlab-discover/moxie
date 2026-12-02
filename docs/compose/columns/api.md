@@ -238,7 +238,7 @@ TypeError), `get_feature_names_out(input_features)`, `fit`, `fit_transform`,
   independent of the caller's input even when the pipeline receives a mutable
   input or runs branches in parallel.
 - Output feature names need components conforming to the compose
-  `FeatureNamesOut` trait or `moxie._feature_metadata.FeatureNamesOut`
+  `FeatureNamesOut` trait or `moxie.utils.validation.FeatureNamesOut`
   (sklearn checks `hasattr`); others raise sklearn's AttributeError text.
   Preprocessing scalers, dense imputers, `SelectPercentile`,
   `MiniBatchKMeans`, `BisectingKMeans`, `Birch` and `FeatureAgglomeration`

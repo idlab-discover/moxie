@@ -8,14 +8,12 @@
 from numojo import NDArray, Shape, zeros
 from moxie.compose._table import ColumnSchema, ColumnTable, NumericColumn, StringColumn
 from std.collections import Set
-from std.iter import downcast
-from std.reflection.type_info import _unqualified_type_name
 from std.time import perf_counter_ns
 from std.sys import num_logical_cores
 from std.memory import Pointer
 from std.utils import Variant
 from max.algorithm import parallelize
-from moxie._feature_metadata import EstimatorClassName, FeatureNamesOut as NativeFeatureNamesOut, InputFeatureCount
+from moxie.utils.validation import EstimatorClassName, estimator_name, FeatureNamesOut as NativeFeatureNamesOut, InputFeatureCount
 from moxie._pipeline import (
     _ProjectionCopyRoutingPipeline,
     _TrainingCopyRouter, _TrainingCopyWeightRouter,
@@ -49,7 +47,7 @@ from moxie.base import (
     clone,
 )
 from moxie.metadata_routing import FitTransformGroupsRequestProvider, SampleWeightRequest
-from moxie.utils.validation import check_is_fitted
+from moxie.utils.validation import check_feature_names_in, check_is_fitted, check_n_features
 from moxie.compose._base import ColumnComposer, NamedColumnTransformers
 from moxie.compose._plumbing import (
     BlockLayout,
@@ -212,7 +210,7 @@ struct TransformerSpec[E: ColumnComponent](Copyable, Movable):
 
     def description(self) -> String:
         if self.estimator:
-            return _type_label[Self.E]()
+            return estimator_name[Self.E]()
         return self.text
 
     def cloned(self) raises -> Self:
@@ -397,13 +395,6 @@ def _format_name(format: String, transformer: String, feature: String) raises ->
             out += String(format[byte=i:j])
             i = j
     return out^
-
-
-def _type_label[E: AnyType]() -> String:
-    """Struct name without module path or parameters (Python `type(e).__name__`)."""
-    var full = String(_unqualified_type_name[E]())
-    var bracket = full.find("[")
-    return String(full[byte=0:bracket]) if bracket >= 0 else full
 
 
 def _py_list(items: List[String]) -> String:
@@ -977,7 +968,7 @@ struct ColumnEntry[E: ColumnComponent = NoTransformer[DType.float64], dtype: DTy
         elif conforms_to(Self.E, NativeFeatureNamesOut):
             groups.append((self.name, self.fitted_.value().get_feature_names_out(Optional[List[String]](selected^))))
         else:
-            raise Error(String("AttributeError: Transformer ", self.name, " (type ", _type_label[Self.E](),
+            raise Error(String("AttributeError: Transformer ", self.name, " (type ", estimator_name[Self.E](),
                                ") does not provide get_feature_names_out."))
 
     def record(self) -> TransformerRecord:
@@ -988,7 +979,7 @@ struct ColumnEntry[E: ColumnComponent = NoTransformer[DType.float64], dtype: DTy
             kind = "passthrough"
         else:
             kind = "estimator" if self.active_ else "unfitted"
-        return TransformerRecord(self.name, kind, _type_label[Self.E](), self.columns_.value().copy())
+        return TransformerRecord(self.name, kind, estimator_name[Self.E](), self.columns_.value().copy())
 
     def find[T: ColumnComponent](self, name: String) raises -> Optional[T]:
         comptime if Self.E == T:
@@ -2332,9 +2323,7 @@ struct ColumnTransformer[L: ColumnList, R: ColumnComponent = NoTransformer[L.dty
         return self._transform(_ColumnSource(Pointer(to=X)), requests=self._resolve_transform_copy(metadata))
 
     def _check_feature_count(self, width: Int) raises:
-        if width != self.n_features_in_.value():
-            raise Error(String("ValueError: X has ", width, " features, but ColumnTransformer is expecting ",
-                               self.n_features_in_.value(), " features as input."))
+        check_n_features[Self](width, self.n_features_in_.value())
 
     def transform(self, X: ColumnTable[Self.dtype]) raises -> Self.Transformed:
         check_is_fitted(self)
@@ -2645,21 +2634,7 @@ struct ColumnTransformer[L: ColumnList, R: ColumnComponent = NoTransformer[L.dty
     def get_feature_names_out(self, input_features: Optional[List[String]] = None) raises -> List[String]:
         """Output feature names; `x0, x1, ...` input names when none are given."""
         check_is_fitted(self)
-        var n = self.n_features_in_.value()
-        var names: List[String]
-        if input_features:
-            if len(input_features.value()) != n:
-                raise Error(String("ValueError: input_features should have length equal to number of features (",
-                                   n, "), got ", len(input_features.value())))
-            if self.feature_names_in_:
-                for i in range(n):
-                    if input_features.value()[i] != self.feature_names_in_.value()[i]:
-                        raise Error("ValueError: input_features is not equal to feature_names_in_")
-            names = input_features.value().copy()
-        elif self.feature_names_in_:
-            names = self.feature_names_in_.value().copy()
-        else:
-            names = _positional_names(n)
+        var names = check_feature_names_in(input_features, self.n_features_in_, self.feature_names_in_)
         var groups = List[Tuple[String, List[String]]]()
         self._fitted_transformers.value().feature_names(names, groups)
         if self._remainder_entry:
@@ -3220,10 +3195,7 @@ def _label[E: ColumnComponent](spec: TransformerSpec[E]) -> String:
     """`estimator if isinstance(estimator, str) else type(estimator).__name__.lower()`."""
     if not spec.estimator:
         return spec.text
-    comptime if conforms_to(E, EstimatorClassName):
-        return downcast[E, EstimatorClassName].name().lower()
-    else:
-        return _type_label[E]().lower()
+    return estimator_name[E]().lower()
 
 
 # GENERATED-MAKE-BEGIN (tools/gen_arity.py)

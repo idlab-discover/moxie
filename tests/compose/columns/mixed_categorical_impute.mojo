@@ -51,7 +51,7 @@ def check_adapter() raises:
     with assert_raises(contains="matching row counts"):
         _ = stage.fit_transform([column.copy(), short.copy()])
     assert_equal(stage.transform(X)[0].get(1).or_else(""), "blue")
-    with assert_raises(contains="feature count differs"):
+    with assert_raises(contains="ValueError: X has 2 features, but SimpleImputer is expecting 1 features as input."):
         _ = stage.transform([column.copy(), column.copy()])
     assert_false(clone(stage).__sklearn_is_fitted__())
 

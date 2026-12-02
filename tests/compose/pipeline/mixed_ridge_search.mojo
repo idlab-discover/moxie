@@ -47,7 +47,7 @@ def main() raises:
     )
     with assert_raises(contains="non-array inputs require input_rows"):
         _ = cross_val_score[Adapter](model, train, y, Adapter())
-    with assert_raises(contains="inconsistent sample counts"):
+    with assert_raises(contains="ValueError: Found input variables with inconsistent numbers of samples: [9, 1]"):
         _ = cross_val_score[Adapter](model, train, vector([0]), adapter)
 
     var result = ResultLine("mixed_ridge_search")

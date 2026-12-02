@@ -14,8 +14,10 @@ from moxie.base import (
     WeightedSupervisedEstimator,
     clone,
 )
-from moxie.utils.validation import check_is_fitted
-from moxie._feature_metadata import InputFeatureCount
+from moxie.utils.validation import (
+    EstimatorClassName, check_feature_names, check_is_fitted, check_n_features,
+)
+from moxie.utils.validation import InputFeatureCount
 from moxie._pipeline_sequential import _resolve_fit_weight
 from moxie.metadata_routing import (
     FitMetadataRequestProvider,
@@ -307,7 +309,7 @@ struct TargetFunctionTransformerParams[dtype: DType](Copyable, Movable):
 
 
 struct TargetFunctionTransformer[dtype: DType = DType.float64](
-    Copyable, InverseTransformer, UnsupervisedEstimator
+    Copyable, EstimatorClassName, InverseTransformer, UnsupervisedEstimator
 ):
     """`FunctionTransformer(func, inverse_func, validate=True, check_inverse)`.
 
@@ -347,6 +349,11 @@ struct TargetFunctionTransformer[dtype: DType = DType.float64](
         self.check_inverse = check_inverse
         self.n_features_in_ = None
         self.warnings_ = List[String]()
+
+    @staticmethod
+    def name() -> String:
+        """scikit-learn reports this transformer as `FunctionTransformer`."""
+        return "FunctionTransformer"
 
     def get_params(self, deep: Bool = True) raises -> Self.Params:
         return Self.Params(self.func, self.inverse_func, self.check_inverse)
@@ -392,9 +399,7 @@ struct TargetFunctionTransformer[dtype: DType = DType.float64](
     def transform(self, X: Self.Input) raises -> Self.Transformed:
         _check_matrix(X, "FunctionTransformer", "X", " by FunctionTransformer")
         check_is_fitted(self)
-        if X.shape[1] != self.n_features_in_.value():
-            raise Error(String("ValueError: X has ", X.shape[1], " features, but FunctionTransformer is expecting ",
-                               self.n_features_in_.value(), " features as input."))
+        check_n_features[Self](X.shape[1], self.n_features_in_.value())
         if self.func:
             return self.func.value()(X)
         return _owned(X)
@@ -854,13 +859,7 @@ struct TransformedTargetRegressor[
 
     def predict(self, X: ColumnTable[Self.dtype]) raises -> Self.Prediction where Self.Input == NDArray[Self.dtype]:
         check_is_fitted(self)
-        if self.feature_names_in_:
-            var names = X.schema().names.copy()
-            if len(names) != len(self.feature_names_in_.value()):
-                raise Error("ValueError: The feature names should match those that were passed during fit.")
-            for i in range(len(names)):
-                if names[i] != self.feature_names_in_.value()[i]:
-                    raise Error("ValueError: The feature names should match those that were passed during fit. Feature names must be in the same order as they were in fit.")
+        check_feature_names(X.schema().names.copy(), self.feature_names_in_)
         return self.predict(rebind[Self.Input](X.values()))
 
     def score(self, X: ColumnTable[Self.dtype], y: Self.Target, sample_weight: Optional[Self.SampleWeight] = None) raises -> Float64 where Self.Input == NDArray[Self.dtype]:

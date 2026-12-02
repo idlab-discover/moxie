@@ -124,6 +124,11 @@ SUITES = {s.name: s for s in [
               'slogdet_parity', 'fft_parity')),
           requires=('references/mojo-linalg/reference-lapack',),
           prepare='see docs/utils/linalg-validation.md, "Reference oracle"'),
+    Suite('optimize', ('tests/_optimize',), extra_sources=('tests/_optimize',),
+          scripts=tuple(f'tests/_optimize/{s}.py' for s in (
+              'fixture_modules', 'lbfgs_parity', 'lbfgsb_parity', 'nnls_parity')),
+          requires=('references/mojo-optimize/nnls-reference',),
+          prepare='pixi run python tests/_optimize/reference/build.py <scipy checkout>; see docs/utils/optimize-validation.md'),
     Suite('special', ('tests/_special',), extra_sources=('tests/_special',),
           scripts=tuple(f'tests/_special/{s}' for s in ('parity.py', 'incomplete_gamma_parity.py', 'bessel_parity.py'))),
     # Root suites: compile tools/<name>_checks.sources(), then <name>_checks.parity(run).

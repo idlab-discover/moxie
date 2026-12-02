@@ -1,0 +1,6 @@
+[
+  {"name":"quadratic-unbounded","kind":0,"bounded":false,"x":[3,4],"lower":[-10,-10],"upper":[10,10],"solution":[1,2]},
+  {"name":"quadratic-active","kind":0,"bounded":true,"x":[0,0],"lower":[-3,-3],"upper":[0.5,1],"solution":[0.5,1]},
+  {"name":"rosenbrock-unbounded","kind":1,"bounded":false,"x":[-1.2,1],"lower":[-5,-5],"upper":[5,5],"solution":[1,1]},
+  {"name":"rosenbrock-bounded","kind":1,"bounded":true,"x":[-1.2,1],"lower":[-2,-1],"upper":[2,3],"solution":[1,1]}
+]

@@ -1,0 +1,6 @@
+[
+  {"name":"quadratic","kind":0,"x":[3,4],"solution":[1,2]},
+  {"name":"rosenbrock","kind":1,"x":[-1.2,1],"solution":[1,1]},
+  {"name":"scaled-quadratic","kind":2,"x":[3,4],"solution":[0,0]},
+  {"name":"coupled-quadratic","kind":3,"x":[4,3],"solution":[1,-2]}
+]

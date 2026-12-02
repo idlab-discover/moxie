@@ -104,6 +104,7 @@ Children consume current local sources; see [development policy](docs/family-dev
 | Dense linear algebra | [linalg](docs/utils/linalg.md), [validation](docs/utils/linalg-validation.md) |
 | Covariance solves, leading eigenpairs | [linalg-covariance](docs/utils/linalg-covariance.md) |
 | Special functions | [special](docs/utils/special.md) |
+| Optimizers (L-BFGS, L-BFGS-B, NNLS) | [optimize](docs/utils/optimize-validation.md) |
 | Nullable categorical features | [categorical](docs/categorical.md) |
 | Model persistence | [serialization](docs/serialization.md) |
 

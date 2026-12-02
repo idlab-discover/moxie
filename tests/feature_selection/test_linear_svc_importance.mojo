@@ -30,7 +30,7 @@ def check_cv_labels[
     rows[nm.Item(0)] = -1
     with assert_raises(contains="out of bounds"):
         _ = cv.target_rows(y, rows)
-    with assert_raises(contains="inconsistent sample counts"):
+    with assert_raises(contains="ValueError: Found input variables with inconsistent numbers of samples"):
         _ = cv.n_samples(X, List[Label]())
 
 
@@ -117,7 +117,7 @@ def main() raises:
         1.0,
     )
     assert_equal(fresh.classes_(), ["b", "c"])
-    with assert_raises(contains="inconsistent target length"):
+    with assert_raises(contains="ValueError: Found input variables with inconsistent numbers of samples"):
         _ = model.fit(X, List[String]())
     assert_equal(model.classes_(), ["z", "é"])
     _ = model.fit(X, replacement)

@@ -35,11 +35,12 @@ struct HeldOutPath[E: SelectionEstimator & SupervisedScorer](_RFEStepObserver):
 
     def observe(mut self, estimator: Self.E,
                 selection: SelectionState, ranking: List[Int]) raises:
-        var reduced = selection.transform(self.X)
+        comptime Owner = RFE[Self.E]
+        var reduced = selection.transform[Owner](self.X)
         var score = estimator.score(rebind[Self.E.Input](reduced), rebind[Self.E.Target](self.y),
                                     rebind[Optional[Self.E.SampleWeight]](self.score_weight))
-        self.steps.append(PathStep(selection.selected_count(), score,
-                                   selection.get_support()[List[Bool]].copy(), ranking.copy()))
+        self.steps.append(PathStep(selection.selected_count[Owner](), score,
+                                   selection.get_support[Owner]()[List[Bool]].copy(), ranking.copy()))
 
 
 def main() raises:

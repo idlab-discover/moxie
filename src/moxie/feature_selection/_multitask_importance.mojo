@@ -3,6 +3,7 @@
 from moxie.base import RegressorMixin, WeightedSupervisedEstimator
 from moxie.linear_model._multitask import _MultiTask
 from ._model_importance import SelectionEstimator
+from moxie.utils.validation import not_fitted_error
 
 
 struct _MultiTaskImportance[lasso: Bool, dt: DType](
@@ -74,7 +75,7 @@ struct _MultiTaskImportance[lasso: Bool, dt: DType](
 
     def n_features(self) raises -> Int:
         if not self.__sklearn_is_fitted__():
-            raise Error("NotFittedError: underlying multi-task estimator is not fitted")
+            raise not_fitted_error[Self.Model]()
         return self.model.n_features_in_
 
     def feature_importances(self) raises -> Self.Input:

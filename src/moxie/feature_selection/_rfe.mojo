@@ -12,6 +12,7 @@ from moxie.metadata_routing import (
     FitTransformWeightRouter, FitWeightRouter, SampleWeightRequest,
 )
 from moxie.warnings import FitWarning
+from moxie.utils.validation import check_consistent_length, not_fitted_error
 from ._base import SupervisedSelector
 from ._selection import SelectionState, SupportResult
 from ._selector_mixin import (
@@ -145,7 +146,6 @@ struct RFE[E: SelectionEstimator](
     var _selection: SelectionState
     var _estimator: Optional[Self.E]
     var _ranking: List[Int]
-    var _names: List[String]
 
     def __init__(out self, var estimator: Self.E, *, n_features_to_select: Optional[FeatureCount] = None, step: FeatureCount = FeatureCount(1), verbose: Int = 0, var importance_getter: String = "auto"):
         comptime assert Self.dtype == DType.float32 or Self.dtype == DType.float64
@@ -161,7 +161,6 @@ struct RFE[E: SelectionEstimator](
         self._selection = SelectionState()
         self._estimator = None
         self._ranking = List[Int]()
-        self._names = List[String]()
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target) raises -> ref[self] Self:
         self.fit_named(X, y, List[String]())
@@ -223,7 +222,7 @@ struct RFE[E: SelectionEstimator](
         """
         comptime assert Observer.Estimator == Self.E, "RFE observer estimator type must match the selector adapter"
         # The adapter validates finite values and its target representation.
-        validate_selector_input(X, True)
+        validate_selector_input[Self](X, True)
         var width = X.shape[1]
         if width < 2:
             raise Error("ValueError: RFE requires at least two input features")
@@ -245,7 +244,7 @@ struct RFE[E: SelectionEstimator](
             if self.verbose > 0:
                 print("Fitting estimator with " + String(count) + " features.")
             var fitted = self.estimator.__sklearn_clone__()
-            fitted.fit_selection(selected.transform(X), y.copy(), sample_weight)
+            fitted.fit_selection(selected.transform[Self](X), y.copy(), sample_weight)
             observer.observe(rebind[Observer.Estimator](fitted), selected, ranking)
             var raw = fitted.selection_importances(self.importance_getter)
             if raw.ndim != 1 and raw.ndim != 2:
@@ -265,7 +264,7 @@ struct RFE[E: SelectionEstimator](
             var ordered = nm.sort(scores)
             var remove = min(stride, count - target)
             var cutoff = ordered.unsafe_get(remove - 1)
-            var features = selected.get_support(True)[List[Int]].copy()
+            var features = selected.get_support[Self](True)[List[Int]].copy()
             var remaining = remove
             for j in range(count):
                 if scores.unsafe_get(j) < cutoff:
@@ -282,7 +281,7 @@ struct RFE[E: SelectionEstimator](
             count -= remove
             selected.commit(mask, names)
         var fitted = self.estimator.__sklearn_clone__()
-        fitted.fit_selection(selected.transform(X), y.copy(), sample_weight)
+        fitted.fit_selection(selected.transform[Self](X), y.copy(), sample_weight)
         if fitted.n_features() != count:
             raise Error("ValueError: fitted estimator has an inconsistent feature count")
         observer.observe(rebind[Observer.Estimator](fitted), selected, ranking)
@@ -290,11 +289,10 @@ struct RFE[E: SelectionEstimator](
         self._selection = selected^
         self._estimator = fitted^
         self._ranking = ranking^
-        self._names = names.copy()
         self.fit_warnings = _feature_count_warnings("n_features_to_select", target, width)
 
     def _selection_state(self) raises -> SelectionState:
-        self._selection.check()
+        self._selection.check[Self]()
         return self._selection.copy()
 
     def _allows_nan(self) -> Bool:
@@ -380,29 +378,28 @@ struct RFE[E: SelectionEstimator](
         return self.get_support()[List[Bool]].copy()
 
     def ranking_(self) raises -> List[Int]:
-        self._selection.check()
+        self._selection.check[Self]()
         return self._ranking.copy()
 
     def n_features_(self) raises -> Int:
-        return self._selection.selected_count()
+        return self._selection.selected_count[Self]()
 
     def n_features_in_(self) raises -> Int:
-        return self._selection.n_features()
+        return self._selection.n_features[Self]()
 
     def feature_names_in_(self) raises -> List[String]:
-        self._selection.check()
-        return self._names.copy()
+        return self._selection.feature_names_in[Self]()
 
     def estimator_(self) raises -> Self.E:
-        self._selection.check()
+        self._selection.check[Self]()
         return self._estimator.value().copy()
 
     def classes_(self) raises -> Self.Classes where conforms_to(Self.E, SelectionClassLabels):
-        self._selection.check()
+        self._selection.check[Self]()
         return self._estimator.value().classes_()
 
     def get_classes(self) raises -> Self.Target where _has_classifier_classes[Self.E]():
-        self._selection.check()
+        self._selection.check[Self]()
         comptime if conforms_to(Self.E, ClassifierClasses):
             return self._estimator.value().get_classes()
         elif conforms_to(Self.E, SelectionClassLabels):
@@ -411,18 +408,18 @@ struct RFE[E: SelectionEstimator](
             comptime assert False, "RFE adapter must expose ordered classes"
 
     def predict(self, X: Self.Input) raises -> Self.Prediction where conforms_to(Self.E, Predictor):
-        self._selection.check()
+        self._selection.check[Self]()
         return self._estimator.value().predict(rebind[Self.E.Input](self.transform(X)))
 
     def score(self, X: Self.Input, y: Self.Target, sample_weight: Optional[Self.SampleWeight] = None) raises -> Float64 where conforms_to(Self.E, SupervisedScorer):
-        self._selection.check()
+        self._selection.check[Self]()
         return self._estimator.value().score(rebind[Self.E.Input](self.transform(X)), y, rebind[Optional[Self.E.SampleWeight]](sample_weight))
 
     def score[W: Copyable & Deinitable](
         self, X: Self.Input, y: Self.Target, *, metadata: Dict[String, W],
     ) raises -> Float64 where _RoutesRFEScoreWeights[Self.E]:
         comptime assert W == Self.SampleWeight, "RFE metadata must match the adapter's score weight type"
-        self._selection.check()
+        self._selection.check[Self]()
         var weights = Self._direct_weight(self.get_metadata_routing().score, metadata, "score")
         return self.score(X, y, rebind[Optional[Self.SampleWeight]](weights))
 
@@ -432,15 +429,15 @@ struct RFE[E: SelectionEstimator](
         return self.estimator.has_predict_proba()
 
     def predict_proba(self, X: Self.Input) raises -> Self.Probabilities where conforms_to(Self.E, ProbabilityPredictor):
-        self._selection.check()
+        self._selection.check[Self]()
         return self._estimator.value().predict_proba(rebind[Self.E.Input](self.transform(X)))
 
     def predict_log_proba(self, X: Self.Input) raises -> Self.Probabilities where conforms_to(Self.E, LogProbabilityPredictor):
-        self._selection.check()
+        self._selection.check[Self]()
         return self._estimator.value().predict_log_proba(rebind[Self.E.Input](self.transform(X)))
 
     def decision_function(self, X: Self.Input) raises -> Self.Decision where conforms_to(Self.E, DecisionFunction):
-        self._selection.check()
+        self._selection.check[Self]()
         return self._estimator.value().decision_function(rebind[Self.E.Input](self.transform(X)))
 
     def get_params(self, deep: Bool = True) -> Self.Params:
@@ -509,9 +506,10 @@ struct _RFECVObserver[E: SelectionEstimator, S: TypedScorer & Copyable & Deinita
     var steps: List[_RFECVStep]
 
     def observe(mut self, estimator: Self.E, selection: SelectionState, ranking: List[Int]) raises:
-        var reduced = selection.transform(self.X)
+        comptime Owner = RFE[Self.E]
+        var reduced = selection.transform[Owner](self.X)
         var value = self.scorer.score(rebind[Self.S.Estimator](estimator), rebind[Self.S.Input](reduced), self.y, self.metadata)
-        self.steps.append(_RFECVStep(selection.selected_count(), value, selection.get_support()[List[Bool]].copy(), ranking.copy()))
+        self.steps.append(_RFECVStep(selection.selected_count[Owner](), value, selection.get_support[Owner]()[List[Bool]].copy(), ranking.copy()))
 
 
 @fieldwise_init
@@ -670,7 +668,7 @@ struct RFECV[A: SequentialAdapter, E: SelectionEstimator = A.Scorer.Estimator, S
         return observer.steps.copy()
 
     def fit_named(mut self, X: Self.Input, y: Self.Target, names: List[String], *, sample_weight: Optional[Self.Input] = None, score_metadata: Optional[Self.Input] = None) raises:
-        validate_selector_input(X, True)
+        validate_selector_input[Self](X, True)
         var width = X.shape[1]
         if width < 2:
             raise Error("ValueError: RFECV requires at least two features")
@@ -685,8 +683,7 @@ struct RFECV[A: SequentialAdapter, E: SelectionEstimator = A.Scorer.Estimator, S
         if jobs < 0:
             jobs = max(1, num_logical_cores() + jobs + 1)
         var n = self.adapter.n_samples(rebind[Self.A.Scorer.Input](X), rebind[Self.A.Scorer.Target](y))
-        if n != X.shape[0]:
-            raise Error("ValueError: adapter sample count differs from X")
+        check_consistent_length(X.shape[0], n)
         for metadata in [sample_weight.copy(), score_metadata.copy()]:
             if metadata and (metadata.value().ndim != 1 or metadata.value().shape[0] != n):
                 raise Error("ValueError: sample weights must be rank one with n_samples entries")
@@ -778,7 +775,7 @@ struct RFECV[A: SequentialAdapter, E: SelectionEstimator = A.Scorer.Estimator, S
 
     def _check(self) raises:
         if not self._fitted:
-            raise Error("NotFittedError: RFECV has not been fitted")
+            raise not_fitted_error[Self]()
 
     def _selection_state(self) raises -> SelectionState:
         self._check()
@@ -847,17 +844,17 @@ struct RFECV[A: SequentialAdapter, E: SelectionEstimator = A.Scorer.Estimator, S
         return self.transform_output(values)
 
     def support_(self) raises -> List[Bool]:
-        return self._selection_state().get_support()[List[Bool]].copy()
+        return self._selection_state().get_support[Self]()[List[Bool]].copy()
 
     def ranking_(self) raises -> List[Int]:
         self._check()
         return self._fitted.value().ranking_()
 
     def n_features_(self) raises -> Int:
-        return self._selection_state().selected_count()
+        return self._selection_state().selected_count[Self]()
 
     def n_features_in_(self) raises -> Int:
-        return self._selection_state().n_features()
+        return self._selection_state().n_features[Self]()
 
     def feature_names_in_(self) raises -> List[String]:
         self._check()

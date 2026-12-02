@@ -12,6 +12,7 @@ from moxie.linear_model._ridge_cv import (
     _NoRidgeClassifierCVScorer,
 )
 from ._model_importance import DenseFeatureImportance, SelectionClassLabels
+from moxie.utils.validation import not_fitted_error
 
 
 def _ridge_classifier_cv_coefficients[
@@ -126,7 +127,7 @@ struct RidgeClassifierImportance[
 
     def n_features(self) raises -> Int:
         if not self.__sklearn_is_fitted__():
-            raise Error("NotFittedError: underlying RidgeClassifier is not fitted")
+            raise not_fitted_error[Self.Model]()
         return self.model.n_features_in_
 
     def feature_importances(self) raises -> Self.Input:

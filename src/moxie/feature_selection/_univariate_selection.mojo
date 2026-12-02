@@ -1,16 +1,17 @@
 """Typed dense univariate selectors; sklearn names and threshold semantics."""
 import numojo as nm
 from std.utils import Variant
-from moxie._feature_metadata import FeatureNamesOut
+from moxie.utils.validation import FeatureNamesOut
 from moxie.utils.multiclass import StringTarget
 from moxie.base import ConfigurableTransformOutput, FitTransformer, LabeledTransformer
 from moxie.compose._table import ColumnTable
 from moxie.warnings import FitWarning
 from moxie.feature_selection._base import UnsupervisedSelector
-from moxie.feature_selection._selection import SelectionState, SupportResult
+from moxie.feature_selection._selection import SelectionState, SupportResult, optional_names
+from moxie.feature_selection._selector_mixin import validate_selector_input
 from moxie.feature_selection._contracts import ScoreResult, UnivariateScorer
 from moxie.feature_selection._univariate_policy import UnivariatePolicy
-from moxie.feature_selection._univariate_scores import chi2, f_classif, f_oneway, f_regression, r_regression, _validate_x
+from moxie.feature_selection._univariate_scores import chi2, f_classif, f_oneway, f_regression, r_regression
 
 trait ConfiguredScorer(UnivariateScorer, Copyable, Movable):
     """Native callable configuration; clone_config must discard learned state."""
@@ -132,9 +133,9 @@ struct SelectorParams[S: ConfiguredScorer & Deinitable](Copyable, Movable):
     var param: SelectionParameter
 
 struct _FilterState[dt: DType](Copyable, Movable, Defaultable):
+    """Scores plus fitted input metadata; checks raise for selector type `E`."""
     var selection: SelectionState
     var result: Optional[ScoreResult[Self.dt]]
-    var names: List[String]
 
     def commit(
         mut self,
@@ -152,42 +153,34 @@ struct _FilterState[dt: DType](Copyable, Movable, Defaultable):
             warnings.append(warning.copy())
         self.selection.commit(mask, names)
         self.result = result^
-        self.names = names.copy()
         return warnings^
 
-    def selected(self, policy: UnivariatePolicy[Self.dt]) raises -> SelectionState:
-        self.selection.check()
+    def selected[E: AnyType](self, policy: UnivariatePolicy[Self.dt]) raises -> SelectionState:
+        self.selection.check[E]()
         var p: Optional[nm.NDArray[Self.dt]] = None
         if self.result.value().pvalues:
             p = self.result.value().pvalues.value().copy()
         var result = ScoreResult[Self.dt](self.result.value().scores.copy(), p^)
         var selected = self.selection.copy()
-        selected.commit(policy.select(result), self.names)
+        selected.commit(policy.select(result), self.selection.names())
         return selected^
 
-    def check_table_names[dtype: DType](self, X: ColumnTable[dtype]) raises:
-        self.selection.check()
-        if len(self.names) != 0 and X.schema().names != self.names:
-            raise Error("ValueError: feature names must match feature_names_in_ in order")
+    def check_table_names[dtype: DType, //, E: AnyType](self, X: ColumnTable[dtype]) raises:
+        self.selection.fitted.check_feature_names[E](optional_names(X.schema().names))
 
-    def transform_table[dtype: DType](
+    def transform_table[dtype: DType, //, E: AnyType](
         self, X: nm.NDArray[dtype], policy: UnivariatePolicy[Self.dt],
     ) raises -> ColumnTable[dtype]:
-        _validate_x(X)
-        var selection = self.selected(policy)
-        return ColumnTable[dtype](selection.transform(X), selection.get_feature_names_out())
+        validate_selector_input[E](X)
+        var selection = self.selected[E](policy)
+        return ColumnTable[dtype](selection.transform[E](X), selection.get_feature_names_out[E]())
 
-    def feature_names_out(
+    def feature_names_out[E: AnyType](
         self,
         policy: UnivariatePolicy[Self.dt],
         input_features: Optional[List[String]],
     ) raises -> List[String]:
-        if input_features:
-            ref names = input_features.value()
-            if len(names) != self.selection.n_features():
-                raise Error("ValueError: input feature names length mismatch")
-            return self.selected(policy).get_feature_names_out(names)
-        return self.selected(policy).get_feature_names_out()
+        return self.selected[E](policy).get_feature_names_out[E](input_features)
 
 struct SelectKBest[S: ConfiguredScorer & Deinitable = BuiltinScorer[DType.float64]](
     UnsupervisedSelector, FitTransformer, Copyable, FeatureNamesOut,
@@ -227,22 +220,23 @@ struct SelectKBest[S: ConfiguredScorer & Deinitable = BuiltinScorer[DType.float6
         return self
 
     def fit_named(mut self, X: Self.Input, y: Optional[Self.Target], names: List[String]) raises:
-        _validate_x(X)
+        validate_selector_input[Self](X)
         self._policy().validate()
         var warnings = _k_best_warnings("k_best", self.k, X.shape[1])
         var result = self.score_func.score(X, y)
         self.fit_warnings = self._state.commit(result^, X.shape[1], names, warnings^)
 
     def get_support(self, indices: Bool = False) raises -> Self.Support:
-        return self._state.selected(self._policy()).get_support(indices)
+        return self._state.selected[Self](self._policy()).get_support[Self](indices)
 
     def transform(self, X: Self.Input) raises -> Self.Transformed:
-        _validate_x(X)
-        return self._state.selected(self._policy()).transform(X)
+        validate_selector_input[Self](X)
+        return self._state.selected[Self](self._policy()).transform[Self](X)
 
     def inverse_transform(self, X: Self.Transformed) raises -> Self.Input:
-        _validate_x(X)
-        return self._state.selected(self._policy()).inverse_transform(X)
+        var selected = self._state.selected[Self](self._policy())
+        validate_selector_input[Self](X)
+        return selected.inverse_transform[Self](X)
 
     def fit_transform(mut self, X: Self.Input, y: Optional[Self.Target] = None) raises -> Self.Transformed:
         _ = self.fit(X, y)
@@ -255,10 +249,10 @@ struct SelectKBest[S: ConfiguredScorer & Deinitable = BuiltinScorer[DType.float6
         return self
 
     def transform_table(self, X: Self.Input) raises -> Self.LabeledOutput:
-        return self._state.transform_table(X, self._policy())
+        return self._state.transform_table[Self](X, self._policy())
 
     def transform_table(self, X: Self.LabeledOutput) raises -> Self.LabeledOutput:
-        self._state.check_table_names(X)
+        self._state.check_table_names[Self](X)
         return self.transform_table(X.values())
 
     def fit_transform_table(
@@ -279,7 +273,7 @@ struct SelectKBest[S: ConfiguredScorer & Deinitable = BuiltinScorer[DType.float6
         return Self.TransformOutput(self.transform(X))
 
     def transform_output(self, X: Self.LabeledOutput) raises -> Self.TransformOutput:
-        self._state.check_table_names(X)
+        self._state.check_table_names[Self](X)
         return self.transform_output(X.values())
 
     def fit_transform_output(
@@ -295,27 +289,26 @@ struct SelectKBest[S: ConfiguredScorer & Deinitable = BuiltinScorer[DType.float6
         return self.transform_output(X.values())
 
     def get_feature_names_out(self, input_features: List[String]) raises -> List[String]:
-        return self._state.selected(self._policy()).get_feature_names_out(input_features)
+        return self._state.selected[Self](self._policy()).get_feature_names_out[Self](input_features)
 
     def get_feature_names_out(self, input_features: Optional[List[String]] = None) raises -> List[String]:
-        return self._state.feature_names_out(self._policy(), input_features)
+        return self._state.feature_names_out[Self](self._policy(), input_features)
 
     def scores_(self) raises -> nm.NDArray[Self.S.score_dtype]:
-        self._state.selection.check()
+        self._state.selection.check[Self]()
         return self._state.result.value().scores.copy()
 
     def pvalues_(self) raises -> Optional[nm.NDArray[Self.S.score_dtype]]:
-        self._state.selection.check()
+        self._state.selection.check[Self]()
         if self._state.result.value().pvalues:
             return self._state.result.value().pvalues.value().copy()
         return None
 
     def n_features_in_(self) raises -> Int:
-        return self._state.selection.n_features()
+        return self._state.selection.n_features[Self]()
 
     def feature_names_in_(self) raises -> List[String]:
-        self._state.selection.check()
-        return self._state.names.copy()
+        return self._state.selection.feature_names_in[Self]()
 
     def get_params(self, deep: Bool = True) raises -> Self.Params:
         return Self.Params(self.score_func.clone_config(), "k_best", self.k.copy())
@@ -381,21 +374,22 @@ struct SelectPercentile[S: ConfiguredScorer & Deinitable = BuiltinScorer[DType.f
         return self
 
     def fit_named(mut self, X: Self.Input, y: Optional[Self.Target], names: List[String]) raises:
-        _validate_x(X)
+        validate_selector_input[Self](X)
         self._policy().validate()
         var result = self.score_func.score(X, y)
         self.fit_warnings = self._state.commit(result^, X.shape[1], names)
 
     def get_support(self, indices: Bool = False) raises -> Self.Support:
-        return self._state.selected(self._policy()).get_support(indices)
+        return self._state.selected[Self](self._policy()).get_support[Self](indices)
 
     def transform(self, X: Self.Input) raises -> Self.Transformed:
-        _validate_x(X)
-        return self._state.selected(self._policy()).transform(X)
+        validate_selector_input[Self](X)
+        return self._state.selected[Self](self._policy()).transform[Self](X)
 
     def inverse_transform(self, X: Self.Transformed) raises -> Self.Input:
-        _validate_x(X)
-        return self._state.selected(self._policy()).inverse_transform(X)
+        var selected = self._state.selected[Self](self._policy())
+        validate_selector_input[Self](X)
+        return selected.inverse_transform[Self](X)
 
     def fit_transform(mut self, X: Self.Input, y: Optional[Self.Target] = None) raises -> Self.Transformed:
         _ = self.fit(X, y)
@@ -408,10 +402,10 @@ struct SelectPercentile[S: ConfiguredScorer & Deinitable = BuiltinScorer[DType.f
         return self
 
     def transform_table(self, X: Self.Input) raises -> Self.LabeledOutput:
-        return self._state.transform_table(X, self._policy())
+        return self._state.transform_table[Self](X, self._policy())
 
     def transform_table(self, X: Self.LabeledOutput) raises -> Self.LabeledOutput:
-        self._state.check_table_names(X)
+        self._state.check_table_names[Self](X)
         return self.transform_table(X.values())
 
     def fit_transform_table(
@@ -432,7 +426,7 @@ struct SelectPercentile[S: ConfiguredScorer & Deinitable = BuiltinScorer[DType.f
         return Self.TransformOutput(self.transform(X))
 
     def transform_output(self, X: Self.LabeledOutput) raises -> Self.TransformOutput:
-        self._state.check_table_names(X)
+        self._state.check_table_names[Self](X)
         return self.transform_output(X.values())
 
     def fit_transform_output(
@@ -448,27 +442,26 @@ struct SelectPercentile[S: ConfiguredScorer & Deinitable = BuiltinScorer[DType.f
         return self.transform_output(X.values())
 
     def get_feature_names_out(self, input_features: List[String]) raises -> List[String]:
-        return self._state.selected(self._policy()).get_feature_names_out(input_features)
+        return self._state.selected[Self](self._policy()).get_feature_names_out[Self](input_features)
 
     def get_feature_names_out(self, input_features: Optional[List[String]] = None) raises -> List[String]:
-        return self._state.feature_names_out(self._policy(), input_features)
+        return self._state.feature_names_out[Self](self._policy(), input_features)
 
     def scores_(self) raises -> nm.NDArray[Self.S.score_dtype]:
-        self._state.selection.check()
+        self._state.selection.check[Self]()
         return self._state.result.value().scores.copy()
 
     def pvalues_(self) raises -> Optional[nm.NDArray[Self.S.score_dtype]]:
-        self._state.selection.check()
+        self._state.selection.check[Self]()
         if self._state.result.value().pvalues:
             return self._state.result.value().pvalues.value().copy()
         return None
 
     def n_features_in_(self) raises -> Int:
-        return self._state.selection.n_features()
+        return self._state.selection.n_features[Self]()
 
     def feature_names_in_(self) raises -> List[String]:
-        self._state.selection.check()
-        return self._state.names.copy()
+        return self._state.selection.feature_names_in[Self]()
 
     def get_params(self, deep: Bool = True) raises -> Self.Params:
         return Self.Params(self.score_func.clone_config(), "percentile", SelectionParameter(self.percentile))
@@ -534,21 +527,22 @@ struct SelectFpr[S: ConfiguredScorer & Deinitable = BuiltinScorer[DType.float64]
         return self
 
     def fit_named(mut self, X: Self.Input, y: Optional[Self.Target], names: List[String]) raises:
-        _validate_x(X)
+        validate_selector_input[Self](X)
         self._policy().validate()
         var result = self.score_func.score(X, y)
         self.fit_warnings = self._state.commit(result^, X.shape[1], names)
 
     def get_support(self, indices: Bool = False) raises -> Self.Support:
-        return self._state.selected(self._policy()).get_support(indices)
+        return self._state.selected[Self](self._policy()).get_support[Self](indices)
 
     def transform(self, X: Self.Input) raises -> Self.Transformed:
-        _validate_x(X)
-        return self._state.selected(self._policy()).transform(X)
+        validate_selector_input[Self](X)
+        return self._state.selected[Self](self._policy()).transform[Self](X)
 
     def inverse_transform(self, X: Self.Transformed) raises -> Self.Input:
-        _validate_x(X)
-        return self._state.selected(self._policy()).inverse_transform(X)
+        var selected = self._state.selected[Self](self._policy())
+        validate_selector_input[Self](X)
+        return selected.inverse_transform[Self](X)
 
     def fit_transform(mut self, X: Self.Input, y: Optional[Self.Target] = None) raises -> Self.Transformed:
         _ = self.fit(X, y)
@@ -561,10 +555,10 @@ struct SelectFpr[S: ConfiguredScorer & Deinitable = BuiltinScorer[DType.float64]
         return self
 
     def transform_table(self, X: Self.Input) raises -> Self.LabeledOutput:
-        return self._state.transform_table(X, self._policy())
+        return self._state.transform_table[Self](X, self._policy())
 
     def transform_table(self, X: Self.LabeledOutput) raises -> Self.LabeledOutput:
-        self._state.check_table_names(X)
+        self._state.check_table_names[Self](X)
         return self.transform_table(X.values())
 
     def fit_transform_table(
@@ -585,7 +579,7 @@ struct SelectFpr[S: ConfiguredScorer & Deinitable = BuiltinScorer[DType.float64]
         return Self.TransformOutput(self.transform(X))
 
     def transform_output(self, X: Self.LabeledOutput) raises -> Self.TransformOutput:
-        self._state.check_table_names(X)
+        self._state.check_table_names[Self](X)
         return self.transform_output(X.values())
 
     def fit_transform_output(
@@ -601,27 +595,26 @@ struct SelectFpr[S: ConfiguredScorer & Deinitable = BuiltinScorer[DType.float64]
         return self.transform_output(X.values())
 
     def get_feature_names_out(self, input_features: List[String]) raises -> List[String]:
-        return self._state.selected(self._policy()).get_feature_names_out(input_features)
+        return self._state.selected[Self](self._policy()).get_feature_names_out[Self](input_features)
 
     def get_feature_names_out(self, input_features: Optional[List[String]] = None) raises -> List[String]:
-        return self._state.feature_names_out(self._policy(), input_features)
+        return self._state.feature_names_out[Self](self._policy(), input_features)
 
     def scores_(self) raises -> nm.NDArray[Self.S.score_dtype]:
-        self._state.selection.check()
+        self._state.selection.check[Self]()
         return self._state.result.value().scores.copy()
 
     def pvalues_(self) raises -> Optional[nm.NDArray[Self.S.score_dtype]]:
-        self._state.selection.check()
+        self._state.selection.check[Self]()
         if self._state.result.value().pvalues:
             return self._state.result.value().pvalues.value().copy()
         return None
 
     def n_features_in_(self) raises -> Int:
-        return self._state.selection.n_features()
+        return self._state.selection.n_features[Self]()
 
     def feature_names_in_(self) raises -> List[String]:
-        self._state.selection.check()
-        return self._state.names.copy()
+        return self._state.selection.feature_names_in[Self]()
 
     def get_params(self, deep: Bool = True) raises -> Self.Params:
         return Self.Params(self.score_func.clone_config(), "fpr", SelectionParameter(self.alpha))
@@ -687,21 +680,22 @@ struct SelectFdr[S: ConfiguredScorer & Deinitable = BuiltinScorer[DType.float64]
         return self
 
     def fit_named(mut self, X: Self.Input, y: Optional[Self.Target], names: List[String]) raises:
-        _validate_x(X)
+        validate_selector_input[Self](X)
         self._policy().validate()
         var result = self.score_func.score(X, y)
         self.fit_warnings = self._state.commit(result^, X.shape[1], names)
 
     def get_support(self, indices: Bool = False) raises -> Self.Support:
-        return self._state.selected(self._policy()).get_support(indices)
+        return self._state.selected[Self](self._policy()).get_support[Self](indices)
 
     def transform(self, X: Self.Input) raises -> Self.Transformed:
-        _validate_x(X)
-        return self._state.selected(self._policy()).transform(X)
+        validate_selector_input[Self](X)
+        return self._state.selected[Self](self._policy()).transform[Self](X)
 
     def inverse_transform(self, X: Self.Transformed) raises -> Self.Input:
-        _validate_x(X)
-        return self._state.selected(self._policy()).inverse_transform(X)
+        var selected = self._state.selected[Self](self._policy())
+        validate_selector_input[Self](X)
+        return selected.inverse_transform[Self](X)
 
     def fit_transform(mut self, X: Self.Input, y: Optional[Self.Target] = None) raises -> Self.Transformed:
         _ = self.fit(X, y)
@@ -714,10 +708,10 @@ struct SelectFdr[S: ConfiguredScorer & Deinitable = BuiltinScorer[DType.float64]
         return self
 
     def transform_table(self, X: Self.Input) raises -> Self.LabeledOutput:
-        return self._state.transform_table(X, self._policy())
+        return self._state.transform_table[Self](X, self._policy())
 
     def transform_table(self, X: Self.LabeledOutput) raises -> Self.LabeledOutput:
-        self._state.check_table_names(X)
+        self._state.check_table_names[Self](X)
         return self.transform_table(X.values())
 
     def fit_transform_table(
@@ -738,7 +732,7 @@ struct SelectFdr[S: ConfiguredScorer & Deinitable = BuiltinScorer[DType.float64]
         return Self.TransformOutput(self.transform(X))
 
     def transform_output(self, X: Self.LabeledOutput) raises -> Self.TransformOutput:
-        self._state.check_table_names(X)
+        self._state.check_table_names[Self](X)
         return self.transform_output(X.values())
 
     def fit_transform_output(
@@ -754,27 +748,26 @@ struct SelectFdr[S: ConfiguredScorer & Deinitable = BuiltinScorer[DType.float64]
         return self.transform_output(X.values())
 
     def get_feature_names_out(self, input_features: List[String]) raises -> List[String]:
-        return self._state.selected(self._policy()).get_feature_names_out(input_features)
+        return self._state.selected[Self](self._policy()).get_feature_names_out[Self](input_features)
 
     def get_feature_names_out(self, input_features: Optional[List[String]] = None) raises -> List[String]:
-        return self._state.feature_names_out(self._policy(), input_features)
+        return self._state.feature_names_out[Self](self._policy(), input_features)
 
     def scores_(self) raises -> nm.NDArray[Self.S.score_dtype]:
-        self._state.selection.check()
+        self._state.selection.check[Self]()
         return self._state.result.value().scores.copy()
 
     def pvalues_(self) raises -> Optional[nm.NDArray[Self.S.score_dtype]]:
-        self._state.selection.check()
+        self._state.selection.check[Self]()
         if self._state.result.value().pvalues:
             return self._state.result.value().pvalues.value().copy()
         return None
 
     def n_features_in_(self) raises -> Int:
-        return self._state.selection.n_features()
+        return self._state.selection.n_features[Self]()
 
     def feature_names_in_(self) raises -> List[String]:
-        self._state.selection.check()
-        return self._state.names.copy()
+        return self._state.selection.feature_names_in[Self]()
 
     def get_params(self, deep: Bool = True) raises -> Self.Params:
         return Self.Params(self.score_func.clone_config(), "fdr", SelectionParameter(self.alpha))
@@ -840,21 +833,22 @@ struct SelectFwe[S: ConfiguredScorer & Deinitable = BuiltinScorer[DType.float64]
         return self
 
     def fit_named(mut self, X: Self.Input, y: Optional[Self.Target], names: List[String]) raises:
-        _validate_x(X)
+        validate_selector_input[Self](X)
         self._policy().validate()
         var result = self.score_func.score(X, y)
         self.fit_warnings = self._state.commit(result^, X.shape[1], names)
 
     def get_support(self, indices: Bool = False) raises -> Self.Support:
-        return self._state.selected(self._policy()).get_support(indices)
+        return self._state.selected[Self](self._policy()).get_support[Self](indices)
 
     def transform(self, X: Self.Input) raises -> Self.Transformed:
-        _validate_x(X)
-        return self._state.selected(self._policy()).transform(X)
+        validate_selector_input[Self](X)
+        return self._state.selected[Self](self._policy()).transform[Self](X)
 
     def inverse_transform(self, X: Self.Transformed) raises -> Self.Input:
-        _validate_x(X)
-        return self._state.selected(self._policy()).inverse_transform(X)
+        var selected = self._state.selected[Self](self._policy())
+        validate_selector_input[Self](X)
+        return selected.inverse_transform[Self](X)
 
     def fit_transform(mut self, X: Self.Input, y: Optional[Self.Target] = None) raises -> Self.Transformed:
         _ = self.fit(X, y)
@@ -867,10 +861,10 @@ struct SelectFwe[S: ConfiguredScorer & Deinitable = BuiltinScorer[DType.float64]
         return self
 
     def transform_table(self, X: Self.Input) raises -> Self.LabeledOutput:
-        return self._state.transform_table(X, self._policy())
+        return self._state.transform_table[Self](X, self._policy())
 
     def transform_table(self, X: Self.LabeledOutput) raises -> Self.LabeledOutput:
-        self._state.check_table_names(X)
+        self._state.check_table_names[Self](X)
         return self.transform_table(X.values())
 
     def fit_transform_table(
@@ -891,7 +885,7 @@ struct SelectFwe[S: ConfiguredScorer & Deinitable = BuiltinScorer[DType.float64]
         return Self.TransformOutput(self.transform(X))
 
     def transform_output(self, X: Self.LabeledOutput) raises -> Self.TransformOutput:
-        self._state.check_table_names(X)
+        self._state.check_table_names[Self](X)
         return self.transform_output(X.values())
 
     def fit_transform_output(
@@ -907,27 +901,26 @@ struct SelectFwe[S: ConfiguredScorer & Deinitable = BuiltinScorer[DType.float64]
         return self.transform_output(X.values())
 
     def get_feature_names_out(self, input_features: List[String]) raises -> List[String]:
-        return self._state.selected(self._policy()).get_feature_names_out(input_features)
+        return self._state.selected[Self](self._policy()).get_feature_names_out[Self](input_features)
 
     def get_feature_names_out(self, input_features: Optional[List[String]] = None) raises -> List[String]:
-        return self._state.feature_names_out(self._policy(), input_features)
+        return self._state.feature_names_out[Self](self._policy(), input_features)
 
     def scores_(self) raises -> nm.NDArray[Self.S.score_dtype]:
-        self._state.selection.check()
+        self._state.selection.check[Self]()
         return self._state.result.value().scores.copy()
 
     def pvalues_(self) raises -> Optional[nm.NDArray[Self.S.score_dtype]]:
-        self._state.selection.check()
+        self._state.selection.check[Self]()
         if self._state.result.value().pvalues:
             return self._state.result.value().pvalues.value().copy()
         return None
 
     def n_features_in_(self) raises -> Int:
-        return self._state.selection.n_features()
+        return self._state.selection.n_features[Self]()
 
     def feature_names_in_(self) raises -> List[String]:
-        self._state.selection.check()
-        return self._state.names.copy()
+        return self._state.selection.feature_names_in[Self]()
 
     def get_params(self, deep: Bool = True) raises -> Self.Params:
         return Self.Params(self.score_func.clone_config(), "fwe", SelectionParameter(self.alpha))
@@ -995,22 +988,23 @@ struct GenericUnivariateSelect[S: ConfiguredScorer & Deinitable = BuiltinScorer[
         return self
 
     def fit_named(mut self, X: Self.Input, y: Optional[Self.Target], names: List[String]) raises:
-        _validate_x(X)
+        validate_selector_input[Self](X)
         self._policy().validate()
         var warnings = _k_best_warnings(self.mode, self.param, X.shape[1])
         var result = self.score_func.score(X, y)
         self.fit_warnings = self._state.commit(result^, X.shape[1], names, warnings^)
 
     def get_support(self, indices: Bool = False) raises -> Self.Support:
-        return self._state.selected(self._policy()).get_support(indices)
+        return self._state.selected[Self](self._policy()).get_support[Self](indices)
 
     def transform(self, X: Self.Input) raises -> Self.Transformed:
-        _validate_x(X)
-        return self._state.selected(self._policy()).transform(X)
+        validate_selector_input[Self](X)
+        return self._state.selected[Self](self._policy()).transform[Self](X)
 
     def inverse_transform(self, X: Self.Transformed) raises -> Self.Input:
-        _validate_x(X)
-        return self._state.selected(self._policy()).inverse_transform(X)
+        var selected = self._state.selected[Self](self._policy())
+        validate_selector_input[Self](X)
+        return selected.inverse_transform[Self](X)
 
     def fit_transform(mut self, X: Self.Input, y: Optional[Self.Target] = None) raises -> Self.Transformed:
         _ = self.fit(X, y)
@@ -1023,10 +1017,10 @@ struct GenericUnivariateSelect[S: ConfiguredScorer & Deinitable = BuiltinScorer[
         return self
 
     def transform_table(self, X: Self.Input) raises -> Self.LabeledOutput:
-        return self._state.transform_table(X, self._policy())
+        return self._state.transform_table[Self](X, self._policy())
 
     def transform_table(self, X: Self.LabeledOutput) raises -> Self.LabeledOutput:
-        self._state.check_table_names(X)
+        self._state.check_table_names[Self](X)
         return self.transform_table(X.values())
 
     def fit_transform_table(
@@ -1047,7 +1041,7 @@ struct GenericUnivariateSelect[S: ConfiguredScorer & Deinitable = BuiltinScorer[
         return Self.TransformOutput(self.transform(X))
 
     def transform_output(self, X: Self.LabeledOutput) raises -> Self.TransformOutput:
-        self._state.check_table_names(X)
+        self._state.check_table_names[Self](X)
         return self.transform_output(X.values())
 
     def fit_transform_output(
@@ -1063,27 +1057,26 @@ struct GenericUnivariateSelect[S: ConfiguredScorer & Deinitable = BuiltinScorer[
         return self.transform_output(X.values())
 
     def get_feature_names_out(self, input_features: List[String]) raises -> List[String]:
-        return self._state.selected(self._policy()).get_feature_names_out(input_features)
+        return self._state.selected[Self](self._policy()).get_feature_names_out[Self](input_features)
 
     def get_feature_names_out(self, input_features: Optional[List[String]] = None) raises -> List[String]:
-        return self._state.feature_names_out(self._policy(), input_features)
+        return self._state.feature_names_out[Self](self._policy(), input_features)
 
     def scores_(self) raises -> nm.NDArray[Self.S.score_dtype]:
-        self._state.selection.check()
+        self._state.selection.check[Self]()
         return self._state.result.value().scores.copy()
 
     def pvalues_(self) raises -> Optional[nm.NDArray[Self.S.score_dtype]]:
-        self._state.selection.check()
+        self._state.selection.check[Self]()
         if self._state.result.value().pvalues:
             return self._state.result.value().pvalues.value().copy()
         return None
 
     def n_features_in_(self) raises -> Int:
-        return self._state.selection.n_features()
+        return self._state.selection.n_features[Self]()
 
     def feature_names_in_(self) raises -> List[String]:
-        self._state.selection.check()
-        return self._state.names.copy()
+        return self._state.selection.feature_names_in[Self]()
 
     def get_params(self, deep: Bool = True) raises -> Self.Params:
         return Self.Params(self.score_func.clone_config(), self.mode, self.param.copy())

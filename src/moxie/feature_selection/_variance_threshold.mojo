@@ -1,22 +1,22 @@
 # Adapted from scikit-learn; SPDX-License-Identifier: BSD-3-Clause
 """Dense population-variance selection, allowing missing values during fit."""
 import numojo as nm
-from moxie._feature_metadata import FeatureNamesOut
+from moxie.utils.validation import check_2d, FeatureNamesOut, check_array_shape, check_feature_names
 from std.math import isnan, isfinite, nan, inf
 from std.utils import Variant
 from moxie.base import ConfigurableTransformOutput, FitTransformer, LabeledTransformer
 from moxie.compose._table import ColumnTable
 from ._base import UnsupervisedSelector
-from ._selection import SelectionState, SupportResult
+from ._selection import SelectionState, SupportResult, optional_names
 
 @fieldwise_init
 struct VarianceThresholdParams(Copyable, Movable):
     var threshold: Float64
 
-def _validate[dtype: DType](X: nm.NDArray[dtype], allow_nan: Bool = True) raises:
+def _validate[dtype: DType, //, E: AnyType](X: nm.NDArray[dtype], allow_nan: Bool = True) raises:
     comptime assert dtype == DType.float32 or dtype == DType.float64
-    if X.ndim != 2 or X.shape[0] == 0 or X.shape[1] == 0:
-        raise Error("ValueError: expected nonempty rank-2 X")
+    check_2d[E](X.ndim)
+    check_array_shape[E](X.shape[0], X.shape[1])
     for i in range(X.shape[0]):
         for j in range(X.shape[1]):
             var value = X.unsafe_get(i * Int(X.strides[0]) + j * Int(X.strides[1]))
@@ -37,14 +37,12 @@ struct VarianceThreshold[dtype: DType = DType.float64](
     var threshold: Float64
     var _selection: SelectionState
     var _variances: Optional[nm.NDArray[DType.float64]]
-    var _names: List[String]
     var _table_output: Bool
 
     def __init__(out self, threshold: Float64 = 0.0):
         self.threshold = threshold
         self._selection = SelectionState()
         self._variances = None
-        self._names = List[String]()
         self._table_output = False
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Self.Input, y: Optional[Self.Target] = None) raises -> ref[self] Self:
@@ -60,7 +58,7 @@ struct VarianceThreshold[dtype: DType = DType.float64](
     def fit_named(mut self, X: Self.Input, y: Optional[Self.Target], names: List[String]) raises:
         if not isfinite(self.threshold) or self.threshold < 0:
             raise Error("ValueError: threshold must be finite and nonnegative")
-        _validate(X)
+        _validate[Self](X)
         var variances = nm.zeros[DType.float64](nm.Shape(X.shape[1]))
         var mask = List[Bool]()
         var any_finite_selected = False
@@ -98,28 +96,28 @@ struct VarianceThreshold[dtype: DType = DType.float64](
         # Failed fits preserve the previously committed native state.
         self._selection.commit(mask, names)
         self._variances = variances^
-        self._names = names.copy()
 
     def _selected(self) raises -> SelectionState:
-        self._selection.check()
+        self._selection.check[Self]()
         var mask = List[Bool]()
         ref variances = self._variances.value()
         for j in range(variances.shape[0]):
             mask.append(variances.unsafe_get(j) > self.threshold)
         var result = self._selection.copy()
-        result.commit(mask, self._names)
+        result.commit(mask, self._selection.names())
         return result^
 
     def get_support(self, indices: Bool = False) raises -> Self.Support:
-        return self._selected().get_support(indices)
+        return self._selected().get_support[Self](indices)
 
     def transform(self, X: Self.Input) raises -> Self.Transformed:
-        _validate(X)
-        return self._selected().transform(X)
+        _validate[Self](X)
+        return self._selected().transform[Self](X)
 
     def inverse_transform(self, X: Self.Transformed) raises -> Self.Input:
-        _validate(X, False)
-        return self._selected().inverse_transform(X)
+        var selected = self._selected()
+        _validate[Self](X, False)
+        return selected.inverse_transform[Self](X)
 
     def fit_transform(mut self, X: Self.Input, y: Optional[Self.Target] = None) raises -> Self.Transformed:
         _ = self.fit(X, y)
@@ -136,9 +134,9 @@ struct VarianceThreshold[dtype: DType = DType.float64](
         return self
 
     def transform_table(self, X: Self.Input) raises -> Self.LabeledOutput:
-        _validate(X)
+        _validate[Self](X)
         var selection = self._selected()
-        return Self.LabeledOutput(selection.transform(X), selection.get_feature_names_out())
+        return Self.LabeledOutput(selection.transform[Self](X), selection.get_feature_names_out[Self]())
 
     def transform_table(self, X: Self.LabeledOutput) raises -> Self.LabeledOutput:
         self._check_table_names(X)
@@ -180,26 +178,23 @@ struct VarianceThreshold[dtype: DType = DType.float64](
         return self.transform_output(X.values())
 
     def _check_table_names(self, X: Self.LabeledOutput) raises:
-        self._selection.check()
-        if len(self._names) != 0 and X.schema().names != self._names:
-            raise Error("ValueError: feature names must match feature_names_in_ in order")
+        self._selection.fitted.check_feature_names[Self](optional_names(X.schema().names))
 
     def get_feature_names_out(self, input_features: List[String]) raises -> List[String]:
-        return self._selected().get_feature_names_out(input_features)
+        return self._selected().get_feature_names_out[Self](input_features)
 
     def get_feature_names_out(self, input_features: Optional[List[String]] = None) raises -> List[String]:
-        return self._selected().get_feature_names_out(input_features)
+        return self._selected().get_feature_names_out[Self](input_features)
 
     def variances_(self) raises -> nm.NDArray[DType.float64]:
-        self._selection.check()
+        self._selection.check[Self]()
         return self._variances.value().copy()
 
     def n_features_in_(self) raises -> Int:
-        return self._selection.n_features()
+        return self._selection.n_features[Self]()
 
     def feature_names_in_(self) raises -> List[String]:
-        self._selection.check()
-        return self._names.copy()
+        return self._selection.feature_names_in[Self]()
 
     def get_params(self, deep: Bool = True) -> Self.Params:
         return Self.Params(self.threshold)

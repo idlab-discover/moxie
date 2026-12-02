@@ -6,6 +6,7 @@ from moxie.model_selection._indices import IndexArray
 from moxie.model_selection._split import _rows, SplitLabels
 from ._sequential import SequentialAdapter
 from ._univariate_scores import _validate_y
+from moxie.utils.validation import check_consistent_length
 from moxie.utils.multiclass import StringTarget
 
 
@@ -116,12 +117,12 @@ struct DenseSupervisedCV[
     def n_samples(self, X: Self.Scorer.Input, y: Self.Scorer.Target) raises -> Int:
         ref features = rebind[nm.NDArray[Self.dtype]](X)
         comptime if Self._ListLabel != NoneType:
-            if len(rebind[List[Self._ListLabel]](y)) != features.shape[0]:
-                raise Error("ValueError: inconsistent sample counts")
+            check_consistent_length(features.shape[0], len(rebind[List[Self._ListLabel]](y)))
         elif Self.Scorer.Target == StringTarget:
             ref labels = rebind[StringTarget](y)
-            if labels.rows() != features.shape[0] or labels.columns() == 0:
-                raise Error("ValueError: inconsistent sample counts or empty target")
+            check_consistent_length(features.shape[0], labels.rows())
+            if labels.columns() == 0:
+                raise Error("ValueError: empty target")
         else:
             comptime if Self.Scorer.Target == nm.NDArray[DType.int64]:
                 _validate_y(rebind[nm.NDArray[DType.int64]](y), features.shape[0], multilabel=True)

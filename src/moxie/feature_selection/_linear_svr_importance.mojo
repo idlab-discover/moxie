@@ -4,6 +4,7 @@ import numojo as nm
 from moxie.base import RegressorMixin, WeightedSupervisedEstimator
 from moxie.svm import LinearSVR
 from ._model_importance import SelectionEstimator
+from moxie.utils.validation import not_fitted_error
 
 
 struct LinearSVRImportance[dt: DType = DType.float64](
@@ -107,7 +108,7 @@ struct LinearSVRImportance[dt: DType = DType.float64](
 
     def n_features(self) raises -> Int:
         if not self.__sklearn_is_fitted__():
-            raise Error("NotFittedError: underlying LinearSVR is not fitted")
+            raise not_fitted_error[LinearSVR]()
         return self.model.n_features_in_
 
     def selection_importances(self, getter: String = "auto") raises -> LinearSVR.Prediction:

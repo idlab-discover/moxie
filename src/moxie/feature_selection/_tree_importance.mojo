@@ -4,6 +4,7 @@ from moxie.base import ClassifierMixin, LogProbabilityPredictor, WeightedSupervi
 from moxie.tree import DecisionTreeClassifier
 from moxie.utils.multiclass import StringTarget
 from ._model_importance import SelectionClassLabels
+from moxie.utils.validation import not_fitted_error
 
 
 struct DecisionTreeClassifierImportance[
@@ -49,7 +50,7 @@ struct DecisionTreeClassifierImportance[
 
     def _single_output(self) raises:
         if not self.__sklearn_is_fitted__():
-            raise Error("NotFittedError: underlying decision tree is not fitted")
+            raise not_fitted_error[Self.Model]()
         if self.model.n_outputs_ != 1:
             raise Error("ValueError: selection adapter requires a single-output classifier")
 

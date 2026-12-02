@@ -1,5 +1,5 @@
 import numojo as nm
-from moxie._feature_metadata import FeatureNamesOut
+from moxie.utils.validation import FeatureNamesOut
 from std.testing import assert_equal, assert_true, assert_false, assert_raises, assert_almost_equal
 from std.math import nan, inf
 from moxie.base import ClassifierClasses, clone, Predictor, SupervisedScorer, RegressorMixin, ProbabilityPredictor, LogProbabilityPredictor, DecisionFunction
@@ -14,7 +14,7 @@ struct MaskSelector[dt: DType](SelectorMixin, Copyable, Movable):
     var state: SelectionState
     var allow_nan: Bool
     def _selection_state(self) raises -> SelectionState:
-        self.state.check()
+        self.state.check[Self]()
         return self.state.copy()
     def _allows_nan(self) -> Bool:
         return self.allow_nan
@@ -87,7 +87,7 @@ def exercise[dtype: DType]() raises:
     comptime assert conforms_to(type_of(selector), FeatureNamesOut)
     assert_equal(selector.get_feature_names_out()[1], "b")
     assert_equal(selector.get_feature_names_out(List[String]()), selector.get_feature_names_out())
-    with assert_raises(contains="length mismatch"):
+    with assert_raises(contains="ValueError: input_features is not equal to feature_names_in_"):
         _ = selector.get_feature_names_out(Optional[List[String]](List[String]()))
     assert_false(selector.estimator.__sklearn_is_fitted__())
     var ranks = selector.ranking_()

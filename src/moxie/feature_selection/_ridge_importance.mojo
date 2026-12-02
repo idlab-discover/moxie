@@ -3,6 +3,7 @@ import numojo as nm
 from moxie.linear_model import Ridge
 from ._model_importance import SelectionEstimator
 from moxie.base import RegressorMixin
+from moxie.utils.validation import not_fitted_error
 
 struct RidgeImportance[dt: DType = DType.float64](SelectionEstimator, RegressorMixin):
     """Ridge coefficients as importances; sklearn's default threshold is the mean."""
@@ -50,7 +51,7 @@ struct RidgeImportance[dt: DType = DType.float64](SelectionEstimator, RegressorM
 
     def n_features(self) raises -> Int:
         if not self.__sklearn_is_fitted__():
-            raise Error("NotFittedError: underlying Ridge is not fitted")
+            raise not_fitted_error[Ridge[Self.dtype]]()
         return self.model.n_features_in_
 
     def feature_importances(self) raises -> nm.NDArray[Self.dtype]:

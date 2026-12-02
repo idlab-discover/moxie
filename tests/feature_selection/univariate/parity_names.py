@@ -58,13 +58,13 @@ def compare_selection_state(names_out):
             argument = optional_names(supplied)
             try:
                 expected = mojo_names(names_out(ref, supplied))
-            except ValueError:
+            except ValueError as error:
                 source.extend([
-                    '    with assert_raises(contains="length mismatch"):',
-                    f"        _ = state.get_feature_names_out({argument})",
+                    f"    with assert_raises(contains={json.dumps('ValueError: ' + str(error))}):",
+                    f"        _ = state.get_feature_names_out[SelectionState]({argument})",
                 ])
             else:
-                source.append(f"    assert_equal(state.get_feature_names_out({argument}), {expected})")
+                source.append(f"    assert_equal(state.get_feature_names_out[SelectionState]({argument}), {expected})")
             comparisons += 1
 
         ref.feature_names_in_ = np.asarray(names)
@@ -73,13 +73,13 @@ def compare_selection_state(names_out):
             argument = optional_names(supplied)
             try:
                 expected = mojo_names(names_out(ref, supplied))
-            except ValueError:
+            except ValueError as error:
                 source.extend([
-                    '    with assert_raises(contains="differ from fit"):',
-                    f"        _ = state.get_feature_names_out({argument})",
+                    f"    with assert_raises(contains={json.dumps('ValueError: ' + str(error))}):",
+                    f"        _ = state.get_feature_names_out[SelectionState]({argument})",
                 ])
             else:
-                source.append(f"    assert_equal(state.get_feature_names_out({argument}), {expected})")
+                source.append(f"    assert_equal(state.get_feature_names_out[SelectionState]({argument}), {expected})")
             comparisons += 1
 
     compile_comparisons("selection-state-names-parity", source, comparisons)

@@ -88,7 +88,7 @@ def main() raises:
         ),
         1.0,
     )
-    with assert_raises(contains="inconsistent target length"):
+    with assert_raises(contains="ValueError: Found input variables with inconsistent numbers of samples"):
         _ = model.fit(X, List[String]())
     assert_equal(model.classes_(), ["z", "é"])
     _ = model.fit(X, replacement)

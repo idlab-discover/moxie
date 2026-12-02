@@ -23,7 +23,7 @@ def test_numeric_lists[dt: DType](
     var scorer = BuiltinScorer[DType.float32, dt, List[Scalar[dt]]]()
     with assert_raises(contains="requires y"):
         _ = scorer.score(x, None)
-    with assert_raises(contains="inconsistent sample counts"):
+    with assert_raises(contains="ValueError: Found input variables with inconsistent numbers of samples"):
         _ = scorer.score(x, List[Scalar[dt]]())
 
 

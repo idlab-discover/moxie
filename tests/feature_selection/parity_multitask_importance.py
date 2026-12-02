@@ -165,7 +165,7 @@ def fixture(dtype, model_class, from_model, rfe):
             equal(f'results["{key}"][List[Int]]', values.tolist())
         else:
             dump(f'results["{key}"][nm.NDArray[DType.float64]]', values)
-    add('with assert_raises(contains="inconsistent sample counts"):')
+    add('with assert_raises(contains="ValueError: Found input variables with inconsistent numbers of samples"):')
     add("    _ = validated.fit(X, nm.zeros[dtype](nm.Shape(1, 2)))")
     equal("validated.get_support()[List[Bool]]", validated.support_.tolist())
     add("_ = validated.fit(X, y)")

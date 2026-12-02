@@ -213,7 +213,7 @@ def fixture(dtype, labels, selector_type, svc, typed_coefficients, *, near_tie=F
         add("params.nu = 0.4")
         add("assert_equal(fresh.set_params(params).get_params().nu, 0.4)")
         add("assert_equal(fitted.get_params().nu, 0.3)")
-        add('with assert_raises(contains="inconsistent target length"):')
+        add('with assert_raises(contains="ValueError: Found input variables with inconsistent numbers of samples"):')
         add(f"    _ = fitted.fit(X, List[{label}]())")
         exact("fitted.classes_()", reference.estimator_.classes_)
     if name != "SelectFromModel":

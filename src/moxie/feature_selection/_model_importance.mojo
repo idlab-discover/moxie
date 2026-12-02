@@ -12,6 +12,7 @@ from moxie.base import (
 )
 from moxie.utils.extmath import sum_axis2d
 from ._contracts import ImportanceProvider
+from moxie.utils.validation import not_fitted_error
 
 trait SelectionEstimator(BaseEstimator, ImportanceProvider, Copyable, Deinitable):
     """A real estimator adapter; numerical fitting belongs to the wrapped model."""
@@ -260,7 +261,7 @@ struct DenseFeatureImportance[
             if getter != "auto" and getter != "coef_":
                 raise Error("ValueError: coefficient adapter expects auto or coef_")
             if not self.__sklearn_is_fitted__():
-                raise Error("NotFittedError: underlying coefficient estimator is not fitted")
+                raise not_fitted_error[Self.E]()
             var values = coefficients(self.model)
             if values.ndim != 1 and values.ndim != 2:
                 raise Error("ValueError: expected a coefficient vector or matrix")

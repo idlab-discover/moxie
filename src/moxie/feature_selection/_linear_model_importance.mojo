@@ -3,6 +3,7 @@ import numojo as nm
 from moxie.linear_model import BayesianRidge, ElasticNet, Lasso, LinearRegression
 from ._model_importance import SelectionEstimator
 from moxie.base import RegressorMixin, WeightedSupervisedEstimator
+from moxie.utils.validation import not_fitted_error
 
 struct LassoImportance[dt: DType = DType.float64](SelectionEstimator, RegressorMixin):
     comptime dtype = Self.dt
@@ -49,7 +50,7 @@ struct LassoImportance[dt: DType = DType.float64](SelectionEstimator, RegressorM
 
     def n_features(self) raises -> Int:
         if not self.__sklearn_is_fitted__():
-            raise Error("NotFittedError: underlying Lasso is not fitted")
+            raise not_fitted_error[Lasso[Self.dtype]]()
         return self.model.n_features_in_
 
     def feature_importances(self) raises -> nm.NDArray[Self.dtype]:
@@ -109,7 +110,7 @@ struct ElasticNetImportance[dt: DType = DType.float64](SelectionEstimator, Regre
 
     def n_features(self) raises -> Int:
         if not self.__sklearn_is_fitted__():
-            raise Error("NotFittedError: underlying ElasticNet is not fitted")
+            raise not_fitted_error[ElasticNet[Self.dtype]]()
         return self.model.n_features_in_
 
     def feature_importances(self) raises -> nm.NDArray[Self.dtype]:
@@ -191,7 +192,7 @@ struct LinearRegressionImportance[dt: DType = DType.float64](
 
     def n_features(self) raises -> Int:
         if not self.__sklearn_is_fitted__():
-            raise Error("NotFittedError: underlying LinearRegression is not fitted")
+            raise not_fitted_error[LinearRegression[Self.dtype]]()
         return self.model.n_features_in_
 
     def feature_importances(self) raises -> nm.NDArray[Self.dtype]:
@@ -281,7 +282,7 @@ struct BayesianRidgeImportance[dt: DType = DType.float64](
 
     def n_features(self) raises -> Int:
         if not self.__sklearn_is_fitted__():
-            raise Error("NotFittedError: underlying BayesianRidge is not fitted")
+            raise not_fitted_error[BayesianRidge[Self.dtype]]()
         return self.model.n_features_in_
 
     def feature_importances(self) raises -> nm.NDArray[Self.dtype]:

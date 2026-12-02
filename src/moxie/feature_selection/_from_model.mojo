@@ -1,7 +1,7 @@
 # Adapted from scikit-learn; SPDX-License-Identifier: BSD-3-Clause
 """Dense selection by fitted model importances; no model optimization lives here."""
 import numojo as nm
-from moxie._feature_metadata import FeatureNamesOut
+from moxie.utils.validation import check_2d, FeatureNamesOut, FittedState, check_feature_names, not_fitted_error
 from std.iter import downcast
 from std.utils import Variant
 from std.math import isnan, isfinite, inf, nan, floor
@@ -12,10 +12,14 @@ from moxie.metadata_routing import (
     FitTransformProjectionWeightRouter, SampleWeightRequest, UnsupervisedFitWeightRouter,
 )
 from ._base import UnsupervisedSelector
-from ._selection import SelectionState, SupportResult
+from ._selection import SelectionState, SupportResult, optional_names
 from ._model_importance import SelectionEstimator, IncrementalSelectionEstimator, aggregate_importances
 
 comptime ModelThreshold = Variant[Float64, String]
+
+comptime _PREFIT_NOT_FITTED = (
+    "NotFittedError: When `prefit=True`, `estimator` is expected to be a fitted estimator."
+)
 
 comptime _RoutesModelSelectionWeights[E: SelectionEstimator] = (
     conforms_to(E, FitMetadataRequestProvider) or conforms_to(E, FitScoreMetadataRequestProvider)
@@ -28,7 +32,10 @@ trait FeatureLimitPolicy(Copyable, Movable, Deinitable):
     def enabled(self) -> Bool:
         return True
     def without_fit(self) raises -> Int:
-        raise Error("NotFittedError: callable max_features requires fit")
+        raise Error(
+            "NotFittedError: When `prefit=True` and `max_features` is a callable, "
+            "call `fit` before calling `transform`."
+        )
     def resolve[dtype: DType](self, X: nm.NDArray[dtype]) raises -> Int:
         ...
 
@@ -142,7 +149,7 @@ struct SelectFromModel[E: SelectionEstimator, L: FeatureLimitPolicy = MaxFeature
     var importance_getter: String
     var _estimator: Optional[Self.E]
     var _max_features: Optional[Int]
-    var _names: List[String]
+    var _input: FittedState
     var _table_output: Bool
 
     def __init__(out self, var estimator: Self.E, *, var threshold: Optional[ModelThreshold] = None, prefit: Bool = False, norm_order: Float64 = 1, var max_features: Self.L = Self.L(), var importance_getter: String = "auto"):
@@ -154,7 +161,7 @@ struct SelectFromModel[E: SelectionEstimator, L: FeatureLimitPolicy = MaxFeature
         self.importance_getter = importance_getter^
         self._estimator = None
         self._max_features = None
-        self._names = List[String]()
+        self._input = FittedState()
         self._table_output = False
 
     def _validate_params(self) raises:
@@ -227,16 +234,16 @@ struct SelectFromModel[E: SelectionEstimator, L: FeatureLimitPolicy = MaxFeature
         var fitted: Self.E
         if self.prefit:
             if not self.estimator.__sklearn_is_fitted__():
-                raise Error("NotFittedError: prefit=True requires a fitted estimator")
+                raise Error(_PREFIT_NOT_FITTED)
             fitted = self.estimator.copy()
         else:
             fitted = self.estimator.__sklearn_clone__()
             fitted.fit_selection(X, y, sample_weight)
-        if len(names) != 0 and len(names) != fitted.n_features():
-            raise Error("ValueError: feature names length mismatch")
+        var fitted_input = FittedState()
+        fitted_input.record_fit(fitted.n_features(), optional_names(names))
         self._estimator = fitted^
         self._max_features = limit
-        self._names = names.copy()
+        self._input = fitted_input^
 
     def partial_fit[origin: MutOrigin, x_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Self.Input, y: Optional[Self.Target] = None) raises -> ref[self] Self where conforms_to(Self.E, IncrementalSelectionEstimator):
         self.partial_fit_named(X, y, List[String]())
@@ -258,29 +265,32 @@ struct SelectFromModel[E: SelectionEstimator, L: FeatureLimitPolicy = MaxFeature
         if self.prefit:
             if first_call:
                 if not self.estimator.__sklearn_is_fitted__():
-                    raise Error("NotFittedError: prefit=True requires a fitted estimator")
+                    raise Error(_PREFIT_NOT_FITTED)
+                var fitted_input = FittedState()
+                fitted_input.record_fit(self.estimator.n_features())
                 self._estimator = self.estimator.copy()
                 self._max_features = limit
+                self._input = fitted_input^
             # The reference does not train or update feature names in this branch.
             return
         # Copy learned state for transactional updates; only the first call clones.
         var updated = self.estimator.__sklearn_clone__() if first_call else self._estimator.value().copy()
         updated.partial_fit_selection(X, y, partial_fit_params)
-        if len(names) != 0 and len(names) != updated.n_features():
-            raise Error("ValueError: feature names length mismatch")
-        if not first_call and len(names) != 0 and len(self._names) != 0:
-            if names != self._names:
-                raise Error("ValueError: feature names must match the first fit in order")
+        var fitted_input = FittedState()
+        if first_call:
+            fitted_input.record_fit(updated.n_features(), optional_names(names))
+        else:
+            check_feature_names(optional_names(names), self._input.feature_names_in_)
+            fitted_input = self._input.copy()
         self._estimator = updated^
         self._max_features = limit
-        if first_call:
-            self._names = names.copy()
+        self._input = fitted_input^
 
     def _check(self) raises:
         if self.prefit and not self.estimator.__sklearn_is_fitted__():
-            raise Error("NotFittedError: prefit=True requires a fitted estimator")
+            raise Error(_PREFIT_NOT_FITTED)
         if not self._estimator and not self.prefit:
-            raise Error("NotFittedError: SelectFromModel requires fit")
+            raise not_fitted_error[Self]()
 
     def _scores(self) raises -> nm.NDArray[Self.E.selection_importance_dtype]:
         self._check()
@@ -300,18 +310,17 @@ struct SelectFromModel[E: SelectionEstimator, L: FeatureLimitPolicy = MaxFeature
         if self.max_features.enabled():
             limit = self._max_features if self._max_features else Optional(self.max_features.without_fit())
         var selected = SelectionState()
-        selected.commit(importance_mask(scores, threshold, limit), self._names)
+        selected.commit(importance_mask(scores, threshold, limit), self._names())
         return selected^
 
     def get_support(self, indices: Bool = False) raises -> Self.Support:
-        return self._selected().get_support(indices)
+        return self._selected().get_support[Self](indices)
 
     def _validate_transform_input(self, X: Self.Input) raises:
         # Like SelectorMixin, allow_nan also disables infinity checking.
         var allow_nan = self.estimator.allows_nan()
         if not allow_nan:
-            if X.ndim != 2:
-                raise Error("ValueError: expected rank-2 input")
+            check_2d[Self](X.ndim)
             for i in range(X.shape[0]):
                 for j in range(X.shape[1]):
                     if not isfinite(X.unsafe_get(i * Int(X.strides[0]) + j * Int(X.strides[1]))):
@@ -319,16 +328,16 @@ struct SelectFromModel[E: SelectionEstimator, L: FeatureLimitPolicy = MaxFeature
 
     def transform(self, X: Self.Input) raises -> Self.Transformed:
         self._validate_transform_input(X)
-        return self._selected().transform(X)
+        return self._selected().transform[Self](X)
 
     def inverse_transform(self, X: Self.Transformed) raises -> Self.Input:
-        if X.ndim != 2:
-            raise Error("ValueError: expected rank-2 input")
+        var selected = self._selected()
+        check_2d[Self](X.ndim)
         for i in range(X.shape[0]):
             for j in range(X.shape[1]):
                 if not isfinite(X.unsafe_get(i * Int(X.strides[0]) + j * Int(X.strides[1]))):
                     raise Error("ValueError: inverse input must be finite")
-        return self._selected().inverse_transform(X)
+        return selected.inverse_transform[Self](X)
 
     def fit_transform(mut self, X: Self.Input, y: Optional[Self.Target] = None) raises -> Self.Transformed:
         _ = self.fit(X, y)
@@ -381,7 +390,7 @@ struct SelectFromModel[E: SelectionEstimator, L: FeatureLimitPolicy = MaxFeature
     def transform_table(self, X: Self.Input) raises -> Self.LabeledOutput:
         self._validate_transform_input(X)
         var selected = self._selected()
-        return Self.LabeledOutput(selected.transform(X), selected.get_feature_names_out())
+        return Self.LabeledOutput(selected.transform[Self](X), selected.get_feature_names_out[Self]())
 
     def transform_table(self, X: Self.LabeledOutput) raises -> Self.LabeledOutput:
         self._check_table_names(X)
@@ -422,37 +431,44 @@ struct SelectFromModel[E: SelectionEstimator, L: FeatureLimitPolicy = MaxFeature
 
     def _check_table_names(self, X: Self.LabeledOutput) raises:
         self._check()
-        if len(self._names) != 0 and X.schema().names != self._names:
-            raise Error("ValueError: feature names must match feature_names_in_ in order")
+        check_feature_names(optional_names(X.schema().names), self._input.feature_names_in_)
+
+    def _names(self) -> List[String]:
+        if self._input.feature_names_in_:
+            return self._input.feature_names_in_.value().copy()
+        return List[String]()
 
     def get_feature_names_out(self, input_features: List[String]) raises -> List[String]:
-        return self._selected().get_feature_names_out(input_features)
+        return self._selected().get_feature_names_out[Self](input_features)
 
     def get_feature_names_out(self, input_features: Optional[List[String]] = None) raises -> List[String]:
-        return self._selected().get_feature_names_out(input_features)
+        return self._selected().get_feature_names_out[Self](input_features)
 
     def estimator_(self) raises -> Self.E:
         if not self._estimator:
-            raise Error("NotFittedError: estimator_ requires fit even with prefit=True")
+            raise not_fitted_error[Self]()
         return self._estimator.value().copy()
 
     def n_features_in_(self) raises -> Int:
         if not self._estimator:
-            raise Error("NotFittedError: n_features_in_ requires fit")
+            raise Error("AttributeError: SelectFromModel object has no n_features_in_ attribute.")
         return self._estimator.value().n_features()
 
     def feature_names_in_(self) raises -> List[String]:
-        _ = self.n_features_in_()
-        return self._names.copy()
+        if not self._estimator:
+            raise not_fitted_error[Self]()
+        return self._names()
 
     def max_features_(self) raises -> Int:
-        if not self._estimator or not self._max_features:
-            raise Error("NotFittedError: max_features_ requires fit with a limit")
+        if not self._estimator:
+            raise not_fitted_error[Self]()
+        if not self._max_features:
+            raise Error("AttributeError: 'SelectFromModel' object has no attribute 'max_features_'")
         return self._max_features.value()
 
     def threshold_(self) raises -> Float64:
         if not self._estimator:
-            raise Error("NotFittedError: threshold_ requires fit")
+            raise not_fitted_error[Self]()
         var scores = aggregate_importances(self._estimator.value().selection_importances(self.importance_getter), self.norm_order)
         return importance_threshold(scores, self.threshold, self.estimator.uses_l1_threshold())
 

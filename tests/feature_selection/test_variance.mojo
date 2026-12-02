@@ -19,9 +19,9 @@ def check[dtype: DType]() raises:
     assert_equal(selector.n_features_in_(), 4)
     assert_equal(selector.get_feature_names_out()[0], "b")
     assert_equal(selector.get_feature_names_out(List[String]()), ["b", "c"])
-    with assert_raises(contains="length mismatch"):
+    with assert_raises(contains="ValueError: input_features is not equal to feature_names_in_"):
         _ = selector.get_feature_names_out(Optional[List[String]](List[String]()))
-    with assert_raises(contains="differ from fit"):
+    with assert_raises(contains="ValueError: input_features is not equal to feature_names_in_"):
         _ = selector.get_feature_names_out(Optional[List[String]](["bad", "b", "c", "d"]))
     var composer = ColumnTransformer(
         ColumnEntry[VarianceThreshold[dtype], dtype]("variance", VarianceThreshold[dtype](), [3, 2, 0, 1]),

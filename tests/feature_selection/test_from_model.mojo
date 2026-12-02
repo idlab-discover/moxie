@@ -53,7 +53,7 @@ def check[dtype: DType]() raises:
     assert_equal(selector.get_support(True)[List[Int]].__len__(), 2)
     assert_equal(selector.get_feature_names_out()[1], "b")
     assert_equal(selector.get_feature_names_out(List[String]()), ["a", "b"])
-    with assert_raises(contains="length mismatch"):
+    with assert_raises(contains="ValueError: input_features is not equal to feature_names_in_"):
         _ = selector.get_feature_names_out(Optional[List[String]](List[String]()))
     var snapshot = selector.copy()
     var result = selector.transform(X)

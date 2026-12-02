@@ -2,6 +2,7 @@
 import numojo as nm
 from moxie.decomposition import IncrementalPCA
 from ._model_importance import IncrementalSelectionEstimator
+from moxie.utils.validation import not_fitted_error
 
 
 struct IncrementalPCAUpdateParams(Copyable, Movable):
@@ -46,7 +47,7 @@ struct IncrementalPCAImportance[dt: DType = DType.float64](IncrementalSelectionE
 
     def n_features(self) raises -> Int:
         if not self.__sklearn_is_fitted__():
-            raise Error("NotFittedError: underlying IncrementalPCA is not fitted")
+            raise not_fitted_error[IncrementalPCA[Self.dtype]]()
         return self.model.n_features_in_
 
     def feature_importances(self) raises -> nm.NDArray[Self.dtype]:

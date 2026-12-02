@@ -17,6 +17,7 @@ from moxie.model_selection._validation import CVAdapter, cross_val_score, _check
 from moxie.model_selection._results import ErrorPolicy, ScoreTable
 from moxie.model_selection._indices import IndexArray, IndexSplit
 from moxie.model_selection._split import SplitLabels, check_cv
+from moxie.utils.validation import check_consistent_length
 from ._base import SupervisedSelector
 from ._selection import SelectionState, SupportResult
 from ._selector_mixin import (
@@ -186,7 +187,6 @@ struct SequentialFeatureSelector[A: SequentialAdapter, E: BaseEstimator & Copyab
     var n_jobs: Optional[Int]
     var _table_output: Bool
     var _selection: SelectionState
-    var _names: List[String]
 
     def __init__(out self, var estimator: Self.E, var adapter: Self.A = Self.A(), *, n_features_to_select: SequentialCount = SequentialCount(String("auto")), tol: Optional[Float64] = None, direction: String = "forward", scoring: Optional[Self.S] = None, var cv: SequentialCV = SequentialCV(), n_jobs: Optional[Int] = None):
         comptime assert Self.E == Self.A.Scorer.Estimator
@@ -202,7 +202,6 @@ struct SequentialFeatureSelector[A: SequentialAdapter, E: BaseEstimator & Copyab
         self.n_jobs = n_jobs
         self._table_output = False
         self._selection = SelectionState()
-        self._names = List[String]()
 
     def __init__(
         out self, var estimator: Self.E, var adapter: Self.A = Self.A(), *,
@@ -231,7 +230,7 @@ struct SequentialFeatureSelector[A: SequentialAdapter, E: BaseEstimator & Copyab
 
     def fit_named(mut self, X: Self.Input, y: Self.Target, names: List[String], *, fit_metadata: Optional[Self.A.Scorer.Metadata] = None, score_metadata: Optional[Self.A.Scorer.Metadata] = None) raises:
         ref dense = rebind[nm.NDArray[Self.dtype]](X)
-        validate_selector_input(dense, self.adapter.allows_nan())
+        validate_selector_input[Self](dense, self.adapter.allows_nan())
         var width = dense.shape[1]
         if width < 2:
             raise Error("ValueError: SequentialFeatureSelector requires at least two features")
@@ -255,8 +254,7 @@ struct SequentialFeatureSelector[A: SequentialAdapter, E: BaseEstimator & Copyab
                 raise Error("ValueError: feature fraction must be in (0, 1]")
             count = Int(Float64(width) * fraction)
         var n = self.adapter.n_samples(rebind[Self.A.Scorer.Input](X), y)
-        if n != dense.shape[0]:
-            raise Error("ValueError: adapter sample count differs from X")
+        check_consistent_length(dense.shape[0], n)
         var iterations = count if automatic or self.direction == "forward" else width - count
         var splits = List[IndexSplit]()
         var workers = 1
@@ -299,7 +297,7 @@ struct SequentialFeatureSelector[A: SequentialAdapter, E: BaseEstimator & Copyab
                     for k in range(width):
                         candidate_mask[k] = not candidate_mask[k]
                 selected.commit(candidate_mask, names)
-                var candidate = selected.transform(dense)
+                var candidate = selected.transform[Self](dense)
                 ref model = rebind[Self.A.Scorer.Estimator](estimator)
                 ref input = rebind[Self.A.Scorer.Input](candidate)
                 var candidate_scorer = rebind[Self.A.Scorer](scorer).copy()
@@ -330,7 +328,6 @@ struct SequentialFeatureSelector[A: SequentialAdapter, E: BaseEstimator & Copyab
                 mask[j] = not mask[j]
         selected.commit(mask, names)
         self._selection = selected^
-        self._names = names.copy()
 
     def _fit_for_transform(
         mut self, X: Self.Input, y: Optional[Self.Target], names: List[String],
@@ -393,24 +390,23 @@ struct SequentialFeatureSelector[A: SequentialAdapter, E: BaseEstimator & Copyab
         return self.transform_output(values)
 
     def _selection_state(self) raises -> SelectionState:
-        self._selection.check()
+        self._selection.check[Self]()
         return self._selection.copy()
 
     def _allows_nan(self) -> Bool:
         return self.adapter.allows_nan()
 
     def support_(self) raises -> List[Bool]:
-        return self._selection.get_support()[List[Bool]].copy()
+        return self._selection.get_support[Self]()[List[Bool]].copy()
 
     def n_features_to_select_(self) raises -> Int:
-        return self._selection.selected_count()
+        return self._selection.selected_count[Self]()
 
     def n_features_in_(self) raises -> Int:
-        return self._selection.n_features()
+        return self._selection.n_features[Self]()
 
     def feature_names_in_(self) raises -> List[String]:
-        self._selection.check()
-        return self._names.copy()
+        return self._selection.feature_names_in[Self]()
 
     def get_params(self, deep: Bool = True) raises -> Self.Params:
         return Self.Params(self.estimator.copy(), self.adapter.copy(), self.n_features_to_select.copy(), self.tol, self.direction, self.scoring.copy(), self.cv.copy(), self.n_jobs)

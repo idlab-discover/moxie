@@ -1,6 +1,6 @@
 import numojo as nm
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
-from moxie._feature_metadata import FeatureNamesOut
+from moxie.utils.validation import FeatureNamesOut
 from moxie.base import FitTransformer, TransformerMixin, clone
 from moxie.compose import ColumnEntry, ColumnTransformer
 from moxie.feature_selection import ConfiguredScorer, ScoreResult
@@ -77,10 +77,10 @@ def main() raises:
     selector.fit_named(x, y.copy(), [String("a"), String("b"), String("c")])
     assert_equal(selector.get_feature_names_out()[0], "a")
     assert_equal(selector.get_feature_names_out(List[String]())[0], "a")
-    with assert_raises(contains="length mismatch"):
+    with assert_raises(contains="ValueError: input_features is not equal to feature_names_in_"):
         _ = composed_names(selector, Optional[List[String]](List[String]()))
     var conflicting: List[String] = ["a", "other", "c"]
-    with assert_raises(contains="differ from fit"):
+    with assert_raises(contains="ValueError: input_features is not equal to feature_names_in_"):
         _ = composed_names(selector, Optional[List[String]](conflicting^))
     var fitted_best = selector.copy()
     _ = selector.set_params(k=0)
@@ -98,7 +98,7 @@ def main() raises:
     assert_equal(composed_names(percentile, Optional[List[String]](names^))[0], "a")
     assert_equal(composed_names(percentile, None)[0], "x0")
     assert_equal(percentile.get_feature_names_out(List[String]())[0], "x0")
-    with assert_raises(contains="length mismatch"):
+    with assert_raises(contains="ValueError: input_features should have length equal to number of features"):
         _ = composed_names(percentile, Optional[List[String]](List[String]()))
     var fitted_copy = percentile.copy()
     _ = percentile.set_params(percentile=100)

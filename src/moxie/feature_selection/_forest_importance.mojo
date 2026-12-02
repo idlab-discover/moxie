@@ -11,6 +11,7 @@ from moxie.base import (
 )
 from moxie.ensemble._forest import Forest
 from ._model_importance import SelectionClassLabels, SelectionEstimator
+from moxie.utils.validation import not_fitted_error
 
 
 struct ForestImportance[
@@ -128,7 +129,7 @@ struct ForestImportance[
 
     def n_features(self) raises -> Int:
         if not self.__sklearn_is_fitted__():
-            raise Error("NotFittedError: underlying forest is not fitted")
+            raise not_fitted_error[Self.Model]()
         return self.model.n_features_in_
 
     def selection_importances(self, getter: String = "auto") raises -> nm.NDArray[DType.float64]:

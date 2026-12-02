@@ -9,6 +9,7 @@ from moxie.base import (
 )
 from moxie.linear_model import LogisticRegression
 from ._model_importance import SelectionClassLabels
+from moxie.utils.validation import not_fitted_error
 
 
 struct LogisticRegressionImportance[
@@ -105,7 +106,7 @@ struct LogisticRegressionImportance[
 
     def n_features(self) raises -> Int:
         if not self.__sklearn_is_fitted__():
-            raise Error("NotFittedError: underlying LogisticRegression is not fitted")
+            raise not_fitted_error[Self.Model]()
         return self.model.n_features_in_
 
     def feature_importances(self) raises -> Self.Input:

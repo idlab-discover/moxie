@@ -1,42 +1,59 @@
 """Dense selector plumbing. Behavioral reference: sklearn _base.py (BSD-3-Clause)."""
 import numojo as nm
 from std.utils import Variant
+from moxie.utils.validation import check_2d, FittedState, check_array_shape
 
 comptime SupportResult = Variant[List[Bool], List[Int]]
 
+
+def optional_names(names: List[String]) -> Optional[List[String]]:
+    """Moxie's empty name list means "no feature names" (sklearn None)."""
+    if len(names) == 0:
+        return None
+    return names.copy()
+
+
 struct SelectionState(Copyable, Movable, Defaultable):
-    """Owned metadata; algorithms commit a mask only after successful fitting."""
+    """Owned support mask plus fitted input metadata.
+
+    Algorithms commit a mask only after successful fitting. Every check takes
+    the public estimator type `E` that raises, for scikit-learn's messages.
+    """
     var _mask: List[Bool]
-    var _names: List[String]
-    var _fitted: Bool
+    var fitted: FittedState
 
     def reset(mut self):
         self._mask = List[Bool]()
-        self._names = List[String]()
-        self._fitted = False
+        self.fitted.reset()
 
     def commit(mut self, mask: List[Bool], names: List[String] = List[String]()) raises:
         if len(mask) == 0:
             raise Error("ValueError: fitting requires at least one feature")
-        if len(names) != 0 and len(names) != len(mask):
-            raise Error("ValueError: feature names length mismatch")
+        self.fitted.record_fit(len(mask), optional_names(names))
         self._mask = mask.copy()
-        self._names = names.copy()
-        self._fitted = True
 
     def is_fitted(self) -> Bool:
-        return self._fitted
+        return self.fitted.is_fitted()
 
-    def check(self) raises:
-        if not self._fitted:
-            raise Error("NotFittedError: selector has no support mask")
+    def check[E: AnyType](self) raises:
+        self.fitted.check_fitted[E]()
 
-    def n_features(self) raises -> Int:
-        self.check()
+    def n_features[E: AnyType](self) raises -> Int:
+        self.check[E]()
         return len(self._mask)
 
-    def get_support(self, indices: Bool = False) raises -> SupportResult:
-        self.check()
+    def names(self) -> List[String]:
+        """Fitted feature names, or an empty list when fit saw none."""
+        if self.fitted.feature_names_in_:
+            return self.fitted.feature_names_in_.value().copy()
+        return List[String]()
+
+    def feature_names_in[E: AnyType](self) raises -> List[String]:
+        self.check[E]()
+        return self.names()
+
+    def get_support[E: AnyType](self, indices: Bool = False) raises -> SupportResult:
+        self.check[E]()
         if indices:
             var result = List[Int]()
             for j in range(len(self._mask)):
@@ -45,47 +62,34 @@ struct SelectionState(Copyable, Movable, Defaultable):
             return SupportResult(result^)
         return SupportResult(self._mask.copy())
 
-    def selected_count(self) raises -> Int:
-        self.check()
+    def selected_count[E: AnyType](self) raises -> Int:
+        self.check[E]()
         var count = 0
         for j in range(len(self._mask)):
             count += Int(self._mask[j])
         return count
 
-    def get_feature_names_out(self, input_features: List[String] = List[String]()) raises -> List[String]:
-        self.check()
-        if len(input_features) != 0 and len(input_features) != len(self._mask):
-            raise Error("ValueError: input feature names length mismatch")
+    def get_feature_names_out[E: AnyType](
+        self, input_features: Optional[List[String]] = None,
+    ) raises -> List[String]:
+        var names = self.fitted.feature_names_in[E](input_features)
         var result = List[String]()
         for j in range(len(self._mask)):
-            if len(input_features) != 0 and len(self._names) != 0:
-                if input_features[j] != self._names[j]:
-                    raise Error("ValueError: input feature names differ from fit")
             if self._mask[j]:
-                if len(input_features) != 0:
-                    result.append(input_features[j])
-                elif len(self._names) != 0:
-                    result.append(self._names[j])
-                else:
-                    result.append("x" + String(j))
+                result.append(names[j])
         return result^
 
-    def get_feature_names_out(self, input_features: Optional[List[String]]) raises -> List[String]:
-        if input_features:
-            ref names = input_features.value()
-            if len(names) != self.n_features():
-                raise Error("ValueError: input feature names length mismatch")
-            return self.get_feature_names_out(names)
-        return self.get_feature_names_out()
+    def get_feature_names_out[E: AnyType](self, input_features: List[String]) raises -> List[String]:
+        """An empty list selects fitted or generated names, as None does."""
+        return self.get_feature_names_out[E](optional_names(input_features))
 
-    def transform[dtype: DType](self, x: nm.NDArray[dtype]) raises -> nm.NDArray[dtype]:
+    def transform[dtype: DType, //, E: AnyType](self, x: nm.NDArray[dtype]) raises -> nm.NDArray[dtype]:
         comptime assert dtype == DType.float32 or dtype == DType.float64
-        self.check()
-        if x.ndim != 2:
-            raise Error("ValueError: expected rank-2 dense input")
-        if x.shape[1] != len(self._mask) or x.shape[0] == 0:
-            raise Error("ValueError: input shape mismatch or empty samples")
-        var count = self.selected_count()
+        self.check[E]()
+        check_2d[E](x.ndim)
+        check_array_shape[E](x.shape[0], x.shape[1])
+        self.fitted.check_n_features[E](x.shape[1])
+        var count = self.selected_count[E]()
         var result = nm.zeros[dtype](nm.Shape(x.shape[0], count))
         for i in range(x.shape[0]):
             var k = 0
@@ -95,13 +99,13 @@ struct SelectionState(Copyable, Movable, Defaultable):
                     k += 1
         return result^
 
-    def inverse_transform[dtype: DType](self, x: nm.NDArray[dtype]) raises -> nm.NDArray[dtype]:
+    def inverse_transform[dtype: DType, //, E: AnyType](self, x: nm.NDArray[dtype]) raises -> nm.NDArray[dtype]:
         comptime assert dtype == DType.float32 or dtype == DType.float64
-        self.check()
-        if x.ndim != 2:
-            raise Error("ValueError: expected rank-2 dense input")
-        if x.shape[1] != self.selected_count() or x.shape[1] == 0 or x.shape[0] == 0:
-            raise Error("ValueError: inverse input shape mismatch or empty input")
+        self.check[E]()
+        check_2d[E](x.ndim)
+        check_array_shape[E](x.shape[0], x.shape[1])
+        if x.shape[1] != self.selected_count[E]():
+            raise Error("ValueError: X has a different shape than during fitting.")
         var width = len(self._mask)
         var result = nm.zeros[dtype](nm.Shape(x.shape[0], width))
         for i in range(x.shape[0]):

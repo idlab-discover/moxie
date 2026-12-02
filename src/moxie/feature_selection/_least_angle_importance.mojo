@@ -5,6 +5,7 @@ from moxie.linear_model._lars_cv import _LeastAngleCV
 from moxie.linear_model._lars_estimator import _LeastAngle
 from moxie.linear_model._lasso_lars_ic import LassoLarsIC
 from ._model_importance import SelectionEstimator
+from moxie.utils.validation import not_fitted_error
 
 
 struct _LeastAngleImportance[lasso: Bool, dt: DType](
@@ -79,7 +80,7 @@ struct _LeastAngleImportance[lasso: Bool, dt: DType](
 
     def n_features(self) raises -> Int:
         if not self.__sklearn_is_fitted__():
-            raise Error("NotFittedError: underlying least-angle estimator is not fitted")
+            raise not_fitted_error[Self.Model]()
         return self.model.n_features_in_
 
     def feature_importances(self) raises -> Self.Input:
@@ -171,7 +172,7 @@ struct _LeastAngleCVImportance[lasso: Bool, dt: DType](
 
     def n_features(self) raises -> Int:
         if not self.__sklearn_is_fitted__():
-            raise Error("NotFittedError: underlying least-angle estimator is not fitted")
+            raise not_fitted_error[Self.Model]()
         return self.model.n_features_in_
 
     def feature_importances(self) raises -> Self.Input:
@@ -263,7 +264,7 @@ struct LassoLarsICImportance[dt: DType = DType.float64](
 
     def n_features(self) raises -> Int:
         if not self.__sklearn_is_fitted__():
-            raise Error("NotFittedError: underlying LassoLarsIC estimator is not fitted")
+            raise not_fitted_error[Self.Model]()
         return self.model.n_features_in_
 
     def feature_importances(self) raises -> Self.Input:

@@ -53,14 +53,14 @@ struct Recorder(_RFEStepObserver):
         self.calls = 0
     def observe(mut self, estimator: PathProbe, selection: SelectionState, ranking: List[Int]) raises:
         assert_true(estimator.__sklearn_is_fitted__())
-        assert_equal(estimator.n_features(), selection.selected_count())
-        var support = selection.get_support()[List[Bool]].copy()
+        assert_equal(estimator.n_features(), selection.selected_count[RFE[PathProbe]]())
+        var support = selection.get_support[RFE[PathProbe]]()[List[Bool]].copy()
         for j in range(len(support)):
             assert_equal(ranking[j] == 1, support[j])
         self.calls += 1
         if len(self.steps) == self.fail_at:
             raise Error("intentional observer failure")
-        self.steps.append(PathStep(selection.selected_count(), 0, support^, ranking.copy()))
+        self.steps.append(PathStep(selection.selected_count[RFE[PathProbe]](), 0, support^, ranking.copy()))
 
 
 def lifecycle() raises:

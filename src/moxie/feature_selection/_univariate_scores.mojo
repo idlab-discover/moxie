@@ -6,6 +6,7 @@ from moxie.warnings import FitWarning
 from moxie.utils.extmath import sum_axis2d, row_squared_norms
 from moxie.feature_selection._contracts import ScoreResult
 from moxie.feature_selection._selection import SelectionState
+from moxie.utils.validation import check_consistent_length
 from moxie.feature_selection._univariate_probability import f_survival, chi_survival
 
 def _validate_x[dt: DType](x: nm.NDArray[dt]) raises:
@@ -21,8 +22,7 @@ def _validate_y[dt: DType](y: nm.NDArray[dt], n: Int, multilabel: Bool = False) 
     comptime assert dt == DType.float32 or dt == DType.float64 or dt == DType.int64
     if y.ndim != 1 and not (y.ndim == 2 and (multilabel or y.shape[1] == 1)):
         raise Error("ValueError: expected rank-1 y or supported indicator matrix")
-    if y.shape[0] != n:
-        raise Error("ValueError: inconsistent sample counts")
+    check_consistent_length(n, y.shape[0])
     var columns = y.shape[1] if y.ndim == 2 else 1
     if columns == 0:
         raise Error("ValueError: empty target")
@@ -43,7 +43,7 @@ def _score_matrix[dt: DType](X: nm.NDArray[dt]) raises -> nm.NDArray[DType.float
     for _ in range(X.shape[1]):
         mask.append(True)
     selection.commit(mask)
-    return selection.transform(X).astype[DType.float64]()
+    return selection.transform[SelectionState](X).astype[DType.float64]()
 
 def r_regression[dt: DType, target_dt: DType = dt](X: nm.NDArray[dt], y: nm.NDArray[target_dt], *, center: Bool = True, force_finite: Bool = True) raises -> nm.NDArray[DType.float64]:
     _validate_x(X)

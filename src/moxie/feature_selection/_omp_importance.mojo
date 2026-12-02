@@ -5,6 +5,7 @@ from moxie.linear_model._omp_cv import OrthogonalMatchingPursuitCV
 from moxie.linear_model._omp_estimator import OrthogonalMatchingPursuit
 
 from ._model_importance import SelectionEstimator
+from moxie.utils.validation import not_fitted_error
 
 
 struct OrthogonalMatchingPursuitImportance[dt: DType = DType.float64](
@@ -76,7 +77,7 @@ struct OrthogonalMatchingPursuitImportance[dt: DType = DType.float64](
 
     def n_features(self) raises -> Int:
         if not self.__sklearn_is_fitted__():
-            raise Error("NotFittedError: underlying pursuit estimator is not fitted")
+            raise not_fitted_error[Self.Model]()
         return self.model.n_features_in_
 
     def feature_importances(self) raises -> Self.Input:
@@ -161,7 +162,7 @@ struct OrthogonalMatchingPursuitCVImportance[dt: DType = DType.float64](
 
     def n_features(self) raises -> Int:
         if not self.__sklearn_is_fitted__():
-            raise Error("NotFittedError: underlying pursuit estimator is not fitted")
+            raise not_fitted_error[Self.Model]()
         return self.model.n_features_in_
 
     def feature_importances(self) raises -> Self.Input:

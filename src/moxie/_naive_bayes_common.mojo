@@ -11,10 +11,6 @@ from moxie.metadata_routing import (
 )
 from moxie.warnings import FitWarning
 
-def _check_feature_names(fitted_names: Optional[List[String]], names: List[String]) raises:
-    if fitted_names and names != fitted_names.value():
-        raise Error("ValueError: feature names must match the names and order used during fit")
-
 
 trait NaiveBayesClassifier(IncrementalClassifier, LogProbabilityPredictor):
     pass
@@ -75,14 +71,11 @@ def _sum(values: List[Float64]) -> Float64:
     return result
 
 
-def _check_X(
-    X: _Matrix, expected: Int = 0, nonnegative: Bool = False
-) raises -> Int:
+def _check_X(X: _Matrix, nonnegative: Bool = False) raises -> Int:
+    """Structural list-matrix checks before conversion to a dense array."""
     if len(X) == 0 or len(X[0]) == 0:
         raise Error("ValueError: X must contain samples and features")
     var n = len(X[0])
-    if expected != 0 and n != expected:
-        raise Error("ValueError: feature count differs from fit")
     for row in X:
         if len(row) != n:
             raise Error("ValueError: X must be rectangular")

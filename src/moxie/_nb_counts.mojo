@@ -12,12 +12,12 @@ from moxie.metadata_routing import (
     SampleWeightRequest, SampleWeightUpdate,
 )
 from moxie._naive_bayes_common import (
-    NaiveBayesMetadataRequestProvider, _NaiveBayesMetadata, _check_feature_names,
+    NaiveBayesMetadataRequestProvider, _NaiveBayesMetadata, 
 )
 from moxie._naive_bayes_common import _alpha, _log
 from moxie._naive_bayes_dense import (
     DenseMatrix, BatchContract, CountStatistics, CountUpdater,
-    FeatureAlpha, DiscreteFinalizer, validate_matrix,
+    FeatureAlpha, DiscreteFinalizer, validate_matrix, _check_batch_width,
 )
 
 struct CountsUpdater(CountUpdater):
@@ -26,7 +26,7 @@ struct CountsUpdater(CountUpdater):
 
     def accumulate(self, X: DenseMatrix, batch: BatchContract,
                    mut statistics: CountStatistics) raises:
-        _ = validate_matrix(X, batch.n_features, nonnegative=True)
+        _check_batch_width(validate_matrix(X, nonnegative=True), batch)
         var classes = batch.n_classes
         if batch.targets.size != X.shape[0] or len(batch.weights) != X.shape[0]:
             raise Error("ValueError: batch sample dimensions differ")
@@ -91,13 +91,13 @@ struct CountsFinalizer[complement: Bool](DiscreteFinalizer):
 
 from moxie._naive_bayes_common import _scalar_weights
 from moxie.base import WeightedSupervisedEstimator
-from moxie.utils.validation import check_is_fitted
+from moxie.utils.validation import check_feature_names, check_is_fitted
 from moxie._naive_bayes_common import (
     _BuiltinNaiveBayesClassifier, _Matrix, _check_prior, _log_priors,
 )
 from moxie._naive_bayes_dense import (
     IntListDomain, dense_from_lists, exp_normalize, log_normalize,
-    predict_labels, probability_lists, weighted_accuracy,
+    predict_labels, probability_lists, weighted_accuracy, validate_input,
 )
 
 
@@ -317,7 +317,7 @@ struct MultinomialNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float6
         *,
         ref[sample_weight_origin] sample_weight: Float64,
     ) raises -> ref[self] Self:
-        _ = validate_matrix(X)
+        _ = validate_input[Self](X)
         _ = self.fit(X, y, sample_weight=_scalar_weights(X.shape[0], sample_weight))
         return self
 
@@ -335,7 +335,7 @@ struct MultinomialNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float6
         *,
         ref[sample_weight_origin] sample_weight: Float64,
     ) raises -> ref[self] Self:
-        _ = validate_matrix(X)
+        _ = validate_input[Self](X)
         _ = self.partial_fit(X, y, classes, sample_weight=_scalar_weights(X.shape[0], sample_weight))
         return self
 
@@ -410,8 +410,8 @@ struct MultinomialNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float6
 
     def _update_array[input_dtype: DType](mut self, X: nm.NDArray[input_dtype], y: Self.Target,
                 classes: Optional[Self.Classes], sample_weight: Optional[List[Float64]]) raises:
-        var labeled = _prepare[input_dtype, Self.D, discrete=True](X, y, self._domain, classes, sample_weight,
-                                  self.n_features_in_, True)
+        var features = validate_input[Self](X, self.n_features_in_, nonnegative=True)
+        var labeled = _prepare[input_dtype, Self.D, discrete=True](X, y, self._domain, classes, sample_weight, features)
         var batch = labeled.batch.copy()
         self._signed_weights = self._signed_weights or batch.has_negative_weights()
         var alpha = FeatureAlpha(self.alpha, self.alpha_values.copy())
@@ -498,7 +498,7 @@ struct MultinomialNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float6
         sample_weight: Optional[Self.SampleWeight] = None,
     ) raises -> ref[self] Self:
         var names = X.schema().names.copy()
-        _check_feature_names(self.feature_names_in_, names)
+        check_feature_names(names.copy(), self.feature_names_in_)
         var first = not self.__sklearn_is_fitted__()
         _ = self.partial_fit[input_dtype](X._numeric_input(), y, classes, sample_weight=sample_weight)
         if first:
@@ -518,7 +518,7 @@ struct MultinomialNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float6
     def _joint_dense[input_dtype: DType](self, X: nm.NDArray[input_dtype]) raises -> DenseMatrix:
         # Same accumulation order as the List path, so both agree exactly.
         check_is_fitted(self)
-        _ = validate_matrix(X, self.n_features_in_)
+        _ = validate_input[Self](X, self.n_features_in_)
         var result = nm.zeros[DType.float64](nm.Shape(X.shape[0], self.class_count_.size))
         for i in range(X.shape[0]):
             for c in range(self.class_count_.size):
@@ -537,7 +537,7 @@ struct MultinomialNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float6
         self, X: ColumnTable[input_dtype],
     ) raises -> DenseMatrix:
         check_is_fitted(self)
-        _check_feature_names(self.feature_names_in_, X.schema().names)
+        check_feature_names(X.schema().names.copy(), self.feature_names_in_)
         return self.predict_joint_log_proba(X._numeric_input())
 
     def predict[input_dtype: DType](self, X: ColumnTable[input_dtype]) raises -> Self.Target:
@@ -864,7 +864,7 @@ struct ComplementNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float64
         *,
         ref[sample_weight_origin] sample_weight: Float64,
     ) raises -> ref[self] Self:
-        _ = validate_matrix(X)
+        _ = validate_input[Self](X)
         _ = self.fit(X, y, sample_weight=_scalar_weights(X.shape[0], sample_weight))
         return self
 
@@ -882,7 +882,7 @@ struct ComplementNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float64
         *,
         ref[sample_weight_origin] sample_weight: Float64,
     ) raises -> ref[self] Self:
-        _ = validate_matrix(X)
+        _ = validate_input[Self](X)
         _ = self.partial_fit(X, y, classes, sample_weight=_scalar_weights(X.shape[0], sample_weight))
         return self
 
@@ -957,8 +957,8 @@ struct ComplementNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float64
 
     def _update_array[input_dtype: DType](mut self, X: nm.NDArray[input_dtype], y: Self.Target,
                 classes: Optional[Self.Classes], sample_weight: Optional[List[Float64]]) raises:
-        var labeled = _prepare[input_dtype, Self.D, discrete=True](X, y, self._domain, classes, sample_weight,
-                                  self.n_features_in_, True)
+        var features = validate_input[Self](X, self.n_features_in_, nonnegative=True)
+        var labeled = _prepare[input_dtype, Self.D, discrete=True](X, y, self._domain, classes, sample_weight, features)
         var batch = labeled.batch.copy()
         self._signed_weights = self._signed_weights or batch.has_negative_weights()
         var alpha = FeatureAlpha(self.alpha, self.alpha_values.copy())
@@ -1046,7 +1046,7 @@ struct ComplementNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float64
         sample_weight: Optional[Self.SampleWeight] = None,
     ) raises -> ref[self] Self:
         var names = X.schema().names.copy()
-        _check_feature_names(self.feature_names_in_, names)
+        check_feature_names(names.copy(), self.feature_names_in_)
         var first = not self.__sklearn_is_fitted__()
         _ = self.partial_fit[input_dtype](X._numeric_input(), y, classes, sample_weight=sample_weight)
         if first:
@@ -1066,7 +1066,7 @@ struct ComplementNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float64
     def _joint_dense[input_dtype: DType](self, X: nm.NDArray[input_dtype]) raises -> DenseMatrix:
         # Same accumulation order as the List path, so both agree exactly.
         check_is_fitted(self)
-        _ = validate_matrix(X, self.n_features_in_)
+        _ = validate_input[Self](X, self.n_features_in_)
         var result = nm.zeros[DType.float64](nm.Shape(X.shape[0], self.class_count_.size))
         for i in range(X.shape[0]):
             for c in range(self.class_count_.size):
@@ -1086,7 +1086,7 @@ struct ComplementNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float64
         self, X: ColumnTable[input_dtype],
     ) raises -> DenseMatrix:
         check_is_fitted(self)
-        _check_feature_names(self.feature_names_in_, X.schema().names)
+        check_feature_names(X.schema().names.copy(), self.feature_names_in_)
         return self.predict_joint_log_proba(X._numeric_input())
 
     def predict[input_dtype: DType](self, X: ColumnTable[input_dtype]) raises -> Self.Target:

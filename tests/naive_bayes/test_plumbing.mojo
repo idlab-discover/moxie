@@ -3,7 +3,7 @@ from std.math import isnan, log
 from std.testing import assert_equal, assert_true, assert_almost_equal, assert_raises
 from moxie.utils.multiclass import StringTarget
 from moxie._naive_bayes_dense import (
-    validate_matrix, owned_snapshot, prepare_batch, CountStatistics,
+    validate_input, validate_matrix, owned_snapshot, prepare_batch, CountStatistics,
     GaussianStatistics, CategoryStatistics, DenseLikelihood, CountUpdater,
     DenseMatrix, Labels, BatchContract, FeatureAlpha, CategoryMinimum,
     GaussianUpdater, CategoryUpdater, DiscreteFinalizer, DenseNBPredictor,
@@ -12,6 +12,7 @@ from moxie._naive_bayes_dense import (
     weighted_accuracy,
 )
 from moxie.utils.extmath import sum_axis2d
+from moxie.naive_bayes import GaussianNB
 
 struct DeferredLikelihood(DenseLikelihood):
     def __init__(out self):
@@ -80,8 +81,8 @@ def check_dtype[dtype: DType]() raises:
     assert_equal(totals.item(0), 8)
     with assert_raises():
         _ = prepare_batch(X, labels, current)
-    with assert_raises():
-        _ = validate_matrix(X, expected=2)
+    with assert_raises(contains="ValueError: X has 3 features, but GaussianNB is expecting 2 features as input."):
+        _ = validate_input[GaussianNB[]](X, expected=2)
     with assert_raises():
         _ = prepare_batch(X, labels, fitted, supplied.copy())
     var unknown: List[Int] = [0, 1]
@@ -99,6 +100,8 @@ def check_dtype[dtype: DType]() raises:
     var empty = nm.zeros[dtype](nm.Shape(0, 3))
     with assert_raises():
         _ = validate_matrix(empty)
+    with assert_raises(contains="ValueError: Found array with 0 sample(s) (shape=(0, 3)) while a minimum of 1 is required by GaussianNB."):
+        _ = validate_input[GaussianNB[]](empty)
     X.unsafe_set(0, Scalar[dtype](Float64("nan")))
     with assert_raises():
         _ = validate_matrix(X)

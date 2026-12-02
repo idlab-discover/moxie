@@ -9,17 +9,17 @@ from moxie.metadata_routing import (
     SampleWeightRequest, SampleWeightUpdate,
 )
 from moxie._naive_bayes_common import (
-    NaiveBayesMetadataRequestProvider, _NaiveBayesMetadata, _check_feature_names,
+    NaiveBayesMetadataRequestProvider, _NaiveBayesMetadata, 
 )
 from moxie._naive_bayes_common import _alpha_fit_warnings, _scalar_weights
 from moxie.base import (
     ClassifierClasses, NumericClassifierClasses, WeightedIncrementalClassifier,
     WeightedSupervisedEstimator,
 )
-from moxie.utils.validation import check_is_fitted
+from moxie.utils.validation import check_feature_names, check_is_fitted
 from moxie._naive_bayes_common import _BuiltinNaiveBayesClassifier, _Matrix, _alpha, _log, _check_prior, _log_priors
 from moxie._naive_bayes_dense import (
-    ClassDomain, IntListDomain, DenseMatrix, _NumericClassDomain, _prepare, validate_matrix,
+    ClassDomain, IntListDomain, DenseMatrix, _NumericClassDomain, _prepare, validate_input,
     dense_from_lists, probability_lists, predict_labels, log_normalize,
     exp_normalize, weighted_accuracy, CategoryMinimum,
 )
@@ -52,8 +52,8 @@ struct CategoricalNBParams(Copyable, Movable):
 
 
 
-def _validate_categories[dtype: DType](X: NDArray[dtype], expected: Int = 0) raises:
-    _ = validate_matrix(X, expected)
+def _validate_categories[dtype: DType, //, E: AnyType](X: NDArray[dtype], expected: Int = 0) raises -> Int:
+    var features = validate_input[E](X, expected)
     for i in range(X.shape[0]):
         for f in range(X.shape[1]):
             var value = Float64(X.item(i, f))
@@ -62,6 +62,7 @@ def _validate_categories[dtype: DType](X: NDArray[dtype], expected: Int = 0) rai
             # Check the representable index range before converting to Int.
             if value >= 9223372036854775808.0 or value <= -1.0:
                 raise Error("ValueError: converted categories must be nonnegative representable integers")
+    return features
 
 
 struct CategoricalNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float64](
@@ -282,7 +283,7 @@ struct CategoricalNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float6
         *,
         ref[sample_weight_origin] sample_weight: Float64,
     ) raises -> ref[self] Self:
-        _ = validate_matrix(X)
+        _ = validate_input[Self](X)
         _ = self.fit(X, y, sample_weight=_scalar_weights(X.shape[0], sample_weight))
         return self
 
@@ -300,7 +301,7 @@ struct CategoricalNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float6
         *,
         ref[sample_weight_origin] sample_weight: Float64,
     ) raises -> ref[self] Self:
-        _ = validate_matrix(X)
+        _ = validate_input[Self](X)
         _ = self.partial_fit(X, y, classes, sample_weight=_scalar_weights(X.shape[0], sample_weight))
         return self
 
@@ -397,9 +398,9 @@ struct CategoricalNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float6
         mut self, X: NDArray[input_dtype], y: Self.Target,
         classes: Optional[Self.Classes], sample_weight: Optional[List[Float64]],
     ) raises:
-        _validate_categories(X, self.n_features_in_)
+        var features = _validate_categories[Self](X, self.n_features_in_)
         var prepared = _prepare[input_dtype, Self.D, discrete=True](
-            X, y, self._domain, classes, sample_weight, self.n_features_in_, False
+            X, y, self._domain, classes, sample_weight, features
         )
         ref batch = prepared.batch
         self._signed_weights = self._signed_weights or batch.has_negative_weights()
@@ -486,7 +487,7 @@ struct CategoricalNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float6
         sample_weight: Optional[Self.SampleWeight] = None,
     ) raises -> ref[self] Self:
         var names = X.schema().names.copy()
-        _check_feature_names(self.feature_names_in_, names)
+        check_feature_names(names.copy(), self.feature_names_in_)
         var first = not self.__sklearn_is_fitted__()
         _ = self.partial_fit[input_dtype](X._numeric_input(), y, classes, sample_weight=sample_weight)
         if first:
@@ -505,7 +506,7 @@ struct CategoricalNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float6
 
     def predict_joint_log_proba[input_dtype: DType](self, X: NDArray[input_dtype]) raises -> DenseMatrix:
         check_is_fitted(self)
-        _validate_categories(X, self.n_features_in_)
+        _ = _validate_categories[Self](X, self.n_features_in_)
         var result = nm.zeros[DType.float64](Shape(X.shape[0], self.class_count_.size))
         for i in range(X.shape[0]):
             for c in range(self.class_count_.size):
@@ -536,7 +537,7 @@ struct CategoricalNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float6
         self, X: ColumnTable[input_dtype],
     ) raises -> DenseMatrix:
         check_is_fitted(self)
-        _check_feature_names(self.feature_names_in_, X.schema().names)
+        check_feature_names(X.schema().names.copy(), self.feature_names_in_)
         return self.predict_joint_log_proba(X._numeric_input())
 
     def predict[input_dtype: DType](self, X: ColumnTable[input_dtype]) raises -> Self.Target:

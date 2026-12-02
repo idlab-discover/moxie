@@ -135,7 +135,7 @@ def check_fit_lifecycle(fixture: Fixture, vocabulary: List[String]) raises:
         _ = model.fit(X, invalid)
     with assert_raises(contains="one string label per sample"):
         _ = model.score(X, invalid)
-    with assert_raises(contains="inconsistent sample count"):
+    with assert_raises(contains="ValueError: Found input variables with inconsistent numbers of samples"):
         _ = model.fit(X, StringTarget(["short", "target"]))
     assert_equal(model.predict(query).values(), baseline)
     _ = model.fit(X, StringTarget(replacement, target.rows(), 1))

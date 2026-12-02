@@ -7,16 +7,16 @@ from moxie.metadata_routing import (
     ClassesRequest, ClassesUpdate, FitScoreMetadataRequest,
     SampleWeightRequest, SampleWeightUpdate,
 )
-from moxie._naive_bayes_common import NaiveBayesMetadataRequestProvider, _NaiveBayesMetadata, _check_feature_names
+from moxie._naive_bayes_common import NaiveBayesMetadataRequestProvider, _NaiveBayesMetadata
 from moxie._naive_bayes_common import _scalar_weights
 from moxie.base import (
     ClassifierClasses, NumericClassifierClasses, WeightedIncrementalClassifier,
     WeightedSupervisedEstimator,
 )
-from moxie.utils.validation import check_is_fitted
+from moxie.utils.validation import check_feature_names, check_is_fitted
 from moxie._naive_bayes_common import _BuiltinNaiveBayesClassifier, _Matrix, _check_prior, _log
 from moxie._naive_bayes_dense import (
-    ClassDomain, IntListDomain, DenseMatrix, _NumericClassDomain, _prepare, validate_matrix,
+    ClassDomain, IntListDomain, DenseMatrix, _NumericClassDomain, _prepare, validate_input, validate_matrix, _check_batch_width,
     dense_from_lists, probability_lists, predict_labels, log_normalize,
     exp_normalize, weighted_accuracy, GaussianStatistics, TypedGaussianStatistics,
     GaussianUpdater, BatchContract,
@@ -38,7 +38,7 @@ struct GaussianMoments(GaussianUpdater):
         mut statistics: TypedGaussianStatistics[state_dtype],
     ) raises:
         comptime T = Scalar[state_dtype]
-        _ = validate_matrix(X, batch.n_features)
+        _check_batch_width(validate_matrix(X), batch)
         var n_classes = batch.n_classes
         if batch.targets.ndim != 1 or batch.targets.size != X.shape[0] or len(batch.weights) != X.shape[0]:
             raise Error("ValueError: Gaussian batch dimensions differ")
@@ -279,7 +279,7 @@ struct GaussianNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float64](
         *,
         ref[sample_weight_origin] sample_weight: Float64,
     ) raises -> ref[self] Self:
-        _ = validate_matrix(X)
+        _ = validate_input[Self](X)
         _ = self.fit(X, y, sample_weight=_scalar_weights(X.shape[0], sample_weight))
         return self
 
@@ -297,7 +297,7 @@ struct GaussianNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float64](
         *,
         ref[sample_weight_origin] sample_weight: Float64,
     ) raises -> ref[self] Self:
-        _ = validate_matrix(X)
+        _ = validate_input[Self](X)
         _ = self.partial_fit(X, y, classes, sample_weight=_scalar_weights(X.shape[0], sample_weight))
         return self
 
@@ -390,13 +390,14 @@ struct GaussianNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float64](
         self = updated^
         return self
 
-    def _check_X[input_dtype: DType](self, X: NDArray[input_dtype]) raises:
-        _ = validate_matrix(X, self.n_features_in_)
+    def _check_X[input_dtype: DType](self, X: NDArray[input_dtype]) raises -> Int:
+        var features = validate_input[Self](X, self.n_features_in_)
         comptime if Self.dtype == DType.float32 and input_dtype != DType.float32:
             for i in range(X.shape[0]):
                 for f in range(X.shape[1]):
                     if not isfinite(Self.ScalarType(X.item(i, f))):
                         raise Error("ValueError: X is not finite in the selected Gaussian dtype")
+        return features
 
     def fit[input_dtype: DType, origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
         ref[origin] self,
@@ -426,7 +427,7 @@ struct GaussianNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float64](
         sample_weight: Optional[Self.SampleWeight] = None,
     ) raises -> ref[self] Self:
         var names = X.schema().names.copy()
-        _check_feature_names(self.feature_names_in_, names)
+        check_feature_names(names.copy(), self.feature_names_in_)
         var first = not self.__sklearn_is_fitted__()
         _ = self.partial_fit[input_dtype](X._numeric_input(), y, classes, sample_weight)
         if first:
@@ -447,9 +448,9 @@ struct GaussianNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float64](
         mut self, X: NDArray[input_dtype], y: Self.Target,
         classes: Optional[Self.Classes], sample_weight: Optional[List[Float64]],
     ) raises:
-        self._check_X(X)
+        var features = self._check_X(X)
         var prepared = _prepare[input_dtype, Self.D](
-            X, y, self._domain, classes, sample_weight, self.n_features_in_, False
+            X, y, self._domain, classes, sample_weight, features
         )
         ref batch = prepared.batch
         self._signed_weights = self._signed_weights or batch.has_negative_weights()
@@ -493,7 +494,7 @@ struct GaussianNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float64](
 
     def predict_joint_log_proba[input_dtype: DType](self, X: NDArray[input_dtype]) raises -> Self.Array:
         check_is_fitted(self)
-        self._check_X(X)
+        _ = self._check_X(X)
         var result = nm.zeros[Self.dtype](Shape(X.shape[0], self.class_count_.size))
         for c in range(self.class_count_.size):
             var normalization = Self.ScalarType(0)
@@ -527,7 +528,7 @@ struct GaussianNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float64](
         self, X: ColumnTable[input_dtype],
     ) raises -> Self.Array:
         check_is_fitted(self)
-        _check_feature_names(self.feature_names_in_, X.schema().names)
+        check_feature_names(X.schema().names.copy(), self.feature_names_in_)
         return self.predict_joint_log_proba(X._numeric_input())
 
     def predict[input_dtype: DType](self, X: ColumnTable[input_dtype]) raises -> Self.Target:

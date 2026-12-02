@@ -9,6 +9,7 @@ from moxie.utils.multiclass import (
 )
 from moxie._naive_bayes_common import _alpha_fit_warnings, _exp, _log, _weights
 from moxie.warnings import FitWarning
+from moxie.utils.validation import check_array_shape, check_n_features
 
 comptime DenseMatrix = NDArray[DType.float64]
 comptime Labels = List[Int]
@@ -16,8 +17,9 @@ comptime Labels = List[Int]
 
 
 def validate_matrix[dtype: DType](
-    X: NDArray[dtype], expected: Int = 0, nonnegative: Bool = False
+    X: NDArray[dtype], nonnegative: Bool = False
 ) raises -> Int:
+    """Structural checks without an owning estimator: rank two, nonempty, finite."""
     comptime assert dtype in (
         DType.float32, DType.float64, DType.bool,
         DType.int8, DType.int16, DType.int32, DType.int64,
@@ -27,8 +29,6 @@ def validate_matrix[dtype: DType](
         raise Error("ValueError: X must have rank two")
     if X.shape[0] == 0 or X.shape[1] == 0:
         raise Error("ValueError: X must contain samples and features")
-    if expected != 0 and X.shape[1] != expected:
-        raise Error("ValueError: feature count differs from fit")
     for i in range(X.shape[0]):
         for j in range(X.shape[1]):
             var value = X.item(i, j)
@@ -38,6 +38,19 @@ def validate_matrix[dtype: DType](
             if nonnegative and value < 0:
                 raise Error("ValueError: X must be nonnegative")
     return X.shape[1]
+
+
+def validate_input[dtype: DType, //, E: AnyType](
+    X: NDArray[dtype], expected: Int = 0, nonnegative: Bool = False
+) raises -> Int:
+    """`validate_data` for estimator `E`: `check_array` minimums and values, then
+    `n_features_in_` when `expected` (a fitted width) is nonzero."""
+    if X.ndim == 2:
+        check_array_shape[E](X.shape[0], X.shape[1])
+    var features = validate_matrix(X, nonnegative)
+    if expected != 0:
+        check_n_features[E](features, expected)
+    return features
 
 
 def owned_snapshot[dtype: DType](X: NDArray[dtype]) raises -> NDArray[dtype]:
@@ -288,6 +301,15 @@ struct BatchContract(Copyable, Movable):
         return False
 
 
+def _check_batch_width(n_features: Int, batch: BatchContract) raises:
+    """Internal invariant: an update kernel receives the X its batch was built from."""
+    if n_features != batch.n_features:
+        raise Error(
+            "ValueError: X has " + String(n_features) + " features but its batch was prepared for "
+            + String(batch.n_features)
+        )
+
+
 @fieldwise_init
 struct LabeledBatch[D: ClassDomain](Copyable, Movable):
     """The (new or unchanged) class domain and the batch encoded against it."""
@@ -298,9 +320,9 @@ struct LabeledBatch[D: ClassDomain](Copyable, Movable):
 def _prepare[dtype: DType, D: ClassDomain, *, discrete: Bool = False](
     X: NDArray[dtype], y: D.Target, current: Optional[D],
     classes: Optional[D.Target], sample_weight: Optional[List[Float64]],
-    expected: Int, nonnegative: Bool,
+    features: Int,
 ) raises -> LabeledBatch[D]:
-    var features = validate_matrix(X, expected, nonnegative)
+    """Encode targets and weights for `X`, already validated to `features` columns."""
     if D.check_target(y) != X.shape[0]:
         raise Error("ValueError: X and y have different sample counts")
     var domain: D
@@ -327,11 +349,12 @@ def prepare_batch[dtype: DType, label: DType](
     current: Optional[NumericDomain[label]] = None,
     classes: Optional[NDArray[label]] = None,
     sample_weight: Optional[List[Float64]] = None,
-    expected: Int = 0, nonnegative: Bool = False,
+    nonnegative: Bool = False,
 ) raises -> LabeledBatch[NumericDomain[label]]:
     """Fit passes `classes=y`; partial_fit passes the fitted domain as current."""
+    var features = validate_matrix(X, nonnegative)
     return _prepare[dtype, NumericDomain[label]](
-        X, y, current, classes, sample_weight, expected, nonnegative
+        X, y, current, classes, sample_weight, features
     )
 
 
@@ -340,10 +363,11 @@ def prepare_batch[dtype: DType](
     current: Optional[StringDomain] = None,
     classes: Optional[StringTarget] = None,
     sample_weight: Optional[List[Float64]] = None,
-    expected: Int = 0, nonnegative: Bool = False,
+    nonnegative: Bool = False,
 ) raises -> LabeledBatch[StringDomain]:
+    var features = validate_matrix(X, nonnegative)
     return _prepare[dtype, StringDomain](
-        X, y, current, classes, sample_weight, expected, nonnegative
+        X, y, current, classes, sample_weight, features
     )
 
 
@@ -432,7 +456,7 @@ def prepare_batch[dtype: DType](
     X: NDArray[dtype], y: List[Int], current: List[Int],
     classes: Optional[List[Int]] = None,
     sample_weight: Optional[List[Float64]] = None,
-    expected: Int = 0, nonnegative: Bool = False,
+    nonnegative: Bool = False,
 ) raises -> LabeledBatch[NumericDomain[DType.int64]]:
     """Compatibility path for List[Int] estimators; empty current = unfitted."""
     var domain = Optional[NumericDomain[DType.int64]](None)
@@ -441,8 +465,9 @@ def prepare_batch[dtype: DType](
     var proposed = Optional[NDArray[DType.int64]](None)
     if classes:
         proposed = _int64(classes.value())
+    var features = validate_matrix(X, nonnegative)
     return _prepare[dtype, NumericDomain[DType.int64]](
-        X, _int64(y), domain, proposed, sample_weight, expected, nonnegative
+        X, _int64(y), domain, proposed, sample_weight, features
     )
 
 

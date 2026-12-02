@@ -9,20 +9,20 @@ from moxie.metadata_routing import (
     SampleWeightRequest, SampleWeightUpdate,
 )
 from moxie._naive_bayes_common import (
-    NaiveBayesMetadataRequestProvider, _NaiveBayesMetadata, _check_feature_names,
+    NaiveBayesMetadataRequestProvider, _NaiveBayesMetadata, 
 )
 from moxie._naive_bayes_common import _scalar_weights
 from moxie.base import (
     ClassifierClasses, NumericClassifierClasses, WeightedIncrementalClassifier,
     WeightedSupervisedEstimator,
 )
-from moxie.utils.validation import check_is_fitted
+from moxie.utils.validation import check_feature_names, check_is_fitted
 from moxie._naive_bayes_common import (
     _BuiltinNaiveBayesClassifier, _Matrix, _alpha, _exp, _log,
     _check_prior, _log_priors, _check_binarize,
 )
 from moxie._naive_bayes_dense import (
-    DenseMatrix, BatchContract, CountStatistics, CountUpdater, FeatureAlpha, validate_matrix,
+    DenseMatrix, BatchContract, CountStatistics, CountUpdater, FeatureAlpha, validate_input, validate_matrix, _check_batch_width,
     ClassDomain, IntListDomain, _NumericClassDomain, _prepare, dense_from_lists, probability_lists,
     predict_labels, log_normalize, exp_normalize, weighted_accuracy,
 )
@@ -68,7 +68,7 @@ struct BernoulliCounts(CountUpdater):
 
     def accumulate_typed[dtype: DType](self, X: NDArray[dtype], batch: BatchContract,
                                      mut statistics: CountStatistics) raises:
-        _ = validate_matrix(X, batch.n_features)
+        _check_batch_width(validate_matrix(X), batch)
         _check_binarize(self.binarize)
         if batch.targets.ndim != 1 or batch.targets.size != X.shape[0] or len(batch.weights) != X.shape[0]:
             raise Error("ValueError: Bernoulli batch dimensions differ")
@@ -311,7 +311,7 @@ struct BernoulliNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float64]
         *,
         ref[sample_weight_origin] sample_weight: Float64,
     ) raises -> ref[self] Self:
-        _ = validate_matrix(X)
+        _ = validate_input[Self](X)
         _ = self.fit(X, y, sample_weight=_scalar_weights(X.shape[0], sample_weight))
         return self
 
@@ -329,7 +329,7 @@ struct BernoulliNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float64]
         *,
         ref[sample_weight_origin] sample_weight: Float64,
     ) raises -> ref[self] Self:
-        _ = validate_matrix(X)
+        _ = validate_input[Self](X)
         _ = self.partial_fit(X, y, classes, sample_weight=_scalar_weights(X.shape[0], sample_weight))
         return self
 
@@ -438,8 +438,8 @@ struct BernoulliNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float64]
 
     def _update_array[input_dtype: DType](mut self, X: NDArray[input_dtype], y: Self.Target,
             classes: Optional[Self.Classes], sample_weight: Optional[List[Float64]]) raises:
-        var prepared = _prepare[input_dtype, Self.D, discrete=True](X, y, self._domain, classes, sample_weight,
-                                     self.n_features_in_, False)
+        var features = validate_input[Self](X, self.n_features_in_)
+        var prepared = _prepare[input_dtype, Self.D, discrete=True](X, y, self._domain, classes, sample_weight, features)
         ref batch = prepared.batch
         self._signed_weights = self._signed_weights or batch.has_negative_weights()
         var alpha = FeatureAlpha(self.alpha, self.alpha_values.copy())
@@ -498,7 +498,7 @@ struct BernoulliNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float64]
         sample_weight: Optional[Self.SampleWeight] = None,
     ) raises -> ref[self] Self:
         var names = X.schema().names.copy()
-        _check_feature_names(self.feature_names_in_, names)
+        check_feature_names(names.copy(), self.feature_names_in_)
         var first = not self.__sklearn_is_fitted__()
         _ = self.partial_fit[input_dtype](X._numeric_input(), y, classes, sample_weight=sample_weight)
         if first:
@@ -517,7 +517,7 @@ struct BernoulliNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float64]
 
     def predict_joint_log_proba[input_dtype: DType](self, X: NDArray[input_dtype]) raises -> DenseMatrix:
         check_is_fitted(self)
-        _ = validate_matrix(X, self.n_features_in_)
+        _ = validate_input[Self](X, self.n_features_in_)
         _check_binarize(self.binarize)
         var result = nm.zeros[DType.float64](Shape(X.shape[0], self.class_count_.size))
         for c in range(self.class_count_.size):
@@ -554,7 +554,7 @@ struct BernoulliNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float64]
         self, X: ColumnTable[input_dtype],
     ) raises -> DenseMatrix:
         check_is_fitted(self)
-        _check_feature_names(self.feature_names_in_, X.schema().names)
+        check_feature_names(X.schema().names.copy(), self.feature_names_in_)
         return self.predict_joint_log_proba(X._numeric_input())
 
     def predict[input_dtype: DType](self, X: ColumnTable[input_dtype]) raises -> Self.Target:

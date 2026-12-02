@@ -111,8 +111,7 @@ contracts (`contracts`, `incomplete_gamma`, `gamma`, `bessel`) and
 `pixi run parity special` for `parity.py` (SciPy grid and the pinned sklearn
 KDE `sample` body), `incomplete_gamma_parity.py` (persisted 2300-case SciPy
 fixture, 5e-13; regenerate with `incomplete_gamma_reference.py`) and
-`bessel_parity.py`. The parity scripts need `mpmath`, which the Pixi
-environment does not provide; put it on `PYTHONPATH` until it is added.
+`bessel_parity.py`. `mpmath` is a validation-only Pixi dependency.
 The raw deduplication comparison is kept under `docs/private/special/`.
 
 ## Scalar Float64 exp and log

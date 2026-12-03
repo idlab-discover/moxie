@@ -1,7 +1,8 @@
 """Cholesky and minimum-norm Jacobi SVD solves in pure Mojo."""
 from std.math import sqrt, isfinite, copysign
 import numojo as nm
-from ._validation import validate, epsilon, matrix_copy, check_system
+from moxie.utils._dense import validate, epsilon, matrix_copy
+from ._validation import check_system
 
 
 def cholesky[

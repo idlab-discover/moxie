@@ -2,12 +2,11 @@
 from std.utils import Variant
 from std.math import sqrt
 import numojo as nm
-from ._validation import dense_cast, floating_dtype, matrix_copy, validate
+from moxie.metrics._pairwise_kernels import FloatingArray
+from moxie.utils._dense import dense_cast, matrix_copy, validate
+from moxie.kernel_ridge._validation import floating_dtype
 from ._solve import cholesky, triangular_solve, least_squares
 
-comptime FloatingArray = Variant[
-    nm.NDArray[DType.float32], nm.NDArray[DType.float64]
-]
 comptime FittedArray = Variant[
     nm.NDArray[DType.float32],
     nm.NDArray[DType.float64],

@@ -4,7 +4,7 @@ import numojo as nm
 from std.sys import argv
 from std.math import isfinite, isnan
 from moxie.kernel_ridge import KernelRidge, ScalarOrVector, FloatingArray
-from moxie._kernel_ridge import RowKernel
+from moxie.kernel_ridge import RowKernel
 
 
 @fieldwise_init

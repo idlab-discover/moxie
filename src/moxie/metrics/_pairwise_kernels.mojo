@@ -1,11 +1,17 @@
-"""Dense kernel-ridge pairwise kernels over the shared NuMojo storage."""
-from ._api import KernelParameters
+"""Pairwise kernel engine shared by metrics.pairwise and the kernel estimators."""
 import numojo as nm
+from std.utils import Variant
 from std.math import sqrt, isfinite, tanh
 from std.sys import llvm_intrinsic
-from ._validation import validate, epsilon
-from ._promotion import FloatingArray
+from moxie.utils._dense import validate, epsilon
 from moxie.utils._libm import exp
+
+
+comptime KernelParameterValue = Variant[Float64, Int, Bool, String]
+comptime KernelParameters = Dict[String, KernelParameterValue]
+comptime FloatingArray = Variant[
+    nm.NDArray[DType.float32], nm.NDArray[DType.float64]
+]
 
 
 def validate_kernel(kernel: String) raises:

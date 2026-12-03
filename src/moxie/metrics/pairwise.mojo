@@ -3,9 +3,9 @@
 
 from std.math import isfinite, isnan, nan, sqrt
 
-from moxie._kernel_ridge._kernels import pairwise as _kernel_matrix
-from moxie._kernel_ridge._kernels import validate_kernel
-from moxie._kernel_ridge._validation import dense_cast, epsilon, matrix_copy
+from moxie.metrics._pairwise_kernels import pairwise as _kernel_matrix
+from moxie.metrics._pairwise_kernels import validate_kernel
+from moxie.utils._dense import dense_cast, epsilon, matrix_copy
 from moxie.neighbors._distance import Metric, at, canonical_metric
 from numojo import NDArray, Shape, zeros
 

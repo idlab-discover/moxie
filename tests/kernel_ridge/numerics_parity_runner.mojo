@@ -2,13 +2,8 @@
 import numojo as nm
 from std.sys import argv
 from std.math import isfinite
-from moxie._kernel_ridge import (
-    pairwise,
-    pairwise_callable,
-    RowKernel,
-    solve_kernel,
-    least_squares,
-)
+from moxie.metrics._pairwise_kernels import pairwise, pairwise_callable, RowKernel
+from moxie.kernel_ridge._solve import solve_kernel, least_squares
 
 
 @fieldwise_init

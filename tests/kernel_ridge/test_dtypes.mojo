@@ -3,7 +3,7 @@ import numojo as nm
 from std.testing import assert_equal, assert_true, assert_raises
 from moxie.base import clone, SupervisedEstimator
 from moxie.kernel_ridge import KernelRidge, ScalarOrVector
-from moxie._kernel_ridge._validation import dense_cast
+from moxie.utils._dense import dense_cast
 
 
 def through_contract[

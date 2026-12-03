@@ -6,8 +6,7 @@ from std.testing import assert_equal, assert_false, assert_raises, assert_true
 
 from numojo import Item, NDArray, Shape, Strides, empty, zeros
 from moxie import clone
-from moxie._kernel_ridge._api import KernelParameterValue, KernelParameters
-from moxie._kernel_ridge._kernels import pairwise
+from moxie.metrics._pairwise_kernels import KernelParameterValue, KernelParameters, pairwise
 from moxie.utils._random import RandomState, check_random_state, seed_global_random_state
 from moxie.cluster import Clusterer, SpectralClustering, spectral_clustering
 

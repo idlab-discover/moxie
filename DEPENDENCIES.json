@@ -149,32 +149,35 @@
         "moxie.frozen._frozen": {
           "file": "src/moxie/frozen/_frozen.mojo"
         },
-        "moxie.kernel_ridge": {
-          "file": "src/moxie/kernel_ridge.mojo"
-        },
         "moxie.kernel_ridge_serialization": {
           "file": "src/moxie/kernel_ridge_serialization.mojo"
         },
-        "moxie._kernel_ridge._api": {
-          "file": "src/moxie/_kernel_ridge/_api.mojo"
+        "moxie.kernel_ridge._api": {
+          "file": "src/moxie/kernel_ridge/_api.mojo"
         },
-        "moxie._kernel_ridge._estimator": {
-          "file": "src/moxie/_kernel_ridge/_estimator.mojo"
+        "moxie.kernel_ridge._estimator": {
+          "file": "src/moxie/kernel_ridge/_estimator.mojo"
         },
-        "moxie._kernel_ridge._gp_kernel": {
-          "file": "src/moxie/_kernel_ridge/_gp_kernel.mojo"
+        "moxie.kernel_ridge._gp_kernel": {
+          "file": "src/moxie/kernel_ridge/_gp_kernel.mojo"
         },
-        "moxie._kernel_ridge._kernels": {
-          "file": "src/moxie/_kernel_ridge/_kernels.mojo"
+        "moxie.kernel_ridge._promotion": {
+          "file": "src/moxie/kernel_ridge/_promotion.mojo"
         },
-        "moxie._kernel_ridge._promotion": {
-          "file": "src/moxie/_kernel_ridge/_promotion.mojo"
+        "moxie.kernel_ridge._solve": {
+          "file": "src/moxie/kernel_ridge/_solve.mojo"
         },
-        "moxie._kernel_ridge._solve": {
-          "file": "src/moxie/_kernel_ridge/_solve.mojo"
+        "moxie.kernel_ridge._validation": {
+          "file": "src/moxie/kernel_ridge/_validation.mojo"
         },
-        "moxie._kernel_ridge._validation": {
-          "file": "src/moxie/_kernel_ridge/_validation.mojo"
+        "moxie.metrics._pairwise_kernels": {
+          "file": "src/moxie/metrics/_pairwise_kernels.mojo"
+        },
+        "moxie.utils._dense": {
+          "file": "src/moxie/utils/_dense.mojo"
+        },
+        "moxie.utils._parameter_update": {
+          "file": "src/moxie/utils/_parameter_update.mojo"
         },
         "moxie.covariance._base": {
           "file": "src/moxie/covariance/_base.mojo"
@@ -1615,15 +1618,22 @@
             "is_clusterer": "moxie.base",
             "FrozenPipelineSlice": "moxie.frozen._frozen"
           },
-          "moxie._kernel_ridge": {
-            "pairwise": "moxie._kernel_ridge._kernels",
-            "pairwise_callable": "moxie._kernel_ridge._kernels",
-            "RowKernel": "moxie._kernel_ridge._kernels",
-            "solve_kernel": "moxie._kernel_ridge._solve",
-            "cholesky": "moxie._kernel_ridge._solve",
-            "triangular_solve": "moxie._kernel_ridge._solve",
-            "least_squares": "moxie._kernel_ridge._solve",
-            "solve_kernel_scalar": "moxie._kernel_ridge._solve"
+          "moxie.kernel_ridge": {
+            "KernelRidgeMetadataRequest": "moxie.kernel_ridge._api",
+            "KernelRidgeMethodRequest": "moxie.kernel_ridge._api",
+            "WeightRequest": "moxie.kernel_ridge._api",
+            "KernelRidge": "moxie.kernel_ridge._estimator",
+            "KernelRidgeParams": "moxie.kernel_ridge._estimator",
+            "KernelRidgeRegressor": "moxie.kernel_ridge._estimator",
+            "ScalarOrVector": "moxie.kernel_ridge._estimator",
+            "GaussianProcessKernel": "moxie.kernel_ridge._gp_kernel",
+            "TypedGaussianProcessKernel": "moxie.kernel_ridge._gp_kernel",
+            "FittedArray": "moxie.kernel_ridge._promotion",
+            "FloatingArray": "moxie.metrics._pairwise_kernels",
+            "KernelParameters": "moxie.metrics._pairwise_kernels",
+            "KernelParameterValue": "moxie.metrics._pairwise_kernels",
+            "MatrixKernel": "moxie.metrics._pairwise_kernels",
+            "RowKernel": "moxie.metrics._pairwise_kernels"
           },
           "moxie.covariance": {
             "CovarianceEstimator": "moxie.covariance._base",

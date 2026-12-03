@@ -1,5 +1,5 @@
 """Family-owned KernelRidge state schema for Moxie's native model container."""
-from moxie._kernel_ridge._api import KernelParameters, KernelParameterValue
+from moxie.metrics._pairwise_kernels import KernelParameters, KernelParameterValue
 import numojo as nm
 from moxie.serialization import (
     ModelSchema,
@@ -15,10 +15,10 @@ from .kernel_ridge import (
     FittedArray,
     MatrixKernel,
 )
-from ._kernel_ridge._estimator import NoKernel
-from ._kernel_ridge._api import WeightRequest, validate_request, unchanged
+from moxie.kernel_ridge._estimator import NoKernel
+from moxie.kernel_ridge._api import WeightRequest, validate_request, unchanged
 from std.utils import Variant
-from ._kernel_ridge._validation import validate
+from moxie.utils._dense import validate
 
 
 def _write_request(mut writer: BinaryWriter, request: WeightRequest) raises:

@@ -17,7 +17,7 @@ from moxie.kernel_ridge_serialization import (
     NativeKernelAdapter,
     _NoKernelAdapter,
 )
-from moxie._kernel_ridge._estimator import NoKernel
+from moxie.kernel_ridge._estimator import NoKernel
 from moxie.serialization import (
     dumps,
     loads,

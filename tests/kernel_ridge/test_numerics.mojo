@@ -1,16 +1,14 @@
 """Native ownership, layout, failure and callable contracts, both dtypes."""
 import numojo as nm
 from std.testing import assert_equal, assert_true, assert_raises
-from moxie._kernel_ridge import (
-    pairwise,
-    pairwise_callable,
-    solve_kernel,
-    least_squares,
+from moxie.metrics._pairwise_kernels import pairwise, pairwise_callable, RowKernel
+from moxie.kernel_ridge._solve import (
     cholesky,
+    least_squares,
+    solve_kernel,
+    solve_kernel_scalar,
     triangular_solve,
 )
-from moxie._kernel_ridge._solve import solve_kernel_scalar
-from moxie._kernel_ridge._kernels import RowKernel
 
 
 @fieldwise_init

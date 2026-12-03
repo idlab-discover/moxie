@@ -5,9 +5,7 @@ from moxie.gaussian_process._kernel_math import as_dense64
 from moxie.gaussian_process._plumbing import Dense64, KernelContract
 from moxie.gaussian_process.kernels import Kernel, KernelLike
 
-from ._api import KernelParameters
-from ._kernels import MatrixKernel
-from ._promotion import FloatingArray
+from moxie.metrics._pairwise_kernels import FloatingArray, KernelParameters, MatrixKernel
 
 
 comptime GaussianProcessKernel = TypedGaussianProcessKernel[Kernel]

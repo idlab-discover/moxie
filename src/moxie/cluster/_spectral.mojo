@@ -6,9 +6,9 @@ from std.math import isfinite
 
 from numojo import NDArray, Shape, empty
 from moxie.utils.validation import InputFeatureCount
-from moxie._kernel_ridge._api import KernelParameters, ParameterUpdate
-from moxie._kernel_ridge._kernels import RowKernel, pairwise, pairwise_callable, validate_kernel
-from moxie._kernel_ridge._validation import dense_cast
+from moxie.metrics._pairwise_kernels import KernelParameters, RowKernel, pairwise, pairwise_callable, validate_kernel
+from moxie.utils._dense import dense_cast
+from moxie.utils._parameter_update import ParameterUpdate
 from moxie._multiclass_contracts import PairwiseInput
 from moxie.utils._random import RandomState, check_random_state
 from moxie.cluster._base import Clusterer

@@ -19,19 +19,24 @@ from moxie.utils.validation import (
 )
 from moxie.warnings import FitWarning
 import numojo as nm
-from ._api import (
+from moxie.metrics._pairwise_kernels import (
+    FloatingArray,
     KernelParameters,
-    ParameterUpdate,
+    MatrixKernel,
+    RowKernel,
+    pairwise,
+    validate_kernel,
+)
+from moxie.utils._dense import validate, dense_cast
+from moxie.utils._parameter_update import ParameterUpdate
+from ._api import (
     WeightRequest,
     KernelRidgeMethodRequest,
     KernelRidgeMetadataRequest,
     validate_request,
     unchanged,
 )
-from ._validation import validate, dense_cast
-from ._kernels import MatrixKernel, RowKernel, pairwise, validate_kernel
 from ._promotion import (
-    FloatingArray,
     FittedArray,
     solve_promoted,
     prediction_product,

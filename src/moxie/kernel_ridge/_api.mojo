@@ -2,32 +2,6 @@
 from std.utils import Variant
 
 
-comptime KernelParameterValue = Variant[Float64, Int, Bool, String]
-comptime KernelParameters = Dict[String, KernelParameterValue]
-
-
-struct ParameterUpdate[T: Copyable & Deinitable](Copyable, Movable, Defaultable):
-    """Distinguish an omitted keyword from an explicit None."""
-
-    var supplied: Bool
-    var value: Optional[Self.T]
-
-    @implicit
-    def __init__(out self, var value: Self.T):
-        self.supplied = True
-        self.value = value^
-
-    @implicit
-    def __init__(out self, var value: Optional[Self.T]):
-        self.supplied = True
-        self.value = value^
-
-    @implicit
-    def __init__(out self, value: NoneType._mlir_type):
-        self.supplied = True
-        self.value = None
-
-
 comptime WeightRequest = Optional[Variant[Bool, String]]
 
 

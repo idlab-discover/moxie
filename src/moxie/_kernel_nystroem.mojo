@@ -6,7 +6,7 @@ phi(x) . phi(y) = K(x, B) K_BB^+ K(B, y). Singular values are clipped below at
 1e-12 exactly as sklearn does.
 
 Kernel evaluation uses the kernel_ridge numerics engine
-(`moxie._kernel_ridge.pairwise`/`pairwise_callable`). Normalization uses
+(`moxie.metrics._pairwise_kernels.pairwise`/`pairwise_callable`). Normalization uses
 mojo-linalg's symmetric eigensolver or one-sided Jacobi SVD and NuMojo matmul.
 """
 from numojo import NDArray, Shape, zeros
@@ -18,7 +18,7 @@ from moxie.utils._random import RandomState, check_random_state
 from moxie._kernel_features import check_transform_input, prefixed_feature_names, validate_input, component_width, basis_width
 from moxie._kernel_approximation_contracts import KernelFeatureMap
 from moxie.utils.validation import FeatureNamesOut, FittedState, InputFeatureCount
-from moxie._kernel_ridge import pairwise, pairwise_callable, RowKernel
+from moxie.metrics._pairwise_kernels import pairwise, pairwise_callable, RowKernel
 
 
 def _is_named_kernel(kernel: String) -> Bool:

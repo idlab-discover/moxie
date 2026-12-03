@@ -6,8 +6,8 @@ import numojo as nm
 from moxie.kernel_ridge import KernelRidge, ScalarOrVector
 
 comptime DenseArray = nm.NDArray[DType.float64]
-from moxie._kernel_ridge._solve import least_squares
-from moxie._kernel_ridge._kernels import pairwise
+from moxie.kernel_ridge._solve import least_squares
+from moxie.metrics._pairwise_kernels import pairwise
 
 
 def numbers(text: String) raises -> List[Float64]:

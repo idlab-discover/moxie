@@ -1,7 +1,7 @@
 """Nystroem feature maps with a named RBF kernel and a typed callable kernel."""
 from numojo import NDArray, Shape
 from moxie.kernel_approximation import Nystroem
-from moxie._kernel_ridge import RowKernel
+from moxie.kernel_ridge import RowKernel
 
 
 @fieldwise_init

@@ -6,7 +6,7 @@ from numojo import NDArray, Shape, ones, zeros
 from moxie._linalg import symmetric_eigh
 from moxie.utils.extmath import sum_axis2d
 from moxie.utils.validation import InputFeatureCount
-from moxie._kernel_ridge._kernels import pairwise
+from moxie.metrics._pairwise_kernels import pairwise
 from moxie._multiclass_contracts import PairwiseInput
 from moxie.utils._random import RandomState, check_random_state
 from moxie.manifold._base import EmbeddingEstimator

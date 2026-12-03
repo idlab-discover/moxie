@@ -11,7 +11,7 @@ from moxie.utils.validation import (
     FeatureNamesOut, InputFeatureCount, check_feature_names, check_n_features, not_fitted_error,
 )
 from moxie.compose._table import ColumnTable
-from moxie._kernel_ridge._kernels import pairwise, validate_kernel
+from moxie.metrics._pairwise_kernels import pairwise, validate_kernel
 from moxie._linalg import cholesky
 from moxie._linalg import SymmetricEigenpairs, leading_symmetric_eigenpairs
 from ._base import InvertibleDecomposition

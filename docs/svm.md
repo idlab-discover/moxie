@@ -131,12 +131,13 @@ label type must match the estimator's.
 
 ## Internal structure
 
-Code lives under `families/svm/`: the LIBSVM engine, kernels and cache in
-`shared/libsvm/src/moxie/svm/{_libsvm,_kernels,_cache}.mojo`; the LIBLINEAR
-engine in `shared/liblinear/src/moxie/svm/_liblinear.mojo`; estimators in
-`algorithms/{c_svm,nu_svm,one_class,linear}/src/moxie/svm/`; shared records and
-traits in `src/moxie/svm/{_contracts,_base}.mojo`; kernel schemas in
-`src/moxie/svm/kernel_serialization.mojo`.
+`src/moxie/svm/` holds the whole family in one package: the LIBSVM engine,
+kernels and cache in `{_libsvm,_kernels,_cache}.mojo`; the LIBLINEAR engine in
+`_liblinear.mojo`; estimators in `{_c_svm,_classification,_nu_svm,_one_class,
+_linear,_bounds}.mojo`; shared records and traits in `{_contracts,_base}.mojo`;
+kernel and linear model schemas in `kernel_serialization.mojo` and
+`linear_serialization.mojo`. The LIBSVM and LIBLINEAR licences are
+`LICENSES/svm-LIBSVM.txt` and `LICENSES/svm-LIBLINEAR.txt`.
 
 ## Notebooks
 

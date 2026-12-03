@@ -47,7 +47,7 @@ def pinned_estimators(model_name):
     assert rfe._get_feature_importances is common._get_feature_importances
 
     # Reuse the SVM owner's bridge that builds and executes the pinned C++ engine.
-    path = ROOT / "families/svm/tests/public_kernel_parity.py"
+    path = ROOT / "tests/svm/public_kernel_parity.py"
     spec = importlib.util.spec_from_file_location("pinned_kernel_estimators", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

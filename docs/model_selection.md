@@ -214,13 +214,12 @@ var parts = train_test_split(X, y, random_state=0, stratify=y)
 
 ## Internal structure
 
-- `families/model_selection/src/moxie/model_selection/`: shared contracts
-  (`_base`, `_indices`, `_evaluation`, `_results`, `_candidates`),
+- `src/moxie/model_selection/` holds the whole family in one package: shared
+  contracts (`_base`, `_indices`, `_evaluation`, `_results`, `_candidates`),
   classification scorers and scorer factory, threshold classifiers
-  (`_classification_threshold`) and the halving declarations (`_api`).
-- `families/model_selection/algorithms/splitters/` (`_split.mojo`),
-  `algorithms/search/` (`_search.mojo`, `_search_parameters.mojo`) and
-  `algorithms/validation/` (`_validation.mojo`, `_plot.mojo`).
+  (`_classification_threshold`), the halving declarations (`_api`), splitters
+  (`_split`), search (`_search`, `_search_parameters`) and validation
+  (`_validation`, `_plot`).
 - Shared estimator contracts: [interfaces](interfaces.md).
 
 ## Notebooks

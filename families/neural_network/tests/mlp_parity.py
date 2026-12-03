@@ -309,7 +309,7 @@ def main():
         print("Maximum absolute differences", {str(dtype): float(error) for dtype, error in worst.items()})
 
     split_oracle = runpy.run_path(str(
-        FAMILY.parent / "model_selection/algorithms/splitters/tests/parity.py"
+        FAMILY.parents[1] / "tests/model_selection/splitters/parity.py"
     ))
     namespace, _, _ = split_oracle["load_reference"]()
     reference.train_test_split = namespace["train_test_split"]

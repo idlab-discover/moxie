@@ -158,7 +158,7 @@ All code is in `src/moxie/metrics/`: one module per group (`_classification`,
 `pairwise.mojo`, and `_*_display.mojo`). Pairwise distances reuse the
 neighbors engine's row kernels; kernels reuse KernelRidge's implementation.
 The scorer registry and factories live in
-`families/model_selection/src/moxie/model_selection/` (`_classification_scoring.mojo`,
+`src/moxie/model_selection/` (`_classification_scoring.mojo`,
 `_scorer_factory.mojo`) and are re-exported from `moxie.metrics`.
 
 ## Notebooks

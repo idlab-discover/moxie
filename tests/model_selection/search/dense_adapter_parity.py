@@ -12,7 +12,7 @@ import sklearn.model_selection._validation as validation
 import sklearn.utils._metadata_requests as metadata
 from sklearn.metrics import make_scorer, r2_score
 
-ROOT = Path(__file__).resolve().parents[5]
+ROOT = Path(__file__).resolve().parents[3]
 ORACLE = ROOT.parent / 'scikit-learn'
 REVISION = '4358542a1bd39af2e7e1cbace8b9fed067473c5b'
 SPLIT = 'sklearn/model_selection/_split.py'

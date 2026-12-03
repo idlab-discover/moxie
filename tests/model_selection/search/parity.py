@@ -7,7 +7,7 @@ import hashlib, json, numbers, operator, os, shutil, subprocess, sys, warnings
 from pathlib import Path
 import numpy as np
 ROOT=Path(__file__).resolve().parents[1]
-ORACLE=ROOT.parents[4]/'scikit-learn'
+ORACLE=ROOT.parents[2]/'scikit-learn'
 REV='4358542a1bd39af2e7e1cbace8b9fed067473c5b'
 
 def load():

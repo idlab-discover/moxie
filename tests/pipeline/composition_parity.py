@@ -45,7 +45,7 @@ def load(name, relative):
 
 split = load('sklearn.model_selection._moxie_split_reference', 'sklearn/model_selection/_split.py')
 search = load('sklearn.model_selection._moxie_search_reference', 'sklearn/model_selection/_search.py')
-# Same wiring as families/model_selection/algorithms/search/tests/search_parity.py:
+# Same wiring as tests/model_selection/search/search_parity.py:
 # pinned CV bodies over the 1.9.1 wheel's validation, callbacks and tags.
 ns = vars(wheel_validation).copy()
 ns.update(array_device=lambda x: None, move_to=lambda x, **kwargs: np.asarray(x))

@@ -9,7 +9,7 @@ import numpy as np
 import sklearn
 from sklearn.model_selection._classification_threshold import _mean_interpolated_score
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = Path(__file__).resolve().parents[2]
 REVISION = "4358542a1bd39af2e7e1cbace8b9fed067473c5b"
 
 

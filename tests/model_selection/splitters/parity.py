@@ -24,7 +24,7 @@ from scipy.sparse import issparse
 from scipy.special import comb
 
 ROOT = Path(__file__).resolve().parents[1]
-ORACLE = ROOT.parents[4] / 'scikit-learn'
+ORACLE = ROOT.parents[2] / 'scikit-learn'
 REVISION = '4358542a1bd39af2e7e1cbace8b9fed067473c5b'
 REQUIRED = '''BaseCrossValidator BaseShuffleSplit KFold StratifiedKFold GroupKFold
 StratifiedGroupKFold TimeSeriesSplit LeaveOneOut LeavePOut LeaveOneGroupOut

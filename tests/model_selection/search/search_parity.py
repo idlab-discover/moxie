@@ -10,7 +10,7 @@ import sys
 sys.dont_write_bytecode = True
 
 ROOT = Path(__file__).resolve().parents[1]
-WORKSPACE = ROOT.parents[4]
+WORKSPACE = ROOT.parents[2]
 ORACLE = WORKSPACE / 'scikit-learn'
 REVISION = '4358542a1bd39af2e7e1cbace8b9fed067473c5b'
 if '--oracle' not in sys.argv:
@@ -83,7 +83,7 @@ if fit_time_cv:
 
 
 if '--class-metadata' in sys.argv:
-    sys.path.insert(0, str(ROOT.parents[3] / 'tests/discriminant_analysis'))
+    sys.path.insert(0, str(ROOT.parents[1] / 'tests/discriminant_analysis'))
     from oracle import load
 
     oracle = load()

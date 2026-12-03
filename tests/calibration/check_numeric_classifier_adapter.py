@@ -29,7 +29,7 @@ def main(binary):
     verify_reference([ridge_source, gpc_source])
     ridge = load_pinned(ridge_source).RidgeClassifier
     gpc = load_pinned(gpc_source).GaussianProcessClassifier
-    mlp_class = runpy.run_path(str(ROOT / "families/neural_network/tests/mlp_parity.py"))[
+    mlp_class = runpy.run_path(str(ROOT / "tests/neural_network/mlp_parity.py"))[
         "load_reference"
     ]().MLPClassifier
 

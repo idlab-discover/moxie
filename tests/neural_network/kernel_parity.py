@@ -16,8 +16,8 @@ from sklearn.utils import check_random_state, gen_even_slices
 from sklearn.utils.extmath import safe_sparse_dot
 from sklearn.utils.validation import check_is_fitted, validate_data
 
-ROOT = Path(__file__).resolve().parents[1]
-ORACLE = ROOT.parents[4]/'scikit-learn'
+ROOT = Path(__file__).resolve().parent
+ORACLE = ROOT.parents[2]/'scikit-learn'
 SOURCE = ORACLE/'sklearn/neural_network/_rbm.py'
 REVISION = '4358542a1bd39af2e7e1cbace8b9fed067473c5b'
 assert subprocess.check_output(['git','-C',str(ORACLE),'rev-parse','HEAD'],text=True).strip() == REVISION
@@ -98,8 +98,8 @@ def compare():
     report={'oracle':REVISION,'source_sha256':hashlib.sha256(SOURCE.read_bytes()).hexdigest(),
             'cases':6,'maximum_absolute_error':worst,'float64_activation_tail_max_relative_error':tail_errors,
             'scope':'private kernels only; no estimator lifecycle parity'}
-    (ROOT/'docs/private/rbm').mkdir(parents=True, exist_ok=True)
-    (ROOT/'docs/private/rbm/kernel-parity.json').write_text(json.dumps(report,indent=2)+'\n')
+    (ROOT.parents[1]/'docs/private/neural_network/rbm').mkdir(parents=True, exist_ok=True)
+    (ROOT.parents[1]/'docs/private/neural_network/rbm/kernel-parity.json').write_text(json.dumps(report,indent=2)+'\n')
     print('PASS private kernel parity',report)
 
 if __name__=='__main__':

@@ -122,12 +122,12 @@ var restored = load_model[BernoulliRBMSchema[DType.float32]]("rbm.moxie")
 
 ## Internal structure
 
-Public wrappers are in `families/neural_network/src/moxie/neural_network/`
-(`_api.mojo`, `_mlp_model.mojo`, `_base.mojo`). The training engine
-(forward pass, loss/gradient, packing, L-BFGS and SGD/Adam trainers) is in
-`families/neural_network/shared/mlp_engine/src/moxie/neural_network/`
-(`_mlp_engine.mojo`, `_mlp_lbfgs.mojo`, `_mlp_stochastic.mojo`). The RBM and
-its schema are in `families/neural_network/algorithms/rbm/src/moxie/neural_network/`.
+`src/moxie/neural_network/` holds the whole family in one package. Public
+wrappers are `_api.mojo`, `_mlp_model.mojo` and `_base.mojo`. The training
+engine (forward pass, loss/gradient, packing, L-BFGS and SGD/Adam trainers) is
+`_mlp_engine.mojo`, `_mlp_lbfgs.mojo` and `_mlp_stochastic.mojo`. The RBM and
+its schema are `_rbm.mojo` and `rbm_serialization.mojo`. Third-party notices
+are in `LICENSES/neural_network-NOTICES`.
 
 ## Notebooks
 

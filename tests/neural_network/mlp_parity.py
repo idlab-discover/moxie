@@ -10,7 +10,7 @@ import warnings
 import numpy as np
 
 
-FAMILY = Path(__file__).resolve().parents[1]
+FAMILY = Path(__file__).resolve().parent
 ORACLE = FAMILY.parents[2] / "scikit-learn"
 REVISION = "4358542a1bd39af2e7e1cbace8b9fed067473c5b"
 

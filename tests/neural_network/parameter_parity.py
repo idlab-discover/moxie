@@ -6,8 +6,8 @@ import subprocess
 from types import SimpleNamespace
 import numpy as np
 
-ROOT = Path(__file__).resolve().parents[1]
-ORACLE = ROOT.parents[4]/'scikit-learn'
+ROOT = Path(__file__).resolve().parent
+ORACLE = ROOT.parents[2]/'scikit-learn'
 REVISION = '4358542a1bd39af2e7e1cbace8b9fed067473c5b'
 SOURCE = ORACLE/'sklearn/neural_network/_multilayer_perceptron.py'
 assert subprocess.check_output(['git', '-C', str(ORACLE), 'rev-parse', 'HEAD'],text=True).strip() == REVISION

@@ -15,8 +15,8 @@ except ImportError:
     def threadpool_info():
         return []
 
-ROOT = Path(__file__).resolve().parents[1]
-ORACLE = ROOT.parents[4] / "scikit-learn"
+ROOT = Path(__file__).resolve().parent
+ORACLE = ROOT.parents[2] / "scikit-learn"
 REVISION = "4358542a1bd39af2e7e1cbace8b9fed067473c5b"
 MODULE = ORACLE / "sklearn/neural_network/_multilayer_perceptron.py"
 BASE = MODULE.with_name("_base.py")

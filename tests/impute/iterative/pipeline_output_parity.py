@@ -1,69 +1,23 @@
-"""Compare Pipeline output configuration and imputation with the pinned reference."""
+"""UNIMPLEMENTED parity test: `Pipeline.set_output` propagation through `IterativeImputer` and `SimpleImputer`.
 
-import subprocess
-import sys
+Intent: Moxie `Pipeline.set_output(transform="pandas")` must propagate to an `IterativeImputer` step and later
+steps as scikit-learn's `Pipeline`/`_safe_set_output` does: pandas tables with Float64 columns and generated
+names, `set_output(transform=None)` leaving the configuration unchanged, `"default"` returning ndarrays, and
+predictions through a terminal `DummyRegressor`.
 
-import numpy as np
-import pandas as pd
-from sklearn.base import clone
+Scenarios:
+- X = [[2,1],[4,nan],[6,5]], y = [1,2,3].
+- clone(make_pipeline(IterativeImputer(max_iter=0), SimpleImputer()).set_output("pandas")): fit_transform table,
+  step-0 transform table, set_output(transform=None).transform still a table; set_output("default") -> step and
+  pipeline transform return ndarrays.
+- make_pipeline(IterativeImputer(max_iter=0), SimpleImputer(), DummyRegressor()).set_output("pandas").fit:
+  step 0 and step 1 tables, predict.
 
-from parity import FAMILY, oracle
+Tolerances:
+- exact (names, shapes, Float64 values and predictions).
 
-sys.path.insert(0, str(FAMILY.parents[1] / "tools"))
-from compose_parity_io import load_pinned, pinned_code, verify_reference
+Native side: tests/impute/iterative/integration/pipeline_output.mojo.
 
-
-def check_table(lines, expected):
-    assert isinstance(expected, pd.DataFrame)
-    assert all(dtype == np.float64 for dtype in expected.dtypes)
-    rows, columns = map(int, next(lines).split())
-    assert (rows, columns) == expected.shape
-    assert [next(lines) for _ in range(columns)] == expected.columns.tolist()
-    values = np.array([float(next(lines)) for _ in range(rows * columns)])
-    np.testing.assert_array_equal(values, expected.to_numpy().ravel())
-
-
-def main(binary):
-    pipeline_path = "sklearn/pipeline.py"
-    output_path = "sklearn/utils/_set_output.py"
-    dummy_path = "sklearn/dummy.py"
-    simple_path = "sklearn/impute/_base.py"
-    verify_reference((pipeline_path, output_path, dummy_path, simple_path))
-    load_pinned(output_path, register=True)
-    pipeline = load_pinned(pipeline_path)
-    for method in (pipeline.Pipeline.set_output, pipeline.Pipeline.fit_transform, pipeline.Pipeline.fit):
-        pinned_code(method, pipeline_path)
-    pinned_code(pipeline._safe_set_output, output_path)
-    IterativeImputer, _ = oracle()
-    SimpleImputer = load_pinned(simple_path).SimpleImputer
-    DummyRegressor = load_pinned(dummy_path).DummyRegressor
-
-    X = np.array([[2., 1.], [4., np.nan], [6., 5.]])
-    y = np.array([1., 2., 3.])
-    lines = iter(subprocess.check_output([binary], text=True).splitlines())
-
-    model = pipeline.make_pipeline(IterativeImputer(max_iter=0), SimpleImputer())
-    fresh = clone(model.set_output(transform="pandas"))
-    check_table(lines, fresh.fit_transform(X))
-    check_table(lines, fresh[0].transform(X))
-    check_table(lines, fresh.set_output(transform=None).transform(X))
-    fresh.set_output(transform="default")
-    assert isinstance(fresh[0].transform(X), np.ndarray)
-    fresh.fit(X)
-    assert isinstance(fresh.transform(X), np.ndarray)
-
-    predictive = pipeline.make_pipeline(
-        IterativeImputer(max_iter=0), SimpleImputer(), DummyRegressor(),
-    )
-    predictive.set_output(transform="pandas").fit(X, y)
-    first = predictive[0].transform(X)
-    check_table(lines, first)
-    check_table(lines, predictive[1].transform(first))
-    predictions = predictive.predict(X)
-    np.testing.assert_array_equal([float(next(lines)) for _ in predictions], predictions)
-    assert next(lines, None) is None
-    print("PASS: exact imputer table names, Float64 values, and predictions with propagated Pipeline output configuration")
-
-
-if __name__ == "__main__":
-    main(sys.argv[1])
+Reimplement against the scikit-learn 1.9.1 wheel in the pixi env with plain `import sklearn`.
+Previous implementation: `git show c20b35f3:tests/impute/iterative/pipeline_output_parity.py`.
+"""

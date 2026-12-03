@@ -1,59 +1,23 @@
-"""Compare supervised training-only final dispatch against pinned sklearn."""
-from pathlib import Path
-import sys
+"""UNIMPLEMENTED parity test: supervised pipeline whose final step only has `fit_transform` (no `transform`).
 
-from sklearn.base import BaseEstimator, clone
+Intent: check that Moxie `Pipeline` with a training-only final estimator matches sklearn `Pipeline` dispatch:
+the pipeline exposes `fit_transform` but not `transform`, `fit_transform` on the final step is preferred over
+`fit`, and `predict`, refit, clone + `set_params` and nesting give the same scalar results.
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "tools"))
-import compose_parity_io as io
+Scenarios:
+- probe `Shift(offset=2)`: `fit` no-op, `transform(X) = X + offset`
+- probe `TrainingOnly`: `fit` must not be called; `fit_transform(X, y) = X + y + 100`; `predict(X) = X + 10`
+- `Pipeline([("prefix", Shift()), ("final", TrainingOnly())])`: `fit_transform(5, 7)`, `predict(1)`,
+  refit `fit_transform(8, 3)`
+- `clone(pipe).set_params(prefix__offset=4)` nested as `Pipeline([("prefix", Shift(3)), ("final", fresh)])`:
+  has `fit_transform`, no `transform`; `fit_transform(5, 7)`, `predict(1)`
+- expected sequence (from these probes): `[114, 13, 113, 119, 18]`
 
-PIPELINE = "sklearn/pipeline.py"
-io.verify_reference([PIPELINE])
-pipeline = io.load_pinned(PIPELINE)
-io.pinned_code(pipeline.Pipeline.fit_transform, PIPELINE)
+Tolerances:
+- exact
 
+Native side: tests/pipeline/test_sequential.mojo (`check_training_only_final`, prints the `training_only` line)
 
-class Shift(BaseEstimator):
-    def __init__(self, offset=2):
-        self.offset = offset
-
-    def fit(self, X, y):
-        return self
-
-    def transform(self, X):
-        return X + self.offset
-
-
-class TrainingOnly(BaseEstimator):
-    def fit(self, X, y):
-        raise AssertionError("fit_transform must be preferred")
-
-    def fit_transform(self, X, y=None):
-        self.fitted_ = True
-        return X + y + 100
-
-    def predict(self, X):
-        return X + 10
-
-
-def pair(prefix, final):
-    return pipeline.Pipeline([("prefix", prefix), ("final", final)])
-
-
-pipe = pair(Shift(), TrainingOnly())
-assert hasattr(pipe, "fit_transform")
-assert not hasattr(pipe, "transform")
-fitted = pipe.fit_transform(5, 7)
-predicted = pipe.predict(1)
-refitted = pipe.fit_transform(8, 3)
-fresh = clone(pipe).set_params(prefix__offset=4)
-nested = pair(Shift(3), fresh)
-assert hasattr(nested, "fit_transform")
-assert not hasattr(nested, "transform")
-expected = [fitted, predicted, refitted, nested.fit_transform(5, 7), nested.predict(1)]
-
-output = io.run(ROOT, ROOT / "builds/tests/pipeline/test_sequential", capture=True).stdout
-actual, = [line.split()[1:] for line in output.splitlines() if line.startswith("training_only ")]
-assert list(map(int, actual)) == expected
-print(f"PASS: pinned sklearn supervised training-only fit_transform, predict, refit and nesting ({expected})")
+Reimplement against the scikit-learn 1.9.1 wheel in the pixi env with plain `import sklearn`.
+Previous implementation: `git show c20b35f3:tests/pipeline/supervised_training_transform_parity.py`.
+"""

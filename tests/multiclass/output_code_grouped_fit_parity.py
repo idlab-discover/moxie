@@ -1,101 +1,31 @@
-# SPDX-License-Identifier: BSD-3-Clause
-"""Compare grouped OutputCode calibration against the pinned sklearn source."""
+"""UNIMPLEMENTED parity test: grouped, metadata-routed `OutputCodeClassifier` over calibrated GaussianNB.
 
-from pathlib import Path
-import subprocess
-import sys
+Intent: check that Moxie's `OutputCodeClassifier` wrapping `CalibratedNumericClassifierCV(GaussianNB,
+cv=GroupKFold(3))` routes `groups` and aliased sample weights like sklearn
+`OutputCodeClassifier(CalibratedClassifierCV(GaussianNB(), cv=GroupKFold(3)), code_size=2, random_state=17)`
+under `config_context(enable_metadata_routing=True)`.
+Compared: `classes_`, `predict`, the full `code_book_` (emitted as column, class, value; column-major), and
+the positive-class `predict_proba` of every calibrated column estimator (columns whose code is constant are
+not calibrators; assert 0 < calibrated rows < rows * n_columns).
 
-import numpy as np
-from sklearn import config_context
+Scenarios:
+- data: 36 rows, label = row % 3, X = [((r*17)%29 + 11*label)/8, ((r*11)%19 + 9*((label+1)%3))/8],
+  y = 7*label - 4 (classes -4, 3, 10), groups = row // 6
+- base: `GaussianNB().set_fit_request(sample_weight="training_weight")`; calibrator
+  `.set_fit_request(sample_weight="calibration_weight")`; training_weight = 1 + r%7, calibration_weight =
+  1 + r%5
+- "groups": fit(X, y, groups) only
+- "joint": fit with groups + both weight aliases
+- "pipeline": `make_pipeline(StandardScaler().set_fit_request(sample_weight="scaler_weight"), model)` with
+  scaler_weight = training_weight; compare the last step on the scaler-transformed X
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
-import compose_parity_io as io
+Tolerances (derived against the old pin 4358542a; re-check against 1.9.1):
+- classes, predictions, codebook: exact
+- calibrated probabilities: atol 1e-7, rtol 0 (native and sklearn sigmoid calibration finish at slightly
+  different parameters)
 
-MULTICLASS = "sklearn/multiclass.py"
-CALIBRATION = "sklearn/calibration.py"
-SPLIT = "sklearn/model_selection/_split.py"
-NB = "sklearn/naive_bayes.py"
-PIPELINE = "sklearn/pipeline.py"
-SCALER = "sklearn/preprocessing/_data.py"
+Native side: tests/multiclass/test_output_code_grouped_fit.mojo (printed `case key values...` records)
 
-io.verify_reference([
-    MULTICLASS, CALIBRATION, SPLIT, NB, PIPELINE, SCALER,
-    "sklearn/utils/_metadata_requests.py",
-])
-
-output_code = io.load_pinned(MULTICLASS).OutputCodeClassifier
-calibration = io.load_pinned(CALIBRATION).CalibratedClassifierCV
-group_kfold = io.load_pinned(SPLIT, register=True).GroupKFold
-gaussian_nb = io.load_pinned(NB).GaussianNB
-make_pipeline = io.load_pinned(PIPELINE).make_pipeline
-standard_scaler = io.load_pinned(SCALER).StandardScaler
-for function, path in [
-    (output_code.fit, MULTICLASS), (calibration.fit, CALIBRATION),
-    (group_kfold._iter_test_indices, SPLIT), (gaussian_nb.fit, NB),
-    (make_pipeline, PIPELINE), (standard_scaler.fit, SCALER),
-]:
-    io.pinned_code(function, path)
-
-
-def model():
-    estimator = gaussian_nb().set_fit_request(sample_weight="training_weight")
-    component = calibration(estimator, cv=group_kfold(3))
-    component.set_fit_request(sample_weight="calibration_weight")
-    return output_code(component, random_state=17, code_size=2)
-
-
-def main(binary):
-    rows = np.arange(36)
-    label = rows % 3
-    X = np.column_stack((
-        ((rows * 17) % 29 + 11 * label) / 8,
-        ((rows * 11) % 19 + 9 * ((label + 1) % 3)) / 8,
-    ))
-    y = 7 * label - 4
-    groups = rows // 6
-    weights = {"training_weight": 1.0 + rows % 7, "calibration_weight": 1.0 + rows % 5}
-
-    records = {}
-    for line in subprocess.check_output([binary], text=True).splitlines():
-        case, key, *values = line.split()
-        records.setdefault((case, key), []).append(values)
-
-    def compare(name, estimator, X_component):
-        np.testing.assert_array_equal(
-            np.asarray(records[name, "class"], dtype=int).ravel(), estimator.classes_
-        )
-        np.testing.assert_array_equal(
-            np.asarray(records[name, "predict"], dtype=int).ravel(),
-            estimator.predict(X_component),
-        )
-        book = np.asarray(records[name, "book"], dtype=float)
-        assert book.shape == (estimator.code_book_.size, 3)
-        class_count, column_count = estimator.code_book_.shape
-        np.testing.assert_array_equal(book[:, 0], np.repeat(np.arange(column_count), class_count))
-        np.testing.assert_array_equal(book[:, 1], np.tile(np.arange(class_count), column_count))
-        np.testing.assert_array_equal(book[:, 2], estimator.code_book_.ravel(order="F"))
-        expected = []
-        for column, child in enumerate(estimator.estimators_):
-            if isinstance(child, calibration):
-                positive = child.predict_proba(X_component)[:, 1]
-                expected.extend((column, row, value) for row, value in enumerate(positive))
-        assert 0 < len(expected) < len(rows) * len(estimator.estimators_)
-        actual = np.asarray(records[name, "proba"], dtype=float)
-        expected = np.asarray(expected)
-        np.testing.assert_array_equal(actual[:, :2], expected[:, :2])
-        # Native and sklearn sigmoid calibration can finish at slightly different parameters.
-        np.testing.assert_allclose(actual[:, 2], expected[:, 2], atol=1e-7, rtol=0)
-        error = np.max(np.abs(actual[:, 2] - expected[:, 2]))
-        print(f"PASS {name}: exact classes, codebook and predictions, "
-              f"{len(actual)} probabilities (max error {error:.3g})")
-
-    with config_context(enable_metadata_routing=True):
-        compare("groups", model().fit(X, y, groups=groups), X)
-        compare("joint", model().fit(X, y, groups=groups, **weights), X)
-        pipe = make_pipeline(standard_scaler().set_fit_request(sample_weight="scaler_weight"), model())
-        pipe.fit(X, y, groups=groups, scaler_weight=weights["training_weight"], **weights)
-        compare("pipeline", pipe[-1], pipe[0].transform(X))
-
-
-if __name__ == "__main__":
-    main(sys.argv[1])
+Reimplement against the scikit-learn 1.9.1 wheel in the pixi env with plain `import sklearn`.
+Previous implementation: `git show c20b35f3:tests/multiclass/output_code_grouped_fit_parity.py`.
+"""

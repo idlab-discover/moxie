@@ -1,76 +1,22 @@
-"""Compare the iterative random forest gallery configuration with pinned sklearn."""
+"""UNIMPLEMENTED parity test: `IterativeImputer(RandomForestRegressor)` gallery configuration vs scikit-learn.
 
-import inspect
-from pathlib import Path
-import subprocess
-import sys
+Intent: Moxie `IterativeImputer` with a bootstrapped `RandomForestRegressor` estimator must match scikit-learn
+exactly in structure and to rounding in values: `n_iter_`, `n_features_with_missing_`, imputation sequence
+(feat_idx, estimator n_features_in_, number of trees, neighbor_feat_idx), per-tree `random_state` seeds, training
+fills and held-out replay with observed cells unchanged. (The old check required the installed forest/tree sources
+to be byte-identical to the pin; with plain 1.9.1 the forest seeds and splits must be re-verified.)
 
-import numpy as np
-import sklearn
-from sklearn.ensemble import RandomForestRegressor
+Scenarios:
+- fixture(start, rows): i = start..start+rows, columns [i, i**2/32, i**3/1024] (Float64), NaN where i%7 == j
+  (training only for j < 2); train = fixture(0, 32), query = fixture(32, 7).
+- IterativeImputer(estimator=RandomForestRegressor(n_estimators=5, max_depth=10, bootstrap=True,
+  max_samples=0.5, n_jobs=2, random_state=0), random_state=0, max_iter=40, tol=1e-1).
 
-from parity import REVISION, SOURCE, oracle
-from knn_regressor_parity import matrix
+Tolerances (derived against the old pin 4358542a; re-check against 1.9.1):
+- fills atol=rtol=2e-14 (Float64); counts, sequence, tree seeds and observed cells exact.
 
+Native side: tests/impute/iterative/integration/random_forest.mojo.
 
-def fixture(start, rows):
-    i = np.arange(start, start + rows)
-    values = np.column_stack((i, i**2 / 32, i**3 / 1024)).astype(np.float64)
-    j = np.arange(3)
-    values[(i[:, None] % 7 == j) & ((start != 0) | (j < 2))] = np.nan
-    return values
-
-
-def main(binary):
-    iterative, _ = oracle()
-    package_dir = Path(sklearn.__file__).parent.parent
-    forest_path = "sklearn/ensemble/_forest.py"
-    for relative in (
-        forest_path,
-        "sklearn/tree/_classes.py",
-        "sklearn/tree/_criterion.pyx",
-        "sklearn/tree/_partitioner.pyx",
-        "sklearn/tree/_splitter.pyx",
-        "sklearn/tree/_tree.pyx",
-    ):
-        pinned = subprocess.check_output(["git", "-C", SOURCE, "show", f"{REVISION}:{relative}"])
-        assert (package_dir / relative).read_bytes() == pinned, relative
-    for method in (RandomForestRegressor.fit, RandomForestRegressor.predict):
-        assert Path(inspect.unwrap(method).__code__.co_filename) == package_dir / forest_path
-    model = iterative(
-        estimator=RandomForestRegressor(
-            n_estimators=5, max_depth=10, bootstrap=True, max_samples=0.5,
-            n_jobs=2, random_state=0,
-        ),
-        random_state=0, max_iter=40, tol=1e-1,
-    )
-    train, query = fixture(0, 32), fixture(32, 7)
-    fitted = model.fit_transform(train)
-    replay = model.transform(query)
-    assert fitted.dtype == replay.dtype == np.float64
-
-    lines = iter(subprocess.check_output([binary], text=True).splitlines())
-    assert tuple(map(int, next(lines).split())) == (
-        model.n_iter_, model.n_features_with_missing_, len(model.imputation_sequence_),
-    )
-    for step in model.imputation_sequence_:
-        trees = step.estimator.estimators_
-        assert tuple(map(int, next(lines).split())) == (
-            step.feat_idx, step.estimator.n_features_in_, len(trees),
-        )
-        assert [int(next(lines)) for _ in step.neighbor_feat_idx] == list(step.neighbor_feat_idx)
-        assert [int(next(lines)) for _ in trees] == [tree.random_state for tree in trees]
-    max_error = 0.0
-    for source, expected in ((train, fitted), (query, replay)):
-        actual = matrix(lines, expected.shape)
-        observed = ~np.isnan(source)
-        np.testing.assert_array_equal(actual[observed], source[observed])
-        np.testing.assert_allclose(actual, expected, rtol=2e-14, atol=2e-14)
-        max_error = max(max_error, np.max(np.abs(actual - expected)))
-    assert next(lines, None) is None
-    print(f"PASS Float64 against {REVISION}: {model.n_iter_} rounds, "
-          f"exact sequence and forest seeds, max fill error {max_error:.3g}")
-
-
-if __name__ == "__main__":
-    main(sys.argv[1])
+Reimplement against the scikit-learn 1.9.1 wheel in the pixi env with plain `import sklearn`.
+Previous implementation: `git show c20b35f3:tests/impute/iterative/random_forest_parity.py`.
+"""

@@ -1,60 +1,21 @@
-# SPDX-License-Identifier: BSD-3-Clause
-"""Compare dense NuSVC calibration against pinned scikit-learn."""
-import subprocess
-import sys
-from unittest.mock import patch
+"""UNIMPLEMENTED parity test: dense NuSVC calibration, ordinary and frozen.
 
-import numpy as np
-from sklearn.frozen import FrozenEstimator
+Intent: Moxie calibration of a dense `NuSVC` base vs sklearn `CalibratedClassifierCV(NuSVC(...))`, using
+`decision_function` as the calibration response. Checks exact `classes_`, predictions and accuracy on a
+held-out set, and `predict_proba` agreement.
 
-from check_parity import ROOT, reference
+Scenarios:
+- fixture(start, size, classes, wide): `codes = rows % classes`,
+  `X = column_stack((8*codes + rows%11, 3*codes + rows**2 % 17))/4`, `y = 7*codes - 3` or `2**53 + codes`
+- ordinary: `NuSVC(nu=0.3, tol=1e-9)`, cv=3, 3 classes, fit fixture(0, 48, 3), query fixture(48, 18, 3)
+- frozen: binary wide labels, prefit `NuSVC(nu=0.3, tol=1e-9, decision_function_shape="ovo")` on
+  fixture(0, 48, 2, wide), `FrozenEstimator`, cv=3 on fixture(48, 24, 2, wide), query fixture(72, 18, 2, wide)
 
-sys.path.insert(0, str(ROOT / "tools"))
-from compose_parity_io import load_pinned, pinned_code, verify_reference
+Tolerances (derived against the old pin 4358542a; re-check against 1.9.1):
+- classes, predictions, accuracy exact; probabilities atol=5e-6, rtol=0
 
+Native side: tests/calibration/test_nu_svc_adapter.mojo
 
-def fixture(start, size, classes, *, wide=False):
-    rows = np.arange(start, start + size)
-    codes = rows % classes
-    X = np.column_stack((8 * codes + rows % 11, 3 * codes + rows**2 % 17)) / 4
-    return X, 2**53 + codes if wide else 7 * codes - 3
-
-
-def main(binary):
-    calibrate = reference().CalibratedClassifierCV
-    svm_base = "sklearn/svm/_base.py"
-    svm_classes = "sklearn/svm/_classes.py"
-    verify_reference([svm_base, svm_classes])
-    base = load_pinned(svm_base)
-    with patch.dict(sys.modules, {"sklearn.svm._base": base}):
-        nu_svc = load_pinned(svm_classes).NuSVC
-    pinned_code(nu_svc.__init__, svm_classes)
-    pinned_code(nu_svc.decision_function, svm_base)
-    ordinary = calibrate(nu_svc(nu=0.3, tol=1e-9), cv=3).fit(*fixture(0, 48, 3))
-    prefit = nu_svc(nu=0.3, tol=1e-9, decision_function_shape="ovo").fit(
-        *fixture(0, 48, 2, wide=True)
-    )
-    frozen = calibrate(FrozenEstimator(prefit), cv=3).fit(*fixture(48, 24, 2, wide=True))
-    cases = {
-        "ordinary": (ordinary, *fixture(48, 18, 3)),
-        "frozen": (frozen, *fixture(72, 18, 2, wide=True)),
-    }
-    output = iter(subprocess.check_output([binary], text=True).splitlines())
-    for name, (model, X, y) in cases.items():
-        observed_name, *classes, accuracy = next(output).split()
-        assert observed_name == name
-        np.testing.assert_array_equal([int(label) for label in classes], model.classes_)
-        observed = [next(output).split() for _ in y]
-        predictions = model.predict(X)
-        np.testing.assert_array_equal([int(row[0]) for row in observed], predictions)
-        np.testing.assert_equal(float(accuracy), np.mean(predictions == y))
-        probabilities = np.array([row[1:] for row in observed], dtype=float)
-        expected = model.predict_proba(X)
-        np.testing.assert_allclose(probabilities, expected, atol=5e-6, rtol=0, err_msg=name)
-        print(f"PASS {name}: exact classes, predictions and accuracy, "
-              f"max probability difference {np.max(np.abs(probabilities - expected)):.3g}")
-    assert next(output, None) is None
-
-
-if __name__ == "__main__":
-    main(sys.argv[1])
+Reimplement against the scikit-learn 1.9.1 wheel in the pixi env with plain `import sklearn`.
+Previous implementation: `git show c20b35f3:tests/calibration/check_nu_svc_adapter.py`.
+"""

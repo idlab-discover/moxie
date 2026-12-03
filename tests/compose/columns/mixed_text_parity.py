@@ -1,93 +1,27 @@
-"""Compare a mixed text, categorical and numeric table with pinned sklearn."""
+"""UNIMPLEMENTED parity test: mixed text, categorical and numeric table through `ColumnTransformer`.
 
-import sys
-from pathlib import Path
+Intent: Moxie `ColumnTransformer` with dtype selectors plus a `CountVectorizer` text column must match
+`sklearn.compose.ColumnTransformer` + `make_column_selector` + `CountVectorizer(dtype=float64)`: values, feature
+names and output spans, with the text column selected by name and by position.
 
-import numpy as np
-import pandas as pd
-import sklearn.compose
-import sklearn.feature_extraction.text
-import sklearn.impute
+Scenarios:
+- train: color=Categorical[red,blue,red,amber,blue], review=string["Cafe tea tea" (with e-acute), "",
+  "green tea", "cafe noir", "GREEN cafe"], age=[10,nan,30,40,20]; query (reordered + extra "unused" string
+  column): age=[35,nan,15], review=["Tea CAFE", "unknown", "green green"], color=[green,None,red].
+  Non-ASCII tokens and case folding matter.
+- model: ("num", make_pipeline(SimpleImputer(median), StandardScaler()), selector(dtype_include="number")),
+  ("cat", OneHotEncoder(dense, ignore), selector(dtype_include="category")),
+  ("words", CountVectorizer(dtype=np.float64), key) with key="review" (case mixed_text_name) and key=1
+  (case mixed_text_position).
+- selector checks: dtype_include="string" -> [review]; dtype_exclude="string" -> [color, age].
+- native labels per case: fit, transform, after_failed_refit, after_fit (== transform).
 
-ROOT = Path(__file__).resolve().parents[3]
-BUILD = ROOT / "builds/tests/compose/columns"
-sys.path.insert(0, str(ROOT / "tools"))
-import compose_parity_io as io
+Tolerances (derived against the old pin 4358542a; re-check against 1.9.1):
+- numeric block (column 0) atol=rtol=1e-12 (Float64 reduction order); one-hot and count blocks, names and spans
+  exact.
 
+Native side: tests/compose/columns/mixed_text.mojo.
 
-def reference():
-    sources = {
-        "compose": "sklearn/compose/_column_transformer.py",
-        "pipeline": "sklearn/pipeline.py",
-        "impute": "sklearn/impute/_base.py",
-        "data": "sklearn/preprocessing/_data.py",
-        "encoders": "sklearn/preprocessing/_encoders.py",
-        "encode": "sklearn/utils/_encode.py",
-        "text": "sklearn/feature_extraction/text.py",
-    }
-    io.verify_reference(list(sources.values()))
-    io.load_pinned(sources["encode"], register=True)
-    modules = {key: io.load_pinned(path, register=key == "pipeline")
-               for key, path in sources.items() if key != "encode"}
-    for key, cls in [
-        ("compose", "ColumnTransformer"), ("pipeline", "Pipeline"),
-        ("impute", "SimpleImputer"), ("data", "StandardScaler"),
-        ("encoders", "OneHotEncoder"), ("text", "CountVectorizer"),
-    ]:
-        io.pinned_code(getattr(modules[key], cls).fit, sources[key])
-    return modules
-
-
-def check(modules, output, case, key, train, query):
-    compose = modules["compose"]
-    model = compose.ColumnTransformer([
-        ("num", modules["pipeline"].make_pipeline(
-            modules["impute"].SimpleImputer(strategy="median"), modules["data"].StandardScaler(),
-        ), compose.make_column_selector(dtype_include="number")),
-        ("cat", modules["encoders"].OneHotEncoder(sparse_output=False, handle_unknown="ignore"),
-         compose.make_column_selector(dtype_include="category")),
-        ("words", modules["text"].CountVectorizer(dtype=np.float64), key),
-    ])
-    expected_fit = model.fit_transform(train)
-    expected_query = model.transform(query)
-    actual = io.parse_results(output)[case]
-    max_error = 0.0
-    for label, expected in [
-        ("fit", expected_fit), ("transform", expected_query),
-        ("after_failed_refit", expected_query), ("after_fit", expected_query),
-    ]:
-        # Allow Float64 reduction-order rounding in the numeric block.
-        error = io.close(actual[label][:, :1], expected[:, :1], 1e-12, 1e-12, label)
-        max_error = max(max_error, error)
-        np.testing.assert_array_equal(actual[label][:, 1:], expected[:, 1:])
-    names = [line.split("|")[2] for line in output.splitlines() if line.startswith(f"name|{case}|")]
-    spans = {name: slice(int(start), int(stop)) for _, _, name, start, stop in
-             (line.split("|") for line in output.splitlines() if line.startswith(f"span|{case}|"))}
-    assert names == model.get_feature_names_out().tolist(), names
-    assert spans == model.output_indices_, spans
-    print(f"{case}: count and one-hot blocks, names and spans exact, scaler max error {max_error:.3g}")
-
-
-def main():
-    train = pd.DataFrame({
-        "color": pd.Categorical(["red", "blue", "red", "amber", "blue"]),
-        "review": pd.Series(["Café tea tea", "", "green tea", "café noir", "GREEN café"], dtype="string"),
-        "age": [10.0, np.nan, 30.0, 40.0, 20.0],
-    })
-    query = pd.DataFrame({
-        "age": [35.0, np.nan, 15.0],
-        "review": pd.Series(["Tea CAFÉ", "unknown", "green green"], dtype="string"),
-        "color": pd.Categorical(["green", None, "red"]),
-        "unused": pd.Series(["", "", ""], dtype="string"),
-    })
-    modules = reference()
-    selector = modules["compose"].make_column_selector
-    assert selector(dtype_include="string")(train) == ["review"]
-    assert selector(dtype_exclude="string")(train) == ["color", "age"]
-    output = io.run(ROOT, BUILD / "mixed_text", capture=True).stdout
-    check(modules, output, "mixed_text_name", "review", train, query)
-    check(modules, output, "mixed_text_position", 1, train, query)
-
-
-if __name__ == "__main__":
-    main()
+Reimplement against the scikit-learn 1.9.1 wheel in the pixi env with plain `import sklearn`.
+Previous implementation: `git show c20b35f3:tests/compose/columns/mixed_text_parity.py`.
+"""

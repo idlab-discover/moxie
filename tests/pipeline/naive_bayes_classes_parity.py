@@ -1,72 +1,21 @@
-"""Compare discrete Naive Bayes pipeline classes with pinned scikit-learn."""
+"""UNIMPLEMENTED parity test: string class labels through nested discrete Naive Bayes pipelines.
 
-from inspect import getfile
-from pathlib import Path
-import sys
+Intent: compare Moxie `MinMaxScaler -> Pipeline(MinMaxScaler(feature_range=(0,4)) -> NB)` with sklearn
+`make_pipeline` for `BernoulliNB`, `CategoricalNB`, `ComplementNB`, `MultinomialNB`. Checks `classes_` at
+each level, `predict_proba` column order, and clone/refit class updates.
 
-import numpy as np
-from sklearn.base import clone
-from sklearn.naive_bayes import BernoulliNB, CategoricalNB, ComplementNB, MultinomialNB
-from sklearn.pipeline import Pipeline, make_pipeline
-from sklearn.preprocessing import MinMaxScaler
+Scenarios:
+- X = `[[4,1],[0,4],[1,0],[3,1],[1,4],[2,0]]` Float64; labels `zebra, ant, yak, zebra, ant, yak`;
+  replacement `cat, bee, cat, cat, bee, cat`
+- stages: estimator, direct (inner pipeline), nested (outer), clone (fit on replacement), original
+  (unchanged after clone), refit (in place)
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "tools"))
-import compose_parity_io as io
+Tolerances (derived against the old pin 4358542a; re-check against 1.9.1):
+- classes: exact; probabilities: atol 1e-12
 
+Native side: tests/pipeline/test_naive_bayes_classes.mojo (`result|` probability sections per estimator plus
+`<name> <stage> labels...` lines)
 
-def main():
-    sources = {
-        Pipeline: "sklearn/pipeline.py",
-        MinMaxScaler: "sklearn/preprocessing/_data.py",
-        BernoulliNB: "sklearn/naive_bayes.py",
-    }
-    io.verify_reference(list(sources.values()))
-    for estimator, relative in sources.items():
-        assert Path(getfile(estimator)).read_bytes() == (io.REFERENCE / relative).read_bytes(), (
-            f"Install scikit-learn built from {io.REVISION} to compare {relative}"
-        )
-
-    X = np.array([[4, 1], [0, 4], [1, 0], [3, 1], [1, 4], [2, 0]], dtype=np.float64)
-    y = ["zebra", "ant", "yak", "zebra", "ant", "yak"]
-    replacement = ["cat", "bee", "cat", "cat", "bee", "cat"]
-    binary = ROOT / "builds/tests/pipeline/test_naive_bayes_classes"
-    output = io.run(ROOT, binary, capture=True).stdout
-    probabilities = io.parse_results(output)
-    labels = {}
-    for line in output.splitlines():
-        if not line.startswith("result|"):
-            name, stage, *values = line.split()
-            labels.setdefault(name, {})[stage] = values
-
-    estimators = {
-        "bernoulli": BernoulliNB(),
-        "categorical": CategoricalNB(),
-        "complement": ComplementNB(),
-        "multinomial": MultinomialNB(),
-    }
-    assert labels.keys() == probabilities.keys() == estimators.keys()
-    for name, estimator in estimators.items():
-        pipe = make_pipeline(
-            MinMaxScaler(), make_pipeline(MinMaxScaler(feature_range=(0, 4)), estimator)
-        ).fit(X, y)
-        error = io.close(
-            probabilities[name]["probabilities"], pipe.predict_proba(X),
-            0, 1e-12, f"{name} probability columns",
-        )
-        expected = {
-            "estimator": pipe[-1][-1].classes_,
-            "direct": pipe[-1].classes_,
-            "nested": pipe.classes_,
-            "clone": clone(pipe).fit(X, replacement).classes_,
-            "original": pipe.classes_,
-            "refit": pipe.fit(X, replacement).classes_,
-        }
-        assert labels[name].keys() == expected.keys()
-        for stage, classes in expected.items():
-            np.testing.assert_array_equal(labels[name][stage], classes, err_msg=f"{name} {stage}")
-        print(f"PASS: {name} classes match exactly. Maximum probability error {error:.3g}.")
-
-
-if __name__ == "__main__":
-    main()
+Reimplement against the scikit-learn 1.9.1 wheel in the pixi env with plain `import sklearn`.
+Previous implementation: `git show c20b35f3:tests/pipeline/naive_bayes_classes_parity.py`.
+"""

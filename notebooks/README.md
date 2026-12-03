@@ -3,8 +3,8 @@
 Each notebook replays an official scikit-learn gallery example next to the same
 scenario in Moxie, so results can be compared side by side:
 
-1. Python cells run the example with the pinned scikit-learn reference
-   (`4358542a1bd39af2e7e1cbace8b9fed067473c5b`).
+1. Python cells run the example with the scikit-learn 1.9.1 wheel from the pixi
+   environment, imported plainly (`import sklearn`).
 2. `%%mojo <name>` cells hold complete Mojo programs that run the same scenario
    through Moxie's public API. Learning and prediction happen in Mojo.
 3. Comparison cells show both results and record parity checks with justified

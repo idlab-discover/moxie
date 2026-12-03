@@ -34,15 +34,14 @@ pixi run notebooks-lab             # browse interactively
 
 | Path | Contents |
 | --- | --- |
-| `src/moxie/` | Shared base, metrics, utils, vendored `_linalg`/`_optimize`, and the families developed in the root |
-| `families/<family>/` | Families not yet moved into `src/moxie/`: `src/`, `algorithms/*/src`, `shared/*/src` engines, tests, examples |
+| `src/moxie/` | Shared base, metrics, utils, vendored `_linalg`/`_optimize`, and every family, one package each |
 | `DEPENDENCIES.json` | Which file provides each `moxie.*` module and each package's exports |
 | `third_party/` | Git submodules: NuMojo v0.12.0, numax v0.3.1, balsa v0.2.1, mojo-snappy v0.2.1 |
 | `notebooks/` | scikit-learn gallery replays with parity checks; `_support/` holds the harness |
 | `examples/`, `tests/` | Mojo examples and native tests (tests are not run in this phase) |
 | `LICENSES/` | Notices for ported algorithms and reference code |
 
-The notebook harness merges `src/moxie` and `families/*` into one namespace
+The notebook harness assembles `src/moxie` and the `third_party/` modules into one namespace
 under `builds/deps`. It precompiles the `third_party/` packages into
 `builds/pkgs/*.mojoc`. To compile a program by hand after a notebook run:
 

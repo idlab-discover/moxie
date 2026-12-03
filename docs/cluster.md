@@ -197,14 +197,15 @@ var restored = load_model[KMeansSchema[DType.float64]]("kmeans.moxie")
 
 ## Internal structure
 
-- `families/cluster/src/moxie/cluster/`: capability traits (`_base`) and shared
-  records (`_contracts`: `MergeTree`, label validation).
-- `families/cluster/algorithms/<name>/src/moxie/cluster/`: one directory per
-  algorithm (`kmeans`, `minibatch`, `bisecting`, `affinity`, `dbscan`,
-  `hdbscan`, `optics`, `mean_shift`, `agglomerative`, `birch`, `spectral`,
-  `bicluster`).
-- `families/cluster/shared/centroid_engine/`: private Lloyd/Elkan/mini-batch
-  kernels shared by the k-means family and Birch.
+- `src/moxie/cluster/` holds the whole family in one package: capability
+  traits (`_base`) and shared records (`_contracts`: `MergeTree`, label
+  validation); one or more modules per algorithm (k-means, mini-batch,
+  bisecting, affinity propagation, DBSCAN, HDBSCAN, OPTICS, mean shift,
+  agglomerative, Birch, spectral clustering and spectral biclustering); and the
+  private Lloyd/Elkan/mini-batch kernels shared by the k-means family and Birch
+  in `_centroid_engine.mojo` and `_centroid_selection.mojo`.
+- The x86-simd-sort licence is `LICENSES/cluster-x86-simd-sort.txt`; per-algorithm
+  provenance notices are `LICENSES/cluster-<algorithm>-NOTICES`.
 - Radius and kNN queries come from `moxie.neighbors`; the spectral Laplacian and
   eigensolver from [manifold](manifold.md); SVD/QR from [linalg](linalg.md).
 

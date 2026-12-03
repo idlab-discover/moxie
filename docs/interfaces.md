@@ -20,9 +20,6 @@ shapes, dtypes and exclusions. For checking changes see
     `_categorical` and the families integrated directly in the tree (for
     example `dummy`, `calibration`, `multiclass`, `linear_model`, `tree`,
     `ensemble`, `covariance`, `gaussian_process`, `mixture`, `metrics`).
-  - `families/<family>/` holds the families not yet moved into `src/moxie/`: family-level code in
-    `src/moxie/...`, individual algorithms in `algorithms/<name>/src/moxie/...`
-    and engines reused inside the family in `shared/<engine>/src/moxie/...`.
 - `DEPENDENCIES.json` lists every project: its path, module-to-file map,
   license assets and public re-exports (`__init__` contents per package).
   `notebooks/_support/assemble.py` reads it and writes the merged `moxie`

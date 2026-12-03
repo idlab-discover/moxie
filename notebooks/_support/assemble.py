@@ -1,4 +1,4 @@
-"""Assemble src/moxie and families/* into builds/deps from DEPENDENCIES.json (notebook tooling only)."""
+"""Assemble src/moxie and third_party/* into builds/deps from DEPENDENCIES.json (notebook tooling only)."""
 import argparse
 import hashlib
 import json

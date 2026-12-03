@@ -1201,6 +1201,78 @@
         },
         "moxie.feature_extraction.image": {
           "file": "src/moxie/feature_extraction/image.mojo"
+        },
+        "moxie.neighbors._base": {
+          "file": "src/moxie/neighbors/_base.mojo"
+        },
+        "moxie.neighbors._contracts": {
+          "file": "src/moxie/neighbors/_contracts.mojo"
+        },
+        "moxie.neighbors._kde": {
+          "file": "src/moxie/neighbors/_kde.mojo"
+        },
+        "moxie.neighbors._kde_sampling": {
+          "file": "src/moxie/neighbors/_kde_sampling.mojo"
+        },
+        "moxie.neighbors._lof": {
+          "file": "src/moxie/neighbors/_lof.mojo"
+        },
+        "moxie.neighbors._distance": {
+          "file": "src/moxie/neighbors/_distance.mojo"
+        },
+        "moxie.neighbors._query_engine": {
+          "file": "src/moxie/neighbors/_query_engine.mojo"
+        },
+        "moxie.neighbors._unsupervised": {
+          "file": "src/moxie/neighbors/_unsupervised.mojo"
+        },
+        "moxie.neighbors._classification": {
+          "file": "src/moxie/neighbors/_classification.mojo"
+        },
+        "moxie.neighbors._regression": {
+          "file": "src/moxie/neighbors/_regression.mojo"
+        },
+        "moxie.neighbors._supervised": {
+          "file": "src/moxie/neighbors/_supervised.mojo"
+        },
+        "moxie.neighbors._classification_targets": {
+          "file": "src/moxie/neighbors/_classification_targets.mojo"
+        },
+        "moxie.neighbors._radius_classification": {
+          "file": "src/moxie/neighbors/_radius_classification.mojo"
+        },
+        "moxie.neighbors._radius_regression": {
+          "file": "src/moxie/neighbors/_radius_regression.mojo"
+        },
+        "moxie.neighbors._nearest_centroid": {
+          "file": "src/moxie/neighbors/_nearest_centroid.mojo"
+        },
+        "moxie.neighbors._kd_tree": {
+          "file": "src/moxie/neighbors/_kd_tree.mojo"
+        },
+        "moxie.neighbors._binary_tree": {
+          "file": "src/moxie/neighbors/_binary_tree.mojo"
+        },
+        "moxie.neighbors._metrics": {
+          "file": "src/moxie/neighbors/_metrics.mojo"
+        },
+        "moxie.neighbors._tree_engine": {
+          "file": "src/moxie/neighbors/_tree_engine.mojo"
+        },
+        "moxie.neighbors._ball_tree": {
+          "file": "src/moxie/neighbors/_ball_tree.mojo"
+        },
+        "moxie.neighbors._nca_math": {
+          "file": "src/moxie/neighbors/_nca_math.mojo"
+        },
+        "moxie.neighbors._nca_lbfgs": {
+          "file": "src/moxie/neighbors/_nca_lbfgs.mojo"
+        },
+        "moxie.neighbors._nca_linesearch": {
+          "file": "src/moxie/neighbors/_nca_linesearch.mojo"
+        },
+        "moxie.neighbors._nca": {
+          "file": "src/moxie/neighbors/_nca.mojo"
         }
       },
       "assets": {
@@ -1251,7 +1323,9 @@
         "licenses/feature-extraction-text-cpython.txt": "LICENSES/feature_extraction-CPython.txt",
         "licenses/feature-extraction-text-unicode.txt": "LICENSES/feature_extraction-Unicode.txt",
         "licenses/feature-extraction-dictionary-scikit-learn.txt": "LICENSES/scikit-learn.txt",
-        "licenses/feature-extraction-image-scikit-learn.txt": "LICENSES/scikit-learn.txt"
+        "licenses/feature-extraction-image-scikit-learn.txt": "LICENSES/scikit-learn.txt",
+        "licenses/neighbors-scipy.txt": "LICENSES/SciPy.txt",
+        "licenses/neighbors-sklearn.txt": "LICENSES/scikit-learn.txt"
       },
       "exports": {
         "packages": {
@@ -2070,6 +2144,42 @@
             "FeatureHasher": "moxie.feature_extraction._api",
             "grid_to_graph": "moxie.feature_extraction.image",
             "img_to_graph": "moxie.feature_extraction.image"
+          },
+          "moxie.neighbors": {
+            "BallTree": "moxie.neighbors._ball_tree",
+            "BuiltinWeights": "moxie.neighbors._query_engine",
+            "DenseMetric": "moxie.neighbors._contracts",
+            "DenseQueryBackend": "moxie.neighbors._contracts",
+            "fit_snapshot": "moxie.neighbors._contracts",
+            "KDTree": "moxie.neighbors._kd_tree",
+            "KernelDensity": "moxie.neighbors._kde",
+            "KNeighborsClassifier": "moxie.neighbors._classification",
+            "KNeighborsClassifierAPI": "moxie.neighbors._base",
+            "KNeighborsQuery": "moxie.neighbors._base",
+            "KNeighborsRegressor": "moxie.neighbors._regression",
+            "KNeighborsRegressorAPI": "moxie.neighbors._base",
+            "LocalOutlierFactor": "moxie.neighbors._lof",
+            "NCACallback": "moxie.neighbors._nca",
+            "NCAParams": "moxie.neighbors._nca",
+            "NearestCentroid": "moxie.neighbors._nearest_centroid",
+            "NearestNeighbors": "moxie.neighbors._unsupervised",
+            "NeighborDensity": "moxie.neighbors._base",
+            "NeighborhoodComponentsAnalysis": "moxie.neighbors._nca",
+            "NeighborParams": "moxie.neighbors._unsupervised",
+            "NeighborWeights": "moxie.neighbors._query_engine",
+            "NoNCACallback": "moxie.neighbors._nca",
+            "NoveltyDetector": "moxie.neighbors._base",
+            "RadiusNeighborsClassifier": "moxie.neighbors._radius_classification",
+            "RadiusNeighborsClassifierAPI": "moxie.neighbors._base",
+            "RadiusNeighborsQuery": "moxie.neighbors._base",
+            "RadiusNeighborsRegressor": "moxie.neighbors._radius_regression",
+            "RadiusNeighborsRegressorAPI": "moxie.neighbors._base",
+            "RadiusResult": "moxie.neighbors._contracts",
+            "TopKResult": "moxie.neighbors._contracts",
+            "VALID_METRICS": "moxie.neighbors._metrics",
+            "validate_k": "moxie.neighbors._contracts",
+            "validate_matrix": "moxie.neighbors._contracts",
+            "validate_radius_options": "moxie.neighbors._contracts"
           }
         },
         "schema": 1
@@ -2115,256 +2225,6 @@
         "licenses/Balsa-Treelite.txt": "third_party/balsa/LICENSES/Treelite.txt"
       },
       "exports": null
-    },
-    {
-      "id": "neighbors",
-      "path": "families/neighbors",
-      "modules": {
-        "moxie.neighbors._base": {
-          "file": "src/moxie/neighbors/_base.mojo"
-        },
-        "moxie.neighbors._contracts": {
-          "file": "src/moxie/neighbors/_contracts.mojo"
-        }
-      },
-      "assets": {
-        "licenses/neighbors-scipy.txt": "LICENSES/scipy.txt",
-        "licenses/neighbors-sklearn.txt": "LICENSES/sklearn.txt"
-      },
-      "exports": {
-        "schema": 1,
-        "packages": {
-          "moxie": {},
-          "moxie.neighbors": {
-            "KNeighborsQuery": "moxie.neighbors._base",
-            "RadiusNeighborsQuery": "moxie.neighbors._base",
-            "KNeighborsClassifierAPI": "moxie.neighbors._base",
-            "KNeighborsRegressorAPI": "moxie.neighbors._base",
-            "RadiusNeighborsClassifierAPI": "moxie.neighbors._base",
-            "RadiusNeighborsRegressorAPI": "moxie.neighbors._base",
-            "NeighborDensity": "moxie.neighbors._base",
-            "NoveltyDetector": "moxie.neighbors._base",
-            "DenseMetric": "moxie.neighbors._contracts",
-            "DenseQueryBackend": "moxie.neighbors._contracts",
-            "TopKResult": "moxie.neighbors._contracts",
-            "RadiusResult": "moxie.neighbors._contracts",
-            "validate_matrix": "moxie.neighbors._contracts",
-            "fit_snapshot": "moxie.neighbors._contracts",
-            "validate_k": "moxie.neighbors._contracts",
-            "validate_radius_options": "moxie.neighbors._contracts"
-          }
-        }
-      }
-    },
-    {
-      "id": "density",
-      "path": "families/neighbors/algorithms/density",
-      "modules": {
-        "moxie.neighbors._kde": {
-          "file": "src/moxie/neighbors/_kde.mojo"
-        },
-        "moxie.neighbors._kde_sampling": {
-          "file": "src/moxie/neighbors/_kde_sampling.mojo"
-        }
-      },
-      "assets": {},
-      "exports": {
-        "schema": 1,
-        "packages": {
-          "moxie.neighbors": {
-            "KernelDensity": "moxie.neighbors._kde"
-          }
-        }
-      }
-    },
-    {
-      "id": "lof",
-      "path": "families/neighbors/algorithms/lof",
-      "modules": {
-        "moxie.neighbors._lof": {
-          "file": "src/moxie/neighbors/_lof.mojo"
-        }
-      },
-      "assets": {},
-      "exports": {
-        "schema": 1,
-        "packages": {
-          "moxie.neighbors": {
-            "LocalOutlierFactor": "moxie.neighbors._lof"
-          }
-        }
-      }
-    },
-    {
-      "id": "query_engine",
-      "path": "families/neighbors/shared/query_engine",
-      "modules": {
-        "moxie.neighbors._distance": {
-          "file": "src/moxie/neighbors/_distance.mojo"
-        },
-        "moxie.neighbors._query_engine": {
-          "file": "src/moxie/neighbors/_query_engine.mojo"
-        }
-      },
-      "assets": {},
-      "exports": {
-        "schema": 1,
-        "packages": {
-          "moxie.neighbors": {
-            "NeighborWeights": "moxie.neighbors._query_engine",
-            "BuiltinWeights": "moxie.neighbors._query_engine"
-          }
-        }
-      }
-    },
-    {
-      "id": "nearest",
-      "path": "families/neighbors/algorithms/nearest",
-      "modules": {
-        "moxie.neighbors._unsupervised": {
-          "file": "src/moxie/neighbors/_unsupervised.mojo"
-        }
-      },
-      "assets": {},
-      "exports": {
-        "schema": 1,
-        "packages": {
-          "moxie.neighbors": {
-            "NearestNeighbors": "moxie.neighbors._unsupervised",
-            "NeighborParams": "moxie.neighbors._unsupervised"
-          }
-        }
-      }
-    },
-    {
-      "id": "knn",
-      "path": "families/neighbors/algorithms/knn",
-      "modules": {
-        "moxie.neighbors._classification": {
-          "file": "src/moxie/neighbors/_classification.mojo"
-        },
-        "moxie.neighbors._regression": {
-          "file": "src/moxie/neighbors/_regression.mojo"
-        },
-        "moxie.neighbors._supervised": {
-          "file": "src/moxie/neighbors/_supervised.mojo"
-        },
-        "moxie.neighbors._classification_targets": {
-          "file": "src/moxie/neighbors/_classification_targets.mojo"
-        }
-      },
-      "assets": {},
-      "exports": {
-        "schema": 1,
-        "packages": {
-          "moxie.neighbors": {
-            "KNeighborsClassifier": "moxie.neighbors._classification",
-            "KNeighborsRegressor": "moxie.neighbors._regression"
-          }
-        }
-      }
-    },
-    {
-      "id": "radius",
-      "path": "families/neighbors/algorithms/radius",
-      "modules": {
-        "moxie.neighbors._radius_classification": {
-          "file": "src/moxie/neighbors/_radius_classification.mojo"
-        },
-        "moxie.neighbors._radius_regression": {
-          "file": "src/moxie/neighbors/_radius_regression.mojo"
-        }
-      },
-      "assets": {},
-      "exports": {
-        "schema": 1,
-        "packages": {
-          "moxie.neighbors": {
-            "RadiusNeighborsClassifier": "moxie.neighbors._radius_classification",
-            "RadiusNeighborsRegressor": "moxie.neighbors._radius_regression"
-          }
-        }
-      }
-    },
-    {
-      "id": "centroid",
-      "path": "families/neighbors/algorithms/centroid",
-      "modules": {
-        "moxie.neighbors._nearest_centroid": {
-          "file": "src/moxie/neighbors/_nearest_centroid.mojo"
-        }
-      },
-      "assets": {},
-      "exports": {
-        "schema": 1,
-        "packages": {
-          "moxie.neighbors": {
-            "NearestCentroid": "moxie.neighbors._nearest_centroid"
-          }
-        }
-      }
-    },
-    {
-      "id": "spatial_trees",
-      "path": "families/neighbors/shared/spatial_trees",
-      "modules": {
-        "moxie.neighbors._kd_tree": {
-          "file": "src/moxie/neighbors/_kd_tree.mojo"
-        },
-        "moxie.neighbors._binary_tree": {
-          "file": "src/moxie/neighbors/_binary_tree.mojo"
-        },
-        "moxie.neighbors._metrics": {
-          "file": "src/moxie/neighbors/_metrics.mojo"
-        },
-        "moxie.neighbors._tree_engine": {
-          "file": "src/moxie/neighbors/_tree_engine.mojo"
-        },
-        "moxie.neighbors._ball_tree": {
-          "file": "src/moxie/neighbors/_ball_tree.mojo"
-        }
-      },
-      "assets": {},
-      "exports": {
-        "schema": 1,
-        "packages": {
-          "moxie.neighbors": {
-            "KDTree": "moxie.neighbors._kd_tree",
-            "BallTree": "moxie.neighbors._ball_tree",
-            "VALID_METRICS": "moxie.neighbors._metrics"
-          }
-        }
-      }
-    },
-    {
-      "id": "nca",
-      "path": "families/neighbors/algorithms/nca",
-      "modules": {
-        "moxie.neighbors._nca_math": {
-          "file": "src/moxie/neighbors/_nca_math.mojo"
-        },
-        "moxie.neighbors._nca_lbfgs": {
-          "file": "src/moxie/neighbors/_nca_lbfgs.mojo"
-        },
-        "moxie.neighbors._nca_linesearch": {
-          "file": "src/moxie/neighbors/_nca_linesearch.mojo"
-        },
-        "moxie.neighbors._nca": {
-          "file": "src/moxie/neighbors/_nca.mojo"
-        }
-      },
-      "assets": {},
-      "exports": {
-        "schema": 1,
-        "packages": {
-          "moxie.neighbors": {
-            "NeighborhoodComponentsAnalysis": "moxie.neighbors._nca",
-            "NCAParams": "moxie.neighbors._nca",
-            "NCACallback": "moxie.neighbors._nca",
-            "NoNCACallback": "moxie.neighbors._nca"
-          }
-        }
-      }
     },
     {
       "assets": {},

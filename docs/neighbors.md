@@ -155,13 +155,15 @@ var density = tree.kernel_density(Q, h=0.2, return_log=True)
 
 ## Internal structure
 
-- `families/neighbors/shared/query_engine` — metric kernels (`_distance`),
-  brute-force top-k/radius engine and weighting (`_query_engine`).
-- `families/neighbors/shared/spatial_trees` — `_binary_tree`, `_kd_tree`,
-  `_ball_tree`, `_metrics` (`VALID_METRICS`), `_tree_engine`.
-- `families/neighbors/algorithms/{nearest,knn,radius,lof,density,centroid,nca}` —
-  one directory per estimator group; shared contracts in
-  `families/neighbors/src/moxie/neighbors/_contracts.mojo`.
+`src/moxie/neighbors/` holds the whole family in one package: metric kernels
+in `_distance.mojo` and the brute-force top-k/radius engine and weighting in
+`_query_engine.mojo`; spatial trees in `{_binary_tree,_kd_tree,_ball_tree,
+_tree_engine}.mojo` with `VALID_METRICS` in `_metrics.mojo`; the estimators in
+`{_unsupervised,_classification,_regression,_supervised,
+_radius_classification,_radius_regression,_lof,_kde,_kde_sampling,
+_nearest_centroid,_nca}.mojo`; and the shared contracts and traits in
+`{_contracts,_base}.mojo`. `_api.mojo`, `_api_types.mojo` and
+`_trees_api.mojo` hold unassembled deferred API declarations.
 
 See [interfaces](interfaces.md) for the shared estimator contract.
 

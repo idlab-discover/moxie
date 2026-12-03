@@ -31,14 +31,13 @@ parity and benchmark suites are not run.
 
 1. refreshes the Moxie assembly in `builds/deps` (`_support/assemble.py`, driven
    by `DEPENDENCIES.json`);
-2. precompiles the `third_party/` dependencies into `builds/pkgs/*.mojoc` when
-   their Mojo sources changed;
-3. compiles the cell with `mojo build -O3 --fp-mode=contract=off`, the
+2. compiles the cell with `mojo build -O3 --fp-mode=contract=off`, the
    compiler limits in `_support/compiler_limits.py`, and
-   `-I builds/pkgs -I builds/deps -I notebooks/_support` (rebuilds only when the
-   source, the assembly or a dependency changed);
-4. runs the binary and prints its output;
-5. loads every array it saved into `nb.results[<name>]`.
+   `-I builds/deps -I notebooks/_support` (rebuilds only when the source, the
+   assembly or an installed dependency changed); the `third_party/` packages
+   come from the pixi environment's `lib/mojo`;
+3. runs the binary and prints its output;
+4. loads every array it saved into `nb.results[<name>]`.
 
 Data crosses the boundary as `.npy` files under `builds/notebooks/<key>/`:
 `nb.share(X=X)` in Python, `load("X")` / `save("pred", array)` from

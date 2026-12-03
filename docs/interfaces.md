@@ -25,8 +25,8 @@ shapes, dtypes and exclusions. For checking changes see
   `notebooks/_support/assemble.py` reads it and writes the merged `moxie`
   package to `builds/deps`. Two projects providing different contents for one
   module is an error unless an `overrides` entry names the winner and a reason.
-  Third-party Mojo packages come from `third_party/` submodules, precompiled
-  into `builds/pkgs`.
+  Third-party Mojo packages come from `third_party/` submodules, built and
+  installed into the pixi environment as source dependencies.
 
 ## Shared traits (`moxie.base`)
 

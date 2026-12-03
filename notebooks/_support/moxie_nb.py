@@ -33,19 +33,14 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
 DEPS = ROOT / "builds/deps"
-PKGS = ROOT / "builds/pkgs"
 SUPPORT = Path(__file__).resolve().parent
 sys.path.insert(0, str(SUPPORT))
 import assemble  # noqa: E402
 from compiler_limits import compiler_command  # noqa: E402
 
-# Mojo 1.2 dependencies, pinned as git submodules under third_party/.
-PACKAGES = {
-    "numojo": "third_party/numojo/numojo",
-    "numax": "third_party/numax/numax",
-    "balsa": "third_party/balsa/src/balsa",
-    "mojo_snappy": "third_party/mojo-snappy/src/mojo_snappy",
-}
+# Mojo dependencies installed by pixi (see pixi.toml) into $CONDA_PREFIX/lib/mojo,
+# which mojo searches without an -I flag. Their contents feed the build cache key.
+PACKAGES = ("numojo.mojoc", "numax", "balsa.mojoc", "mojo_snappy.mojoc")
 
 _SESSION = None
 
@@ -105,7 +100,7 @@ class Session:
         if not (binary.exists() and stamp.exists() and stamp.read_text() == digest):
             build = subprocess.run(
                 compiler_command(["mojo", "build", "-O3", "--fp-mode=contract=off",
-                                  "-I", PKGS, "-I", DEPS, "-I", SUPPORT, program, "-o", binary]),
+                                  "-I", DEPS, "-I", SUPPORT, program, "-o", binary]),
                 cwd=ROOT, capture_output=True, text=True)
             if build.returncode != 0:
                 failure = "compilation failed\n" + build.stdout + build.stderr
@@ -218,23 +213,19 @@ def _assemble():
 
 
 def _packages():
-    """Build each third_party package once per checkout state; return a combined digest."""
-    PKGS.mkdir(parents=True, exist_ok=True)
+    """Digest of the installed Mojo dependencies, so a rebuilt one invalidates binaries."""
+    prefix = os.environ.get("CONDA_PREFIX")
+    if not prefix:
+        raise RuntimeError("run the notebooks inside the pixi environment (`pixi run notebooks`)")
+    lib = Path(prefix) / "lib/mojo"
     digests = []
-    for name, path in PACKAGES.items():
-        source = ROOT / path
-        if not source.is_dir():
-            raise RuntimeError(f"missing {path}: run `git submodule update --init`")
-        files = sorted(p for p in source.rglob("*.mojo") if p.is_file())
+    for name in PACKAGES:
+        target = lib / name
+        if not target.exists():
+            raise RuntimeError(f"missing {target}: run `git submodule update --init` and `pixi install`")
+        files = sorted(target.rglob("*.mojo")) if target.is_dir() else [target]
         state = hashlib.sha256(b"\0".join(
-            str(p.relative_to(source)).encode() + b"\0" + p.read_bytes() for p in files)).hexdigest()
-        package, stamp = PKGS / f"{name}.mojoc", PKGS / f"{name}.sha256"
-        if not (package.exists() and stamp.exists() and stamp.read_text() == state):
-            build = subprocess.run(compiler_command(["mojo", "precompile", source, "-o", package]),
-                                   cwd=ROOT, capture_output=True, text=True)
-            if build.returncode != 0:
-                raise RuntimeError(f"mojo precompile {path} failed\n{build.stdout}{build.stderr}")
-            stamp.write_text(state)
+            str(p.relative_to(lib)).encode() + b"\0" + p.read_bytes() for p in files)).hexdigest()
         digests.append(f"{name}:{state}")
     return "\n".join(digests)
 

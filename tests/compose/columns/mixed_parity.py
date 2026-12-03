@@ -1175,7 +1175,7 @@ def check_mixed_lda():
     cython_source = "sklearn/decomposition/_online_lda_fast.pyx"
     base_source = "sklearn/base.py"
     reference = io.verify_reference([source, cython_source, base_source])
-    sys.path.insert(0, str(ROOT / "families/decomposition/tests/support"))
+    sys.path.insert(0, str(ROOT / "tests/decomposition/support"))
     from oracle import compile_pinned_extension, load_pinned
 
     fast = compile_pinned_extension(cython_source)

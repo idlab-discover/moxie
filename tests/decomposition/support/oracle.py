@@ -23,7 +23,7 @@ sys.dont_write_bytecode = True
 
 import numpy as np
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 WORKSPACE = Path(os.environ.get("MOXIE_WORKSPACE", ROOT.parents[2])).resolve()
 SOURCE = WORKSPACE / "scikit-learn"
 REVISION = "4358542a1bd39af2e7e1cbace8b9fed067473c5b"

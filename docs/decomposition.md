@@ -140,22 +140,22 @@ _ = restored.partial_fit(next_batch)
 
 ## Internal structure
 
-- `families/decomposition/src/moxie/decomposition/`: one module per
-  estimator group (`_pca.mojo`, `_nmf.mojo`, `_dictionary.mojo`, ...) plus
-  `_matrix.mojo` and `_contracts.mojo` helpers; persistence in
-  `families/decomposition/src/moxie/decomposition_serialization.mojo`.
-- `families/decomposition/shared/svd_engine/`: `randomized_svd` and private
-  `dense_svd`, `golub_kahan_svd`, `truncated_svd`, `symmetric_eigh`,
-  `qr_basis`, `randomized_range_finder`, `svd_flip`, `center_matrix`, used by
-  the PCA/SVD/FA/ICA/dictionary estimators.
-- `families/decomposition/shared/sparse_coding/`: `SparseCoder` and
-  `sparse_encode`, reusing the linear-model Gram CD, OMP and LARS solvers.
+- `src/moxie/decomposition/` holds the whole family in one package: one
+  module per estimator group (`_pca.mojo`, `_nmf.mojo`, `_dictionary.mojo`,
+  ...) plus `_matrix.mojo` and `_contracts.mojo` helpers; persistence in
+  `src/moxie/decomposition_serialization.mojo`.
+- `_svd_engine.mojo`: `randomized_svd` and private `dense_svd`,
+  `golub_kahan_svd`, `truncated_svd`, `symmetric_eigh`, `qr_basis`,
+  `randomized_range_finder`, `svd_flip`, `center_matrix`, used by the
+  PCA/SVD/FA/ICA/dictionary estimators.
+- `_sparse_coding.mojo`: `SparseCoder` and `sparse_encode`, reusing the
+  linear-model Gram CD, OMP and LARS solvers.
 - KernelPCA takes its kernels from the KernelRidge owner and its eigensolver
   from the shared linear algebra code (see [linalg](linalg.md)).
 - PCA and IncrementalPCA have a second type parameter `Backend`
   (`RuntimePCABackend` by default). An opt-in, compile-time-shaped Numax
-  backend lives in `families/decomposition/backends/numax/moxie_numax/`; it is
-  not part of the root build and has no model-file schema.
+  backend lives in the separate `src/moxie_numax/` package; it is not part
+  of the root build and has no model-file schema.
 
 ## Notebooks
 

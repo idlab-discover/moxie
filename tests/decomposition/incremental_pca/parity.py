@@ -7,11 +7,11 @@ import warnings
 import os
 import numpy as np
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 # The default runtime build supplies this driver; the opt-in Numax build overrides it.
 DRIVER = Path(os.environ.get('MOXIE_IPCA_DRIVER', ROOT / 'builds/incremental_pca_driver'))
 # Reuse the PCA oracle's source verifier/loader without running its test matrix.
-path = ROOT / 'tests/pca/parity.py'
+path = ROOT / 'pca/parity.py'
 plumbing = {'__file__': str(path)}
 exec(compile(path.read_text().split('\ncount = 0\n')[0], str(path), 'exec'), plumbing)
 ns, load = plumbing['namespace'], plumbing['load']

@@ -5,7 +5,7 @@ import numpy as np
 from scipy import linalg, sparse
 from sklearn.utils.validation import check_array, check_random_state
 ROOT=Path(__file__).resolve().parents[1]
-ORACLE=ROOT.parents[4]/'scikit-learn'
+ORACLE=ROOT.parents[2]/'scikit-learn'
 REV='4358542a1bd39af2e7e1cbace8b9fed067473c5b'
 assert subprocess.check_output(['git','-C',str(ORACLE),'rev-parse','HEAD'],text=True).strip()==REV
 source=ORACLE/'sklearn/utils/extmath.py'
@@ -147,5 +147,5 @@ for dtype,tol in [(np.float64,1e-10),(np.float32,2e-4)]:
         np.testing.assert_allclose(r['draw'],state.standard_normal(),atol=2e-14,rtol=2e-14)
         count+=1
 print(f'PASS {count} differential cases against {source} at {REV}')
-(ROOT/'docs/private/svd_engine').mkdir(parents=True, exist_ok=True)
-(ROOT/'docs/private/svd_engine/parity.json').write_text(json.dumps({'cases':count,'oracle':REV,'status':'pass'},indent=2)+'\n')
+(ROOT.parents[1]/'docs/private/decomposition/svd_engine').mkdir(parents=True, exist_ok=True)
+(ROOT.parents[1]/'docs/private/decomposition/svd_engine/parity.json').write_text(json.dumps({'cases':count,'oracle':REV,'status':'pass'},indent=2)+'\n')

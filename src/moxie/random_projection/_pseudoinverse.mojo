@@ -1,6 +1,6 @@
-"""Family-local Moore-Penrose inverse via a scaled one-sided Jacobi SVD."""
+"""Moore-Penrose inverse via a scaled one-sided Jacobi SVD."""
 from std.math import sqrt, max, isfinite
-from .matrix import ProjectionMatrix
+from moxie.random_projection._matrix import ProjectionMatrix
 
 
 def pseudoinverse[

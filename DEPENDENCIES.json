@@ -278,17 +278,17 @@
         "moxie._isotonic_adapters": {
           "file": "src/moxie/_isotonic_adapters.mojo"
         },
-        "moxie.random_projection": {
-          "file": "src/moxie/random_projection.mojo"
+        "moxie.random_projection._random_projection": {
+          "file": "src/moxie/random_projection/_random_projection.mojo"
         },
         "moxie.random_projection_serialization": {
           "file": "src/moxie/random_projection_serialization.mojo"
         },
-        "moxie._projection.matrix": {
-          "file": "src/moxie/_projection/matrix.mojo"
+        "moxie.random_projection._matrix": {
+          "file": "src/moxie/random_projection/_matrix.mojo"
         },
-        "moxie._projection.linalg": {
-          "file": "src/moxie/_projection/linalg.mojo"
+        "moxie.random_projection._pseudoinverse": {
+          "file": "src/moxie/random_projection/_pseudoinverse.mojo"
         },
         "moxie._nb_bernoulli": {
           "file": "src/moxie/_nb_bernoulli.mojo"
@@ -1666,7 +1666,17 @@
             "QuadraticDiscriminantAnalysis": "moxie.discriminant_analysis._qda",
             "QuadraticDiscriminantAnalysisParams": "moxie.discriminant_analysis._qda"
           },
-          "moxie._projection": {},
+          "moxie.random_projection": {
+            "ProjectionMatrix": "moxie.random_projection._matrix",
+            "ComponentCount": "moxie.random_projection._random_projection",
+            "GaussianRandomProjection": "moxie.random_projection._random_projection",
+            "GaussianRandomProjectionParams": "moxie.random_projection._random_projection",
+            "ProjectionDensity": "moxie.random_projection._random_projection",
+            "RandomProjector": "moxie.random_projection._random_projection",
+            "SparseRandomProjection": "moxie.random_projection._random_projection",
+            "SparseRandomProjectionParams": "moxie.random_projection._random_projection",
+            "johnson_lindenstrauss_min_dim": "moxie.random_projection._random_projection"
+          },
           "moxie.gaussian_process": {
             "GaussianProcessClassifier": "moxie.gaussian_process._gpc",
             "GaussianProcessClassifierParams": "moxie.gaussian_process._gpc",

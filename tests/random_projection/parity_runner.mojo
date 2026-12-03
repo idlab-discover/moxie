@@ -12,10 +12,9 @@ from moxie.random_projection import (
     ComponentCount,
     ProjectionDensity,
     johnson_lindenstrauss_min_dim,
-    _gaussian_random_matrix,
-    _sparse_random_matrix,
 )
-from moxie._projection.linalg import pseudoinverse
+from moxie.random_projection._random_projection import _gaussian_random_matrix, _sparse_random_matrix
+from moxie.random_projection._pseudoinverse import pseudoinverse
 from moxie.random_projection_serialization import (
     GaussianRandomProjectionSchema,
     SparseRandomProjectionSchema,

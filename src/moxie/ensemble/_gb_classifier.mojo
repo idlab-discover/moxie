@@ -1,5 +1,5 @@
 # Adapted from scikit-learn. Copyright the scikit-learn developers.
-# BSD-3-Clause, see families/ensemble/LICENSES/scikit-learn.txt.
+# BSD-3-Clause, see LICENSES/scikit-learn.txt.
 """Dense binary and multiclass gradient boosting over native regression trees."""
 
 from std.math import inf, isfinite, nan

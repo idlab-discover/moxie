@@ -137,9 +137,8 @@ def main():
         "sklearn/linear_model/_ridge.py",
         "sklearn/metrics/_scorer.py",
     ])
-    owner = ROOT / "families/ensemble"
-    assert owner / "builds/oracle-env" in Path(sklearn.__file__).absolute().parents
-    receipt = owner / "docs/private/forest_engine/oracle-build.json"
+    assert ROOT / "builds/oracle-env" in Path(sklearn.__file__).absolute().parents
+    receipt = ROOT / "docs/private/ensemble/forest_engine/oracle-build.json"
     assert json.loads(receipt.read_text())["revision"] == REVISION
     output = ROOT / "builds/named-selector-scorer-parity"
     output.mkdir(exist_ok=True)

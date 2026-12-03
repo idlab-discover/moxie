@@ -1,4 +1,4 @@
-# scikit-learn developers, BSD-3-Clause; see families/ensemble/LICENSES/scikit-learn.txt.
+# scikit-learn developers, BSD-3-Clause; see LICENSES/scikit-learn.txt.
 """Accumulate per-node statistics over dense byte bins."""
 
 from numojo import NDArray

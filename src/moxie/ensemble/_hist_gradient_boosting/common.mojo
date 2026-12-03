@@ -1,5 +1,5 @@
 # scikit-learn developers, BSD-3-Clause.
-# See families/ensemble/LICENSES/scikit-learn.txt.
+# See LICENSES/scikit-learn.txt.
 """Fit utilities for dense histogram boosting estimators."""
 
 from std.builtin.sort import sort

@@ -1,5 +1,5 @@
 # scikit-learn developers, BSD-3-Clause.
-# See families/ensemble/LICENSES/scikit-learn.txt.
+# See LICENSES/scikit-learn.txt.
 """Select and apply splits on dense histogram gradient boosting bins."""
 
 from std.builtin.sort import sort

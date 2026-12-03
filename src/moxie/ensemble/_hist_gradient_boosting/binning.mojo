@@ -1,5 +1,5 @@
-# scikit-learn developers, BSD-3-Clause; see families/ensemble/LICENSES/scikit-learn.txt.
-# Quantile interpolation follows NumPy; see families/ensemble/LICENSES/NumPy.txt.
+# scikit-learn developers, BSD-3-Clause; see LICENSES/scikit-learn.txt.
+# Quantile interpolation follows NumPy; see LICENSES/NumPy.txt.
 """Fit byte-sized bins for dense histogram gradient boosting."""
 from std.builtin.sort import sort
 from std.collections import Array

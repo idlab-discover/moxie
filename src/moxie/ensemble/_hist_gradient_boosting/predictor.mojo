@@ -1,5 +1,5 @@
 # scikit-learn developers, BSD-3-Clause.
-# See families/ensemble/LICENSES/scikit-learn.txt.
+# See LICENSES/scikit-learn.txt.
 """Compile a fitted binned tree for traversal on raw feature values."""
 
 from std.math import inf, isnan

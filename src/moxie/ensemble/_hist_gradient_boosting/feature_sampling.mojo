@@ -1,5 +1,5 @@
-# NumPy Developers, BSD-3-Clause. See families/ensemble/LICENSES/NumPy.txt.
-# PCG64 uses the MIT notice in families/ensemble/LICENSES/PCG64.txt.
+# NumPy Developers, BSD-3-Clause. See LICENSES/NumPy.txt.
+# PCG64 uses the MIT notice in LICENSES/PCG64.txt.
 """NumPy's seeded PCG64 and boolean shuffle protocol for HGB split searches."""
 
 from std.math import ceil

@@ -209,9 +209,9 @@ Implementations are in `src/moxie/linear_model/`:
 Dense factorizations come from `moxie._linalg` and NNLS/L-BFGS-B from
 `moxie._optimize` (see [linalg](linalg.md), [optimize](optimize.md)).
 LIBLINEAR comes from `moxie.svm._liblinear`. Per-algorithm tests live under
-`families/linear_model/algorithms/*/tests`. The
-`families/linear_model/shared/{smooth_engine,sgd_engine}` directories contain
-only prerequisite probes, not working engines.
+`tests/linear_model/<algorithm>/`. The
+`tests/linear_model/{smooth_engine,sgd_engine}` directories contain only
+prerequisite probes, not working engines.
 
 ## Notebooks
 

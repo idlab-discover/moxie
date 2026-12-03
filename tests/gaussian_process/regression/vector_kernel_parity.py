@@ -11,7 +11,7 @@ import sklearn.gaussian_process.kernels as support_gp
 
 from parity import GPR, K, REFERENCE, ROOT, load_pinned
 
-sys.path.insert(0, str(ROOT / "families/kernel_ridge/tests"))
+sys.path.insert(0, str(ROOT / "tests/kernel_ridge"))
 from reference import KR, load_functions, ns
 
 

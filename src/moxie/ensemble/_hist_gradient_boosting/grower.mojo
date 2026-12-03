@@ -1,5 +1,5 @@
 # scikit-learn developers, BSD-3-Clause.
-# See families/ensemble/LICENSES/scikit-learn.txt.
+# See LICENSES/scikit-learn.txt.
 """Best-first growth and binned prediction for one boosting tree."""
 
 from std.math import isfinite

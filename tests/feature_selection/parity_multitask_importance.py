@@ -175,7 +175,7 @@ def fixture(dtype, model_class, from_model, rfe):
 
 def main():
     oracle = ROOT / "families/ensemble/builds/oracle-env"
-    receipt = ROOT / "families/ensemble/docs/private/forest_engine/oracle-build.json"
+    receipt = ROOT / "docs/private/ensemble/forest_engine/oracle-build.json"
     if sklearn.__version__ != "1.9.1":
         assert oracle in Path(sklearn.__file__).resolve().parents
         assert json.loads(receipt.read_text())["revision"] == REVISION

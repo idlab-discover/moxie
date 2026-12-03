@@ -293,7 +293,7 @@ def compare(case, X, y, weights, stdout):
     from sklearn import ensemble, feature_selection, tree
 
     assert ORACLE in Path(sklearn.__file__).parents, sklearn.__file__
-    receipt = ROOT / "families/ensemble/docs/private/forest_engine/oracle-build.json"
+    receipt = ROOT / "docs/private/ensemble/forest_engine/oracle-build.json"
     assert json.loads(receipt.read_text())["revision"] == REVISION
     selector, forest, dtype, domain = case
     adaboost = forest.startswith("AdaBoost")

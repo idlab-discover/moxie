@@ -30,7 +30,7 @@ def dump[dtype: DType](array: nm.NDArray[dtype]) raises:
 
 def pinned_estimators():
     # Reuse the owner oracle, including the pinned loss and Newton solver.
-    path = ROOT / "families/linear_model/algorithms/logistic/tests/parity.py"
+    path = ROOT / "tests/linear_model/logistic/parity.py"
     spec = importlib.util.spec_from_file_location("logistic_oracle", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -58,7 +58,7 @@ def source_built_cv_estimators():
     from sklearn.linear_model import LogisticRegressionCV
 
     oracle = ROOT / "families/ensemble/builds/oracle-env"
-    receipt = ROOT / "families/ensemble/docs/private/forest_engine/oracle-build.json"
+    receipt = ROOT / "docs/private/ensemble/forest_engine/oracle-build.json"
     assert oracle in Path(sklearn.__file__).parents, sklearn.__file__
     assert json.loads(receipt.read_text())["revision"] == "4358542a1bd39af2e7e1cbace8b9fed067473c5b"
     return LogisticRegressionCV, (SelectFromModel, RFE, RFECV)

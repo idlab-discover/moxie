@@ -1,4 +1,4 @@
-# Copyright the scikit-learn developers. BSD-3-Clause, see families/ensemble/LICENSES/scikit-learn.txt.
+# Copyright the scikit-learn developers. BSD-3-Clause, see LICENSES/scikit-learn.txt.
 """Stage-wise dense gradient boosting over the native regression tree builder."""
 
 from std.math import ceil, inf, isfinite, isnan, nan

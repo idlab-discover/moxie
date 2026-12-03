@@ -1,5 +1,5 @@
-# scikit-learn developers, BSD-3-Clause. See families/ensemble/LICENSES/scikit-learn.txt.
-# NumPy interpolation and reduction conventions. See families/ensemble/LICENSES/NumPy.txt.
+# scikit-learn developers, BSD-3-Clause. See LICENSES/scikit-learn.txt.
+# NumPy interpolation and reduction conventions. See LICENSES/NumPy.txt.
 """Regression and classification loss operations for histogram gradient boosting."""
 
 from std.builtin.sort import sort

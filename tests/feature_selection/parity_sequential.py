@@ -25,7 +25,7 @@ def oracle():
     from scipy.linalg import hadamard
     if sklearn.__version__ != '1.9.1':
         oracle_root = ROOT / 'families/ensemble/builds/oracle-env'
-        receipt = ROOT / 'families/ensemble/docs/private/forest_engine/oracle-build.json'
+        receipt = ROOT / 'docs/private/ensemble/forest_engine/oracle-build.json'
         assert oracle_root in Path(sklearn.__file__).resolve().parents
         assert json.loads(receipt.read_text())['revision'] == REVISION
     assert subprocess.check_output(['git', '-C', REFERENCE, 'rev-parse', 'HEAD'], text=True).strip() == REVISION

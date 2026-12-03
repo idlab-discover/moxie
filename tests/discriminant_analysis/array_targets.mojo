@@ -4,7 +4,7 @@ from std.testing import assert_equal, assert_false, assert_raises
 from numojo import Item, NDArray, Shape, zeros
 from numojo.core.layout.ndstrides import NDArrayStrides
 from moxie.base import clone
-from moxie._discriminant_analysis._labels import supports_numeric_array_labels
+from moxie.discriminant_analysis._labels import supports_numeric_array_labels
 from moxie.compose import ColumnTable
 from moxie.discriminant_analysis import LinearDiscriminantAnalysis, QuadraticDiscriminantAnalysis
 from support.fixtures import matrix

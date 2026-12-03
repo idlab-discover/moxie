@@ -16,7 +16,7 @@ from moxie.metadata_routing import (
     SampleWeightUpdate,
 )
 from moxie.utils.validation import InputFeatureCount
-from moxie._discriminant_analysis_contracts import DiscriminantClassifier
+from moxie.discriminant_analysis._contracts import DiscriminantClassifier
 from ._labels import (
     ClassLabel,
     class_counts,

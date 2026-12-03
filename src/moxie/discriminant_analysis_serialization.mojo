@@ -12,7 +12,7 @@ from moxie.discriminant_analysis import (
 from moxie.metadata_routing import SampleWeightRequest, SampleWeightRequestValue, SampleWeightUpdate
 from moxie.serialization import BinaryReader, BinaryWriter, ModelArchive, ModelSchema, dtype_code
 from moxie.warnings import FitWarning
-from moxie._discriminant_analysis._lda import PRIOR_RENORMALIZATION_MESSAGE
+from moxie.discriminant_analysis._lda import PRIOR_RENORMALIZATION_MESSAGE
 
 
 def _write_score_request(mut writer: BinaryWriter, request: SampleWeightRequestValue):

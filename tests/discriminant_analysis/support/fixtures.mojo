@@ -9,7 +9,7 @@ from moxie.covariance import (
     ShrunkCovariance,
 )
 from moxie.discriminant_analysis import CovarianceEstimator, CovarianceEstimatorAdapter
-from moxie._discriminant_analysis._covariance import (
+from moxie.discriminant_analysis._covariance import (
     empirical_covariance,
     standardized_ledoit_wolf,
 )

@@ -18,7 +18,7 @@ from moxie.metadata_routing import (
     SampleWeightUpdate,
 )
 from moxie.utils.validation import FeatureNamesOut, InputFeatureCount
-from moxie._discriminant_analysis_contracts import LinearDiscriminantTransformer
+from moxie.discriminant_analysis._contracts import LinearDiscriminantTransformer
 from moxie.warnings import FitWarning
 from ._labels import (
     ClassLabel,

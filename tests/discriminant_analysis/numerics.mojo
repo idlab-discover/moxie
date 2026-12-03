@@ -7,14 +7,14 @@ from std.math import abs
 from numojo import NDArray, Shape, zeros
 from numojo.core.layout.ndstrides import NDArrayStrides
 from moxie.discriminant_analysis import LinearDiscriminantAnalysis, QuadraticDiscriminantAnalysis
-from moxie._discriminant_analysis._work import Work, matmul, transpose, log, exp
-from moxie._discriminant_analysis._covariance import (
+from moxie.discriminant_analysis._work import Work, matmul, transpose, log, exp
+from moxie.discriminant_analysis._covariance import (
     ledoit_wolf,
     standardized_ledoit_wolf,
     shrunk_covariance,
     empirical_covariance,
 )
-from moxie._discriminant_analysis._generalized_eigh import generalized_symmetric_eigh
+from moxie.discriminant_analysis._generalized_eigh import generalized_symmetric_eigh
 from support.fixtures import matrix, assert_close
 
 

@@ -21,7 +21,7 @@ from ._calibration_estimator import (
 )
 from ._calibration_splits import CalibrationCV, CalibrationSplit, is_grouped_cv
 from ._classifier_targets import NumericListTarget, numeric_list_dtype
-from ._discriminant_analysis._labels import ClassLabel
+from .discriminant_analysis._labels import ClassLabel
 from .utils.multiclass import StringTarget, encode_column
 from ._naive_bayes_dense import ClassDomain
 from .base import ClassifierClasses

@@ -3,24 +3,24 @@
 """Linear and quadratic discriminant analysis (sklearn.discriminant_analysis).
 
 Dense Float32/Float64 NuMojo input. See docs/discriminant_analysis.md for Mojo adaptations.
-The family traits are re-exported unchanged from the family contracts.
 """
-from moxie._discriminant_analysis_contracts import (
+
+from moxie.discriminant_analysis._contracts import (
     DiscriminantClassifier,
     LinearDiscriminantTransformer,
 )
-from moxie._discriminant_analysis._lda import (
-    LinearDiscriminantAnalysis,
-    LinearDiscriminantAnalysisParams,
-)
-from moxie._discriminant_analysis._qda import (
-    QuadraticDiscriminantAnalysis,
-    QuadraticDiscriminantAnalysisParams,
-)
-from moxie._discriminant_analysis._covariance import (
+from moxie.discriminant_analysis._covariance import (
     CovarianceEstimator,
     CovarianceEstimatorAdapter,
     NoCovarianceEstimator,
     Shrinkage,
 )
-from moxie._discriminant_analysis._labels import ClassLabel
+from moxie.discriminant_analysis._labels import ClassLabel
+from moxie.discriminant_analysis._lda import (
+    LinearDiscriminantAnalysis,
+    LinearDiscriminantAnalysisParams,
+)
+from moxie.discriminant_analysis._qda import (
+    QuadraticDiscriminantAnalysis,
+    QuadraticDiscriminantAnalysisParams,
+)

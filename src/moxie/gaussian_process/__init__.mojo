@@ -18,7 +18,6 @@ from ._gpr import (
     GenericGaussianProcessRegressor,
     StructuredGaussianProcessRegressor,
 )
-from . import kernels
 
 from ._gpr import GaussianProcessRegressorParams, LikelihoodResult, LogMarginalLikelihood
 from ._plumbing import KernelContract, KernelEvaluation, LatentMoments, PredictionResult, OptimizationResult

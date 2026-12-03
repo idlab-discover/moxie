@@ -3,10 +3,10 @@
 #
 # Spline evaluation ports SciPy v1.18.1 scipy/interpolate/src/__fitpack.cc
 # (`_find_interval`, `_deBoor_D`, `_evaluate_spline`), BSD-3-Clause, Copyright (c)
-# 2001-2002 Enthought, Inc. 2003, SciPy Developers; see LICENSES/scipy.txt.
+# 2001-2002 Enthought, Inc. 2003, SciPy Developers; see LICENSES/SciPy.txt.
 # Knot placement reproduces NumPy 2.5 `linspace`, `nanpercentile(method="linear")`
 # and `remainder` arithmetic, BSD-3-Clause, Copyright (c) 2005-2025 NumPy
-# Developers; see LICENSES/numpy.txt.
+# Developers; see LICENSES/NumPy.txt.
 """PolynomialFeatures and SplineTransformer on dense NuMojo arrays.
 
 See docs/preprocessing.md for the native signatures, adaptations, memory

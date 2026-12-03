@@ -1,6 +1,6 @@
 """Dense LIBSVM SMO, adapted from sklearn's BSD-licensed LIBSVM.
 
-See LICENSES/svm-LIBSVM.txt and LICENSES/scikit-learn.txt. Arrays retain the
+See LICENSES/LIBSVM.txt and LICENSES/scikit-learn.txt. Arrays retain the
 reference Float64 optimizer / Float32 Q-column boundary.
 """
 import numojo as nm

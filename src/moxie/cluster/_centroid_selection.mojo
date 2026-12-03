@@ -1,7 +1,7 @@
 """Private relocation selection, matching NumPy's four-lane argselect order.
 
 Portable scalar adaptation of Intel x86-simd-sort (BSD-3-Clause); see
-LICENSES/cluster-x86-simd-sort.txt. No SIMD runtime or Python dependency is required.
+LICENSES/x86-simd-sort.txt. No SIMD runtime or Python dependency is required.
 """
 import numojo as nm
 from std.utils.numerics import inf

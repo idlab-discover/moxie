@@ -127,7 +127,7 @@ wrappers are `_api.mojo`, `_mlp_model.mojo` and `_base.mojo`. The training
 engine (forward pass, loss/gradient, packing, L-BFGS and SGD/Adam trainers) is
 `_mlp_engine.mojo`, `_mlp_lbfgs.mojo` and `_mlp_stochastic.mojo`. The RBM and
 its schema are `_rbm.mojo` and `rbm_serialization.mojo`. Third-party notices
-are in `LICENSES/neural_network-NOTICES`.
+are in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
 
 ## Notebooks
 

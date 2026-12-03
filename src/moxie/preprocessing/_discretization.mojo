@@ -2,7 +2,7 @@
 # sklearn/utils/_indexing.py (resample); authors: scikit-learn developers.
 # SPDX-License-Identifier: BSD-3-Clause.
 # NumPy mean/var reduction rules: Copyright (c) 2005-2025, NumPy Developers
-# (BSD-3-Clause, LICENSES/numpy.txt). Percentiles and linspace live in
+# (BSD-3-Clause, LICENSES/NumPy.txt). Percentiles and linspace live in
 # `_percentiles`, pairwise sums and sorting in `_special_math`.
 """KBinsDiscretizer: bin continuous features into intervals (dense scope).
 

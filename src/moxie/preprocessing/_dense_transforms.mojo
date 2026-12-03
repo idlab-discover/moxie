@@ -1,7 +1,7 @@
 """Borrowed, dtype-preserving dense transform primitives. No estimator validation.
 
 Reference formulas: sklearn preprocessing/_data.py (BSD-3-Clause).
-See LICENSES/sklearn.txt and docs/transforms.md for ownership and rounding.
+See LICENSES/scikit-learn.txt and docs/transforms.md for ownership and rounding.
 """
 from numojo import NDArray, Shape
 from std.math import abs, sqrt, isnan

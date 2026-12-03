@@ -137,7 +137,7 @@ kernels and cache in `{_libsvm,_kernels,_cache}.mojo`; the LIBLINEAR engine in
 _linear,_bounds}.mojo`; shared records and traits in `{_contracts,_base}.mojo`;
 kernel and linear model schemas in `kernel_serialization.mojo` and
 `linear_serialization.mojo`. The LIBSVM and LIBLINEAR licences are
-`LICENSES/svm-LIBSVM.txt` and `LICENSES/svm-LIBLINEAR.txt`.
+`LICENSES/LIBSVM.txt` and `LICENSES/LIBLINEAR.txt`.
 
 ## Notebooks
 

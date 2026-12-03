@@ -1,7 +1,7 @@
 """Gaussian and sparse random projections (sklearn.random_projection).
 
 See docs/random_projection.md for the native storage contract and
-LICENSES/random_projection-THIRD_PARTY_NOTICES for source attributions.
+THIRD_PARTY_NOTICES.md for source attributions.
 """
 
 from moxie.random_projection._matrix import ProjectionMatrix

@@ -1,0 +1,46 @@
+context:
+  version: "0.1.0"
+
+package:
+  name: moxie
+  version: ${{ version }}
+
+source:
+  path: ..
+  filter:
+    - src/moxie/**
+    - LICENSE
+    - LICENSES/**
+    - THIRD_PARTY_NOTICES.md
+
+build:
+  number: 0
+  script:
+    - mkdir -p "$PREFIX/lib/mojo"
+    - mojo precompile -I "$PREFIX/lib/mojo" src/moxie -o "$PREFIX/lib/mojo/moxie.mojoc"
+
+requirements:
+  build:
+    - mojo-compiler ==1.2.0
+  host:
+    - mojo-compiler ==1.2.0
+    - max-core ==26.7.0
+    - numojo
+    - mojo-snappy
+    - numax
+    - balsa
+  run:
+    - mojo-compiler ==1.2.0
+    - max-core ==26.7.0
+    - numojo
+    - mojo-snappy
+    - numax
+    - balsa
+
+about:
+  summary: scikit-learn estimators in native Mojo
+  license: BSD-3-Clause
+  license_file:
+    - LICENSE
+    - THIRD_PARTY_NOTICES.md
+    - LICENSES/

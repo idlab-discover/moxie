@@ -160,7 +160,7 @@ def _validate_forward[dtype: DType](
 
 def _activate_tanh_float32[dtype: DType](mut values: NDArray[dtype]):
     comptime assert dtype == DType.float32
-    # Port of NumPy 2.5.3's Float32 native-FMA tanh (see LICENSES/neural_network-NOTICES).
+    # Port of NumPy 2.5.3's Float32 native-FMA tanh (see THIRD_PARTY_NOTICES.md).
     # Degree-six coefficients in descending order, then the interval center.
     var table: Array[UInt32, 248] = [
         0xbc0e2f66, 0x3e0910e9, 0xb76dd6b9, 0xbeaaaaa5, 0xb0343c7b, 0x3f800000, 0x0, 0x0,

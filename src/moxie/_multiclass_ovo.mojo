@@ -1,5 +1,5 @@
 # Adapted from scikit-learn multiclass.py and utils/multiclass.py; BSD-3-Clause,
-# see LICENSES/multiclass-scikit-learn.txt.
+# see LICENSES/scikit-learn.txt.
 """One-vs-one classification over numeric or string class labels."""
 from numojo import NDArray, Shape, Item
 import numojo as nm

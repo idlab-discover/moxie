@@ -1,4 +1,4 @@
-# Adapted from scikit-learn multiclass.py; BSD-3-Clause, see LICENSES/multiclass-scikit-learn.txt.
+# Adapted from scikit-learn multiclass.py; BSD-3-Clause, see LICENSES/scikit-learn.txt.
 """Binary-component helpers shared by the multiclass meta-estimators."""
 from numojo import NDArray, Shape, Item
 import numojo as nm

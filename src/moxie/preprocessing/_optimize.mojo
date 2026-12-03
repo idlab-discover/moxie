@@ -1,7 +1,7 @@
 # Port of SciPy `scipy/optimize/_optimize.py` (`bracket`, `Brent.optimize`,
 # `_minimize_scalar_bounded`) from SciPy 1.18.1.
 # Copyright (c) 2001-2002 Enthought, Inc. 2003, SciPy Developers.
-# SPDX-License-Identifier: BSD-3-Clause (see LICENSES/scipy.txt)
+# SPDX-License-Identifier: BSD-3-Clause (see LICENSES/SciPy.txt)
 """Scalar minimizers used by PowerTransformer's lambda estimation.
 
 Family-private: SciPy's `optimize.brent` (bracket search plus Brent's

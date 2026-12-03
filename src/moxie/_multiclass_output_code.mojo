@@ -1,4 +1,4 @@
-# Adapted from scikit-learn multiclass.py; BSD-3-Clause, see LICENSES/multiclass-scikit-learn.txt.
+# Adapted from scikit-learn multiclass.py; BSD-3-Clause, see LICENSES/scikit-learn.txt.
 """Random output-code classification over numeric or string class labels."""
 from numojo import NDArray, Shape, Item
 import numojo as nm

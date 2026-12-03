@@ -1,10 +1,10 @@
 # Ports of SciPy's Cephes `ndtr`/`ndtri`/`erf`/`erfc`, SciPy's `boxcox`/
 # `inv_boxcox`/`logsumexp`, and NumPy's pairwise summation, linear-interpolation
 # search (`np.interp`) and linear percentile. SciPy: Copyright (c) 2001-2002
-# Enthought, Inc. 2003, SciPy Developers (BSD-3-Clause, LICENSES/scipy.txt; the
+# Enthought, Inc. 2003, SciPy Developers (BSD-3-Clause, LICENSES/SciPy.txt; the
 # Cephes routines by Stephen L. Moshier are distributed with SciPy under it).
 # NumPy: Copyright (c) 2005-2025, NumPy Developers (BSD-3-Clause,
-# LICENSES/numpy.txt).
+# LICENSES/NumPy.txt).
 # SPDX-License-Identifier: BSD-3-Clause
 """Scalar special functions and NumPy-order reductions for the preprocessing family.
 

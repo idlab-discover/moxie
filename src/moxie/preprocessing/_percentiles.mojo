@@ -1,8 +1,8 @@
 # Ports sklearn sklearn/utils/stats.py `_weighted_percentile` (authors: the
-# scikit-learn developers; BSD-3-Clause, LICENSES/sklearn.txt) and NumPy 2.5
+# scikit-learn developers; BSD-3-Clause, LICENSES/scikit-learn.txt) and NumPy 2.5
 # `linspace` and `percentile`/`quantile` methods from numpy/_core/function_base.py
 # and numpy/lib/_function_base_impl.py (Copyright (c) 2005-2025, NumPy
-# Developers; BSD-3-Clause, LICENSES/numpy.txt).
+# Developers; BSD-3-Clause, LICENSES/NumPy.txt).
 # SPDX-License-Identifier: BSD-3-Clause
 """NumPy-exact linspace and percentiles shared by the preprocessing family.
 

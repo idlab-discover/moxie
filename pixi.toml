@@ -5,6 +5,8 @@ name = "moxie"
 platforms = ["linux-64"]
 version = "0.1.0"
 preview = ["pixi-build"]
+license = "BSD-3-Clause"
+license-file = "LICENSE"
 
 [tasks]
 # Execute verification notebooks in place: `pixi run notebooks [family or path ...]`.
@@ -42,31 +44,20 @@ balsa = { path = "third_party/balsa/conda.recipe/recipe.yaml" }
 name = "moxie"
 version = "0.1.0"
 
+# Built from recipe/recipe.yaml: rattler-build can ship LICENSE, LICENSES/ and
+# THIRD_PARTY_NOTICES.md with the package, which pixi-build-mojo cannot.
+# src/moxie_numax stays out of the package (opt-in, used only by examples and tests).
+# The path dependencies below are what the recipe's unpinned names resolve to.
 [package.build]
-backend = { name = "pixi-build-mojo", version = "0.*", channels = ["https://prefix.dev/pixi-build-backends", "conda-forge"] }
+backend = { name = "pixi-build-rattler-build", version = ">=0.4" }
 
-# src/moxie is the package; its __init__.mojo files are the export surface.
-# src/moxie_numax stays out of it (opt-in, used only by examples and tests).
-[package.build.config.pkg]
-name = "moxie"
-path = "src/moxie"
-
-# The backend runs the build environment's mojo, which only searches that
-# prefix's lib/mojo, so the Mojo libraries moxie imports are build dependencies.
-[package.build-dependencies]
-mojo-compiler = "==1.2.0"
-max-core = "==26.7.0"
+[package.host-dependencies]
 numojo = { path = "third_party/numojo" }
 mojo-snappy = { path = "third_party/mojo-snappy" }
 numax = { path = "third_party/numax" }
 balsa = { path = "third_party/balsa/conda.recipe/recipe.yaml" }
 
-[package.host-dependencies]
-mojo-compiler = "==1.2.0"
-
 [package.run-dependencies]
-mojo-compiler = "==1.2.0"
-max-core = "==26.7.0"
 numojo = { path = "third_party/numojo" }
 mojo-snappy = { path = "third_party/mojo-snappy" }
 numax = { path = "third_party/numax" }

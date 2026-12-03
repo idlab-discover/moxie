@@ -1,4 +1,4 @@
-# Adapted from scikit-learn multiclass.py; BSD-3-Clause, see LICENSES/multiclass-scikit-learn.txt.
+# Adapted from scikit-learn multiclass.py; BSD-3-Clause, see LICENSES/scikit-learn.txt.
 """One-vs-the-rest classification over dense labels or multilabel indicators."""
 from numojo import NDArray, Shape, Item
 import numojo as nm

@@ -1,7 +1,7 @@
 """Gaussian and sparse random projections in pure Mojo.
 
 Behavior follows sklearn.random_projection; see docs/random_projection.md for the native
-storage contract and THIRD_PARTY_NOTICES for source attributions.
+storage contract and THIRD_PARTY_NOTICES.md for source attributions.
 """
 from std.math import isfinite, sqrt, log
 from std.utils import Variant

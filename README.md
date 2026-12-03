@@ -38,7 +38,7 @@ pixi run notebooks-lab             # browse interactively
 | `third_party/` | Git submodules: NuMojo v0.12.0, numax v0.3.1, balsa v0.2.1, mojo-snappy v0.2.1; `pixi install` builds and installs them |
 | `notebooks/` | scikit-learn gallery replays with parity checks; `_support/` holds the harness |
 | `examples/`, `tests/` | Mojo examples and native tests (tests are not run in this phase) |
-| `LICENSES/` | Notices for ported algorithms and reference code |
+| `LICENSE`, `LICENSES/`, `THIRD_PARTY_NOTICES.md` | Moxie's BSD-3-Clause license, one full text per upstream, and what each package adapts from where |
 
 `pixi install` builds the `third_party/` submodules as pixi source dependencies and installs
 them into the environment's `lib/mojo`, where mojo finds them without `-I`. `src/moxie` is
@@ -49,8 +49,9 @@ against the working tree:
 pixi run mojo build -I src program.mojo -o builds/program
 ```
 
-`pixi build` packages moxie itself (`[package]` in `pixi.toml`) as `lib/mojo/moxie.mojoc`;
-another pixi workspace can depend on it with `moxie = { path = "<checkout>" }`.
+`pixi build` packages moxie itself (`[package]` in `pixi.toml`, `recipe/recipe.yaml`) as
+`lib/mojo/moxie.mojoc` with its license files; another pixi workspace can depend on it with
+`moxie = { path = "<checkout>" }`.
 
 ## Documentation
 
@@ -97,3 +98,10 @@ Families (one page each: public API status, usage, differences, known gaps, note
 
 Sparse input, Python bindings and full scikit-learn compatibility are out of
 scope for now. Each family page lists its gaps.
+
+## License
+
+Moxie is released under the [BSD 3-Clause License](LICENSE). Code translated
+from scikit-learn, SciPy, NumPy and other upstreams keeps its original license;
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) lists each source and revision,
+and [LICENSES/](LICENSES/) holds the full texts.

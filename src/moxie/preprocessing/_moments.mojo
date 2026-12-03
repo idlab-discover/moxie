@@ -1,8 +1,8 @@
 """Version 1 bounded-memory statistics on borrowed NuMojo arrays.
 
 Corrected two-pass/Youngs-Cramer equations adapted from scikit-learn
-4358542a (BSD-3-Clause; see LICENSES/sklearn.txt). No public estimators.
-Masked count reduction follows NumPy's pairwise tree (LICENSES/numpy.txt).
+4358542a (BSD-3-Clause; see LICENSES/scikit-learn.txt). No public estimators.
+Masked count reduction follows NumPy's pairwise tree (LICENSES/NumPy.txt).
 """
 from std.os import getenv
 from std.collections import Array

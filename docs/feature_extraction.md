@@ -132,8 +132,8 @@ package root and `text.mojo` facade, stop words, shared contracts and raising
 declarations; `_dict_vectorizer.mojo`; `image.mojo`; and the counting, TF-IDF,
 text analysis/regex, Unicode data and codec table modules. The CPython and
 Unicode licences for the codec and Unicode tables are
-`LICENSES/feature_extraction-CPython.txt` and
-`LICENSES/feature_extraction-Unicode.txt`.
+`LICENSES/CPython.txt` and
+`LICENSES/Unicode.txt`.
 
 ## Notebooks
 

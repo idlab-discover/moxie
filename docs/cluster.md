@@ -204,8 +204,8 @@ var restored = load_model[KMeansSchema[DType.float64]]("kmeans.moxie")
   agglomerative, Birch, spectral clustering and spectral biclustering); and the
   private Lloyd/Elkan/mini-batch kernels shared by the k-means family and Birch
   in `_centroid_engine.mojo` and `_centroid_selection.mojo`.
-- The x86-simd-sort licence is `LICENSES/cluster-x86-simd-sort.txt`; per-algorithm
-  provenance notices are `LICENSES/cluster-<algorithm>-NOTICES`.
+- The x86-simd-sort licence is `LICENSES/x86-simd-sort.txt`; per-algorithm
+  provenance is in `THIRD_PARTY_NOTICES.md`.
 - Radius and kNN queries come from `moxie.neighbors`; the spectral Laplacian and
   eigensolver from [manifold](manifold.md); SVD/QR from [linalg](linalg.md).
 

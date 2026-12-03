@@ -1,4 +1,4 @@
-"""Public family imports from the assembled namespace: pixi run start."""
+"""Public family imports from the moxie package: pixi run mojo run -I src examples/linear_model/dense_estimators.mojo"""
 from numojo import Shape, zeros
 from moxie.linear_model import LinearRegression, Ridge, RidgeClassifier, ElasticNet, Lasso
 

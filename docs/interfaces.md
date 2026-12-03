@@ -14,18 +14,13 @@ shapes, dtypes and exclusions. For checking changes see
 - Public imports follow scikit-learn's module layout: `moxie.<module>`
   (`moxie.linear_model`, `moxie.svm`, ...), with reference class names,
   constructor defaults and learned `_` attribute names.
-- Sources live in two places that are merged into one namespace:
-  - `src/moxie/` holds `base`, `metadata_routing`, `warnings`,
-    `serialization`, `utils`, `_linalg`, `_optimize`, `_special`,
-    `_categorical` and the families integrated directly in the tree (for
-    example `dummy`, `calibration`, `multiclass`, `linear_model`, `tree`,
-    `ensemble`, `covariance`, `gaussian_process`, `mixture`, `metrics`).
-- `DEPENDENCIES.json` lists every project: its path, module-to-file map,
-  license assets and public re-exports (`__init__` contents per package).
-  `notebooks/_support/assemble.py` reads it and writes the merged `moxie`
-  package to `builds/deps`. Two projects providing different contents for one
-  module is an error unless an `overrides` entry names the winner and a reason.
-  Third-party Mojo packages come from `third_party/` submodules, built and
+- `src/moxie/` is the `moxie` package. It holds `base`, `metadata_routing`,
+  `warnings`, `serialization`, `utils`, `_linalg`, `_optimize`, `_special`,
+  `_categorical` and every family (for example `dummy`, `calibration`,
+  `multiclass`, `linear_model`, `tree`, `ensemble`, `covariance`,
+  `gaussian_process`, `mixture`, `metrics`). Each package's `__init__.mojo`
+  is its public re-export list. Compile against it with `-I src`.
+- Third-party Mojo packages come from `third_party/` submodules, built and
   installed into the pixi environment as source dependencies.
 
 ## Shared traits (`moxie.base`)

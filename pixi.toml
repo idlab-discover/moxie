@@ -37,3 +37,37 @@ numojo = { path = "third_party/numojo" }
 mojo-snappy = { path = "third_party/mojo-snappy" }
 numax = { path = "third_party/numax" }
 balsa = { path = "third_party/balsa/conda.recipe/recipe.yaml" }
+
+[package]
+name = "moxie"
+version = "0.1.0"
+
+[package.build]
+backend = { name = "pixi-build-mojo", version = "0.*", channels = ["https://prefix.dev/pixi-build-backends", "conda-forge"] }
+
+# src/moxie is the package; its __init__.mojo files are the export surface.
+# src/moxie_numax stays out of it (opt-in, used only by examples and tests).
+[package.build.config.pkg]
+name = "moxie"
+path = "src/moxie"
+
+# The backend runs the build environment's mojo, which only searches that
+# prefix's lib/mojo, so the Mojo libraries moxie imports are build dependencies.
+[package.build-dependencies]
+mojo-compiler = "==1.2.0"
+max-core = "==26.7.0"
+numojo = { path = "third_party/numojo" }
+mojo-snappy = { path = "third_party/mojo-snappy" }
+numax = { path = "third_party/numax" }
+balsa = { path = "third_party/balsa/conda.recipe/recipe.yaml" }
+
+[package.host-dependencies]
+mojo-compiler = "==1.2.0"
+
+[package.run-dependencies]
+mojo-compiler = "==1.2.0"
+max-core = "==26.7.0"
+numojo = { path = "third_party/numojo" }
+mojo-snappy = { path = "third_party/mojo-snappy" }
+numax = { path = "third_party/numax" }
+balsa = { path = "third_party/balsa/conda.recipe/recipe.yaml" }

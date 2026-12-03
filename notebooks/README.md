@@ -29,15 +29,13 @@ parity and benchmark suites are not run.
 
 `_support/moxie_nb.py` is an IPython extension. A `%%mojo <name>` cell:
 
-1. refreshes the Moxie assembly in `builds/deps` (`_support/assemble.py`, driven
-   by `DEPENDENCIES.json`);
-2. compiles the cell with `mojo build -O3 --fp-mode=contract=off`, the
+1. compiles the cell with `mojo build -O3 --fp-mode=contract=off`, the
    compiler limits in `_support/compiler_limits.py`, and
-   `-I builds/deps -I notebooks/_support` (rebuilds only when the source, the
-   assembly or an installed dependency changed); the `third_party/` packages
+   `-I src -I notebooks/_support` (rebuilds only when the cell, a file under
+   `src/` or an installed dependency changed); the `third_party/` packages
    come from the pixi environment's `lib/mojo`;
-3. runs the binary and prints its output;
-4. loads every array it saved into `nb.results[<name>]`.
+2. runs the binary and prints its output;
+3. loads every array it saved into `nb.results[<name>]`.
 
 Data crosses the boundary as `.npy` files under `builds/notebooks/<key>/`:
 `nb.share(X=X)` in Python, `load("X")` / `save("pred", array)` from

@@ -1,6 +1,6 @@
 """An owned split supplied by an application, not a splitting algorithm.
 
-Run with the assembled import root (pixi run build prepares this binary).
+Run with: pixi run mojo run -I src examples/model_selection/plumbing.mojo
 """
 from numojo import full, Shape, Item
 from moxie.model_selection import IndexSplit

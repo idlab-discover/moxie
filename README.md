@@ -34,21 +34,23 @@ pixi run notebooks-lab             # browse interactively
 
 | Path | Contents |
 | --- | --- |
-| `src/moxie/` | Shared base, metrics, utils, vendored `_linalg`/`_optimize`, and every family, one package each |
-| `DEPENDENCIES.json` | Which file provides each `moxie.*` module and each package's exports |
+| `src/moxie/` | The `moxie` Mojo package: shared base, metrics, utils, vendored `_linalg`/`_optimize`, and every family, one subpackage each |
 | `third_party/` | Git submodules: NuMojo v0.12.0, numax v0.3.1, balsa v0.2.1, mojo-snappy v0.2.1; `pixi install` builds and installs them |
 | `notebooks/` | scikit-learn gallery replays with parity checks; `_support/` holds the harness |
 | `examples/`, `tests/` | Mojo examples and native tests (tests are not run in this phase) |
 | `LICENSES/` | Notices for ported algorithms and reference code |
 
 `pixi install` builds the `third_party/` submodules as pixi source dependencies and installs
-them into the environment's `lib/mojo`, where mojo finds them without `-I`. The notebook
-harness assembles `src/moxie` into `builds/deps`. To compile a program by hand after a
-notebook run:
+them into the environment's `lib/mojo`, where mojo finds them without `-I`. `src/moxie` is
+an ordinary Mojo package whose `__init__.mojo` files define its exports. To compile a program
+against the working tree:
 
 ```sh
-pixi run mojo build -I builds/deps program.mojo -o builds/program
+pixi run mojo build -I src program.mojo -o builds/program
 ```
+
+`pixi build` packages moxie itself (`[package]` in `pixi.toml`) as `lib/mojo/moxie.mojoc`;
+another pixi workspace can depend on it with `moxie = { path = "<checkout>" }`.
 
 ## Documentation
 

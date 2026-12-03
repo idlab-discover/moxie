@@ -11,9 +11,9 @@ First cell of every verification notebook::
     nb = moxie_nb.Session("naive_bayes/plot_example")
 
 Then share inputs with ``nb.share(X=X, y=y)`` and write a complete Mojo program
-in a ``%%mojo <name>`` cell. The magic refreshes the Moxie assembly, compiles the
-program against ``builds/deps`` with the repository's compiler limits, runs the
-native binary and loads every array it saved into ``nb.results[<name>]``.
+in a ``%%mojo <name>`` cell. The magic compiles the program against ``src/`` (the
+``moxie`` package) with the repository's compiler limits, runs the native binary
+and loads every array it saved into ``nb.results[<name>]``.
 Learning and prediction happen only in that binary; Python prepares data,
 runs the scikit-learn reference and compares results.
 
@@ -32,10 +32,9 @@ import sys
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
-DEPS = ROOT / "builds/deps"
+SRC = ROOT / "src"
 SUPPORT = Path(__file__).resolve().parent
 sys.path.insert(0, str(SUPPORT))
-import assemble  # noqa: E402
 from compiler_limits import compiler_command  # noqa: E402
 
 # Mojo dependencies installed by pixi (see pixi.toml) into $CONDA_PREFIX/lib/mojo,
@@ -83,12 +82,11 @@ class Session:
 
     # -- native programs -----------------------------------------------
     def run_mojo(self, name, source, expect_fail=False, timeout=1800):
-        _assemble()
         packages = _packages()
         program = self.dir / f"{name}.mojo"
         binary = self.dir / f"{name}.bin"
         program.write_text(source)
-        inputs = [source.encode(), (DEPS / "ASSEMBLY.json").read_bytes(), packages.encode()]
+        inputs = [source.encode(), _sources(), packages.encode()]
         inputs += [p.read_bytes() for p in sorted(SUPPORT.glob("*.mojo"))]
         digest = hashlib.sha256(b"\0".join(inputs)).hexdigest()
         stamp = self.dir / f"{name}.sha256"
@@ -100,7 +98,7 @@ class Session:
         if not (binary.exists() and stamp.exists() and stamp.read_text() == digest):
             build = subprocess.run(
                 compiler_command(["mojo", "build", "-O3", "--fp-mode=contract=off",
-                                  "-I", DEPS, "-I", SUPPORT, program, "-o", binary]),
+                                  "-I", SRC, "-I", SUPPORT, program, "-o", binary]),
                 cwd=ROOT, capture_output=True, text=True)
             if build.returncode != 0:
                 failure = "compilation failed\n" + build.stdout + build.stderr
@@ -208,8 +206,11 @@ def load_ipython_extension(ipython):
     ipython.user_ns.setdefault("moxie_nb", sys.modules[__name__])
 
 
-def _assemble():
-    assemble.assemble(ROOT, ROOT / "DEPENDENCIES.json", DEPS)
+def _sources():
+    """Digest of every Mojo file under src/, so any source edit invalidates binaries."""
+    files = sorted(SRC.rglob("*.mojo"))
+    return hashlib.sha256(b"\0".join(
+        str(p.relative_to(SRC)).encode() + b"\0" + p.read_bytes() for p in files)).hexdigest().encode()
 
 
 def _packages():

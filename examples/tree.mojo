@@ -1,4 +1,4 @@
-"""Run with: pixi run mojo run -I builds/deps examples/decision_tree.mojo"""
+"""Run with: pixi run mojo run -I src examples/tree.mojo"""
 import numojo as nm
 from moxie.tree import DecisionTreeClassifier, DecisionTreeRegressor
 

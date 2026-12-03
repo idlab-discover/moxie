@@ -30,7 +30,7 @@ with the category as prefix. There is no process-wide warning filter.
 
 ## `sklearn.utils`
 
-The assembled `moxie.utils` package exports `FittedState`, `check_is_fitted`
+The `moxie.utils` package exports `FittedState`, `check_is_fitted`
 and `check_random_state`.
 
 | Reference | Moxie |

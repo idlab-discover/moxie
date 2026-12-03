@@ -1,4 +1,4 @@
-"""Run with: `pixi run mojo run -I builds/deps examples/forest_members.mojo`.
+"""Run with: `pixi run mojo run -I src examples/tree_forest_members.mojo`.
 
 Prepare training input once, build several bootstrapped trees from it, encode
 the query once and average member predictions, the way a forest uses trees.

@@ -204,10 +204,10 @@ var codes = ordinal.fit_transform(X)         # [[1], [-1], [0]]
   `_function_transformer`, `_discretization`) plus private numerics
   (`_special_math`, `_optimize`, `_percentiles`) and the category engine
   (`_vocabulary`).
-- `families/preprocessing/shared/statistics` (`_moments`) and
-  `families/preprocessing/shared/transforms` (`_dense_transforms`): dense moment
-  and affine/clip/norm kernels used by the scalers.
-- Ported NumPy/SciPy/sklearn code keeps its notices in `families/preprocessing/LICENSES/`.
+- `_moments` and `_dense_transforms` in the same package: dense moment and
+  affine/clip/norm kernels used by the scalers.
+- Ported NumPy/SciPy/sklearn code keeps its notices in `LICENSES/`
+  (`NumPy.txt`, `SciPy.txt`, `scikit-learn.txt`).
 
 ## Notebooks
 

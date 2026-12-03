@@ -8,7 +8,7 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[3]
 BUILD = ROOT / "builds/tests/compose/columns"
-sys.path[:0] = [str(ROOT / "tools"), str(ROOT / "families/preprocessing/tests/parity")]
+sys.path[:0] = [str(ROOT / "tools"), str(ROOT / "tests/preprocessing/parity")]
 import compose_parity_io as io
 from overlay import activate
 

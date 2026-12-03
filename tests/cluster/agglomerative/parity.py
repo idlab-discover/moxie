@@ -1,4 +1,4 @@
-"""Exact tree/label comparisons and bounded numerical tolerances."""
+"""Exact tree/label comparisons with scikit-learn agglomerative clustering and bounded numerical tolerances."""
 from collections import defaultdict
 import argparse
 from pathlib import Path
@@ -10,7 +10,11 @@ import warnings
 import numpy as np
 import scipy
 from scipy.spatial.distance import pdist, squareform
-from oracle import load,FAMILY,REV
+import sklearn
+from sklearn.cluster import AgglomerativeClustering, FeatureAgglomeration
+from sklearn.cluster._agglomerative import _hc_cut, linkage_tree, ward_tree
+
+FAMILY = Path(__file__).resolve().parents[1]
 
 DRIVER = FAMILY/'builds/agglomerative_driver'
 RECEIPT = FAMILY/'builds/deps/ASSEMBLY.json'
@@ -28,7 +32,7 @@ def run(dtype,mode,x,linkage,metric,k=2,threshold=0,expect_error=False):
     return {k:np.array(v,dtype=float if k in ['DIST','TRANSFORM','INVERSE'] else int) for k,v in result.items()}
 
 def main():
-    oracle,hashes=load();rng=np.random.RandomState(731);reports=[]
+    rng=np.random.RandomState(731);reports=[]
     for dtype in [np.float32,np.float64]:
         tol=2e-12 # all linkage math and mean pooling promote to double
         cases=[('random',rng.normal(size=(23,5)).astype(dtype)),
@@ -42,7 +46,7 @@ def main():
                 for metric in (['euclidean','l2'] if linkage=='ward' else ['euclidean','l2','manhattan','l1','cityblock','cosine','chebyshev','precomputed']):
                     if metric=='cosine' and np.any(~np.any(x,axis=1)):continue
                     data=squareform(pdist(x)).astype(dtype) if metric=='precomputed' else x
-                    builder=oracle['ward_tree'] if linkage=='ward' else oracle['linkage_tree']
+                    builder=ward_tree if linkage=='ward' else linkage_tree
                     kwargs={} if linkage=='ward' else dict(linkage=linkage,affinity=metric)
                     expected=builder(data,return_distance=True,**kwargs)
                     for k in sorted({1,2,len(data)//2,len(data)}):
@@ -50,13 +54,13 @@ def main():
                         out=run(dtype,'fit',data,linkage,metric,k)
                         np.testing.assert_array_equal(out['CHILD'].reshape(-1,2),expected[0],err_msg=context)
                         np.testing.assert_allclose(out['DIST'],expected[-1],atol=tol,rtol=tol,err_msg=context)
-                        labels=oracle['_hc_cut'](k,expected[0],len(data))
+                        labels=_hc_cut(k,expected[0],len(data))
                         np.testing.assert_array_equal(out['LABEL'],labels,err_msg=context)
                         np.testing.assert_array_equal(out['COUNT'],[k,len(data),1,data.shape[1]],err_msg=context)
                         reports.append(context)
                     if metric=='euclidean':
                         for threshold in [0,expected[-1][0],expected[-1][-1],expected[-1][-1]+1]:
-                            model=oracle['AgglomerativeClustering'](n_clusters=None,distance_threshold=threshold,linkage=linkage).fit(data)
+                            model=AgglomerativeClustering(n_clusters=None,distance_threshold=threshold,linkage=linkage).fit(data)
                             out=run(dtype,'fit',data,linkage,metric,None,threshold)
                             np.testing.assert_array_equal(out['LABEL'],model.labels_)
                             reports.append(f'{dtype.__name__}/{name}/{linkage}/threshold={threshold}')
@@ -74,7 +78,7 @@ def main():
                     data=squareform(pdist(x.T)).astype(dtype) if metric=='precomputed' else x
                     for k in sorted({1,2,data.shape[1]})+[None]:
                         threshold=0 if k is None else None
-                        expected=oracle['FeatureAgglomeration'](k,linkage=linkage,metric=metric,distance_threshold=threshold,compute_distances=True).fit(data)
+                        expected=FeatureAgglomeration(k,linkage=linkage,metric=metric,distance_threshold=threshold,compute_distances=True).fit(data)
                         out=run(dtype,'feature',data,linkage,metric,k,threshold or 0)
                         context=f'{dtype.__name__}/{name}/feature/{linkage}/{metric}/{k}'
                         np.testing.assert_array_equal(out['LABEL'],expected.labels_,err_msg=context)
@@ -92,7 +96,7 @@ def main():
                     assert axis == 1 and values.dtype == dtype
                     return 3 * values[:, 0] - values[:, -1]
 
-                expected = oracle['FeatureAgglomeration'](
+                expected = FeatureAgglomeration(
                     k, pooling_func=edge_pool, compute_distances=True,
                 ).fit(data)
                 out = run(dtype, 'feature_edges', data, 'ward', 'euclidean', k)
@@ -105,14 +109,14 @@ def main():
                 reports.append(f'{dtype.__name__}/{name}/feature/custom-pool/{k}')
         for linkage in ['single','complete','average']:
             data=np.array([[np.nan,2,7],[np.inf,np.nan,5],[-np.inf,99,np.nan]],dtype=dtype)
-            expected=oracle['linkage_tree'](data,linkage=linkage,affinity='precomputed',return_distance=True)
+            expected=linkage_tree(data,linkage=linkage,affinity='precomputed',return_distance=True)
             out=run(dtype,'tree',data,linkage,'precomputed')
             np.testing.assert_array_equal(out['CHILD'].reshape(-1,2),expected[0])
             np.testing.assert_allclose(out['DIST'],expected[-1],atol=tol,rtol=tol)
             reports.append(f'{dtype.__name__}/upper-triangle-only/{linkage}')
         for linkage in ['ward','complete','average','single']:
             data=np.array([[3],[1],[8],[4],[1]],dtype=dtype)
-            expected=oracle['ward_tree'](data.ravel(),return_distance=True) if linkage=='ward' else oracle['linkage_tree'](data.ravel(),linkage=linkage,return_distance=True)
+            expected=ward_tree(data.ravel(),return_distance=True) if linkage=='ward' else linkage_tree(data.ravel(),linkage=linkage,return_distance=True)
             out=run(dtype,'vector',data,linkage,'euclidean')
             np.testing.assert_array_equal(out['CHILD'].reshape(-1,2),expected[0])
             np.testing.assert_allclose(out['DIST'],expected[-1],atol=tol,rtol=tol)
@@ -120,12 +124,12 @@ def main():
     for magnitude in [1e200,1e-200]:
         x=np.array([[magnitude,magnitude],[magnitude,2*magnitude]])
         try:
-            oracle['linkage_tree'](x,affinity='cosine')
+            linkage_tree(x,affinity='cosine')
         except ValueError:
             run(np.float64,'tree',x,'complete','cosine',expect_error=True)
         else:raise AssertionError('Expected nonfinite cosine distance rejection')
         reports.append(f'float64/cosine-magnitude-rejection/{magnitude}')
-    report=dict(revision=REV,source_hashes=hashes,cases=reports,numpy=np.__version__,scipy=scipy.__version__,python=sys.version,platform=platform.platform(),seed=731,threads=1,flags=['-O3','--fp-mode=contract=off'],tolerance='2e-12 distances and Float64 mean outputs; exact custom pools, children, labels, shapes and counts',oracle='Pinned sklearn Python and Cython MST/union-find/descendant bodies; Cython distance ABI adapted to SciPy cdist; original SciPy linkage for other paths',assembly_receipt=json.loads(RECEIPT.read_text()))
+    report=dict(sklearn=sklearn.__version__,cases=reports,numpy=np.__version__,scipy=scipy.__version__,python=sys.version,platform=platform.platform(),seed=731,threads=1,flags=['-O3','--fp-mode=contract=off'],tolerance='2e-12 distances and Float64 mean outputs; exact custom pools, children, labels, shapes and counts',oracle='scikit-learn ward_tree/linkage_tree/_hc_cut and estimators with their compiled MST, union-find and descendant kernels',assembly_receipt=json.loads(RECEIPT.read_text()))
     (FAMILY/'builds/agglomerative-parity.json').write_text(json.dumps(report,indent=2)+'\n')
     print(f'PASS: {len(reports)} agglomerative differential configurations')
 

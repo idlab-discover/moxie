@@ -1,9 +1,12 @@
-"""Compare complete legacy code pages and dense vectorizers to pinned sklearn."""
+"""Compare complete legacy code pages and dense vectorizers to scikit-learn 1.9.1."""
 
 from encodings.aliases import aliases
 
+import sklearn
+from sklearn.feature_extraction.text import CountVectorizer
+
 import count_parity as count
-from parity import BUILD, REVISION
+from parity import BUILD
 from windows_parity import check_vectorizers, validate
 
 
@@ -36,7 +39,7 @@ def check_decoding(reference):
                 comparisons += len(data)
     validate("legacy_codecs_decoding", forms, calls)
     print(f"PASS: {comparisons} byte mappings across aliases and all three error modes "
-          f"against sklearn {REVISION}", flush=True)
+          f"against sklearn {sklearn.__version__}", flush=True)
 
 
 def vectorizer_inputs():
@@ -74,7 +77,7 @@ def vectorizer_inputs():
 
 
 def main():
-    reference = count.reference_text()["CountVectorizer"]
+    reference = CountVectorizer
     check_decoding(reference)
     check_vectorizers(reference, vectorizer_inputs(), "legacy_codecs")
 

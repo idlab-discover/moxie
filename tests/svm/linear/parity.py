@@ -1,55 +1,28 @@
-"""Execute pinned sklearn wrapper source with its pinned C++ LIBLINEAR engine.
+"""Compare native LinearSVC/LinearSVR wrappers with the scikit-learn 1.9.1 wheel.
 
-The installed sklearn supplies validation/inheritance infrastructure only.
-AST extraction retains the local wrapper, dispatch and fit function bodies.
-C++ is a validation subprocess, never linked to the Mojo library.
+The wheel's estimators, solver dispatch and bundled LIBLINEAR are the
+reference; the liblinear engine parity module supplies the primal objective.
 """
 from itertools import product
 from pathlib import Path
-import ast, importlib.util, json, subprocess, types, warnings
+import importlib.util, json, subprocess, warnings
 import numpy as np
+import sklearn
 from sklearn.exceptions import ConvergenceWarning
-import sklearn.svm._base as support_base
-import sklearn.svm._classes as support_classes
-import sklearn.svm._bounds as support_bounds
+from sklearn.svm import LinearSVC, LinearSVR, l1_min_c
+from sklearn.svm._base import _get_liblinear_solver_type
+from sklearn.svm._classes import _validate_dual_parameter
+from sklearn.utils.class_weight import compute_class_weight
 ROOT=Path(__file__).resolve().parent
 FAMILY=ROOT.parent
-REF=FAMILY.parents[2]/'scikit-learn'
 ENGINE=FAMILY/'liblinear'
-REV='4358542a1bd39af2e7e1cbace8b9fed067473c5b'
-
-def load(path,names,namespace):
-    tree=ast.parse(path.read_text(),filename=str(path))
-    tree.body=[node for node in tree.body if isinstance(node,(ast.FunctionDef,ast.ClassDef)) and node.name in names]
-    assert len(tree.body)==len(names)
-    exec(compile(tree,str(path),'exec'),namespace)
-    for name in names:
-        obj=namespace[name]
-        if isinstance(obj,type):obj=obj.fit.__wrapped__ if hasattr(obj.fit,'__wrapped__') else obj.fit
-        while hasattr(obj,'__wrapped__'):obj=obj.__wrapped__
-        assert obj.__code__.co_filename==str(path)
 
 spec=importlib.util.spec_from_file_location('engine_parity',ENGINE/'parity.py')
 ep=importlib.util.module_from_spec(spec);spec.loader.exec_module(ep)
 
-def train_wrap(X,y,sparse,solver,tol,bias,C,cw,limit,seed,epsilon,sw):
-    assert not sparse
-    case=ROOT/'builds/reference-case.txt'
-    ep.write_case(case,X,y,sw,cw,solver,C,epsilon,tol,bias>0,bias if bias>0 else 1.,limit,seed)
-    w,b,iterations,status=ep.invoke(ENGINE/'builds/oracle',case)
-    raw=np.column_stack([w,b/bias]) if bias>0 else w
-    return raw,iterations
-
-def reference():
-    assert subprocess.check_output(['git','-C',str(REF),'rev-parse','HEAD'],text=True).strip()==REV
-    assert not subprocess.check_output(['git','-C',str(REF),'status','--porcelain','--','sklearn/svm','sklearn/utils/class_weight.py'],text=True)
-    ep.reference()
-    base=dict(vars(support_base))
-    base['liblinear']=types.SimpleNamespace(train_wrap=train_wrap,set_verbosity_wrap=lambda value:None)
-    load(REF/'sklearn/svm/_base.py',{'_fit_liblinear','_get_liblinear_solver_type'},base)
-    classes=dict(vars(support_classes));classes.update({k:base[k] for k in ('_fit_liblinear','_get_liblinear_solver_type')})
-    load(REF/'sklearn/svm/_classes.py',{'LinearSVC','LinearSVR','_validate_dual_parameter'},classes)
-    return classes
+REFERENCES={'LinearSVC':LinearSVC,'LinearSVR':LinearSVR,
+            '_get_liblinear_solver_type':_get_liblinear_solver_type,
+            '_validate_dual_parameter':_validate_dual_parameter}
 
 def native(x,y,sw,config,regression,*,names=None,input_kind='named'):
     c=config.copy();cw=c.get('class_weight');mode='balanced' if cw=='balanced' else 'explicit' if isinstance(cw,dict) else 'none'
@@ -111,16 +84,10 @@ def check_named_inputs(refs):
                 expected.predict(frame[frame.columns[::-1]])
             expected.fit(x, y, sample_weight=weights)
             assert not hasattr(expected, 'feature_names_in_')
-    print('PASS 12 named LinearSVC/LinearSVR cases (array/ColumnTable/mixed numeric) against pinned sklearn DataFrames')
+    print('PASS 12 named LinearSVC/LinearSVR cases (array/ColumnTable/mixed numeric) against sklearn 1.9.1 DataFrames')
 
 
 def check_bounds(rng):
-    assert subprocess.check_output(
-        ['git', '-C', str(REF), 'rev-parse', 'HEAD'], text=True
-    ).strip() == REV
-    bounds = dict(vars(support_bounds))
-    load(REF / 'sklearn/svm/_bounds.py', {'l1_min_c'}, bounds)
-    l1_min_c = bounds['l1_min_c']
     bound_count = 0
     for k, loss, fit, shape in product(
         (1, 2, 4), ('squared_hinge', 'log'), (False, True), ((9, 3), (5, 1), (4, 7))
@@ -163,7 +130,7 @@ def check_bounds(rng):
 
 
 def main():
-    refs=reference();check_named_inputs(refs);rng=np.random.RandomState(45);results=[]
+    refs=REFERENCES;check_named_inputs(refs);rng=np.random.RandomState(45);results=[]
     modes=[('squared_hinge','l2','auto','ovr'),('squared_hinge','l2',False,'ovr'),('squared_hinge','l2',True,'ovr'),('hinge','l2','auto','ovr'),('hinge','l2',True,'ovr'),('squared_hinge','l1','auto','ovr'),('squared_hinge','l1',False,'ovr'),('hinge','l1',False,'crammer_singer'),('epsilon_insensitive','l2','auto','ovr'),('epsilon_insensitive','l2',True,'ovr'),('squared_epsilon_insensitive','l2','auto','ovr'),('squared_epsilon_insensitive','l2',True,'ovr'),('squared_epsilon_insensitive','l2',False,'ovr')]
     for mode in modes:
       loss,penalty,dual,multi=mode;regression='insensitive' in loss
@@ -200,7 +167,7 @@ def main():
           np.testing.assert_allclose(got[4],expected_model.score(x,y,sample_weight=sw),rtol=1e-6,atol=1e-6)
          solver=refs['_get_liblinear_solver_type'](multi,penalty,loss,refs['_validate_dual_parameter'](dual,loss,penalty,multi,x))
          codes=np.unique(y,return_inverse=True)[1].astype(float) if not regression else y
-         cw=np.empty(0) if regression else support_base.compute_class_weight(config['class_weight'],classes=np.unique(y),y=y,sample_weight=sw)
+         cw=np.empty(0) if regression else compute_class_weight(config['class_weight'],classes=np.unique(y),y=y,sample_weight=sw)
          aw,ab=got[:2];ew=w;eb=b
          if solver==4 and k==2:
           aw=np.concatenate([-aw/2,aw/2]);ab=np.concatenate([-ab/2,ab/2])
@@ -233,8 +200,8 @@ def main():
        np.testing.assert_allclose(got[1],expected_model.intercept_,rtol=5e-5,atol=3e-6)
        assert got[6]==int(got[5]>=limit)
        edges+=1
-    (ROOT/'builds/parity-results.json').write_text(json.dumps(dict(revision=REV,cases=results,bounds_cases=bound_count,edge_cases=edges),indent=2)+'\n')
-    print(f'PASS {len(results)} public linear-wrapper comparisons, {edges} edge cases, {bound_count} l1_min_c cases against local sklearn source and C++ engine')
+    (ROOT/'builds/parity-results.json').write_text(json.dumps(dict(sklearn=sklearn.__version__,cases=results,bounds_cases=bound_count,edge_cases=edges),indent=2)+'\n')
+    print(f'PASS {len(results)} public linear-wrapper comparisons, {edges} edge cases, {bound_count} l1_min_c cases against sklearn 1.9.1')
 
 if __name__ == '__main__':
     import argparse
@@ -243,6 +210,6 @@ if __name__ == '__main__':
     parser.add_argument('--bounds-only', action='store_true')
     if parser.parse_args().bounds_only:
         count = check_bounds(np.random.RandomState(81))
-        print(f'PASS {count} l1_min_c comparisons against local sklearn source')
+        print(f'PASS {count} l1_min_c comparisons against sklearn 1.9.1')
     else:
         main()

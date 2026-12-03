@@ -1,29 +1,23 @@
-"""Pinned sklearn fixtures for dense precomputed multiclass input routing.
+"""scikit-learn 1.9.1 wheel fixtures for dense precomputed multiclass input routing.
 
 Python and Mojo wrap matching recording test doubles, not ported kernel learners.
 Seeded dyadic inputs make gathers and signed sums exact in both feature dtypes.
 Decision/probability divisions allow 1e-14 relative / 1e-15 absolute rounding;
 indices, targets, gathered matrices, labels, and predictions must match exactly.
 """
-from pathlib import Path
-import inspect
 import json
 import subprocess
 
 import numpy as np
+import sklearn
 from joblib import parallel_backend
 from sklearn.base import BaseEstimator, ClassifierMixin
 from sklearn.multiclass import OneVsOneClassifier, OneVsRestClassifier, OutputCodeClassifier
 from sklearn.utils import get_tags
-from sklearn.utils import metaestimators
 
-from ovr_parity import OUT, ROOT, REFERENCE, REVISION, matrix, lit, parse
+from ovr_parity import OUT, ROOT, matrix, lit, parse
 from ovo_parity import driver
 from string_labels_parity import string_literal
-
-# Source-byte pin extends the common multiclass pin.
-assert Path(inspect.getfile(metaestimators)).read_bytes() == (REFERENCE / 'sklearn/utils/metaestimators.py').read_bytes()
-
 
 class Recorder(ClassifierMixin, BaseEstimator):
     def __init__(self, precomputed=True, fail_rows=-1):
@@ -273,7 +267,7 @@ def main():
                 worst = max(worst, float(np.max(abs(a-b))))
             else:
                 assert got[key] == value, (idx, key, value, got[key])
-    report = dict(revision=REVISION, cases=len(all_cases), max_absolute_error=worst,
+    report = dict(sklearn=sklearn.__version__, cases=len(all_cases), max_absolute_error=worst,
                   rtol=1e-14, atol=1e-15, audit='batch/partial_fit/OvR/OutputCode passed')
     (OUT/'pairwise-fixtures.json').write_text(json.dumps(expected, ensure_ascii=False, indent=2))
     (OUT/'pairwise-parity-report.json').write_text(json.dumps(report, indent=2))

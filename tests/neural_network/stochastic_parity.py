@@ -1,52 +1,18 @@
-"""Compare native stochastic MLP training with pinned sklearn method bodies."""
+"""Compare native stochastic MLP training with the scikit-learn wheel's MLP methods."""
 
 import argparse
-import ast
 from pathlib import Path
-import runpy
 import subprocess
 from types import SimpleNamespace
 import warnings
 
 import numpy as np
-from sklearn.exceptions import ConvergenceWarning
-from sklearn.utils import _indexing
 
-from objective_parity import MODULE, ORACLE, ROOT, reference_functions
-
-OPTIMIZERS = MODULE.with_name("_stochastic_optimizers.py")
-INDEXING = ORACLE / "sklearn/utils/_indexing.py"
-CHUNKING = ORACLE / "sklearn/utils/_chunking.py"
-
-
-def load_functions(path, namespace, *names):
-    tree = ast.parse(path.read_text())
-    functions = [
-        node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in names
-    ]
-    assert len(functions) == len(names)
-    for function in functions:
-        function.decorator_list = []
-    exec(compile(ast.Module(body=functions, type_ignores=[]), str(path), "exec"), namespace)
+from objective_parity import ROOT, reference_functions
 
 
 def load_reference():
-    reference = reference_functions("_fit_stochastic", "_update_no_improvement_count")
-    assert not subprocess.check_output(
-        ["git", "-C", str(ORACLE), "status", "--porcelain", "--", OPTIMIZERS, INDEXING, CHUNKING],
-        text=True,
-    ).strip()
-    indexing = vars(_indexing).copy()
-    load_functions(INDEXING, indexing, "shuffle", "resample")
-    load_functions(CHUNKING, reference, "gen_batches")
-    reference.update(
-        runpy.run_path(str(OPTIMIZERS)),
-        shuffle=indexing["shuffle"],
-        _safe_indexing=indexing["_safe_indexing"],
-        ConvergenceWarning=ConvergenceWarning,
-        warnings=warnings,
-    )
-    return reference
+    return reference_functions("_fit_stochastic", "_update_no_improvement_count")
 
 
 def expected_case(reference, kind, weighted, mode, dtype):
@@ -198,7 +164,7 @@ def main(binary):
         tolerance = 3e-6 if dtype == "float32" else 2e-12
         np.testing.assert_allclose(result[8:], values[1:], rtol=tolerance, atol=tolerance, err_msg=title)
         worst[dtype] = max(worst[dtype], float(np.max(np.abs(result[8:] - values[1:]))))
-    print(f"PASS {len(cases)} dense MLP stochastic training snapshots against pinned sklearn")
+    print(f"PASS {len(cases)} dense MLP stochastic training snapshots against the scikit-learn wheel")
     print("Maximum absolute loss, parameter or prediction error:", ", ".join(
         f"{name} {error:.3g}" for name, error in worst.items()
     ))

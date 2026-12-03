@@ -1,98 +1,23 @@
-"""Compare public native estimators with pinned sklearn wrappers and LIBSVM.
+"""Compare public native estimators with the scikit-learn 1.9.1 wheel's SVM classes.
 
-Installed sklearn supplies validation infrastructure. The fit and presentation
-classes are executed from the pinned local checkout, with calls to LIBSVM
-redirected to the C++ oracle compiled from that same checkout.
+SVC, NuSVC, OneClassSVM, SVR and NuSVR come straight from the wheel, so fit,
+presentation and inference run through its bundled LIBSVM.
 """
 from pathlib import Path
 import argparse
-import ast
-import importlib.util
 import json
 import subprocess
 import warnings
 
 import numpy as np
 import pandas as pd
+import sklearn
 from sklearn import config_context
 from sklearn.pipeline import Pipeline
-import sklearn.svm._base as installed_base
-import sklearn.svm._classes as installed_classes
+from sklearn.svm import NuSVC, NuSVR, OneClassSVM, SVC, SVR
 
 ROOT = Path(__file__).resolve().parent
-REFERENCE = ROOT.parents[2] / "scikit-learn"
-REVISION = "4358542a1bd39af2e7e1cbace8b9fed067473c5b"
-ENGINE = ROOT / "libsvm"
-
-
-def load_definitions(path, names, namespace):
-    tree = ast.parse(path.read_text(), filename=str(path))
-    tree.body = [node for node in tree.body
-                 if isinstance(node, (ast.ClassDef, ast.FunctionDef)) and node.name in names]
-    assert {node.name for node in tree.body} == set(names)
-    exec(compile(tree, str(path), "exec"), namespace)
-
-
-class PinnedBackend:
-    """Validation-only bridge; all optimization and inference use the oracle."""
-
-    def __init__(self, oracle):
-        self.oracle = oracle
-
-    def set_verbosity_wrap(self, value):
-        pass
-
-    def fit(self, X, y, **options):
-        self.x = np.asarray(X, dtype=np.float64)
-        self.y = np.asarray(y, dtype=np.float64)
-        self.sw = options.pop("sample_weight")
-        if not len(self.sw):
-            self.sw = np.ones(len(y))
-        self.cw = options.pop("class_weight")
-        self.options = options
-        got = self.run(X)
-        support = np.asarray(got.get("raw_support", got["support"]), dtype=np.int32)
-        n_support = np.asarray(got["n_support"], dtype=np.int32)
-        if options["svm_type"] >= 2:
-            n_support = np.array([len(support), len(support)], dtype=np.int32)
-        vectors = np.empty((0, 0)) if options["kernel"] == "precomputed" else self.x[np.asarray(got["support"], dtype=int)].copy()
-        return (support, vectors, n_support, np.asarray(got["dual"]),
-                -np.asarray(got["rho"]), np.asarray(got["prob_a"]),
-                np.asarray(got["prob_b"]), int(np.asarray(got["status"]).item()),
-                np.asarray(got["iterations"], dtype=np.int32))
-
-    def run(self, query):
-        options = dict(self.options)
-        options["formulation"] = ("c_svc", "nu_svc", "one_class", "epsilon_svr", "nu_svr")[options.pop("svm_type")]
-        for old, new in (("C", "c"), ("cache_size", "cache_mb"), ("random_seed", "seed")):
-            options[new] = options.pop(old)
-        return self.oracle.run_reference(self.x, self.y, self.sw, self.cw, options, query)
-
-    def predict(self, X, *args, **options):
-        return np.asarray(self.run(X)["predictions"])
-
-    def decision_function(self, X, *args, **options):
-        return np.asarray(self.run(X)["decisions"])
-
-    def predict_proba(self, X, *args, **options):
-        return np.asarray(self.run(X)["probabilities"])
-
-
-def reference_classes():
-    actual = subprocess.check_output(["git", "-C", str(REFERENCE), "rev-parse", "HEAD"], text=True).strip()
-    assert actual == REVISION
-    assert not subprocess.check_output(["git", "-C", str(REFERENCE), "status", "--porcelain", "--", "sklearn/svm"], text=True)
-    spec = importlib.util.spec_from_file_location("solver_parity", ENGINE / "solver_parity.py")
-    oracle = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(oracle)
-    oracle.compile_reference()
-    base = dict(vars(installed_base))
-    base["libsvm"] = PinnedBackend(oracle)
-    load_definitions(REFERENCE / "sklearn/svm/_base.py", {"BaseLibSVM", "BaseSVC", "_one_vs_one_coef"}, base)
-    classes = dict(vars(installed_classes))
-    classes.update(BaseLibSVM=base["BaseLibSVM"], BaseSVC=base["BaseSVC"])
-    load_definitions(REFERENCE / "sklearn/svm/_classes.py", {"SVC", "NuSVC", "SVR", "NuSVR", "OneClassSVM"}, classes)
-    return classes
+REFERENCE_CLASSES = {"SVC": SVC, "NuSVC": NuSVC, "OneClassSVM": OneClassSVM, "SVR": SVR, "NuSVR": NuSVR}
 
 
 def native(x, y, sw, query, kind, config, single=False, expect_error=False, round_trip=False, *, mixed=False):
@@ -225,7 +150,7 @@ def main():
     parser.add_argument("--estimator", choices=names, help="compare only the selected estimator")
     args = parser.parse_args()
     round_trip = args.round_trip
-    classes = reference_classes()
+    classes = REFERENCE_CLASSES
     rng = np.random.RandomState(194)
     results = []
     for kind, name in enumerate(names):
@@ -314,10 +239,10 @@ def main():
     estimator = f"-{args.estimator}" if args.estimator else ""
     filename = f"public-kernel-{mode}{estimator}.json"
     (ROOT / "builds" / filename).write_text(
-        json.dumps(dict(revision=REVISION, cases=results), indent=2) + "\n"
+        json.dumps(dict(sklearn=sklearn.__version__, cases=results), indent=2) + "\n"
     )
     subject = "restored" if round_trip else "public"
-    print(f"PASS {len(results)} {subject} kernel estimator comparisons against pinned sklearn wrappers and LIBSVM")
+    print(f"PASS {len(results)} {subject} kernel estimator comparisons against sklearn 1.9.1")
 
 
 if __name__ == "__main__":

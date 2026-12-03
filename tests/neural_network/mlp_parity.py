@@ -1,39 +1,19 @@
-"""Compare dense public MLP estimators with the pinned scikit-learn classes."""
+"""Compare dense public MLP estimators with the scikit-learn wheel's classes."""
 
 import argparse
 from pathlib import Path
-import runpy
 import subprocess
-import types
 import warnings
 
 import numpy as np
+import sklearn.neural_network._multilayer_perceptron as mlp_module
 
 
 FAMILY = Path(__file__).resolve().parent
-ORACLE = FAMILY.parents[2] / "scikit-learn"
-REVISION = "4358542a1bd39af2e7e1cbace8b9fed067473c5b"
 
 
 def load_reference():
-    assert subprocess.check_output(
-        ["git", "-C", ORACLE, "rev-parse", "HEAD"], text=True,
-    ).strip() == REVISION
-    assert not subprocess.check_output(
-        ["git", "-C", ORACLE, "status", "--porcelain", "--", "sklearn/neural_network"],
-        text=True,
-    ).strip()
-    module_dir = ORACLE / "sklearn/neural_network"
-    path = module_dir / "_multilayer_perceptron.py"
-    module = types.ModuleType("sklearn.neural_network._moxie_oracle")
-    exec(compile(path.read_text(), str(path), "exec"), module.__dict__)
-    for filename, names in [
-        ("_base.py", ("ACTIVATIONS", "DERIVATIVES", "LOSS_FUNCTIONS")),
-        ("_stochastic_optimizers.py", ("AdamOptimizer", "SGDOptimizer")),
-    ]:
-        namespace = runpy.run_path(str(module_dir / filename))
-        module.__dict__.update({name: namespace[name] for name in names})
-    return module
+    return mlp_module
 
 
 def indicators(rows, step=0):
@@ -176,7 +156,7 @@ def compare_poisson_overflow(reference, actual):
             model.set_params(early_stopping=True, validation_fraction=1 / 3).fit(X, y)
         assert str(np.isnan(model.validation_scores_[0])) == next(actual) == "True"
         assert str(np.isneginf(model.best_validation_score_)) == next(actual) == "True"
-    print("PASS Poisson overflow in public scores and held-out validation against pinned sklearn")
+    print("PASS Poisson overflow in public scores and held-out validation against the scikit-learn wheel")
 
 
 def compare_weighted_lbfgs_warm_start(reference, actual):
@@ -202,7 +182,7 @@ def compare_weighted_lbfgs_warm_start(reference, actual):
         [model.loss_, model.coefs_[0][0, 0], model.intercepts_[0][0]],
         atol=2e-6, rtol=0,
     )
-    print("PASS mixed-precision weighted L-BFGS warm start against pinned sklearn")
+    print("PASS mixed-precision weighted L-BFGS warm start against the scikit-learn wheel")
 
 
 def compare_float32_probabilities(reference, actual):
@@ -248,7 +228,7 @@ def compare_float32_probabilities(reference, actual):
             else:
                 np.testing.assert_array_equal(double_prob, native_prob, err_msg=label)
                 np.testing.assert_array_equal(double_log, native_log, err_msg=label)
-    print("PASS Float32 binary, multilabel and multiclass probabilities and logs with all three solvers against pinned sklearn")
+    print("PASS Float32 binary, multilabel and multiclass probabilities and logs with all three solvers against the scikit-learn wheel")
 
 
 def compare_routed_weights(reference, binary):
@@ -258,11 +238,8 @@ def compare_routed_weights(reference, binary):
     from sklearn.preprocessing import StandardScaler
     from sklearn.utils.metadata_routing import process_routing
 
-    assert not subprocess.check_output(
-        ["git", "-C", ORACLE, "status", "--porcelain", "--", "sklearn/pipeline.py"],
-        text=True,
-    ).strip()
-    pipeline_type = runpy.run_path(str(ORACLE / "sklearn/pipeline.py"))["Pipeline"]
+    from sklearn.pipeline import Pipeline as pipeline_type
+
     actual = [
         [float(value) for value in line.split()[1:]]
         for line in subprocess.check_output([binary], text=True).splitlines()
@@ -284,13 +261,13 @@ def compare_routed_weights(reference, binary):
             pipeline = pipeline_type([("scale", StandardScaler()), ("mlp", clone(model))])
             pipeline.fit(X, y, training_weight=weights)
             routed = process_routing(pipeline, "score", evaluation_weight=weights)
-            # Pinned Pipeline.score inserts the unrequested standard key even for an alias.
+            # Pipeline.score can insert the unrequested standard key even for an alias.
             # Resolve the alias through its router and pass the result to the fitted MLP.
             fitted = pipeline[-1]
             score = fitted.score(pipeline[0].transform(X), y, **routed.mlp.score)
             expected.append([fitted.loss_, score])
     np.testing.assert_allclose(actual, expected, rtol=2e-12, atol=2e-12)
-    print("PASS routed StandardScaler and MLP fit and score against pinned sklearn")
+    print("PASS routed StandardScaler and MLP fit and score against the scikit-learn wheel")
 
 
 def main():
@@ -305,18 +282,13 @@ def main():
             actual, fitted_snapshots(reference, warm_start=warm_start), expect_end=False,
         )
         description = "warm-start sequence snapshots" if warm_start else "ordinary fits"
-        print(f"PASS {count} public MLP {description} against pinned sklearn")
+        print(f"PASS {count} public MLP {description} against the scikit-learn wheel")
         print("Maximum absolute differences", {str(dtype): float(error) for dtype, error in worst.items()})
 
-    split_oracle = runpy.run_path(str(
-        FAMILY.parents[1] / "tests/model_selection/splitters/parity.py"
-    ))
-    namespace, _, _ = split_oracle["load_reference"]()
-    reference.train_test_split = namespace["train_test_split"]
     count, worst = compare(
         actual, fitted_snapshots(reference, early_stopping=True), expect_end=False,
     )
-    print(f"PASS {count} public MLP validation-stopping fits against pinned sklearn")
+    print(f"PASS {count} public MLP validation-stopping fits against the scikit-learn wheel")
     print("Maximum absolute differences", {str(dtype): float(error) for dtype, error in worst.items()})
     compare_poisson_overflow(reference, actual)
     compare_weighted_lbfgs_warm_start(reference, actual)

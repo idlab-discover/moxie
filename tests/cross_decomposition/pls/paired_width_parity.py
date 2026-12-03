@@ -1,17 +1,14 @@
-"""Compare input mutation on failed paired transforms against pinned sklearn."""
+"""Compare input mutation on failed paired transforms against scikit-learn 1.9.1."""
 
 from pathlib import Path
 import subprocess
 import sys
 
 import numpy as np
-
-from parity import load_reference, verify_reference
+from sklearn import cross_decomposition
 
 
 def main(runner):
-    verify_reference()
-    estimators = load_reference()
     records = {}
     for line in subprocess.check_output([runner.resolve()], text=True).splitlines():
         name, dtype, case, block, *values = line.split("|")
@@ -31,7 +28,7 @@ def main(runner):
                 y_fit = wide if case == "too_narrow" else single
                 # A native matrix-backed table exposes writable array storage.
                 # The reference uses a writable ndarray for that case too.
-                model = getattr(estimators, name)(n_components=1).fit(X, y_fit)
+                model = getattr(cross_decomposition, name)(n_components=1).fit(X, y_fit)
                 try:
                     model.transform(x_query, targets, copy=case == "borrowed")
                 except ValueError as error:
@@ -48,7 +45,7 @@ def main(runner):
                     )
 
     assert not records, records.keys()
-    print(f"{count // 2} paired transform failures matched pinned scikit-learn")
+    print(f"{count // 2} paired transform failures matched scikit-learn 1.9.1")
 
 
 if __name__ == "__main__":

@@ -1,11 +1,13 @@
-"""Compare capture backreferences and conditionals with pinned sklearn."""
+"""Compare capture backreferences and conditionals with scikit-learn 1.9.1."""
 
 import re
 from itertools import product
 from random import Random
 
+import sklearn
+from sklearn.feature_extraction.text import CountVectorizer
+
 import count_parity as count
-from parity import REVISION
 from windows_parity import check_vectorizers, validate
 
 
@@ -205,7 +207,7 @@ def check_tokenizers(reference, patterns, invalid, stem):
     ]))
     validate(f"{stem}_tokenizer", forms, ["check_patterns"])
     print(f"PASS: {len(patterns) * len(docs)} {stem} tokenizer comparisons and "
-          f"{len(invalid)} invalid patterns against sklearn {REVISION}", flush=True)
+          f"{len(invalid)} invalid patterns against sklearn {sklearn.__version__}", flush=True)
 
 
 def check_document_modes(reference, stem, docs, patterns):
@@ -224,7 +226,7 @@ def check_document_modes(reference, stem, docs, patterns):
 
 
 def main():
-    reference = count.reference_text()["CountVectorizer"]
+    reference = CountVectorizer
     check_tokenizers(reference, PATTERNS, INVALID, "backreference")
     check_tokenizers(reference, CONDITIONAL_PATTERNS, INVALID_CONDITIONALS, "conditional")
     check_document_modes(

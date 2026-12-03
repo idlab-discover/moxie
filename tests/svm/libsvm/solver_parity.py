@@ -1,57 +1,71 @@
-"""Differential engine checks against the pinned, unmodified LIBSVM C++ source."""
-import hashlib
+"""Differential engine checks against LIBSVM as shipped in the scikit-learn 1.9.1 wheel.
+
+The reference side drives the wheel's low-level `sklearn.svm._libsvm` entry
+points (fit, decision_function, predict_proba) on the same fixtures the
+native driver builds from its case arguments.
+"""
 import json
-import subprocess
 from pathlib import Path
+import subprocess
 
 import numpy as np
+import sklearn
+from sklearn.svm import _libsvm
 
 ROOT = Path(__file__).resolve().parent
-REFERENCE = ROOT.parents[3] / 'scikit-learn'
-REVISION = '4358542a1bd39af2e7e1cbace8b9fed067473c5b'
 FORMS = ('c_svc', 'nu_svc', 'one_class', 'epsilon_svr', 'nu_svr')
 KINDS = ('linear', 'poly', 'rbf', 'sigmoid', 'precomputed')
-
-
-def compile_reference():
-    assert subprocess.check_output(['git', '-C', str(REFERENCE), 'rev-parse', 'HEAD'], text=True).strip() == REVISION
-    assert not subprocess.check_output(['git', '-C', str(REFERENCE), 'status', '--porcelain', '--', 'sklearn/svm/src/libsvm', 'sklearn/svm/src/newrand'], text=True)
-    (ROOT / 'builds').mkdir(exist_ok=True)
-    command = ['c++', '-O2', '-ffp-contract=off', '-std=c++17', '-I', str(REFERENCE / 'sklearn/svm/src/libsvm'), str(ROOT / 'oracle.cpp'), '-o', str(ROOT / 'builds/oracle')]
-    subprocess.run(command, check=True)
-    return command
 
 
 def parse(output):
     return {parts[0]: np.array([float(v) for v in parts[1:]]) for line in output.splitlines() if (parts := line.split())}
 
 
-def run_reference(x, y, sw, cw, options, query=None):
-    """Execute actual LIBSVM; options use KernelOptions names plus kernel fields.
+def sequential_gram(x):
+    """Left-to-right Float64 dot products, matching the native driver's Gram."""
+    gram = np.zeros((len(x), len(x)))
+    for column in x.T:
+        gram += np.outer(column, column)
+    return gram
 
-    `formulation` and `kernel` are string names; gamma/degree/coef0 are resolved.
-    Returned dual and decisions are 2D, support and n_support are integer arrays.
+
+def run_reference(case):
+    """Train and evaluate wheel LIBSVM on the fixture named by a solver case.
+
+    Returns the same fields the native driver prints: support, n_support,
+    dual, rho, iterations, status, prob_a, prob_b, decisions and
+    probabilities (decisions and probabilities on the training rows).
     """
-    executable = ROOT / 'builds/oracle'
-    if not executable.exists():
-        compile_reference()
-    x = np.asarray(x, dtype=float)
-    query = x if query is None else np.asarray(query, dtype=float)
-    n, p = x.shape
-    m = len(query)
-    form = FORMS.index(options['formulation'])
-    kind = KINDS.index(options.get('kernel', 'rbf'))
-    k = len(cw) if form < 2 else 0
-    header = [n, p, m, k, form, kind, options.get('degree', 3), options.get('gamma', .4), options.get('coef0', .2), options.get('cache_mb', 200), options.get('tol', 1e-7), options.get('c', 1.7), options.get('nu', .35), options.get('epsilon', .12), int(options.get('shrinking', True)), options.get('max_iter', -1), int(options.get('probability', False)), options.get('seed', 42)]
-    values = header + [*x.ravel(), *np.asarray(y).ravel(), *np.asarray(sw).ravel(), *np.asarray(cw).ravel(), *query.ravel()]
-    result = parse(subprocess.check_output([str(executable)], input=' '.join(map(str, values)), text=True))
-    for name in ('support', 'raw_support', 'n_support', 'iterations', 'status'):
-        result[name] = result[name].astype(np.int64)
-    result['dual'] = result['dual'].reshape(k-1 if form < 2 else 1, -1)
-    result['decisions'] = result['decisions'].reshape(m, k*(k-1)//2 if form < 2 else 1)
-    if result['probabilities'].size:
-        result['probabilities'] = result['probabilities'].reshape(m, k)
-    return result
+    form, kind, n, p, k, weighted, shrinking, max_iter, probability, seed, cache = case
+    raw, y, w, cw = fixture(n, p, k, weighted, form)
+    x = sequential_gram(raw) if kind == 4 else raw
+    cw = cw if form < 2 else np.empty(0)
+    params = dict(svm_type=form, kernel=KINDS[kind], degree=3, gamma=.4, coef0=.2, cache_size=float(cache))
+    support, vectors, n_support, dual, intercept, prob_a, prob_b, status, iterations = _libsvm.fit(
+        np.ascontiguousarray(x, dtype=np.float64), y.astype(np.float64),
+        sample_weight=w.astype(np.float64), class_weight=cw.astype(np.float64),
+        tol=1e-7, C=1.7, nu=.35, epsilon=.12, shrinking=shrinking, max_iter=max_iter,
+        probability=probability, random_seed=seed, **params,
+    )
+    # LIBSVM indexes support vectors within the positive-weight rows it keeps;
+    # the trained model's nodes (and precomputed kernel columns) use the
+    # original row numbers.
+    support = np.flatnonzero(w > 0)[support].astype(np.int32)
+    model = (support, vectors, n_support, dual, intercept, prob_a, prob_b)
+    decisions = _libsvm.decision_function(x, *model, **params)
+    probabilities = _libsvm.predict_proba(x, *model, **params) if form < 2 and probability else np.empty(0)
+    return {
+        'support': support.astype(float),
+        # One-class and regression report a single support count.
+        'n_support': np.asarray(n_support if form < 2 else n_support[:1], dtype=float),
+        'dual': np.asarray(dual).ravel(),
+        'rho': -np.asarray(intercept),
+        'iterations': np.asarray(iterations, dtype=float),
+        'status': np.array([float(status)]),
+        'prob_a': np.asarray(prob_a), 'prob_b': np.asarray(prob_b),
+        'decisions': np.asarray(decisions).ravel(),
+        'probabilities': np.asarray(probabilities).ravel(),
+    }
 
 
 def fixture(n, p, k, weighted, form):
@@ -143,7 +157,7 @@ def check_layout(case, model):
 
 
 def run():
-    command=compile_reference()
+    _libsvm.set_verbosity_wrap(0)
     cases=[]
     for form in range(5):
         for kind in range(5):
@@ -162,7 +176,7 @@ def run():
     evidence=[]
     for case in cases:
         arguments=list(map(str,case))
-        expected=parse(subprocess.check_output([str(ROOT/'builds/oracle'),*arguments],text=True,timeout=300))
+        expected=run_reference(case)
         actual=parse(subprocess.check_output([str(ROOT/'builds/driver'),*arguments],text=True,timeout=300))
         try:
             for name in ('support','n_support','status','iterations'):
@@ -175,8 +189,8 @@ def run():
         evidence.append({'case':case,'iterations_native':actual['iterations'].tolist(),'iterations_reference':expected['iterations'].tolist(),'native':{key:value.tolist() for key,value in actual.items()},'reference':{key:value.tolist() for key,value in expected.items()}})
     destination=ROOT.parents[2]/'docs/private/svm/libsvm/solver-parity.json'
     destination.parent.mkdir(parents=True,exist_ok=True)
-    destination.write_text(json.dumps({'reference':REVISION,'compile':command,'source_sha256':{str(p.relative_to(REFERENCE)):hashlib.sha256(p.read_bytes()).hexdigest() for p in (REFERENCE/'sklearn/svm/src/libsvm').glob('*') if p.is_file()},'cases':evidence,'tolerance':'2e-6 parameter/decision tolerance at solver eps=1e-7, float32 cached columns; exact support/layout/status/iterations, independent reconstruction 2e-10, free-support KKT 2e-5 against Float32 training Gram (not Float64 prediction Gram)'},indent=2)+'\n')
-    print(f'PASS: {len(cases)} actual pinned-LIBSVM solver, layout, KKT and probability comparisons')
+    destination.write_text(json.dumps({'sklearn':sklearn.__version__,'cases':evidence,'tolerance':'2e-6 parameter/decision tolerance at solver eps=1e-7, float32 cached columns; exact support/layout/status/iterations, independent reconstruction 2e-10, free-support KKT 2e-5 against Float32 training Gram (not Float64 prediction Gram)'},indent=2)+'\n')
+    print(f'PASS: {len(cases)} wheel-LIBSVM solver, layout, KKT and probability comparisons')
 
 
 if __name__=='__main__':

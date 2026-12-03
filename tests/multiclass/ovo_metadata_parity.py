@@ -1,8 +1,7 @@
-"""Compare weighted OvO production batch and incremental fits with pinned sklearn."""
+"""Compare weighted OvO production batch and incremental fits with the scikit-learn 1.9.1 wheel."""
 
 from ast import literal_eval
 from copy import deepcopy
-import inspect
 from pathlib import Path
 import subprocess
 import sys
@@ -11,12 +10,7 @@ from warnings import catch_warnings, simplefilter
 import numpy as np
 from sklearn import config_context, isotonic, multiclass, naive_bayes, pipeline, preprocessing, svm
 from sklearn.exceptions import DataConversionWarning
-from sklearn.utils import _metadata_requests, validation
 from sklearn.utils._metadata_requests import UnsetMetadataPassedError
-
-
-REFERENCE = Path(__file__).resolve().parents[3] / "scikit-learn"
-REVISION = "4358542a1bd39af2e7e1cbace8b9fed067473c5b"
 
 
 def training_data(dtype):
@@ -38,18 +32,6 @@ def check_checkpoint(lines, model, X, *, rtol=1e-12, atol=1e-14):
 
 
 def main():
-    for module, path in (
-        (isotonic, "sklearn/isotonic.py"),
-        (multiclass, "sklearn/multiclass.py"),
-        (naive_bayes, "sklearn/naive_bayes.py"),
-        (svm._classes, "sklearn/svm/_classes.py"),
-        (_metadata_requests, "sklearn/utils/_metadata_requests.py"),
-        (validation, "sklearn/utils/validation.py"),
-    ):
-        source = subprocess.check_output(
-            ["git", "-C", str(REFERENCE), "show", f"{REVISION}:{path}"]
-        )
-        assert Path(inspect.getfile(module)).read_bytes() == source, path
     binary = Path(sys.argv[1]).resolve()
     if sys.argv[2:] == ["--nested-fit"]:
         check_nested_fit(binary)
@@ -132,22 +114,13 @@ def main():
         assert not np.allclose(model.decision_function(X), unweighted.decision_function(X))
 
     assert next(lines, None) is None
-    print("PASS: 20 OvO metadata checkpoints match pinned sklearn.")
+    print("PASS: 20 OvO metadata checkpoints match sklearn 1.9.1.")
     print(f"Max decision errors: MultinomialNB {nb_error:.3g}, SVC {svc_error:.3g}, "
           f"IsotonicRegression {isotonic_error:.3g}, incremental MultinomialNB "
           f"{incremental_error:.3g}.")
 
 
 def check_nested_fit(binary):
-    for module, path in (
-        (pipeline, "sklearn/pipeline.py"),
-        (preprocessing._data, "sklearn/preprocessing/_data.py"),
-    ):
-        source = subprocess.check_output(
-            ["git", "-C", str(REFERENCE), "show", f"{REVISION}:{path}"]
-        )
-        assert Path(inspect.getfile(module)).read_bytes() == source, path
-
     lines = iter(map(literal_eval, subprocess.check_output([binary], text=True).splitlines()))
     i = np.arange(9)
     X = np.column_stack((i % 3 * 2 + i // 3, i * 5 % 7)).astype(np.float64)
@@ -203,7 +176,7 @@ def check_nested_fit(binary):
         errors.append(check(model, X))
 
     assert next(lines, None) is None
-    print(f"PASS: 3 nested OvO checkpoints match pinned sklearn. Max error {max(errors):.3g}.")
+    print(f"PASS: 3 nested OvO checkpoints match sklearn 1.9.1. Max error {max(errors):.3g}.")
 
 
 def check_incremental(lines, dtype, weights):
@@ -302,7 +275,7 @@ def check_serialized(binary):
         for component in model.estimators_:
             np.testing.assert_array_equal(component.classes_, [0, 1])
     assert next(lines, None) is None
-    print("PASS: 7 restored OvO checkpoints match pinned sklearn.")
+    print("PASS: 7 restored OvO checkpoints match sklearn 1.9.1.")
     print(f"Max decision errors: MultinomialNB {nb_error:.3g}, SVC {svc_error:.3g}.")
 
 
@@ -346,7 +319,7 @@ def check_feature_names(binary):
             assert not hasattr(model, "feature_names_in_")
 
     assert next(lines, None) is None
-    print(f"PASS: 4 named OvO/MultinomialNB checkpoints match pinned sklearn. Max decision error {error:.3g}.")
+    print(f"PASS: 4 named OvO/MultinomialNB checkpoints match sklearn 1.9.1. Max decision error {error:.3g}.")
 
 
 def check_incremental_feature_names(binary):
@@ -382,7 +355,7 @@ def check_incremental_feature_names(binary):
             error = max(error, check_nb_checkpoint(lines, model, table))
 
     assert next(lines, None) is None
-    print(f"PASS: 4 named incremental OvO/MultinomialNB checkpoints match pinned sklearn. "
+    print(f"PASS: 4 named incremental OvO/MultinomialNB checkpoints match sklearn 1.9.1. "
           f"Max decision error {error:.3g}.")
 
 
@@ -418,7 +391,7 @@ def check_target_warnings(binary):
             np.testing.assert_array_equal(literal_eval(next(lines)), component.class_count_)
             np.testing.assert_array_equal(component.classes_, [0, 1])
     assert next(lines, None) is None
-    print(f"PASS: 4 OvO/GaussianNB target checkpoints match pinned sklearn. Max decision error {max_error:.3g}.")
+    print(f"PASS: 4 OvO/GaussianNB target checkpoints match sklearn 1.9.1. Max decision error {max_error:.3g}.")
 
 
 if __name__ == "__main__":

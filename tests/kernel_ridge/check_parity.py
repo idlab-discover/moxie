@@ -1,4 +1,4 @@
-"""Execute pinned local sklearn functions; support wheel supplies infrastructure."""
+"""KernelRidge fit/predict/score parity against the scikit-learn wheel."""
 from reference import *
 rng=np.random.default_rng(286041)
 records=[]
@@ -94,21 +94,14 @@ for dtype in [np.float32, np.float64]:
 mutation_cases = len(records) - mutation_start
 out=ROOT/'builds/parity';out.mkdir(parents=True,exist_ok=True)
 (out/'fixtures.txt').write_text('\n'.join(records)+'\n')
-(out/'metadata.json').write_text(json.dumps({'revision':REV,'seed':286041,'cases':len(records),'mutation_cases':mutation_cases,'numpy':np.__version__,'scipy':scipy.__version__,'support_sklearn':__import__('sklearn').__version__,'source_hashes':{p:hashlib.sha256((REFERENCE/p).read_bytes()).hexdigest() for p in paths},'adaptations':['score uses widened accumulation']},indent=2))
+(out/'metadata.json').write_text(json.dumps({'sklearn':sklearn.__version__,'seed':286041,'cases':len(records),'mutation_cases':mutation_cases,'numpy':np.__version__,'scipy':scipy.__version__,'adaptations':['score uses widened accumulation']},indent=2))
 compile(ROOT/'tests/parity_runner.mojo',ROOT/'builds/parity_runner')
 p=run(ROOT/'builds/parity_runner',out/'fixtures.txt',capture=True)
 (out/'result.txt').write_text(p.stdout+p.stderr)
 print(p.stdout,end='')
 
-# Weighted score oracle: execute pinned R2, its target validation, and weight
-# validation rather than allowing the installed support wheel to define them.
-import sklearn.metrics._regression as regression_support
-regression_ns = dict(vars(regression_support))
-load_functions(REFERENCE / 'sklearn/metrics/_regression.py',
-               ['r2_score', '_check_reg_targets',
-                '_check_reg_targets_with_floating_dtype',
-                '_assemble_fraction_of_explained_deviance'], regression_ns)
-regression_ns['_check_sample_weight'] = validation_ns['_check_sample_weight']
+# Weighted score oracle: the wheel's r2_score with its target and weight validation.
+from sklearn.metrics import r2_score
 score_records = []
 for dtype in [np.float32, np.float64]:
     for n in [1, 2, 5]:
@@ -134,7 +127,7 @@ for dtype in [np.float32, np.float64]:
                         with warnings.catch_warnings():
                             warnings.simplefilter('ignore')
                             try:
-                                expected = repr(float(regression_ns['r2_score'](
+                                expected = repr(float(r2_score(
                                     y, model.predict(X), sample_weight=weights)))
                             except (ValueError, ZeroDivisionError):
                                 expected = 'error'
@@ -144,10 +137,7 @@ for dtype in [np.float32, np.float64]:
                             expected]))
 (out / 'score-fixtures.txt').write_text('\n'.join(score_records) + '\n')
 (out / 'score-metadata.json').write_text(json.dumps({
-    'revision': REV, 'cases': len(score_records),
-    'source_hashes': {p: hashlib.sha256((REFERENCE / p).read_bytes()).hexdigest()
-                      for p in ['sklearn/metrics/_regression.py',
-                                'sklearn/utils/validation.py']},
+    'sklearn': sklearn.__version__, 'cases': len(score_records),
     'tolerances': {'float32': 2e-5, 'float64': 1e-12},
     'adaptation': 'Native score accumulates in Float64',
 }, indent=2))

@@ -1,38 +1,16 @@
-"""Compare dense GPC with the pinned local sklearn implementation."""
+"""Compare dense GPC with the scikit-learn wheel's GaussianProcessClassifier."""
 from itertools import combinations
-import os
 from pathlib import Path
 import subprocess
-import sys
-from types import ModuleType
-from unittest.mock import patch
 import warnings
 
 import numpy as np
-import sklearn.gaussian_process
+import sklearn.gaussian_process.kernels
+from sklearn.gaussian_process import GaussianProcessClassifier
 from sklearn.datasets import load_iris
 
 ROOT = Path(__file__).resolve().parents[3]
-REFERENCE = Path(os.environ.get("MOXIE_WORKSPACE", ROOT.parent)) / "scikit-learn"
-REVISION = "4358542a1bd39af2e7e1cbace8b9fed067473c5b"
 BUILD = ROOT / "builds/tests/gaussian_process/classification"
-
-
-def load_pinned(path, name):
-    identity = subprocess.check_output(
-        ["git", "-C", REFERENCE, "rev-parse", "HEAD"], text=True
-    ).strip()
-    assert identity == REVISION, identity
-    changes = subprocess.check_output(
-        ["git", "-C", REFERENCE, "status", "--porcelain", "--", path],
-        text=True,
-    ).strip()
-    assert not changes, changes
-    path = REFERENCE / path
-    module = ModuleType(name)
-    module.__file__ = str(path)
-    exec(compile(path.read_bytes(), str(path), "exec"), module.__dict__)
-    return module
 
 
 def configure(gpc, kernels, case, strategy):
@@ -107,21 +85,8 @@ def native(case, kind, X, y, query, strategy):
     return result
 
 
-def pinned_classifier():
-    kernels = load_pinned("sklearn/gaussian_process/kernels.py", "pinned_gpc_kernels")
-    multiclass_utils = load_pinned("sklearn/utils/multiclass.py", "pinned_multiclass_utils")
-    with patch.dict(sys.modules, {"sklearn.utils.multiclass": multiclass_utils}):
-        multiclass = load_pinned("sklearn/multiclass.py", "pinned_multiclass")
-    with patch.dict(sys.modules, {
-        "sklearn.gaussian_process.kernels": kernels,
-        "sklearn.multiclass": multiclass,
-    }):
-        classifier = load_pinned("sklearn/gaussian_process/_gpc.py", "pinned_gpc").GaussianProcessClassifier
-    return classifier, kernels
-
-
 def main():
-    gpc, kernels = pinned_classifier()
+    gpc, kernels = GaussianProcessClassifier, sklearn.gaussian_process.kernels
 
     rng = np.random.RandomState(12)
     X = rng.normal(size=(28, 2))

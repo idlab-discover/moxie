@@ -1,11 +1,13 @@
-"""Check literal regex punctuation and repeat syntax against pinned sklearn."""
+"""Check literal regex punctuation and repeat syntax against scikit-learn 1.9.1."""
 
 import re
 import warnings
 from random import Random
 
+import sklearn
+from sklearn.feature_extraction.text import CountVectorizer
+
 import count_parity as count
-from parity import REVISION
 from windows_parity import check_vectorizers, validate
 
 
@@ -90,11 +92,11 @@ def check_tokenizers(reference):
         ])
     validate("literal_pattern_tokenizer", [*forms, "\n".join(errors)], [*calls, "invalid_patterns"])
     print(f"PASS: {len(PATTERNS) * len(docs)} tokenizer comparisons and {len(INVALID)} invalid patterns "
-          f"against sklearn {REVISION}", flush=True)
+          f"against sklearn {sklearn.__version__}", flush=True)
 
 
 def main():
-    reference = count.reference_text()["CountVectorizer"]
+    reference = CountVectorizer
     documents = ["tea{} [tea} [café} a{2", "café{} [tea} a{2", "[café} tea{} [tea}"]
     raw = [document.encode() for document in documents]
     handles, query_handles = count.file_fixtures("literal-pattern", raw)

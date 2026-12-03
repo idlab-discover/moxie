@@ -1,22 +1,18 @@
-"""Differential driver against the unmodified, revision-checked sklearn C++ engine."""
+"""Differential driver against liblinear as shipped in the scikit-learn 1.9.1 wheel.
+
+The reference side reads the same case files as the native driver and trains
+through the wheel's `sklearn.svm._liblinear.train_wrap`; the bounded RNG is
+checked against the wheel's `sklearn.svm._newrand`.
+"""
 from pathlib import Path
-import hashlib
 import itertools
 import json
-import os
 import subprocess
 import numpy as np
+import sklearn
+from sklearn.svm import _liblinear, _newrand
 
 ROOT = Path(__file__).resolve().parent
-REF = ROOT.parents[3] / 'scikit-learn'
-REVISION = '4358542a1bd39af2e7e1cbace8b9fed067473c5b'
-SOURCE = REF / 'sklearn/svm/src/liblinear'
-
-def reference():
-    assert subprocess.check_output(['git','-C',str(REF),'rev-parse','HEAD'],text=True).strip() == REVISION
-    paths = ['sklearn/svm/src/liblinear', 'sklearn/svm/src/newrand', 'sklearn/svm/_base.py', 'sklearn/svm/_liblinear.pyx']
-    assert not subprocess.check_output(['git','-C',str(REF),'status','--porcelain','--',*paths],text=True)
-    subprocess.run(['g++','-O3','-ffp-contract=off','-std=c++17','-I',str(SOURCE),str(ROOT/'oracle.cpp'),str(SOURCE/'linear.cpp'),str(SOURCE/'tron.cpp'),'-o',str(ROOT/'builds/oracle')],check=True)
 
 def write_case(path,x,y,sw,cw,solver,c=1.,epsilon=.1,tol=1e-8,fit=True,scale=1.,limit=10000,seed=42):
     args=[x.shape[0],x.shape[1],len(cw),solver,c,epsilon,tol,int(fit),scale,limit,seed]
@@ -29,6 +25,35 @@ def invoke(binary,path):
     lines=proc.stdout.splitlines(); r,p,status=map(int,lines[0].split())
     values=np.array([float(s) for s in lines[1:]])
     return values[:r*p].reshape(r,p),values[r*p:r*(p+1)],values[r*(p+1):].astype(int),status
+
+def reference(path):
+    """Train wheel liblinear on a case file; returns (coef, intercept, iterations, status)."""
+    tokens=path.read_text().split()
+    n,p,k,solver=map(int,tokens[:4]);c,epsilon,tol=map(float,tokens[4:7])
+    fit=int(tokens[7]);scale=float(tokens[8]);limit,seed=int(tokens[9]),int(tokens[10])
+    values=np.array(tokens[11:],dtype=float)
+    x=values[:n*p].reshape(n,p);y=values[n*p:n*p+n];sw=values[n*p+n:n*p+2*n];cw=values[n*p+2*n:]
+    w,iterations=_liblinear.train_wrap(np.ascontiguousarray(x),np.ascontiguousarray(y),False,solver,tol,
+                                       scale if fit else -1.,c,cw,limit,seed,epsilon,np.ascontiguousarray(sw))
+    w=np.asarray(w);iterations=np.asarray(iterations,dtype=int)
+    # Crammer-Singer reports one iteration count for the joint problem.
+    if solver==4: iterations=iterations[:1]
+    intercept=w[:,p]*scale if fit else np.zeros(len(w))
+    return w[:,:p],intercept,iterations,0
+
+def bounded_draws():
+    """Wheel newrand words in the order rng_probe prints them.
+
+    The trailing raw Mersenne Twister word is bounded_rand_int(2**32 - 1) + 1:
+    for that range Lemire's sampler returns x - 1 and only redraws when x == 0.
+    """
+    lines=[]
+    for seed in (0,42,4294967295):
+        _newrand.set_seed_wrap(seed)
+        for width in (1,2,3,2147483649,4294967295):
+            lines.extend(str(_newrand.bounded_rand_int_wrap(width)) for _ in range(1000))
+        lines.append(str(_newrand.bounded_rand_int_wrap(4294967295)+1))
+    return "\n".join(lines)+"\n"
 
 def objective(w,b,x,y,sw,cw,solver,c,epsilon,scale,fit):
     augmented=np.concatenate([w,b[:,None]/scale],axis=1) if fit else w
@@ -68,7 +93,7 @@ def check_logistic_precision(output):
         path = output / f"logistic-precision-{solver}.txt"
         write_case(path, x, y, sample_weight, class_weight, solver, c=3, scale=1.5, limit=limit)
         actual = invoke(ROOT / "builds/driver", path)
-        expected = invoke(ROOT / "builds/oracle", path)
+        expected = reference(path)
         for observed, reference_values in zip(actual[:2], expected[:2], strict=True):
             np.testing.assert_allclose(
                 observed, reference_values, rtol=0, atol=2e-14, err_msg=f"solver {solver}"
@@ -79,7 +104,7 @@ def check_logistic_precision(output):
 
 
 def main():
-    reference()
+    _liblinear.set_verbosity_wrap(0)
     output=ROOT/'builds/parity'; output.mkdir(exist_ok=True)
     check_logistic_precision(output)
     rng=np.random.RandomState(13)
@@ -93,7 +118,7 @@ def main():
         scale=2.3;c=.8;epsilon=.2;tol=1e-8
         name=f'{solver}-{n}-{p}-{int(fit)}-{seed}';path=output/(name+'.txt')
         write_case(path,x,y,sw,cw,solver,c,epsilon,tol,fit,scale,seed=seed)
-        actual=invoke(ROOT/'builds/driver',path);expected=invoke(ROOT/'builds/oracle',path)
+        actual=invoke(ROOT/'builds/driver',path);expected=reference(path)
         np.testing.assert_allclose(actual[0],expected[0],rtol=2e-5,atol=2e-6,err_msg=name)
         np.testing.assert_allclose(actual[1],expected[1],rtol=2e-5,atol=2e-6,err_msg=name)
         ao=objective(*actual[:2],x,y,sw,cw,solver,c,epsilon,scale,fit)
@@ -119,7 +144,7 @@ def main():
                 else: violation=abs(g+w)
                 assert max(violation)<2e-5,(name,'KKT',violation)
         tested.append(dict(case=name,iterations=actual[2].tolist(),reference_iterations=expected[2].tolist(),max_coefficient_error=float(np.max(abs(actual[0]-expected[0])))))
-    (output/'results.json').write_text(json.dumps(dict(revision=REVISION,cases=tested),indent=2)+'\n')
+    (output/'results.json').write_text(json.dumps(dict(sklearn=sklearn.__version__,cases=tested),indent=2)+'\n')
     # Capped trajectories, no intercept/bias scaling, zero/collinear designs,
     # signed sample weights and singleton regression exercise stopping edges.
     for solver, kind, limit in itertools.product((0,1,2,3,4,5,6,7,11,12,13), ('zero','collinear','weighted','tiny_c'), (0,1,3,10000)):
@@ -134,7 +159,7 @@ def main():
         fit=kind=='weighted'
         name=f'edge-{solver}-{kind}-{limit}';path=output/(name+'.txt')
         write_case(path,x,y,sw,cw,solver,c=c,epsilon=0,tol=1e-7,fit=fit,scale=scale,limit=limit)
-        actual=invoke(ROOT/'builds/driver',path);expected=invoke(ROOT/'builds/oracle',path)
+        actual=invoke(ROOT/'builds/driver',path);expected=reference(path)
         np.testing.assert_allclose(actual[0],expected[0],rtol=5e-5,atol=3e-6,err_msg=name)
         np.testing.assert_allclose(actual[1],expected[1],rtol=5e-5,atol=3e-6,err_msg=name)
         if limit<=3:
@@ -149,21 +174,20 @@ def main():
         else:sw[y==k-1]=-1
         name=f'weights-{solver}-{k}-{mode}';path=output/(name+'.txt')
         write_case(path,x,y,sw,cw,solver,tol=1e-7)
-        expected=invoke(ROOT/'builds/oracle',path)
+        expected=reference(path)
         if not np.all(np.isfinite(expected[0])):
             proc=subprocess.run([str(ROOT/'builds/driver'),str(path)],capture_output=True,text=True,timeout=60)
-            assert proc.returncode,'nonfinite oracle result must raise explicitly'
+            assert proc.returncode,'nonfinite reference result must raise explicitly'
             tested.append(dict(case=name,numerical_error=True))
             continue
         actual=invoke(ROOT/'builds/driver',path)
         np.testing.assert_allclose(actual[0],expected[0],rtol=5e-5,atol=3e-6,err_msg=name)
         np.testing.assert_allclose(actual[1],expected[1],rtol=5e-5,atol=3e-6,err_msg=name)
         tested.append(dict(case=name,iterations=actual[2].tolist(),reference_iterations=expected[2].tolist()))
-    subprocess.run(['g++','-O3','-std=c++17','-I',str(REF/'sklearn/svm/src/newrand'),str(ROOT/'rng_oracle.cpp'),'-o',str(ROOT/'builds/rng_oracle')],check=True)
-    expected=subprocess.check_output([str(ROOT/'builds/rng_oracle')],text=True)
+    expected=bounded_draws()
     actual=subprocess.check_output([str(ROOT/'builds/rng_probe')],text=True)
     assert expected==actual,'bounded RNG values or draw consumption differ'
-    (output/'results.json').write_text(json.dumps(dict(revision=REVISION,cases=tested,rng_words=15003),indent=2)+'\n')
+    (output/'results.json').write_text(json.dumps(dict(sklearn=sklearn.__version__,cases=tested,rng_words=15003),indent=2)+'\n')
     print(f'PASS {len(tested)} dense solver comparisons, all 11 IDs; 15003 RNG words')
 
 if __name__=='__main__': main()

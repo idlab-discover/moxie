@@ -1,14 +1,13 @@
-"""Check exact typed SVM array labels against the pinned scikit-learn build."""
+"""Check exact typed SVM array labels against the scikit-learn 1.9.1 wheel."""
 
 from pathlib import Path
 import subprocess
 
 import numpy as np
 from pandas import DataFrame
-from sklearn.linear_model import _base as linear_base
-from sklearn.svm import LinearSVC, NuSVC, SVC, _base, _classes
+from sklearn.svm import LinearSVC, NuSVC, SVC
 
-from classifier_array_targets_parity import REFERENCE, REVISION, ROOT
+from classifier_array_targets_parity import ROOT
 
 
 def linear_kernel(X, Y):
@@ -38,16 +37,6 @@ def check_labels(output, name, model, features, y, truth, weights, *, native_flo
 
 
 def main():
-    assert subprocess.check_output(
-        ["git", "-C", REFERENCE, "rev-parse", "HEAD"], text=True
-    ).strip() == REVISION
-    for module in (_base, _classes, linear_base):
-        path = Path(*module.__name__.split(".")).with_suffix(".py")
-        expected = subprocess.check_output(
-            ["git", "-C", REFERENCE, "show", f"{REVISION}:{path}"]
-        )
-        assert Path(module.__file__).read_bytes() == expected, module.__file__
-
     X = np.column_stack((np.arange(8) - 3.5, np.arange(8) % 2)).astype(np.float32)
     X64 = X.astype(np.float64)
     frame = DataFrame(X, columns=["position", "group"])

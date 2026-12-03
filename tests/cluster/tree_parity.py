@@ -1,6 +1,5 @@
-"""Compare native HDBSCAN tree extraction with the pinned Cython oracle."""
+"""Compare native HDBSCAN tree extraction with the compiled scikit-learn _tree module."""
 
-import hashlib
 from itertools import product
 import json
 import subprocess
@@ -8,13 +7,15 @@ import subprocess
 import numpy as np
 from scipy.cluster.hierarchy import linkage
 from scipy.spatial.distance import cdist
+import sklearn
+from sklearn.cluster._hdbscan import _tree as tree
+from sklearn.cluster._hdbscan.hdbscan import _hdbscan_brute
 
-from hierarchy_parity import BUILD, REFERENCE, REVISION, SOURCE, build_pinned_extensions, pinned_oracle
+from hierarchy_parity import BUILD
 
 
 DRIVER = BUILD / "hdbscan_tree_driver"
 FIELDS = ("left_node", "right_node", "value")
-TREE_FILES = [REFERENCE / name for name in ("_tree.pyx", "_tree.pxd")]
 
 
 def native(hierarchy, min_size, method, allow_root, epsilon, max_size, layout="strided"):
@@ -23,7 +24,7 @@ def native(hierarchy, min_size, method, allow_root, epsilon, max_size, layout="s
     return subprocess.run(list(map(str, args)), capture_output=True, text=True)
 
 
-def check_case(tree, hierarchy, context, options, *, matrix=None):
+def check_case(hierarchy, context, options, *, matrix=None):
     if matrix is None:
         result = native(hierarchy, *options)
     else:
@@ -58,24 +59,7 @@ def check_case(tree, hierarchy, context, options, *, matrix=None):
     return True
 
 
-def pinned_tree_oracle():
-    # NumPy 2.5 rejects implicit scalar conversion of singleton vectors.
-    # Pull out the same element explicitly in the epsilon traversal.
-    parent = "cluster_tree[cluster_tree['child'] == leaf]['parent']"
-    inverse = "1 / cluster_tree[cluster_tree['child'] == parent]['value']"
-    return build_pinned_extensions(
-        ("_tree",),
-        TREE_FILES,
-        source_edits=(
-            (f"parent = {parent}", f"parent = {parent}.item()"),
-            (f"parent_eps = {inverse}", f"parent_eps = ({inverse}).item()"),
-        ),
-    )["_tree"]
-
-
 def main():
-    tree = pinned_tree_oracle()
-    oracle, hashes = pinned_oracle()
     rng = np.random.default_rng(26)
     cases = {}
     for i in range(16):
@@ -113,9 +97,9 @@ def main():
     for dtype in (np.float32, np.float64):
         values = rng.integers(0, 15, size=(27, 2))
         matrix = cdist(values, values).astype(dtype)
-        expected = oracle(matrix.astype(np.float64), 3, 1.25, metric="precomputed", copy=True, metric_params={})
+        expected = _hdbscan_brute(matrix.astype(np.float64), 3, 1.25, metric="precomputed", copy=True, metric_params={})
         for options in product((2, 5, 12), ("eom", "leaf"), (False, True), (0, 2, 6), (None, 4)):
-            if check_case(tree, expected, f"precomputed_{dtype.__name__}", options, matrix=matrix):
+            if check_case(expected, f"precomputed_{dtype.__name__}", options, matrix=matrix):
                 compositions += 1
             else:
                 root_errors += 1
@@ -125,7 +109,7 @@ def main():
     for name, hierarchy in cases.items():
         sizes = sorted({2, min(4, len(hierarchy) + 1), len(hierarchy) + 2})
         for options in product(sizes, ("eom", "leaf"), (False, True), (0, 0.25, 1.0, 2.0, 4.0, 8.0), (None, 3)):
-            if check_case(tree, hierarchy, name, options):
+            if check_case(hierarchy, name, options):
                 checked += 1
             else:
                 root_errors += 1
@@ -156,13 +140,8 @@ def main():
 
     assert root_errors > 0
     receipt = {
-        "revision": REVISION,
-        "source_hashes": hashes | {
-            str(path): hashlib.sha256((SOURCE / path).read_bytes()).hexdigest()
-            for path in TREE_FILES
-        },
+        "sklearn": sklearn.__version__,
         "numpy": np.__version__,
-        "oracle_compatibility": "Explicit singleton extraction on two epsilon traversal reads.",
         "seed": 26,
         "tree_cases": list(cases),
         "comparisons": checked,
@@ -172,7 +151,7 @@ def main():
     }
     (BUILD / "hdbscan-tree-parity.json").write_text(json.dumps(receipt, indent=2) + "\n")
     print(
-        f"PASS: {checked} pinned tree comparisons, {compositions} precomputed compositions, "
+        f"PASS: {checked} scikit-learn tree comparisons, {compositions} precomputed compositions, "
         f"{root_errors} matching reference errors, {len(invalid)} rejection cases"
     )
 

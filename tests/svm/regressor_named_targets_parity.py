@@ -1,30 +1,17 @@
-"""Compare named and unnamed SVM regression predictions and R² with pinned sklearn."""
+"""Compare named and unnamed SVM regression predictions and R² with the scikit-learn 1.9.1 wheel."""
 
 from pathlib import Path
 import subprocess
 
 import numpy as np
 from pandas import DataFrame
-from sklearn import base
-from sklearn.svm import LinearSVR, NuSVR, SVR, _base, _classes
+from sklearn.svm import LinearSVR, NuSVR, SVR
 
 
 ROOT = Path(__file__).resolve().parent
-REFERENCE = ROOT.parents[2] / "scikit-learn"
-REVISION = "4358542a1bd39af2e7e1cbace8b9fed067473c5b"
 
 
 def main():
-    assert subprocess.check_output(
-        ["git", "-C", REFERENCE, "rev-parse", "HEAD"], text=True
-    ).strip() == REVISION
-    for module in (base, _base, _classes):
-        source = Path(*module.__name__.split(".")).with_suffix(".py")
-        expected = subprocess.check_output(
-            ["git", "-C", REFERENCE, "show", f"{REVISION}:{source}"]
-        )
-        assert Path(module.__file__).read_bytes() == expected, module.__file__
-
     position = np.arange(6, dtype=np.float32) - 2.5
     counts = np.arange(6) % 2
     X = DataFrame({"position": position, "count": counts})
@@ -71,7 +58,7 @@ def main():
                     estimator.score(X[["count", "position"]], y)
             else:
                 assert not hasattr(estimator, "feature_names_in_")
-    print("PASS pinned sklearn named and unnamed numeric targets on SVR, NuSVR, and LinearSVR")
+    print("PASS sklearn 1.9.1 named and unnamed numeric targets on SVR, NuSVR, and LinearSVR")
 
 
 if __name__ == "__main__":

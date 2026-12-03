@@ -1,36 +1,18 @@
-"""Compare native named inputs, projections and reconstructions with pinned sklearn."""
+"""Compare native named inputs, projections and reconstructions with scikit-learn 1.9.1."""
 
-import importlib.util
 import subprocess
 import sys
 from pathlib import Path
-from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
-
-sys.dont_write_bytecode = True
-from pls.parity import REFERENCE, load_reference, verify_reference
-
-
-def load_reference_with_output():
-    source = "sklearn/utils/_set_output.py"
-    assert not subprocess.check_output(
-        ["git", "-C", REFERENCE, "status", "--porcelain", "--", source], text=True
-    ).strip()
-    spec = importlib.util.spec_from_file_location("pinned_set_output", REFERENCE / source)
-    output = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(output)
-    # The installed wheel supplies sklearn.base; use the pinned wrapping code
-    # when its subclass hook decorates the pinned estimator methods.
-    with patch("sklearn.utils._set_output._wrap_method_output", output._wrap_method_output):
-        return load_reference()
+from sklearn import cross_decomposition as reference
 
 
 def check_copy_false(reference, name, record, x, y, kwargs, tol):
     model = getattr(reference, name)(n_components=2, **kwargs)
     model.fit(x, y)
-    # A native single-block table owns writable storage. Exercise the pinned
+    # A native single-block table owns writable storage. Exercise the reference
     # no-copy path on writable arrays, since pandas can expose read-only views.
     x_projected = x.copy()
     y_projected = y.copy()
@@ -95,12 +77,10 @@ def check_named_fits(reference, lines):
         for mixed in (False, True)
         for copy in (False, True)
     }, cases
-    print(f"PASS: {len(cases)} named mutable fit cases against pinned scikit-learn")
+    print(f"PASS: {len(cases)} named mutable fit cases against scikit-learn 1.9.1")
 
 
 def main(runner):
-    verify_reference()
-    reference = load_reference_with_output()
     completed = subprocess.run([runner], stdout=subprocess.PIPE, text=True, check=True)
     check_named_fits(reference, completed.stdout.splitlines())
     inverses = {}

@@ -1,30 +1,19 @@
-"""Dense incremental OvO against the pinned sklearn; shared online test doubles.
+"""Dense incremental OvO against the scikit-learn 1.9.1 wheel; shared online test doubles.
 
-Run with builds/reference-env/bin/python under pixi, after pixi run build.
+Run with `pixi run python` after `pixi run build`.
 Quarter-grid arithmetic makes fixture updates exact; confidence normalization
 allows 1e-14 relative / 1e-15 absolute for floating division rounding.
 """
-import inspect
 import json
 import subprocess
-from pathlib import Path
 
 import numpy as np
+import sklearn
 from joblib import parallel_backend
 from sklearn.multiclass import OneVsOneClassifier
-from sklearn.utils import multiclass as labels_module
-from sklearn.utils import validation
 
-from ovr_parity import ROOT, OUT, REVISION, driver, matrix, parse
+from ovr_parity import ROOT, OUT, driver, matrix, parse
 from ovr_partial_fit_parity import OnlineClassifier, vector
-
-# The imported shared driver verifies multiclass.py and HEAD; also pin helpers.
-for module in (labels_module, validation):
-    relative = 'sklearn/utils/' + Path(inspect.getfile(module)).name
-    pinned = subprocess.check_output(
-        ['git', '-C', ROOT.parent / 'scikit-learn', 'show', f'{REVISION}:{relative}'])
-    assert Path(inspect.getfile(module)).read_bytes() == pinned
-
 
 def rejection_cases():
     X = np.array([[1.0], [2.0]])
@@ -187,9 +176,9 @@ def fit_model[E: SupervisedEstimator](mut m: E,
             if not ok:
                 failures.append((name, key, a.tolist(), b.tolist()))
     (OUT / 'ovo-partial-fit-parity-report.json').write_text(json.dumps(
-        dict(revision=REVISION, checkpoints=len(expected), rejections=count, failures=failures), indent=2))
+        dict(sklearn=sklearn.__version__, checkpoints=len(expected), rejections=count, failures=failures), indent=2))
     assert not failures, failures
-    print(f'PASS: {len(expected)} dense OvO incremental checkpoints and {count} rejections match pinned sklearn')
+    print(f'PASS: {len(expected)} dense OvO incremental checkpoints and {count} rejections match sklearn {sklearn.__version__}')
 
 
 if __name__ == '__main__':

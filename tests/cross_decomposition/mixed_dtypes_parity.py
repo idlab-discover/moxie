@@ -1,4 +1,4 @@
-"""Check mixed feature and target dtypes against the pinned estimators."""
+"""Check mixed feature and target dtypes against the scikit-learn estimators."""
 
 from pathlib import Path
 import subprocess
@@ -7,7 +7,7 @@ import sys
 import numpy as np
 import pandas as pd
 
-from pls.parity import load_reference, verify_reference
+from sklearn import cross_decomposition
 
 
 def references(estimators):
@@ -47,7 +47,6 @@ def references(estimators):
 
 
 def main(runner):
-    verify_reference()
     results = {}
     for line in subprocess.check_output([runner.resolve()], text=True).splitlines():
         name, x_dtype, y_rank, mode, block, dtype, shape, *values = line.split("|")
@@ -56,7 +55,7 @@ def main(runner):
         results[key] = (dtype, tuple(map(int, shape.split(','))), np.array(values, dtype=float))
 
     count = 0
-    for key, blocks in references(load_reference()):
+    for key, blocks in references(cross_decomposition):
         for block, expected in blocks.items():
             record = (*key, block)
             dtype, shape, values = results.pop(record)
@@ -80,7 +79,7 @@ def main(runner):
         count += 1
 
     assert not results, results.keys()
-    print(f"{count} mixed-dtype fit and projection cases matched pinned scikit-learn")
+    print(f"{count} mixed-dtype fit and projection cases matched scikit-learn")
 
 
 if __name__ == "__main__":

@@ -1,21 +1,18 @@
-"""Generate fixtures from pinned sklearn source; verify them in pure Mojo.
+"""Generate fixtures from the scikit-learn wheel; verify them in pure Mojo.
 
 Requires NumPy, SciPy and scikit-learn as test-only dependencies.
 """
-import argparse
-import importlib.util
 from pathlib import Path
 import subprocess
-import sys
 import warnings
 
 import numpy as np
 import scipy
 from scipy import linalg, sparse
 import sklearn
+import sklearn.random_projection as reference
 
 ROOT = Path(__file__).resolve().parents[2]
-REVISION = '4358542a1bd39af2e7e1cbace8b9fed067473c5b'
 
 
 def flat(value):
@@ -28,19 +25,6 @@ def flag(value):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--sklearn-root', type=Path, default=ROOT.parent / 'scikit-learn')
-    args = parser.parse_args()
-    checkout = args.sklearn_root.resolve()
-    revision = subprocess.check_output(['git', '-C', str(checkout), 'rev-parse', 'HEAD'], text=True).strip()
-    if revision != REVISION:
-        raise RuntimeError(f'Expected {REVISION}, got {revision}')
-    subprocess.run(['git', '-C', str(checkout), 'diff', '--exit-code', 'HEAD', '--', 'sklearn/random_projection.py', 'sklearn/utils/_random.pyx', 'sklearn/tests/test_random_projection.py', 'doc/modules/random_projection.rst', 'sklearn/base.py'], check=True)
-    spec = importlib.util.spec_from_file_location('sklearn._moxie_reference_projection', checkout / 'sklearn/random_projection.py')
-    reference = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = reference
-    spec.loader.exec_module(reference)
-    assert Path(reference.GaussianRandomProjection.fit.__wrapped__.__code__.co_filename).resolve() == checkout / "sklearn/random_projection.py"
     fixtures = []
     def emit(*values):
         fixtures.append('|'.join(map(str, values)))
@@ -91,7 +75,7 @@ def main():
     executable = directory / 'parity-runner'
     subprocess.run(['mojo', 'build', '-O3', '--fp-mode=contract=off', '-I', 'builds/deps', 'tests/random_projection/gaussian_parity_runner.mojo', '-o', str(executable)], cwd=ROOT, check=True)
     subprocess.run([str(executable), str(fixture_path)], cwd=ROOT, check=True)
-    print(f'Oracle sklearn source: {REVISION}; support sklearn={sklearn.__version__}, numpy={np.__version__}, scipy={scipy.__version__}')
+    print(f'Oracle sklearn={sklearn.__version__}, numpy={np.__version__}, scipy={scipy.__version__}')
 
 
 if __name__ == '__main__':

@@ -1,7 +1,4 @@
-"""Compare native minibatches with unedited local sklearn bodies and Cython updates."""
-import ast
-import contextlib
-import types
+"""Compare native minibatches with scikit-learn MiniBatchKMeans and its Cython updates."""
 import json
 import platform
 import sys
@@ -10,25 +7,10 @@ import warnings
 from pathlib import Path
 from collections import defaultdict
 import numpy as np
+import sklearn
 FAMILY = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(FAMILY/'kmeans'))
-from oracle import load, SOURCE, REV
-
-
-def oracle():
-    env = load()
-    env['_get_threadpool_controller'] = lambda: types.SimpleNamespace(limit=lambda **kw: contextlib.nullcontext())
-    from sklearn.cluster._k_means_minibatch import _minibatch_update_dense
-    env['_minibatch_update_dense'] = _minibatch_update_dense
-    tree = ast.parse((SOURCE/'sklearn/cluster/_kmeans.py').read_text())
-    step = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == '_mini_batch_step')
-    original = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == 'MiniBatchKMeans')
-    methods = [n for n in original.body if isinstance(n, ast.FunctionDef)]
-    for n in methods: n.decorator_list = []
-    cls = ast.ClassDef(name='MiniBatchKMeans', bases=[ast.Name(id='_BaseKMeans', ctx=ast.Load())], keywords=[], body=methods, decorator_list=[])
-    ast.copy_location(cls, original)
-    exec(compile(ast.fix_missing_locations(ast.Module(body=[step, cls], type_ignores=[])), str(SOURCE/'sklearn/cluster/_kmeans.py'), 'exec'), env)
-    return env
+from oracle import load
 
 
 def state(model, rng):
@@ -36,7 +18,7 @@ def state(model, rng):
 
 
 def main():
-    env = oracle(); reports=[]
+    env = load(); reports=[]
     r = np.random.RandomState(182)
     datasets = [(name, x, k, w) for name,x,k,w in [
         ('normal',r.normal(size=(31,4)),4,r.uniform(.1,4,31)),
@@ -174,7 +156,7 @@ def main():
                 break
             closest=candidates[blas.argmin()]
         assert evidenced
-    (FAMILY/'builds/minibatch-parity.json').write_text(json.dumps(dict(revision=REV,source_hash=env['source_hash'],cases=reports,count=len(reports),numpy=np.__version__,platform=platform.platform(),mojo=subprocess.check_output(['mojo','--version'],text=True).strip(),flags=['-O3','--fp-mode=contract=off'],threads=1,sort_cases=sort_cases,seeding_roundoff=seeding_roundoff),indent=2))
+    (FAMILY/'builds/minibatch-parity.json').write_text(json.dumps(dict(sklearn=sklearn.__version__,cases=reports,count=len(reports),numpy=np.__version__,platform=platform.platform(),mojo=subprocess.check_output(['mojo','--version'],text=True).strip(),flags=['-O3','--fp-mode=contract=off'],threads=1,sort_cases=sort_cases,seeding_roundoff=seeding_roundoff),indent=2))
     print('PASS',len(reports),'MiniBatchKMeans cases;',sum(r['steps'] for r in reports),'batch/prefix states;',sort_cases,'count sorts')
 
 if __name__=='__main__': main()

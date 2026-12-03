@@ -1,12 +1,11 @@
-"""Compare native dense batches with pinned sklearn forward and backprop."""
-import ast
-from itertools import chain
+"""Compare native dense batches with the scikit-learn wheel's MLP forward and backprop."""
 from pathlib import Path
-import runpy
 import subprocess
 from types import SimpleNamespace
 
 import numpy as np
+import sklearn.neural_network._base as mlp_base
+from sklearn.neural_network._multilayer_perceptron import BaseMultilayerPerceptron, _pack
 
 try:
     from threadpoolctl import threadpool_info
@@ -16,37 +15,14 @@ except ImportError:
         return []
 
 ROOT = Path(__file__).resolve().parent
-ORACLE = ROOT.parents[2] / "scikit-learn"
-REVISION = "4358542a1bd39af2e7e1cbace8b9fed067473c5b"
-MODULE = ORACLE / "sklearn/neural_network/_multilayer_perceptron.py"
-BASE = MODULE.with_name("_base.py")
 
 
 def reference_functions(*additional_methods):
-    assert subprocess.check_output(
-        ["git", "-C", str(ORACLE), "rev-parse", "HEAD"], text=True
-    ).strip() == REVISION
-    assert not subprocess.check_output(
-        ["git", "-C", str(ORACLE), "status", "--porcelain", "--", str(MODULE), str(BASE)],
-        text=True,
-    ).strip()
-    tree = ast.parse(MODULE.read_text())
-    estimator = next(
-        node for node in tree.body
-        if isinstance(node, ast.ClassDef) and node.name == "BaseMultilayerPerceptron"
-    )
+    """The wheel's MLP activation/loss helpers, _pack and BaseMultilayerPerceptron methods."""
+    namespace = dict(vars(mlp_base))
     names = {"_init_coef", "_forward_pass", "_compute_loss_grad", "_backprop", *additional_methods}
-    methods = [
-        node for node in estimator.body
-        if isinstance(node, ast.FunctionDef) and node.name in names
-    ]
-    pack = next(
-        node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "_pack"
-    )
-    namespace = runpy.run_path(str(BASE))
-    # The dense branch of safe_sparse_dot is the NumPy matrix product.
-    namespace.update(chain=chain, safe_sparse_dot=np.matmul)
-    exec(compile(ast.Module(body=[*methods, pack], type_ignores=[]), str(MODULE), "exec"), namespace)
+    namespace.update({name: getattr(BaseMultilayerPerceptron, name) for name in names})
+    namespace["_pack"] = _pack
     return namespace
 
 
@@ -442,26 +418,26 @@ def main():
             )
             offset += 2
     assert offset == len(actual)
-    print("PASS 40 dense forward/gradient fixtures, weighted and unweighted, against pinned sklearn")
-    print("PASS Float32 and Float64 logistic saturation against pinned sklearn")
-    print("PASS 129 Float32 and 2001 Float64 logistic values against pinned sklearn exactly")
-    print("PASS 4001 Float32 and 2001 Float64 tanh values against pinned sklearn, plus exact edge values")
-    print("PASS 4001 Float32 exponential values and 11 edge values against pinned sklearn")
-    print("PASS 51 Float32 softmax probabilities against pinned sklearn")
-    print("PASS Float32 and Float64 hidden logistic and ReLU edges against pinned sklearn")
-    print("PASS Float32 and Float64 Poisson loss and residual edges against pinned sklearn")
-    print("PASS Float32 and Float64 classifier loss, clipping and residual edges against pinned sklearn")
-    print("PASS 24 single-output binary loss reduction cases against pinned sklearn")
-    print("PASS 10 Float32 boolean binary loss and weighted residual cases against pinned sklearn")
-    print("PASS 144 weighted and unweighted Float32 and Float64 output and hidden bias reductions against pinned sklearn")
-    print("PASS 40 weighted and unweighted Float32 and Float64 regression loss reductions against pinned sklearn")
-    print("PASS 8 Float32 and Float64 per-layer regularized loss reductions against pinned sklearn")
-    print("PASS 14 dense and strided Float64 coefficient norms against the pinned L2 dot"
+    print("PASS 40 dense forward/gradient fixtures, weighted and unweighted, against the scikit-learn wheel")
+    print("PASS Float32 and Float64 logistic saturation against the scikit-learn wheel")
+    print("PASS 129 Float32 and 2001 Float64 logistic values against scikit-learn exactly")
+    print("PASS 4001 Float32 and 2001 Float64 tanh values against scikit-learn, plus exact edge values")
+    print("PASS 4001 Float32 exponential values and 11 edge values against the scikit-learn wheel")
+    print("PASS 51 Float32 softmax probabilities against the scikit-learn wheel")
+    print("PASS Float32 and Float64 hidden logistic and ReLU edges against the scikit-learn wheel")
+    print("PASS Float32 and Float64 Poisson loss and residual edges against the scikit-learn wheel")
+    print("PASS Float32 and Float64 classifier loss, clipping and residual edges against the scikit-learn wheel")
+    print("PASS 24 single-output binary loss reduction cases against the scikit-learn wheel")
+    print("PASS 10 Float32 boolean binary loss and weighted residual cases against the scikit-learn wheel")
+    print("PASS 144 weighted and unweighted Float32 and Float64 output and hidden bias reductions against the scikit-learn wheel")
+    print("PASS 40 weighted and unweighted Float32 and Float64 regression loss reductions against the scikit-learn wheel")
+    print("PASS 8 Float32 and Float64 per-layer regularized loss reductions against the scikit-learn wheel")
+    print("PASS 14 dense and strided Float64 coefficient norms against the scikit-learn L2 dot"
           + (" exactly" if zen_order else " within the BLAS reduction bound"))
-    print("PASS 36 dense and strided Float32 coefficient norms against the pinned L2 dot"
+    print("PASS 36 dense and strided Float32 coefficient norms against the scikit-learn L2 dot"
           + (" exactly" if zen_order else " within the BLAS reduction bound"))
-    print("PASS 20 weighted objectives and 2 zero-sum cases against pinned sklearn")
-    print("PASS 24 Float32 and Float64 softmax maximum probabilities against pinned sklearn")
+    print("PASS 20 weighted objectives and 2 zero-sum cases against the scikit-learn wheel")
+    print("PASS 24 Float32 and Float64 softmax maximum probabilities against the scikit-learn wheel")
 
 
 if __name__ == "__main__":

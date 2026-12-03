@@ -1,9 +1,12 @@
-"""Compare native ISO-8859 decoding and vectorization to pinned sklearn."""
+"""Compare native ISO-8859 decoding and vectorization to scikit-learn 1.9.1."""
 
 from encodings.aliases import aliases
 
+import sklearn
+from sklearn.feature_extraction.text import CountVectorizer
+
 import count_parity as count
-from parity import BUILD, REVISION
+from parity import BUILD
 from windows_parity import check_vectorizers, validate
 
 
@@ -58,7 +61,7 @@ def check_decoding(reference):
         [*(f"part_{part}" for part in parts), "unsupported_parts"],
     )
     checks = sum(comparisons for _, comparisons in fixtures)
-    print(f"PASS: {checks} ISO-8859 decode comparisons against sklearn {REVISION}, "
+    print(f"PASS: {checks} ISO-8859 decode comparisons against sklearn {sklearn.__version__}, "
           "covering every byte, all error modes and aliases. Unavailable parts 12 and 17 raise.",
           flush=True)
 
@@ -86,7 +89,7 @@ def vectorizer_inputs():
 
 
 def main():
-    reference = count.reference_text()["CountVectorizer"]
+    reference = CountVectorizer
     check_decoding(reference)
     check_vectorizers(reference, vectorizer_inputs(), "iso8859")
 

@@ -1,6 +1,5 @@
-"""Compare the public native dense estimator with the pinned sklearn class."""
+"""Compare the public native dense estimator with scikit-learn HDBSCAN."""
 
-import hashlib
 import itertools
 import json
 import os
@@ -10,9 +9,10 @@ import warnings
 import numpy as np
 from joblib import effective_n_jobs
 from scipy.spatial.distance import cdist
+import sklearn
+from sklearn.cluster import HDBSCAN
 
-from hierarchy_parity import BUILD, REFERENCE, REVISION, SOURCE, pinned_linkage_oracles
-from tree_parity import pinned_tree_oracle
+from hierarchy_parity import BUILD
 
 
 DRIVER = BUILD / "hdbscan_estimator_driver"
@@ -26,24 +26,6 @@ def _distance(left, right):
     for k, (a, b) in enumerate(zip(left, right, strict=True)):
         distance += (k + 1) * abs(a - b)
     return distance + 0.01 * abs(left[0])
-
-
-def pinned_estimator():
-    brute, prims, hashes = pinned_linkage_oracles()
-    tree = pinned_tree_oracle()
-    path = REFERENCE / "hdbscan.py"
-    source = (SOURCE / path).read_bytes()
-    assert hashlib.sha256(source).hexdigest() == hashes[str(path)]
-    namespace = {"__name__": "sklearn.cluster._hdbscan.pinned_hdbscan"}
-    exec(compile(source, str(SOURCE / path), "exec"), namespace)
-    namespace.update(
-        _hdbscan_brute=brute,
-        _hdbscan_prims=prims,
-        pairwise_distances=brute.__globals__["pairwise_distances"],
-        labelling_at_cut=tree.labelling_at_cut,
-        tree_to_labels=tree.tree_to_labels,
-    )
-    return namespace["HDBSCAN"], hashes
 
 
 def native(X, layout, options, cuts=()):
@@ -129,7 +111,7 @@ def check_case(oracle, X, layout, options, cuts):
 
 
 def main():
-    oracle, hashes = pinned_estimator()
+    oracle = HDBSCAN
     rng = np.random.default_rng(26)
     groups = rng.permutation(np.vstack([
         rng.normal(loc=center, scale=0.18, size=(12, 3))
@@ -820,7 +802,7 @@ def main():
         assert result.returncode and "fewer than min_samples defined distances" in output, result
 
     report = {
-        "reference": REVISION, "source_hashes": hashes, "cases": checked,
+        "sklearn": sklearn.__version__, "cases": checked,
         "cuts_per_case": len(cuts),
         "rejections": (len(rejected) + len(metric_errors)) * len(float32_and_float64),
         "undefined_weight_rejections": (len(undefined_cases) + len(boolean_undefined)) * len(float32_and_float64),
@@ -828,7 +810,7 @@ def main():
     }
     (BUILD / "hdbscan-estimator-parity.json").write_text(json.dumps(report, indent=2, default=np.ndarray.tolist) + "\n")
     print(
-        f"PASS: {len(checked)} pinned sklearn estimator comparisons, "
+        f"PASS: {len(checked)} scikit-learn estimator comparisons, "
         f"{len(checked) * len(cuts)} cuts, {report['rejections']} rejections, "
         f"{report['undefined_weight_rejections']} native undefined-weight rejections, "
         f"{report['undefined_core_rejections']} native undefined-core rejections"

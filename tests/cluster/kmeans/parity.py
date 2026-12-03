@@ -1,4 +1,4 @@
-"""Reproducible seeding and estimator comparisons with the local sklearn source."""
+"""Reproducible seeding and estimator comparisons with scikit-learn KMeans."""
 import json
 import os
 from pathlib import Path
@@ -6,7 +6,10 @@ import subprocess
 import warnings
 from collections import defaultdict
 import numpy as np
-from oracle import load, FAMILY, REV
+import sklearn
+from oracle import load
+
+FAMILY = Path(__file__).resolve().parents[1]
 
 
 def cases():
@@ -122,7 +125,7 @@ def main():
                             (FAMILY/'builds/kmeans-failure.json').write_text(json.dumps({'case':context,'args':args,'stdout':proc.stdout,'expected_centers':centers.tolist()},indent=2))
                             print('FAIL',context,flush=True);raise
                         reports.append({'case':context,'prediction_roundoff':prediction_roundoff if mode!='seed' else False})
-    (FAMILY/'builds/kmeans-parity.json').write_text(json.dumps({'revision':REV,'source_hash':env['source_hash'],'cases':reports,'count':len(reports),'numpy':np.__version__,'threads':1,'flags':['-O3','--fp-mode=contract=off']},indent=2))
+    (FAMILY/'builds/kmeans-parity.json').write_text(json.dumps({'sklearn':sklearn.__version__,'cases':reports,'count':len(reports),'numpy':np.__version__,'threads':1,'flags':['-O3','--fp-mode=contract=off']},indent=2))
     print('PASS',len(reports),'KMeans/seeding differential cases')
 
 if __name__=='__main__':main()

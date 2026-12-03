@@ -1,14 +1,15 @@
-"""Public BernoulliRBM lifecycle sequences against the pinned local RBM methods.
+"""Public BernoulliRBM lifecycle sequences against the scikit-learn wheel's BernoulliRBM.
 
-The sequences in lifecycle_dump.mojo are replayed with the original pinned
-method bodies (see kernel_parity.py), including continuation after native
+The sequences in lifecycle_dump.mojo are replayed with the wheel's
+BernoulliRBM (see kernel_parity.py), including continuation after native
 archive restore. Bernoulli samples (particles, gibbs) must
 match exactly. Real arrays use the family tolerances: Float64 2e-12 absorbs
 matmul/summation order over at most 16 terms and 4 epochs; Float32 3e-5 is
 about 250 float32 ulps at unit scale for the same accumulations. Verbose lines
 must match the reference text up to the elapsed time, which is wall-clock.
 """
-from kernel_parity import RBM, ROOT, REVISION
+from kernel_parity import RBM, ROOT
+import sklearn
 import contextlib
 import io
 import re
@@ -121,5 +122,5 @@ for actual, expected in zip(verbose, reference_verbose, strict=True):
     a, e = pattern.match(actual), pattern.match(expected)
     assert a and e and a.group(1) == e.group(1), (actual, expected)
 print('PASS RBM lifecycle parity (seeded and shared-context streams, partial_fit/Gibbs after fit, '
-      'promoted Float32 batches, verbose, n_iter=0, set_params refit, strided input); worst |error| float64 %.3g float32 %.3g against %s'
-      % (worst[np.float64], worst[np.float32], REVISION))
+      'promoted Float32 batches, verbose, n_iter=0, set_params refit, strided input); worst |error| float64 %.3g float32 %.3g against scikit-learn %s'
+      % (worst[np.float64], worst[np.float32], sklearn.__version__))

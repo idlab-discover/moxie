@@ -1,4 +1,4 @@
-"""Differential comparison with the pinned sklearn PolynomialCountSketch bodies.
+"""Differential comparison with the scikit-learn wheel's PolynomialCountSketch.
 
 Hashes and the next RNG draw must match exactly. Output tolerance per row:
 the map is a real IFFT of a product of `degree` FFTs of count sketches, so
@@ -9,7 +9,8 @@ of sketch norms, each bounded by ||x'||_1 (x' = [sqrt(gamma) x, sqrt(coef0)]):
 import json, math, subprocess, tempfile, warnings
 from pathlib import Path
 import numpy as np
-from oracle import load, ROOT, REV
+import sklearn
+from oracle import load, ROOT
 Sketch = load()
 count = 0
 worst = 0.0
@@ -119,7 +120,7 @@ for gamma in (0.1, 1, 2.5):
                          max_abs_error=float(np.max(np.abs(error))), mean_abs_error=float(np.mean(np.abs(error))))
             assert abs(stats['mean_error']) <= 0.05 and stats['max_abs_error'] <= 0.1 and stats['mean_abs_error'] <= 0.05, stats
             kernel_checks.append(stats)
-report = dict(cases=count, worst_error_over_bound=worst, kernel_checks=kernel_checks, oracle_revision=REV)
+report = dict(cases=count, worst_error_over_bound=worst, kernel_checks=kernel_checks, sklearn=sklearn.__version__)
 out = ROOT / 'docs/private/polynomial/parity.json'
 out.write_text(json.dumps(report, indent=2) + '\n')
 print('PASS', report)

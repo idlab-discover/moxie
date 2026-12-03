@@ -1,22 +1,14 @@
-"""Compare nested GPR search with local pinned scikit-learn."""
+"""Compare nested GPR search with the scikit-learn wheel."""
 import subprocess
 
 import numpy as np
+import sklearn
+from sklearn.model_selection import KFold, ParameterGrid
 
-from parity import GPR, K, ROOT, REVISION, load_pinned
+from parity import GPR, K, ROOT
 
 
 def main():
-    search = load_pinned(
-        'sklearn/model_selection/_search.py',
-        'sklearn.model_selection._moxie_search_reference',
-        'sklearn.model_selection',
-    )
-    splitting = load_pinned(
-        'sklearn/model_selection/_split.py',
-        'sklearn.model_selection._moxie_split_reference',
-        'sklearn.model_selection',
-    )
     rows = np.arange(15)
     x = rows / 5
     X = x.astype(np.float32).reshape(-1, 1)
@@ -24,12 +16,12 @@ def main():
     weights = (rows + 1).astype(float)
     length_scale = 'kernel__k1__k2__length_scale'
     grid = {'alpha': [0.001, 0.05], length_scale: [0.2, 0.7, 1.4]}
-    candidates = list(search.ParameterGrid(grid))
+    candidates = list(ParameterGrid(grid))
     score = []
     means = []
     for i, params in enumerate(candidates):
         fold_scores = []
-        for fold, (train, test) in enumerate(splitting.KFold().split(X, y)):
+        for fold, (train, test) in enumerate(KFold().split(X, y)):
             model = GPR(K.ConstantKernel(1.0) * K.RBF(1.0) + K.WhiteKernel(0.01), optimizer=None)
             model.set_params(**params).fit(X[train], y[train])
             value = model.score(X[test], y[test], sample_weight=weights[test])
@@ -59,7 +51,7 @@ def main():
     # Weighted R² can magnify roundoff on small, low-variance validation folds.
     np.testing.assert_allclose(actual['score'], score, rtol=1e-6, atol=1e-7)
     np.testing.assert_allclose(actual['prediction'], expected['prediction'], rtol=0, atol=1e-7)
-    print(f'PASS 30 fold scores, best parameters and 30 refit values against {REVISION}')
+    print(f'PASS 30 fold scores, best parameters and 30 refit values against scikit-learn {sklearn.__version__}')
 
 
 if __name__ == '__main__':

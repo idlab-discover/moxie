@@ -1,12 +1,12 @@
-"""Compare OutputCodeClassifier to the pinned local sklearn, using twin components.
+"""Compare OutputCodeClassifier to the scikit-learn 1.9.1 wheel, using twin components.
 
-Setup is shared with ovr_parity.py. Run `pixi run parity`, or after building:
-    pixi run builds/reference-env/bin/python tests/multiclass/output_code_parity.py
+Run `pixi run parity`, or after building:
+    pixi run python tests/multiclass/output_code_parity.py
 
 Codebooks, labels, constants, counts, predictions and unweighted scores must
 match exactly. Component confidence tolerances cover only fixture arithmetic:
 1e-12 relative/1e-14 absolute for margins, 5e-11 relative for std.math.exp.
-The oracle is sklearn's original estimator, including its distance decoder.
+The reference is the wheel's estimator, including its distance decoder.
 """
 import json
 import math
@@ -16,7 +16,7 @@ import numpy as np
 import sklearn
 from sklearn.multiclass import OutputCodeClassifier, _predict_binary
 
-from ovr_parity import COMPONENTS as CLASSIFIERS, DecisionRegressor, ScoreRegressor, Float32Regressor, OUT, REVISION, ROOT, driver as ovr_driver, lit, matrix, parse
+from ovr_parity import COMPONENTS as CLASSIFIERS, DecisionRegressor, ScoreRegressor, Float32Regressor, OUT, ROOT, driver as ovr_driver, lit, matrix, parse
 
 
 class Float32DecisionRegressor(DecisionRegressor, Float32Regressor):
@@ -191,7 +191,7 @@ def main():
             worst = max(worst, float(np.max(np.abs(a-b))))
         if not all(checks.values()):
             failures.append((case['name'], [k for k,v in checks.items() if not v]))
-    report = dict(revision=REVISION, sklearn=sklearn.__version__, cases=len(all_cases),
+    report = dict(sklearn=sklearn.__version__, cases=len(all_cases),
                   command=[str(x) for x in command], seeds=[0, 1, 42, 17, 2**32-1, 'global:123'],
                   max_confidence_absolute_error=worst, failures=failures)
     (OUT / 'output-code-parity-report.json').write_text(json.dumps(report, indent=2) + '\n')

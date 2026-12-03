@@ -1,4 +1,4 @@
-"""Compare X-only in-place training projections and workspaces with pinned scikit-learn."""
+"""Compare X-only in-place training projections and workspaces with scikit-learn 1.9.1."""
 
 import subprocess
 import sys
@@ -6,14 +6,10 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-
-sys.dont_write_bytecode = True
-from named_input_parity import load_reference_with_output, verify_reference
+from sklearn import cross_decomposition as reference
 
 
 def main(runner):
-    verify_reference()
-    reference = load_reference_with_output()
     cases = set()
     for line in subprocess.check_output([runner.resolve()], text=True).splitlines():
         name, dtype, copy, layout, components, *values = line.split("|")

@@ -1,17 +1,13 @@
-"""Compare moxie OneVsRestClassifier with the pinned local scikit-learn.
+"""Compare moxie OneVsRestClassifier with the scikit-learn 1.9.1 wheel.
 
-Setup (from the repository root, once):
-    uv venv builds/reference-env --python 3.12
-    uv pip install --python builds/reference-env/bin/python ../scikit-learn
 Run after `pixi run build`:
-    builds/reference-env/bin/python tests/multiclass/ovr_parity.py
+    pixi run python tests/multiclass/ovr_parity.py
 
-scikit-learn's own OneVsRestClassifier wraps Python twins of the Mojo test
+sklearn's own OneVsRestClassifier wraps Python twins of the Mojo test
 components in tests/ovr_fixtures.mojo. Python only creates fixtures, launches
 the native driver and compares results; the library runtime is pure Mojo.
 """
 from pathlib import Path
-import inspect
 import json
 import math
 import subprocess
@@ -23,11 +19,6 @@ from sklearn.base import BaseEstimator, ClassifierMixin, RegressorMixin
 from sklearn import multiclass
 
 ROOT = Path(__file__).resolve().parents[2]
-REFERENCE = ROOT.parent / "scikit-learn"
-REVISION = "4358542a1bd39af2e7e1cbace8b9fed067473c5b"
-assert subprocess.check_output(["git", "-C", str(REFERENCE), "rev-parse", "HEAD"], text=True).strip() == REVISION
-assert Path(inspect.getfile(multiclass)).read_bytes() == (REFERENCE / "sklearn/multiclass.py").read_bytes(), (
-    "install the pinned local scikit-learn checkout into builds/reference-env")
 OUT = ROOT / "builds" / "multiclass-parity"
 OUT.mkdir(parents=True, exist_ok=True)
 
@@ -351,7 +342,7 @@ def main():
         bad = [k for k, ok in checks.items() if not ok]
         if bad:
             failures.append((c["name"], bad))
-    report = dict(sklearn=sklearn.__version__, revision=REVISION, cases=len(all_cases),
+    report = dict(sklearn=sklearn.__version__, cases=len(all_cases),
                   tolerance=TOLERANCE, max_relative_error=worst, failures=failures)
     (OUT / "ovr-parity-report.json").write_text(json.dumps(report, indent=2))
     if failures:

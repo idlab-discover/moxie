@@ -1,53 +1,34 @@
-"""Check the native solve with sklearn's pinned _fit_lbfgs and locked SciPy."""
+"""Check the native solve with the scikit-learn wheel's _fit_lbfgs and locked SciPy."""
 import argparse
-import ast
 from pathlib import Path
 import subprocess
 from types import SimpleNamespace
+from unittest.mock import patch
 import warnings
 
 import numpy as np
 import scipy
-from packaging.version import parse
+import scipy.optimize
+from sklearn.exceptions import ConvergenceWarning
 
-from objective_parity import ORACLE, ROOT, reference_functions
-
-
-class ConvergenceWarning(UserWarning):
-    pass
+from objective_parity import ROOT, reference_functions
 
 
 def load_reference():
     reference = reference_functions("_fit_lbfgs", "_loss_grad_lbfgs", "_unpack")
-    optimize = ORACLE / "sklearn/utils/optimize.py"
-    fixes = optimize.with_name("fixes.py")
-    assert not subprocess.check_output(
-        ["git", "-C", str(ORACLE), "status", "--porcelain", "--", str(optimize), str(fixes)],
-        text=True,
-    ).strip()
-    for path, name in (
-        (optimize, "_check_optimize_result"),
-        (fixes, "_get_additional_lbfgs_options_dict"),
-    ):
-        tree = ast.parse(path.read_text())
-        function = next(
-            node for node in tree.body
-            if isinstance(node, ast.FunctionDef) and node.name == name
-        )
-        exec(compile(ast.Module(body=[function], type_ignores=[]), str(path), "exec"), reference)
+    fit_lbfgs = reference["_fit_lbfgs"]
+    minimize = scipy.optimize.minimize
 
-    def minimize(*args, **kwargs):
-        result = scipy.optimize.minimize(*args, **kwargs)
-        reference["result"] = result
-        return result
+    def recording_minimize(*args, **kwargs):
+        # Keep the SciPy result so its function-evaluation count can be compared.
+        reference["result"] = minimize(*args, **kwargs)
+        return reference["result"]
 
-    reference.update(
-        scipy=SimpleNamespace(optimize=SimpleNamespace(minimize=minimize)),
-        warnings=warnings,
-        ConvergenceWarning=ConvergenceWarning,
-        sp_version=parse(scipy.__version__),
-        parse_version=parse,
-    )
+    def recorded_fit_lbfgs(*args):
+        with patch.object(scipy.optimize, "minimize", recording_minimize):
+            return fit_lbfgs(*args)
+
+    reference["_fit_lbfgs"] = recorded_fit_lbfgs
     return reference
 
 
@@ -150,7 +131,7 @@ def main(binary):
             values[3 + params.size:], predictions, rtol=output_tol, atol=prediction_atol, err_msg=title,
         )
         np.testing.assert_allclose(actual_loss, loss, rtol=output_tol, atol=output_tol, err_msg=title)
-    print(f"PASS {len(cases)} dense MLP L-BFGS-B fixtures against pinned sklearn and SciPy {scipy.__version__}")
+    print(f"PASS {len(cases)} dense MLP L-BFGS-B fixtures against scikit-learn and SciPy {scipy.__version__}")
 
 
 if __name__ == "__main__":

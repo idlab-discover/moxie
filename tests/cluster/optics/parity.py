@@ -1,4 +1,4 @@
-"""Exact graph/order/Xi hierarchy differential tests against pinned sklearn."""
+"""Exact graph/order/Xi hierarchy differential tests against scikit-learn OPTICS."""
 from collections import defaultdict
 import json
 import platform
@@ -6,8 +6,12 @@ import subprocess
 import sys
 import warnings
 import numpy as np
+from pathlib import Path
 from scipy.spatial.distance import cdist
-from oracle import load,FAMILY,REV
+import sklearn
+from sklearn.cluster import OPTICS
+
+FAMILY = Path(__file__).resolve().parents[1]
 
 
 def run(dtype,x,config):
@@ -25,7 +29,7 @@ def run(dtype,x,config):
 
 
 def main():
-    oracle,hashes=load();rng=np.random.RandomState(82);reports=[]
+    rng=np.random.RandomState(82);reports=[]
     cases=[('regression',np.array([1,2,3,1,8,8,7,100])[:,None]),
            ('reordered',np.array([1,2,3,8,8,7,100,1])[:,None]),
            ('duplicates',np.zeros((8,2))),('ties',np.arange(12)[:,None]),
@@ -43,7 +47,7 @@ def main():
             for config in configurations:
                 x=cdist(data,data).astype(dtype) if config.get('metric')=='precomputed' else data
                 with warnings.catch_warnings():
-                    warnings.simplefilter('ignore');expected=oracle['OPTICS'](**config).fit(x)
+                    warnings.simplefilter('ignore');expected=OPTICS(**config).fit(x)
                 out=run(dtype,x,config)
                 context=(dtype.__name__,name,config)
                 for key,attr in [('LABEL','labels_'),('ORDER','ordering_'),('PRED','predecessor_')]:
@@ -55,9 +59,9 @@ def main():
                     np.testing.assert_array_equal(out['SHAPE'],h.shape,err_msg=str(context))
                     np.testing.assert_array_equal(out.get('HIER',[]),h.ravel(),err_msg=str(context))
                 reports.append(dict(dtype=dtype.__name__,case=name,params=config))
-    result=dict(revision=REV,source_hashes=hashes,cases=reports,python=sys.version,numpy=np.__version__,platform=platform.platform(),seed=82,threads=1,
+    result=dict(sklearn=sklearn.__version__,cases=reports,python=sys.version,numpy=np.__version__,platform=platform.platform(),seed=82,threads=1,
         flags=['-O3','--fp-mode=contract=off'],tolerance='Exact labels, ordering, predecessor and hierarchy; Float64 distances rtol=atol=2e-12 for backend arithmetic and decimal rounding',
-        oracle='Original pinned sklearn OPTICS/graph/extraction bodies with independent scipy.spatial.distance.cdist neighbor queries; estimator promotes both input dtypes to Float64',
+        oracle='scikit-learn OPTICS graph and extraction with its NearestNeighbors queries; estimator promotes both input dtypes to Float64',
         assembly_receipt=json.loads((FAMILY/'builds/deps/ASSEMBLY.json').read_text()))
     (FAMILY/'builds/optics-parity.json').write_text(json.dumps(result,indent=2)+'\n')
     print(f'PASS: {len(reports)} OPTICS differential configurations')

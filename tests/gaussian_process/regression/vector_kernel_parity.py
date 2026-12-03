@@ -1,18 +1,15 @@
-"""Compare the shared native vector kernel through pinned GPR and KernelRidge."""
+"""Compare the shared native vector kernel through the scikit-learn wheel's GP models and KernelRidge."""
 from pathlib import Path
 import subprocess
 import sys
-from unittest.mock import patch
 import warnings
 
 import numpy as np
 from sklearn.exceptions import ConvergenceWarning
-import sklearn.gaussian_process.kernels as support_gp
+from sklearn.gaussian_process import GaussianProcessClassifier as gpc
+from sklearn.kernel_ridge import KernelRidge as KR
 
-from parity import GPR, K, REFERENCE, ROOT, load_pinned
-
-sys.path.insert(0, str(ROOT / "tests/kernel_ridge"))
-from reference import KR, load_functions, ns
+from parity import GPR, K, ROOT
 
 
 def reference(dtype):
@@ -29,9 +26,8 @@ def reference(dtype):
     mean, std = gpr.predict(Z.astype(np.float64), return_std=True)
     _, covariance = gpr.predict(Z.astype(np.float64), return_cov=True)
     lml, gradient = gpr.log_marginal_likelihood(gpr.kernel_.theta, eval_gradient=True)
-    with patch.object(support_gp, "Kernel", K.Kernel):
-        ridge = KR(kernel=kernel, alpha=0.5).fit(X, y)
-        ridge_predict = ridge.predict(Z)
+    ridge = KR(kernel=kernel, alpha=0.5).fit(X, y)
+    ridge_predict = ridge.predict(Z)
     return dict(prior_std=prior_std, mean=mean, std=std, covariance=covariance,
                 theta=gpr.kernel_.theta, L=gpr.L_, alpha=gpr.alpha_,
                 lml=np.array([lml]), gradient=gradient, ridge_dual=ridge.dual_coef_,
@@ -54,16 +50,8 @@ def composition_reference():
         warnings.simplefilter("ignore", category=ConvergenceWarning)
         gpr = GPR(kernel, alpha=0.5).fit(X, y)
     gpr_mean, gpr_std = gpr.predict(Z, return_std=True)
-    with patch.object(support_gp, "Kernel", K.Kernel):
-        ridge_predict = KR(kernel=kernel, alpha=0.5).fit(X, y).predict(Z)
+    ridge_predict = KR(kernel=kernel, alpha=0.5).fit(X, y).predict(Z)
 
-    gpc = load_pinned(
-        "sklearn/gaussian_process/_gpc.py", "pinned_gp_gpc", "sklearn.gaussian_process",
-        extra=[("from sklearn.gaussian_process.kernels import RBF, CompoundKernel, Kernel",
-                "from pinned_gp_kernels import RBF, CompoundKernel, Kernel"),
-               ("from sklearn.gaussian_process.kernels import ConstantKernel as C",
-                "from pinned_gp_kernels import ConstantKernel as C")],
-    ).GaussianProcessClassifier
     gpc_probability = gpc(kernel, optimizer=None).fit(X, [0, 1, 0, 1]).predict_proba(Z)
     return dict(covariance=covariance, gradient=gradient, cross=kernel(X, Z),
                 diag=kernel.diag(Z), theta=kernel.theta, bounds=kernel.bounds,
@@ -74,7 +62,6 @@ def composition_reference():
 
 
 def main():
-    load_functions(REFERENCE / "sklearn/metrics/pairwise.py", ["_parallel_pairwise"], ns)
     binary = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else (
         ROOT / "builds/tests/gaussian_process/regression/vector_kernel"
     )

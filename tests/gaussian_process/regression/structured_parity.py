@@ -1,34 +1,66 @@
-"""Compare native structured GP models to the pinned estimators and gallery kernel."""
-import ast
+"""Compare native structured GP models to the scikit-learn wheel and gallery kernel."""
 from pathlib import Path
 import subprocess
 import sys
 import warnings
 
 import numpy as np
+from sklearn.base import clone
 from sklearn.exceptions import ConvergenceWarning
+from sklearn.gaussian_process import GaussianProcessClassifier
+from sklearn.gaussian_process.kernels import GenericKernelMixin, Hyperparameter, Kernel
 
-from parity import GPR, K, REFERENCE, load_pinned
+from parity import GPR
 
 ROOT = Path(__file__).resolve().parents[3]
-GALLERY = "examples/gaussian_process/plot_gpr_on_structured_data.py"
-assert not subprocess.check_output(
-    ["git", "-C", REFERENCE, "status", "--porcelain", "--", GALLERY], text=True
-).strip()
-gallery = ast.parse((REFERENCE / GALLERY).read_text())
-gallery_class = next(
-    node for node in gallery.body
-    if isinstance(node, ast.ClassDef) and node.name == "SequenceKernel"
-)
-namespace = {
-    "np": np,
-    "clone": GPR.fit.__globals__["clone"],
-    **{name: getattr(K, name) for name in ("GenericKernelMixin", "Hyperparameter", "Kernel")},
-}
-exec(compile(ast.Module(body=[gallery_class], type_ignores=[]), GALLERY, "exec"), namespace)
 
 
-class SequenceKernel(namespace["SequenceKernel"]):
+class GallerySequenceKernel(GenericKernelMixin, Kernel):
+    """SequenceKernel from the plot_gpr_on_structured_data gallery example."""
+
+    def __init__(self, baseline_similarity=0.5, baseline_similarity_bounds="fixed"):
+        self.baseline_similarity = baseline_similarity
+        self.baseline_similarity_bounds = baseline_similarity_bounds
+
+    @property
+    def hyperparameter_baseline_similarity(self):
+        return Hyperparameter(
+            "baseline_similarity", "numeric", self.baseline_similarity_bounds
+        )
+
+    def _f(self, s1, s2):
+        return sum(
+            [1.0 if c1 == c2 else self.baseline_similarity for c1 in s1 for c2 in s2]
+        )
+
+    def _g(self, s1, s2):
+        return sum([0.0 if c1 == c2 else 1.0 for c1 in s1 for c2 in s2])
+
+    def __call__(self, X, Y=None, eval_gradient=False):
+        if Y is None:
+            Y = X
+
+        if eval_gradient:
+            return (
+                np.array([[self._f(x, y) for y in Y] for x in X]),
+                np.array([[[self._g(x, y)] for y in Y] for x in X]),
+            )
+        else:
+            return np.array([[self._f(x, y) for y in Y] for x in X])
+
+    def diag(self, X):
+        return np.array([self._f(x, x) for x in X])
+
+    def is_stationary(self):
+        return False
+
+    def clone_with_theta(self, theta):
+        cloned = clone(self)
+        cloned.theta = theta
+        return cloned
+
+
+class SequenceKernel(GallerySequenceKernel):
     def __call__(self, X, Y=None, eval_gradient=False):
         result = super().__call__(X, Y, eval_gradient)
         if not eval_gradient:
@@ -77,17 +109,6 @@ class IndexedSequenceKernel(SequenceKernel):
 
     def diag(self, X):
         return super().diag(self._decode(X))
-
-
-def pinned_classifier():
-    load_pinned("sklearn/multiclass.py", "pinned_gp_multiclass", "sklearn")
-    return load_pinned(
-        "sklearn/gaussian_process/_gpc.py", "pinned_gp_gpc", "sklearn.gaussian_process",
-        extra=[
-            ("from sklearn.gaussian_process.kernels import", "from pinned_gp_kernels import"),
-            ("from sklearn.multiclass import", "from pinned_gp_multiclass import"),
-        ],
-    ).GaussianProcessClassifier
 
 
 def classification_reference(name, gpc):
@@ -147,7 +168,7 @@ def main():
         )
     expected = {(case, key): value for case in ("fixed", "optimized")
                 for key, value in reference(case == "fixed").items()}
-    classifier = pinned_classifier()
+    classifier = GaussianProcessClassifier
     for name in ("classification_gallery", "classification_optimized",
                  "classification_ovr", "classification_ovo"):
         expected.update({(name, key): value

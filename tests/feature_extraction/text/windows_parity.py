@@ -1,9 +1,12 @@
-"""Compare native Windows code-page decoding and vectorization to pinned sklearn."""
+"""Compare native Windows code-page decoding and vectorization to scikit-learn 1.9.1."""
 
 import subprocess
 
+import sklearn
+from sklearn.feature_extraction.text import CountVectorizer, TfidfVectorizer
+
 import count_parity as count
-from parity import BUILD, MOJO, MOXIE, REVISION, compiler_command
+from parity import BUILD, MOJO, MOXIE, compiler_command
 import vectorizer_parity as tfidf
 
 
@@ -29,7 +32,7 @@ def check_decoding(reference):
                  [f"{encoding}_decoding"])
         checks += comparisons
     print(f"PASS: {checks} decode comparisons across all 256 bytes of each Windows code page "
-          f"against sklearn {REVISION}", flush=True)
+          f"against sklearn {sklearn.__version__}", flush=True)
 
 
 def vectorizer_inputs():
@@ -62,7 +65,7 @@ def check_vectorizers(reference, inputs, stem):
         *(count.mojo_case(index, reference, train, query, inspect=train + query, **options)
           for index, (train, query, options) in enumerate(inputs)),
     ], calls)
-    vectorizer = tfidf.reference_vectorizer()
+    vectorizer = TfidfVectorizer
     tfidf_header = MOJO.replace(
         "from moxie.feature_extraction.text import TfidfTransformer",
         "from moxie.base import clone\nfrom moxie.feature_extraction.text import TfidfVectorizer",
@@ -74,11 +77,11 @@ def check_vectorizers(reference, inputs, stem):
           for index, (train, query, options) in enumerate(inputs)),
     ], calls)
     print(f"PASS: {len(inputs)} CountVectorizer and {len(inputs)} TfidfVectorizer cases "
-          f"across byte content, filenames and open handles against sklearn {REVISION}", flush=True)
+          f"across byte content, filenames and open handles against sklearn {sklearn.__version__}", flush=True)
 
 
 def main():
-    reference = count.reference_text()["CountVectorizer"]
+    reference = CountVectorizer
     check_decoding(reference)
     check_vectorizers(reference, vectorizer_inputs(), "windows")
 

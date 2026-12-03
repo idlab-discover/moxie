@@ -2,6 +2,7 @@ import json
 import subprocess
 import warnings
 import numpy as np
+import sklearn
 from oracle import load, ROOT
 
 oracle = load()
@@ -129,4 +130,4 @@ for dtype in [np.float64, np.float32]:
     for strategy in ['prior','most_frequent','uniform','stratified','constant']:
         compare('clf',strategy,[1,2,3],weights=[0.,0.,0.],constant=[1] if strategy=='constant' else None)
 (ROOT/'docs/private/dummy.estimators/parity.json').write_text(json.dumps({'cases':CASES,'tolerances':{'float32':3e-6,'float64':2e-12},'dtypes_checked':True})+'\n')
-print(f'PASS {CASES} pinned-source differential cases')
+print(f'PASS {CASES} scikit-learn {sklearn.__version__} differential cases')

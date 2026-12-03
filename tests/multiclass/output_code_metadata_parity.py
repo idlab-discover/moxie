@@ -1,8 +1,7 @@
-"""Compare weighted and named production OutputCode fits with pinned scikit-learn."""
+"""Compare weighted and named production OutputCode fits with the scikit-learn 1.9.1 wheel."""
 
 import argparse
 from ast import literal_eval
-import inspect
 from pathlib import Path
 import subprocess
 import warnings
@@ -11,13 +10,7 @@ import numpy as np
 from sklearn import config_context, multiclass, naive_bayes, pipeline, svm
 from sklearn.exceptions import DataConversionWarning
 from sklearn.preprocessing import StandardScaler
-from sklearn.preprocessing import _data as preprocessing_data
-from sklearn.utils import _metadata_requests, validation
 from sklearn.utils._metadata_requests import UnsetMetadataPassedError
-
-
-REFERENCE = Path(__file__).resolve().parents[3] / "scikit-learn"
-REVISION = "4358542a1bd39af2e7e1cbace8b9fed067473c5b"
 
 
 def training_data(dtype):
@@ -96,7 +89,7 @@ def check_svc(lines):
     child = svm.SVC(kernel="precomputed", C=0.02, tol=1e-9)
     child.set_fit_request(sample_weight=True)
     model = multiclass.OutputCodeClassifier(child, random_state=42)
-    # The pinned libsvm binding requires contiguous weights.
+    # The wheel's libsvm binding requires contiguous weights.
     with np.testing.assert_raises_regex(ValueError, "not C-contiguous"):
         model.fit(kernel, y, sample_weight=weights)
     model.fit(kernel, y, sample_weight=weights.copy())
@@ -159,7 +152,7 @@ def check_feature_names(binary, mode):
         error = max(error, check_checkpoint(lines, constant, table, **comparison))
 
     assert next(lines, None) is None
-    print(f"PASS: 6 {mode} OutputCode/MultinomialNB checkpoints match pinned sklearn. Max probability error {error:.3g}.")
+    print(f"PASS: 6 {mode} OutputCode/MultinomialNB checkpoints match sklearn 1.9.1. Max probability error {error:.3g}.")
 
 
 def check_nested_fit(binary):
@@ -219,7 +212,7 @@ def check_nested_fit(binary):
     checkpoint(parent[-1], parent[0].transform(X))
     assert constants == 2
     assert next(lines, None) is None
-    print(f"PASS: 2 nested OutputCode/GaussianNB fits match pinned sklearn. Max error {max_error:.3g}.")
+    print(f"PASS: 2 nested OutputCode/GaussianNB fits match sklearn 1.9.1. Max error {max_error:.3g}.")
 
 
 def check_target_warnings(binary):
@@ -241,7 +234,7 @@ def check_target_warnings(binary):
             error = check_checkpoint(lines, model, X, rtol=1e-12, atol=1e-14, count_classes=True)
             max_error = max(max_error, error)
     assert next(lines, None) is None
-    print(f"PASS: 4 OutputCode/MultinomialNB target-warning checkpoints match pinned sklearn. Max probability error {max_error:.3g}.")
+    print(f"PASS: 4 OutputCode/MultinomialNB target-warning checkpoints match sklearn 1.9.1. Max probability error {max_error:.3g}.")
 
 
 def main():
@@ -253,17 +246,6 @@ def main():
     group.add_argument("--nested-fit", action="store_true")
     group.add_argument("--target-warnings", action="store_true")
     args = parser.parse_args()
-    for module, path in (
-        (multiclass, "sklearn/multiclass.py"),
-        (pipeline, "sklearn/pipeline.py"),
-        (preprocessing_data, "sklearn/preprocessing/_data.py"),
-        (naive_bayes, "sklearn/naive_bayes.py"),
-        (svm._classes, "sklearn/svm/_classes.py"),
-        (_metadata_requests, "sklearn/utils/_metadata_requests.py"),
-        (validation, "sklearn/utils/validation.py"),
-    ):
-        source = subprocess.check_output(["git", "-C", str(REFERENCE), "show", f"{REVISION}:{path}"])
-        assert Path(inspect.getfile(module)).read_bytes() == source, path
     with config_context(enable_metadata_routing=True):
         if args.target_warnings:
             check_target_warnings(args.binary.resolve())
@@ -278,7 +260,7 @@ def main():
         nb_error = max(check_multinomial(lines, dtype) for dtype in (np.float32, np.float64))
         svc_error = check_svc(lines)
     assert next(lines, None) is None
-    print("PASS: 11 production OutputCode metadata checkpoints match pinned sklearn.")
+    print("PASS: 11 production OutputCode metadata checkpoints match sklearn 1.9.1.")
     print(f"Max errors: MultinomialNB probability {nb_error:.3g}, precomputed SVC margin {svc_error:.3g}.")
 
 

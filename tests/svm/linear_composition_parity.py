@@ -1,30 +1,17 @@
-"""Compare the dense LinearSVC composition contract with pinned scikit-learn."""
+"""Compare the dense LinearSVC composition contract with the scikit-learn 1.9.1 wheel."""
 from collections import defaultdict
 from pathlib import Path
 import subprocess
 
 import numpy as np
-from sklearn import calibration, feature_selection, model_selection, pipeline, svm
+from sklearn import calibration, feature_selection, pipeline, svm
 from sklearn.base import clone
 
 
 ROOT = Path(__file__).resolve().parent
-REFERENCE = ROOT.parents[2] / 'scikit-learn'
-REVISION = '4358542a1bd39af2e7e1cbace8b9fed067473c5b'
 
 
 def main():
-    revision = subprocess.check_output(
-        ['git', '-C', REFERENCE, 'rev-parse', 'HEAD'], text=True,
-    ).strip()
-    assert revision == REVISION, revision
-    for module in (calibration, feature_selection._from_model,
-                   feature_selection._univariate_selection, model_selection._split,
-                   pipeline, svm._base, svm._classes):
-        source = Path(*module.__name__.split('.')).with_suffix('.py')
-        expected = subprocess.check_output(['git', '-C', REFERENCE, 'show', f'{REVISION}:{source}'])
-        assert Path(module.__file__).read_bytes() == expected, module.__file__
-
     row = np.arange(18)
     side = 2 * (row % 2) - 1
     X = np.column_stack((1.5 * side + (row % 5 - 2) / 4,

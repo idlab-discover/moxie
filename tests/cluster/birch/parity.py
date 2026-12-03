@@ -1,8 +1,9 @@
-"""Dense Birch tree, incremental state, label and transform comparisons."""
+"""Dense Birch tree, incremental state, label and transform comparisons against scikit-learn."""
 from collections import defaultdict
 import json
 import platform
 import os
+from pathlib import Path
 import subprocess
 import warnings
 
@@ -10,7 +11,12 @@ import numpy as np
 import scipy
 from scipy.spatial.distance import cdist
 from scipy.optimize import linear_sum_assignment
-from oracle import FAMILY, SOURCE, REV, load
+import sklearn
+from sklearn.cluster import Birch
+from sklearn.cluster import _birch
+from sklearn.metrics.pairwise import euclidean_distances
+
+FAMILY = Path(__file__).resolve().parents[1]
 
 
 def run(x, threshold, branching, k, batch=0, compute=True, final=-1, layout=0):
@@ -48,13 +54,17 @@ def cases():
     yield 'identical', np.ones((9,3))
     yield 'singleton', np.array([[2.,3.]])
     yield 'threshold-equal', np.array([[0.],[1.],[2.],[3.]])
-    # Upstream regression #23269: repeated Float32 centers during tiny-threshold splits.
-    path = SOURCE/'sklearn/cluster/tests/test_birch.py'
-    import ast
-    node = next(n for n in ast.parse(path.read_text()).body
-                if isinstance(n,ast.FunctionDef) and n.name == 'test_both_subclusters_updated')
-    assignment = next(n for n in node.body if isinstance(n,ast.Assign))
-    yield 'duplicate-split-regression', np.asarray(ast.literal_eval(assignment.value.args[0]))
+    # Upstream regression #23269 (test_both_subclusters_updated): repeated
+    # Float32 centers during tiny-threshold splits.
+    yield 'duplicate-split-regression', np.array([
+        [-2.6192791, -1.5053215], [-2.9993038, -1.6863596], [-2.3724914, -1.3438171],
+        [-2.336792, -1.3417323], [-2.4089134, -1.3290224], [-2.3724914, -1.3438171],
+        [-3.364009, -1.8846745], [-2.3724914, -1.3438171], [-2.617677, -1.5003285],
+        [-2.2960556, -1.3260119], [-2.3724914, -1.3438171], [-2.5459878, -1.4533926],
+        [-2.25979, -1.3003055], [-2.4089134, -1.3290224], [-2.3724914, -1.3438171],
+        [-2.4089134, -1.3290224], [-2.5459878, -1.4533926], [-2.3724914, -1.3438171],
+        [-2.9720619, -1.7058647], [-2.336792, -1.3417323], [-2.3724914, -1.3438171],
+    ])
 
 
 def match_tree(out, reference, features, tolerance):
@@ -97,15 +107,14 @@ def match_tree(out, reference, features, tolerance):
 
 
 def main():
-    env, hashes = load()
     reports = []
     ordering_cases = []
     split_sensitivity = []
-    original_split = env['_split_node']
+    original_split = _birch._split_node
 
     def traced_split(node, threshold, branching_factor):
         centers = node.centroids_
-        exact = env['euclidean_distances'](centers, Y_norm_squared=node.squared_norm_, squared=True)
+        exact = euclidean_distances(centers, Y_norm_squared=node.squared_norm_, squared=True)
         scalar = np.zeros_like(exact)
         for i in range(len(centers)):
             for j in range(len(centers)):
@@ -130,7 +139,8 @@ def main():
             assert np.max(np.abs(exact-scalar)) <= bound
             split_sensitivity.append(float(np.max(np.abs(exact-scalar))))
         return original_split(node, threshold, branching_factor)
-    env['_split_node'] = traced_split
+    # _CFNode.insert_cf_subcluster resolves _split_node from the module globals.
+    _birch._split_node = traced_split
 
     for dtype in (np.float32, np.float64):
         for name, raw in cases():
@@ -139,7 +149,7 @@ def main():
                 for k in (None,3):
                     for batch, compute, final in ((0,True,-1),(7,True,-1),(1,False,3)):
                         context = f'{dtype.__name__}/{name}/t={threshold}/b={branching}/k={k}/batch={batch}/labels={compute}/final={final}'
-                        model = env['Birch'](threshold=threshold, branching_factor=branching, n_clusters=k, compute_labels=compute)
+                        model = Birch(threshold=threshold, branching_factor=branching, n_clusters=k, compute_labels=compute)
                         split_sensitivity.clear()
                         with warnings.catch_warnings():
                             warnings.simplefilter('ignore')
@@ -204,7 +214,7 @@ def main():
                 contiguous = run(x,.15,2,None)
                 strided = run(x,.15,2,None,layout=1)
                 for key in contiguous: np.testing.assert_array_equal(strided[key],contiguous[key])
-    report = dict(reference=REV, source_hashes=hashes, python=platform.python_version(),
+    report = dict(sklearn=sklearn.__version__, python=platform.python_version(),
                   numpy=np.__version__, scipy=scipy.__version__, flags=['-O3','--fp-mode=contract=off'],
                   seed=401, machine=platform.machine(),
                   compiler=subprocess.check_output(['mojo','--version'],text=True).strip(),
@@ -212,7 +222,7 @@ def main():
                   assembly=json.loads((FAMILY/'builds/deps/ASSEMBLY.json').read_text()),
                   tolerances={'float32':3e-5,'float64':2e-12}, cases=reports,
                   ordering_roundoff=ordering_cases,
-                  scope='Original sklearn CF tree and global clustering; direct Float64 pairwise argmin adapter; dense only')
+                  scope='scikit-learn Birch CF tree and global clustering; dense only')
     (FAMILY/'builds/birch-parity.json').write_text(json.dumps(report,indent=2)+'\n')
     print(f'PASS: {len(reports)} Birch dense tree and estimator comparisons, plus strided inputs; {len(ordering_cases)} documented ordering-roundoff cases')
 

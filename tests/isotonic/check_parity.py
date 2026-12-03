@@ -1,74 +1,33 @@
 #!/usr/bin/env python3
-"""Compare native Mojo to the pinned local sklearn source and independent SciPy.
+"""Compare native Mojo to scikit-learn 1.9.1 and independent SciPy.
 
 Validation only. Run with Moxie's Pixi environment through the root parity gate
 or tools/isotonic_checks.py. Fixtures and environment metadata stay under
 builds/isotonic/parity/. Python is never called by the Mojo library.
 """
-import argparse
-import importlib.util
 import json
 from pathlib import Path
 import platform
 import subprocess
 import warnings
-import sys
-import hashlib
-from unittest.mock import patch
 
 import numpy as np
 import scipy
 from scipy.optimize import isotonic_regression as scipy_isotonic
 import sklearn
+from sklearn import isotonic as reference
 from sklearn.exceptions import UnsetMetadataPassedError
+from sklearn.metrics import _regression as regression
+from sklearn.metrics import _scorer as scorer_registry
 from sklearn.model_selection import KFold
+from sklearn.model_selection import _search as search_module
+from sklearn.model_selection import _validation as validation
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
+from sklearn.utils import _metadata_requests
 
 ROOT = Path(__file__).resolve().parents[2]
-REVISION = "4358542a1bd39af2e7e1cbace8b9fed067473c5b"
 SEED = 94217
-REFERENCE_SOURCES = (
-    "sklearn/isotonic.py",
-    "sklearn/_isotonic.pyx",
-    "sklearn/metrics/_regression.py",
-    "sklearn/metrics/_scorer.py",
-    "sklearn/model_selection/_search.py",
-    "sklearn/model_selection/_validation.py",
-    "sklearn/utils/_array_api.py",
-    "sklearn/utils/_metadata_requests.py",
-    "sklearn/utils/_set_output.py",
-    "sklearn/utils/_tags.py",
-)
-
-
-def load_reference(checkout):
-    revision = subprocess.check_output(
-        ["git", "-C", str(checkout), "rev-parse", "HEAD"], text=True
-    ).strip()
-    if revision != REVISION:
-        raise RuntimeError(f"Expected reference {REVISION}, found {revision}")
-    dirty = subprocess.check_output(
-        ["git", "-C", str(checkout), "status", "--porcelain", "--", *REFERENCE_SOURCES],
-        text=True,
-    )
-    if dirty:
-        raise RuntimeError("Modified reference source: " + dirty)
-    subprocess.run([sys.executable, str(ROOT / 'tests/isotonic/build_reference.py'),
-                    'build_ext', '--build-lib', str(ROOT / 'builds/isotonic/reference'),
-                    '--build-temp', str(ROOT / 'builds/isotonic/reference/temp')], cwd=ROOT, check=True)
-    sys.path.insert(0, str(ROOT / 'builds/isotonic/reference'))
-    import _moxie_isotonic_reference as native
-    assert Path(native.__file__).resolve().is_relative_to(ROOT / 'builds/isotonic/reference')
-    spec = importlib.util.spec_from_file_location(
-        "sklearn._moxie_reference_isotonic", checkout / "sklearn/isotonic.py"
-    )
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    module._make_unique = native._make_unique
-    module._inplace_contiguous_isotonic_regression = native._inplace_contiguous_isotonic_regression
-    assert Path(module.IsotonicRegression.fit.__wrapped__.__code__.co_filename).resolve() == checkout / "sklearn/isotonic.py"
-    return module
 
 
 def encode(value):
@@ -83,48 +42,9 @@ def encode(value):
     return ",".join(repr(float(x)) for x in value) or "-"
 
 
-def load_source(checkout, package, name):
-    # The scorer's callable check recognizes its own module-name prefix.
-    spec = importlib.util.spec_from_file_location(
-        f"sklearn.{package}.{name}_moxie_reference",
-        checkout / f"sklearn/{package}/{name}.py",
-    )
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-def load_model_selection(checkout):
-    # Initialize the support wheel before temporarily replacing its array helpers.
-    importlib.import_module("sklearn.model_selection")
-    # The validation source uses the checkout's array_device spelling.
-    array_api = load_source(checkout, "utils", "_array_api")
-    with patch.dict(sys.modules, {"sklearn.utils._array_api": array_api}):
-        validation = load_source(checkout, "model_selection", "_validation")
-    with patch.dict(sys.modules, {"sklearn.model_selection._validation": validation}):
-        search = load_source(checkout, "model_selection", "_search")
-    return validation, search
-
-
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--sklearn-checkout", type=Path, default=ROOT.parent / "scikit-learn")
-    args = parser.parse_args()
-    reference = load_reference(args.sklearn_checkout.resolve())
-    validation, search_module = load_model_selection(args.sklearn_checkout.resolve())
     GridSearchCV = search_module.GridSearchCV
     cross_val_score = validation.cross_val_score
-    regression = load_source(args.sklearn_checkout, "metrics", "_regression")
-    with patch.multiple(sklearn.metrics, r2_score=regression.r2_score,
-                        mean_absolute_error=regression.mean_absolute_error,
-                        mean_squared_error=regression.mean_squared_error):
-        scorer_registry = load_source(args.sklearn_checkout, "metrics", "_scorer")
-    output_source = args.sklearn_checkout / "sklearn/utils/_set_output.py"
-    spec = importlib.util.spec_from_file_location(
-        "sklearn.utils._moxie_reference_output", output_source
-    )
-    reference_output = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(reference_output)
     rng = np.random.default_rng(SEED)
     records = []
     dtype = np.float64
@@ -157,7 +77,7 @@ def main():
                     search = GridSearchCV(model, {"y_max": [4.0]}, error_score="raise")
                     with np.testing.assert_raises_regex(ValueError, "inconsistent numbers of samples"):
                         search.fit(x, x, **metadata)
-        print(f"PASS: pinned isotonic rejects misaligned CV and search weights ({dtype.__name__})")
+        print(f"PASS: isotonic rejects misaligned CV and search weights ({dtype.__name__})")
 
     def model_selection_routes_aliases():
         x = np.arange(10, dtype=dtype)
@@ -190,13 +110,7 @@ def main():
         y = np.asarray([0, 2, 1, 4, 3, 6, 5, 8, 7, 9], dtype=dtype)
         fit = np.asarray([1, 2, 5, 3, 1, 4, 2, 4, 8, 6], dtype=dtype)
         score = np.asarray([5, 1, 9, 3, 6, 13, 8, 2, 4, 19], dtype=dtype)
-        with sklearn.config_context(enable_metadata_routing=True), patch.multiple(
-            validation, check_scoring=scorer_registry.check_scoring,
-            _MultimetricScorer=scorer_registry._MultimetricScorer,
-        ), patch.multiple(
-            search_module, _check_multimetric_scoring=scorer_registry._check_multimetric_scoring,
-            _MultimetricScorer=scorer_registry._MultimetricScorer,
-        ):
+        with sklearn.config_context(enable_metadata_routing=True):
             model = reference.IsotonicRegression(out_of_bounds="clip")
             model.set_fit_request(sample_weight="training").set_score_request(sample_weight="unused")
             mse = scorer_registry.make_scorer(regression.mean_squared_error, greater_is_better=False)
@@ -236,7 +150,7 @@ def main():
                 def refit_score(search):
                     if eval_weights is None:
                         return search.score(x_eval, y_eval)
-                    # The pinned multimetric wrapper forwards the alias as a
+                    # The multimetric wrapper forwards the alias as a
                     # metric kwarg. Resolve it before calling the selected scorer.
                     with np.testing.assert_raises_regex(TypeError, "unexpected keyword argument 'training'"):
                         search.score(x_eval, y_eval, training=eval_weights)
@@ -296,10 +210,7 @@ def main():
                 np.testing.assert_array_equal(grid_projection, search.predict(x))
                 with np.testing.assert_raises_regex(TypeError, "training"):
                     search.score(x, y, training=fit_weights)
-            with sklearn.config_context(enable_metadata_routing=True), patch.multiple(
-                validation, check_scoring=scorer_registry.check_scoring,
-                _MultimetricScorer=scorer_registry._MultimetricScorer,
-            ):
+            with sklearn.config_context(enable_metadata_routing=True):
                 named_scores = validation.cross_validate(
                     model, x, y, scoring=name, params={"training": fit_weights},
                     return_train_score=True, error_score="raise",
@@ -312,9 +223,7 @@ def main():
                 with np.testing.assert_raises_regex(TypeError, "unused"):
                     cross_val_score(model, x, y, scoring=name,
                                     params={"unused": score_weights}, error_score="raise")
-            with sklearn.config_context(enable_metadata_routing=True), patch.object(
-                search_module, "check_scoring", scorer_registry.check_scoring,
-            ):
+            with sklearn.config_context(enable_metadata_routing=True):
                 named_search = search_module.RandomizedSearchCV(
                     model, {"y_max": [4.0, 8.0]}, scoring=name, n_iter=2, random_state=7,
                     cv=5, return_train_score=True, error_score="raise",
@@ -345,12 +254,9 @@ def main():
         x = np.arange(10, dtype=dtype)
         y = np.asarray([0, 2, 1, 4, 3, 6, 5, 8, 7, 9], dtype=dtype)
         query = np.asarray([10, 2.5, -1, 1], dtype=dtype)
-        transform = reference_output._wrap_method_output(
-            reference.IsotonicRegression.transform.__wrapped__, "transform"
-        )
         for output in ("default", "pandas"):
             model = reference.IsotonicRegression(out_of_bounds="clip")
-            reference_output._SetOutputMixin.set_output(model, transform=output)
+            model.set_output(transform=output)
             space = {"y_max": [4.0]}
             searches = (
                 GridSearchCV(model, space, error_score="raise"),
@@ -368,8 +274,7 @@ def main():
                     ("column", [[value] for value in query]),
                 )
                 for form, test_x in containers:
-                    with patch.object(reference.IsotonicRegression, "transform", transform):
-                        result = search.transform(test_x)
+                    result = search.transform(test_x)
                     column = "-"
                     if output == "pandas":
                         column, = result.columns
@@ -406,15 +311,11 @@ def main():
                     add("model_selection_predict", x, y, weights, mode, predicted, name)
 
     def routing_requests():
-        source = args.sklearn_checkout / "sklearn/utils/_metadata_requests.py"
-        spec = importlib.util.spec_from_file_location("sklearn.utils._moxie_reference_metadata", source)
-        routing = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(routing)
         model = reference.IsotonicRegression()
         for method in ("fit", "score"):
-            request = routing.MethodMetadataRequest(owner=model, method=method)
-            for setting in (None, False, True, "_weights2", "sample_weight", routing.UNCHANGED):
-                if setting != routing.UNCHANGED:
+            request = _metadata_requests.MethodMetadataRequest(owner=model, method=method)
+            for setting in (None, False, True, "_weights2", "sample_weight", _metadata_requests.UNCHANGED):
+                if setting != _metadata_requests.UNCHANGED:
                     request.add_request(param="sample_weight", alias=setting)
                 for metadata in ({}, {"sample_weight": 1}, {"_weights2": 2}):
                     try:
@@ -654,10 +555,9 @@ def main():
         x = np.asarray([0, 1, 2], dtype=dtype)
         y = np.asarray([1, 4, 2], dtype=dtype)
         model = reference.IsotonicRegression()
-        set_output = reference_output._SetOutputMixin.set_output
-        assert set_output(model, transform="default") is model
+        assert model.set_output(transform="default") is model
         fitted = model.fit_transform(x[:, None], y)
-        assert set_output(model, transform=None) is model
+        assert model.set_output(transform=None) is model
         transformed = model.transform(x)
         predicted = model.predict(x)
         for result in (fitted, transformed, predicted):
@@ -679,17 +579,9 @@ def main():
             ("nan", np.asarray([0, 1, 3, 2, 0], dtype=dtype)),
         ):
             model = reference.IsotonicRegression(out_of_bounds=mode)
-            reference_output._SetOutputMixin.set_output(model, transform="pandas")
-            # Apply the pinned wrapper to the pinned methods. The class was
-            # otherwise auto-wrapped by the installed supporting sklearn wheel.
-            transform = reference_output._wrap_method_output(
-                reference.IsotonicRegression.transform.__wrapped__, "transform"
-            )
-            fit_transform = reference_output._wrap_method_output(
-                reference.IsotonicRegression.fit_transform.__wrapped__, "transform"
-            )
-            fitted = fit_transform(model, x[:, None], y, sample_weight=weights)
-            transformed = transform(model, query)
+            model.set_output(transform="pandas")
+            fitted = model.fit_transform(x[:, None], y, sample_weight=weights)
+            transformed = model.transform(query)
             name, = fitted.columns
             assert transformed.columns.tolist() == [name]
             for table, inputs in ((fitted, x), (transformed, query)):
@@ -927,10 +819,10 @@ def main():
     output.mkdir(parents=True, exist_ok=True)
     fixture = output / "reference.txt"
     fixture.write_text("\n".join(records) + "\n")
-    metadata = {"seed": SEED, "cases": len(records), "reference_revision": REVISION,
+    metadata = {"seed": SEED, "cases": len(records), "sklearn": sklearn.__version__,
                 "python": platform.python_version(), "numpy": np.__version__,
-                "scipy": scipy.__version__, "sklearn_support_wheel": sklearn.__version__,
-                "platform": platform.platform(), "reference_hashes": {f: hashlib.sha256((args.sklearn_checkout / f).read_bytes()).hexdigest() for f in REFERENCE_SOURCES}, "rtol": 2e-12, "atol": 2e-12}
+                "scipy": scipy.__version__, "platform": platform.platform(),
+                "rtol": 2e-12, "atol": 2e-12}
     metadata["float32"] = {"cases": len(float32_records), "rtol": 2e-6, "atol": 2e-6}
     metadata["mojo"] = subprocess.check_output(["mojo", "--version"], cwd=ROOT, text=True).strip()
     (output / "environment.json").write_text(json.dumps(metadata, indent=2) + "\n")

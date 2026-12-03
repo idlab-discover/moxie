@@ -1,38 +1,20 @@
-"""Differential checks for the public estimators against compiled, pinned sklearn."""
+"""Differential checks for the public biclustering estimators against scikit-learn."""
 
 from collections import defaultdict
-from inspect import getfile, unwrap
 from itertools import product
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
 
 import numpy as np
-from sklearn.base import BiclusterMixin
+import sklearn
 from sklearn.cluster import SpectralBiclustering, SpectralCoclustering
 from sklearn.cluster._bicluster import _scale_normalize
 from sklearn.datasets import make_biclusters, make_checkerboard
 from sklearn.metrics import consensus_score
 
-REVISION = "4358542a1bd39af2e7e1cbace8b9fed067473c5b"
 CLUSTER = Path(__file__).resolve().parents[1]
-REFERENCE = CLUSTER.parents[2] / "scikit-learn"
 DRIVER = CLUSTER / "builds/coclustering_driver"
-
-
-def check_oracle():
-    def git(*args):
-        return subprocess.check_output(["git", "-C", REFERENCE, *args])
-
-    assert git("rev-parse", "HEAD").decode().strip() == REVISION
-    for name, implementation in (
-        ("cluster/_bicluster.py", SpectralCoclustering),
-        ("base.py", BiclusterMixin),
-        ("datasets/_samples_generator.py", make_biclusters),
-        ("metrics/cluster/_bicluster.py", consensus_score),
-    ):
-        pinned = git("show", f"{REVISION}:sklearn/{name}")
-        assert Path(getfile(unwrap(implementation))).read_bytes() == pinned, name
 
 
 def run(x, path, config, *, check=True, checkerboard=False):
@@ -215,12 +197,11 @@ def check_biclustering(path):
             SpectralBiclustering(random_state=0, **config).fit(bad)
         error = run(bad, path, config, check=False, checkerboard=True)
         assert error.returncode and "ValueError:" in error.stdout + error.stderr, error
-    print(f"PASS: {count} biclustering parity cases and {len(cases)} error cases against {REVISION}")
+    print(f"PASS: {count} biclustering parity cases and {len(cases)} error cases against scikit-learn {sklearn.__version__}")
 
 
 
 def main():
-    check_oracle()
     with TemporaryDirectory(dir=CLUSTER / "builds") as temp:
         path = Path(temp) / "matrix.txt"
         count = 0
@@ -238,7 +219,7 @@ def main():
             compare(x.astype(dtype), path, config, (rows, cols))
             count += 1
 
-        # Reproduce the pinned gallery data generation and both permutations.
+        # Reproduce the scikit-learn gallery data generation and both permutations.
         x, rows, cols = make_biclusters(
             (300, 300), 5, noise=5, shuffle=False, random_state=0,
         )
@@ -275,7 +256,7 @@ def main():
                 SpectralCoclustering(random_state=0, **config).fit(bad)
             error = run(bad, path, config, check=False)
             assert error.returncode and "ValueError:" in error.stdout + error.stderr, error
-        print(f"PASS: {count} co-clustering parity cases and {len(invalid_cases)} error cases against {REVISION}")
+        print(f"PASS: {count} co-clustering parity cases and {len(invalid_cases)} error cases against scikit-learn {sklearn.__version__}")
         check_biclustering(path)
 
 

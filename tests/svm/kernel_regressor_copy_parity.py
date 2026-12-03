@@ -1,4 +1,4 @@
-"""Compare fitted SVR and NuSVR copies with the pinned sklearn reference."""
+"""Compare fitted SVR and NuSVR copies with the scikit-learn 1.9.1 wheel."""
 
 from copy import deepcopy
 from pathlib import Path
@@ -7,12 +7,10 @@ import subprocess
 import numpy as np
 from sklearn.base import clone
 from sklearn.exceptions import NotFittedError
-from sklearn.feature_selection import SelectFromModel, _from_model
-from sklearn.svm import NuSVR, SVR, _base, _classes
+from sklearn.feature_selection import SelectFromModel
+from sklearn.svm import NuSVR, SVR
 
 ROOT = Path(__file__).resolve().parent
-REFERENCE = ROOT.parents[2] / "scikit-learn"
-REVISION = "4358542a1bd39af2e7e1cbace8b9fed067473c5b"
 
 
 def linear_kernel(query, train):
@@ -20,16 +18,6 @@ def linear_kernel(query, train):
 
 
 def main():
-    assert subprocess.check_output(
-        ["git", "-C", REFERENCE, "rev-parse", "HEAD"], text=True
-    ).strip() == REVISION
-    for module in (_base, _classes, _from_model):
-        path = Path(*module.__name__.split(".")).with_suffix(".py")
-        expected = subprocess.check_output(
-            ["git", "-C", REFERENCE, "show", f"{REVISION}:{path}"]
-        )
-        assert Path(module.__file__).read_bytes() == expected, module.__file__
-
     output = subprocess.check_output(
         [ROOT / "builds/test_kernel_regressor_copy"], text=True
     )
@@ -72,7 +60,7 @@ def main():
         np.testing.assert_allclose(
             actual[key], reference, rtol=2e-7, atol=2e-8, err_msg=str(key)
         )
-    print("PASS pinned sklearn fitted SVR/NuSVR copies and prefit SVR selection")
+    print("PASS sklearn 1.9.1 fitted SVR/NuSVR copies and prefit SVR selection")
 
 
 if __name__ == "__main__":

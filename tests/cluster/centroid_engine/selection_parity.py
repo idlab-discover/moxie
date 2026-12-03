@@ -1,4 +1,4 @@
-"""Exact selection and weighted relocation checks against unmodified NumPy/sklearn."""
+"""Exact selection and weighted relocation checks against NumPy and scikit-learn."""
 import itertools
 import json
 import subprocess
@@ -88,5 +88,5 @@ def main(common):
 
 
 if __name__ == '__main__':
-    from oracle import load
-    main(load()[0])
+    from sklearn.cluster import _k_means_common
+    main(_k_means_common)

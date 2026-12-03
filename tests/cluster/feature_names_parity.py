@@ -1,32 +1,16 @@
-"""Compare native centroid names with unedited local sklearn naming functions."""
-import ast
-import hashlib
+"""Compare native centroid names with the scikit-learn feature-name helpers."""
 import json
 from pathlib import Path
 import subprocess
 
 import numpy as np
+import sklearn
+from sklearn.utils.validation import _generate_get_feature_names_out as generate
 
 ROOT = Path(__file__).resolve().parent
-SOURCE = ROOT.parents[2] / "scikit-learn"
-REV = "4358542a1bd39af2e7e1cbace8b9fed067473c5b"
 
 
 def main():
-    path = SOURCE / "sklearn/utils/validation.py"
-    assert subprocess.check_output(
-        ["git", "-C", str(SOURCE), "rev-parse", "HEAD"], text=True
-    ).strip() == REV
-    assert not subprocess.check_output(
-        ["git", "-C", str(SOURCE), "status", "--porcelain", "--", str(path)], text=True
-    ).strip()
-    names = {"_check_feature_names_in", "_generate_get_feature_names_out"}
-    nodes = [n for n in ast.parse(path.read_text()).body
-             if isinstance(n, ast.FunctionDef) and n.name in names]
-    assert {n.name for n in nodes} == names
-    env = {"np": np}
-    exec(compile(ast.Module(body=nodes, type_ignores=[]), str(path), "exec"), env)
-    generate = env["_generate_get_feature_names_out"]
     classes = {name.lower(): type(name, (), {})
                for name in ("KMeans", "MiniBatchKMeans", "BisectingKMeans")}
     output = subprocess.check_output(
@@ -57,8 +41,7 @@ def main():
             else:
                 raise AssertionError("sklearn accepted invalid input feature count")
     report = {
-        "reference": REV,
-        "source_sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+        "sklearn": sklearn.__version__,
         "native_name_checks": len(rows),
         "comparison": "exact strings, order and output count",
         "scope": "naming functions; native lifecycle tests cover fit, refit, clone and partial_fit",

@@ -1,4 +1,6 @@
-"""Compare native Big5 and CP950 decoding and vectorization to pinned sklearn."""
+"""Compare native Big5 and CP950 decoding and vectorization to scikit-learn 1.9.1."""
+
+from sklearn.feature_extraction.text import CountVectorizer
 
 import count_parity as count
 from parity import BUILD
@@ -33,7 +35,7 @@ def vectorizer_inputs():
 
 
 def main():
-    reference = count.reference_text()["CountVectorizer"]
+    reference = CountVectorizer
     sample = b"\xa1\x45\xa3\xe1\xf9\xd6\xa1\x20\xff"
     check_multibyte_decoding(reference, ("big5", "cp950"), sample, "big5")
     check_vectorizers(reference, vectorizer_inputs(), "big5")

@@ -1,37 +1,16 @@
-"""Compare cosine OPTICS with the compiled, pinned sklearn implementation."""
+"""Compare cosine OPTICS with scikit-learn."""
 
-from inspect import getfile, unwrap
 from itertools import product
-from pathlib import Path
-import subprocess
 import warnings
 
 import numpy as np
+import sklearn
 from sklearn.cluster import OPTICS
-from sklearn.metrics.pairwise import cosine_distances
-from sklearn.neighbors import NearestNeighbors
-from sklearn.preprocessing import normalize
 
-from oracle import REV, SOURCE
 from parity import run
 
 
 def main():
-    revision = subprocess.check_output(
-        ["git", "-C", SOURCE, "rev-parse", "HEAD"], text=True
-    ).strip()
-    assert revision == REV
-    for source, implementation in (
-        ("cluster/_optics.py", OPTICS),
-        ("metrics/pairwise.py", cosine_distances),
-        ("neighbors/_base.py", NearestNeighbors.kneighbors),
-        ("preprocessing/_data.py", normalize),
-    ):
-        pinned = subprocess.check_output(
-            ["git", "-C", SOURCE, "show", f"{REV}:sklearn/{source}"]
-        )
-        assert Path(getfile(unwrap(implementation))).read_bytes() == pinned, source
-
     rng = np.random.RandomState(82)
     cases = {
         "angular blobs": np.vstack([
@@ -74,7 +53,7 @@ def main():
                     actual.get("HIER", []), hierarchy.ravel(), err_msg=context
                 )
             count += 1
-    print(f"PASS: {count} cosine OPTICS configurations against compiled sklearn {REV}")
+    print(f"PASS: {count} cosine OPTICS configurations against scikit-learn {sklearn.__version__}")
 
 
 if __name__ == "__main__":

@@ -1,12 +1,15 @@
-"""Compare native named Unicode escapes with the pinned sklearn tokenizer."""
+"""Compare native named Unicode escapes with the scikit-learn 1.9.1 tokenizer."""
 
 import re
 import sys
 from pathlib import Path
 
+import sklearn
+from sklearn.feature_extraction.text import CountVectorizer
+
 import count_parity as count
 from generate_unicode_names import derived_ranges, name_records
-from parity import BUILD, REVISION
+from parity import BUILD
 from windows_parity import check_vectorizers, validate
 
 
@@ -88,11 +91,11 @@ def check_names(reference, aliases, derived_names):
         ["compare_names"],
     )
     print(f"PASS: {len(patterns):,} Unicode names and {len(invalid)} invalid patterns "
-          f"against sklearn {REVISION}", flush=True)
+          f"against sklearn {sklearn.__version__}", flush=True)
 
 
 def main(aliases, derived_names):
-    reference = count.reference_text()["CountVectorizer"]
+    reference = CountVectorizer
     check_names(reference, aliases, derived_names)
     docs = ["éé ê ë—— e", "你好 한글 한글𗀀", "a\t b\t— ё ë"]
     raw = [doc.encode("utf-8") for doc in docs]

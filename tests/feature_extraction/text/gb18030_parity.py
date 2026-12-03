@@ -1,6 +1,8 @@
-"""Compare native GB18030 text vectorization to pinned sklearn."""
+"""Compare native GB18030 text vectorization to scikit-learn 1.9.1."""
 
 from itertools import chain, product
+
+from sklearn.feature_extraction.text import CountVectorizer
 
 import count_parity as count
 from parity import BUILD
@@ -41,7 +43,7 @@ def vectorizer_inputs():
 
 
 def main():
-    reference = count.reference_text()["CountVectorizer"]
+    reference = CountVectorizer
     sample = "\u0080丂\ue7c7𠀀\uffff\U0010ffff".encode("gb18030") + b"\x81\x30\xff"
     check_multibyte_decoding(
         reference, ("gb18030",), sample, "gb18030", extra_cases=four_byte_cases,

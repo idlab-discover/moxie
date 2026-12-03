@@ -1,6 +1,5 @@
-"""Compare dense Mojo TF-IDF to the pinned sklearn method bodies."""
+"""Compare dense Mojo TF-IDF to the scikit-learn 1.9.1 TfidfTransformer."""
 
-import ast
 from itertools import product
 from pathlib import Path
 import subprocess
@@ -8,43 +7,14 @@ import sys
 import warnings
 
 import numpy as np
-import sklearn.feature_extraction.text as sklearn_text
-import sklearn.preprocessing._data as sklearn_data
+import sklearn
+from sklearn.feature_extraction.text import TfidfTransformer
 
 TEXT = Path(__file__).resolve().parent
 MOXIE = TEXT.parents[2]
-REFERENCE = MOXIE.parent / "scikit-learn"
-REVISION = "4358542a1bd39af2e7e1cbace8b9fed067473c5b"
 BUILD = TEXT / "builds"
 sys.path.insert(0, str(MOXIE / "tools"))
 from compiler_limits import compiler_command
-
-
-def pinned_definitions(relative_path, names, namespace):
-    source = REFERENCE / relative_path
-    tree = ast.parse(source.read_text(), filename=str(source))
-    nodes = [node for node in tree.body if getattr(node, "name", None) in names]
-    assert len(nodes) == len(names)
-    exec(compile(ast.Module(body=nodes, type_ignores=[]), str(source), "exec"), namespace)
-    return namespace
-
-
-def reference_transformer():
-    text = "sklearn/feature_extraction/text.py"
-    data = "sklearn/preprocessing/_data.py"
-    csr = "sklearn/utils/sparsefuncs_fast.pyx"
-    git = ["git", "-C", str(REFERENCE)]
-    assert subprocess.check_output([*git, "rev-parse", "HEAD"], text=True).strip() == REVISION
-    assert not subprocess.check_output([*git, "status", "--porcelain", "--", text, data, csr])
-    # The locked wheel supplies compiled CSR kernels and sklearn infrastructure.
-    data_namespace = vars(sklearn_data).copy()
-    data_namespace.setdefault("array_device", sklearn_data._array_api.device)
-    normalize = pinned_definitions(data, {"normalize"}, data_namespace)["normalize"]
-    namespace = vars(sklearn_text).copy()
-    namespace["normalize"] = normalize
-    return pinned_definitions(text, {"TfidfTransformer", "_document_frequency"}, namespace)[
-        "TfidfTransformer"
-    ]
 
 
 MOJO = """from std.math import inf, isnan, nan
@@ -115,7 +85,7 @@ def mojo_case(index, reference, X, query, **settings):
 
 
 def main():
-    transformer = reference_transformer()
+    transformer = TfidfTransformer
     cases = []
     for dtype, norm, use_idf, smooth_idf, sublinear_tf in product(
         [np.float32, np.float64, np.int64], ["l1", "l2", None], [True, False],
@@ -150,7 +120,7 @@ def main():
         source, "-o", output,
     ]), check=True, cwd=MOXIE)
     subprocess.run([output], check=True)
-    print(f"PASS: {len(cases)} dense TF-IDF differential cases against sklearn {REVISION}")
+    print(f"PASS: {len(cases)} dense TF-IDF differential cases against sklearn {sklearn.__version__}")
 
 
 if __name__ == "__main__":

@@ -1,10 +1,12 @@
-"""Compare named token captures to the pinned sklearn text.py bodies."""
+"""Compare named token captures to scikit-learn 1.9.1."""
 
 import re
 from random import Random
 
+import sklearn
+from sklearn.feature_extraction.text import CountVectorizer
+
 import count_parity as count
-from parity import REVISION
 from windows_parity import check_vectorizers, validate
 
 
@@ -78,11 +80,11 @@ def check_tokenizers(reference):
     forms.append("\n".join(errors))
     validate("named_capture_tokenizer", forms, [*calls, "invalid_names"])
     print(f"PASS: {len(PATTERNS) * len(docs)} tokenizer comparisons and {len(INVALID)} invalid patterns "
-          f"against sklearn {REVISION}", flush=True)
+          f"against sklearn {sklearn.__version__}", flush=True)
 
 
 def main():
-    reference = count.reference_text()["CountVectorizer"]
+    reference = CountVectorizer
     check_tokenizers(reference)
     docs = ["1éé abz: xyz: aab", "2abc: ABC: aβ", "3abc: É: abb bβ"]
     raw = [doc.encode("utf-8") for doc in docs]

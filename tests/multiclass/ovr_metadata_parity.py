@@ -1,7 +1,6 @@
 """Verify OvR target binarization and routed MultinomialNB weights against sklearn."""
 
 from ast import literal_eval
-import inspect
 from contextlib import redirect_stderr, redirect_stdout
 import io
 from pathlib import Path
@@ -13,36 +12,14 @@ import warnings
 from joblib import parallel_config
 import numpy as np
 from sklearn import config_context, multiclass, naive_bayes, pipeline
-from sklearn.preprocessing import _data, _label
-from sklearn.utils import _metadata_requests
-from sklearn.utils import validation
+from sklearn.preprocessing import _data
 from sklearn.utils._metadata_requests import UnsetMetadataPassedError
 
 
 ROOT = Path(__file__).resolve().parents[2]
-REFERENCE = ROOT.parent / "scikit-learn"
-REVISION = "4358542a1bd39af2e7e1cbace8b9fed067473c5b"
 
 
 def main():
-    reference_modules = (
-        (multiclass, "sklearn/multiclass.py"),
-        (naive_bayes, "sklearn/naive_bayes.py"),
-        (_label, "sklearn/preprocessing/_label.py"),
-        (_metadata_requests, "sklearn/utils/_metadata_requests.py"),
-        (validation, "sklearn/utils/validation.py"),
-    )
-    if sys.argv[2:] == ["--nested-fit"]:
-        reference_modules += (
-            (pipeline, "sklearn/pipeline.py"),
-            (_data, "sklearn/preprocessing/_data.py"),
-        )
-    for module, path in reference_modules:
-        pinned = subprocess.check_output(
-            ["git", "-C", str(REFERENCE), "show", f"{REVISION}:{path}"]
-        )
-        assert Path(inspect.getfile(module)).read_bytes() == pinned, path
-
     if sys.argv[2:] == ["--nested-fit"]:
         check_nested_fit(Path(sys.argv[1]).resolve())
         return
@@ -135,7 +112,7 @@ def main():
         check_binarizer(lines, model.label_binarizer_, y)
     assert next(lines, None) is None
     state = "restored " if serialized else ""
-    print(f"PASS: 17 {state}OvR/MultinomialNB target checkpoints match pinned sklearn. Max probability error {error:.3g}.")
+    print(f"PASS: 17 {state}OvR/MultinomialNB target checkpoints match sklearn 1.9.1. Max probability error {error:.3g}.")
     if not serialized:
         check_verbose(Path(sys.argv[1]).resolve())
 
@@ -293,7 +270,7 @@ def check_verbose(binary):
         if verbose and jobs == 2 and kind in ("multiclass", "multilabel", "failed"):
             assert "[OneVsRestClassifier] Using 2 worker threads" in native_log, kind
 
-    print(f"PASS: 8 OvR verbose lifecycle cases match pinned sklearn. Max probability error {error:.3g}.")
+    print(f"PASS: 8 OvR verbose lifecycle cases match sklearn 1.9.1. Max probability error {error:.3g}.")
 
 
 def check_feature_names(binary):
@@ -339,7 +316,7 @@ def check_feature_names(binary):
             np.testing.assert_raises_regex(ValueError, "feature names", model.predict, table)
 
     assert next(lines, None) is None
-    print(f"PASS: 4 named OvR/MultinomialNB checkpoints match pinned sklearn. Max probability error {error:.3g}.")
+    print(f"PASS: 4 named OvR/MultinomialNB checkpoints match sklearn 1.9.1. Max probability error {error:.3g}.")
 
 
 def check_incremental_feature_names(binary):
@@ -385,7 +362,7 @@ def check_incremental_feature_names(binary):
             error = max(error, check_checkpoint(lines, model, table, y))
 
     assert next(lines, None) is None
-    print(f"PASS: 4 named incremental OvR/MultinomialNB checkpoints match pinned sklearn. "
+    print(f"PASS: 4 named incremental OvR/MultinomialNB checkpoints match sklearn 1.9.1. "
           f"Max probability error {error:.3g}.")
 
 

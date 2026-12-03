@@ -1,44 +1,17 @@
-"""GaussianProcessRegressor parity against the pinned local scikit-learn source.
+"""GaussianProcessRegressor parity against the scikit-learn wheel.
 
-Executes the pinned `sklearn/gaussian_process/_gpr.py` and `kernels.py` from the
-local checkout (revision-checked, clean); the installed sklearn supplies only
-support modules (base, validation, pairwise). SciPy's L-BFGS-B is the oracle
-optimizer. Native results come from builds/gpr_driver. Env: MOXIE_WORKSPACE.
+The installed scikit-learn 1.9.1 wheel's `GaussianProcessRegressor` and GP kernels
+are the oracle; SciPy's L-BFGS-B is the oracle optimizer. Native results come
+from builds/gpr_driver.
 """
 from pathlib import Path
-import builtins, os, subprocess, sys, types, warnings
+import subprocess, sys, warnings
 
 import numpy as np
+import sklearn.gaussian_process.kernels as K
+from sklearn.gaussian_process import GaussianProcessRegressor as GPR
 
 ROOT = Path(__file__).resolve().parents[3]
-WORKSPACE = Path(os.environ.get('MOXIE_WORKSPACE', ROOT.parent)).resolve()
-REFERENCE = WORKSPACE / 'scikit-learn'
-REVISION = '4358542a1bd39af2e7e1cbace8b9fed067473c5b'
-
-
-def load_pinned(relative, name, package, extra=None):
-    assert subprocess.check_output(['git', '-C', str(REFERENCE), 'rev-parse', 'HEAD'], text=True).strip() == REVISION
-    assert not subprocess.check_output(['git', '-C', str(REFERENCE), 'status', '--porcelain', '--', relative], text=True).strip()
-    path = REFERENCE / relative
-    module = types.ModuleType(name)
-    module.__file__, module.__package__ = str(path), package
-    sys.modules[name] = module
-    source = path.read_text()
-    if extra:
-        for old, new in extra:
-            assert old in source
-            source = source.replace(old, new)
-    exec(builtins.compile(source, str(path), 'exec'), module.__dict__)
-    return module
-
-
-K = load_pinned('sklearn/gaussian_process/kernels.py', 'pinned_gp_kernels', 'sklearn.gaussian_process')
-# Point the pinned GPR at the pinned kernels (not the installed wheel's).
-G = load_pinned('sklearn/gaussian_process/_gpr.py', 'pinned_gp_gpr', 'sklearn.gaussian_process',
-                extra=[('from sklearn.gaussian_process.kernels import RBF, Kernel\n', 'from pinned_gp_kernels import RBF, Kernel\n'),
-                       ('from sklearn.gaussian_process.kernels import ConstantKernel as C\n', 'from pinned_gp_kernels import ConstantKernel as C\n')])
-GPR = G.GaussianProcessRegressor
-assert GPR.log_marginal_likelihood.__code__.co_filename == str(REFERENCE / 'sklearn/gaussian_process/_gpr.py')
 
 
 def configure(case_id, n):

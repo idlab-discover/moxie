@@ -1,41 +1,20 @@
-"""Differential kernel parity against the pinned local scikit-learn source.
+"""Differential kernel parity against the scikit-learn wheel's GP kernels.
 
-The pinned `sklearn/gaussian_process/kernels.py` is executed from the local
-checkout (revision-checked, clean) inside the installed sklearn package context;
-the installed wheel supplies only support modules (pairwise metrics, base).
-The native results come from builds/kernel_driver. Python is tooling only.
-Environment: MOXIE_WORKSPACE, GP_PARITY_VERBOSE=1.
+`sklearn.gaussian_process.kernels` from the installed scikit-learn 1.9.1 wheel is
+the oracle. The native results come from builds/kernel_driver. Python is tooling only.
+Environment: GP_PARITY_VERBOSE=1.
 """
 from pathlib import Path
-import builtins
 import os
 import subprocess
 import sys
-import types
 
 import numpy as np
+import sklearn.gaussian_process.kernels as K
 
 ROOT = Path(__file__).resolve().parents[3]
-WORKSPACE = Path(os.environ.get('MOXIE_WORKSPACE', ROOT.parent)).resolve()
-REFERENCE = WORKSPACE / 'scikit-learn'
-REVISION = '4358542a1bd39af2e7e1cbace8b9fed067473c5b'
 VERBOSE = os.environ.get('GP_PARITY_VERBOSE') == '1'
 
-
-def load_pinned(relative, module_name, package):
-    """Execute a pinned source file as `module_name` and return the module."""
-    assert subprocess.check_output(['git', '-C', str(REFERENCE), 'rev-parse', 'HEAD'], text=True).strip() == REVISION
-    assert not subprocess.check_output(['git', '-C', str(REFERENCE), 'status', '--porcelain', '--', relative], text=True).strip()
-    path = REFERENCE / relative
-    module = types.ModuleType(module_name)
-    module.__file__ = str(path)
-    module.__package__ = package
-    exec(builtins.compile(path.read_text(), str(path), 'exec'), module.__dict__)
-    return module
-
-
-K = load_pinned('sklearn/gaussian_process/kernels.py', 'pinned_gp_kernels', 'sklearn.gaussian_process')
-assert K.RBF.__call__.__code__.co_filename == str(REFERENCE / 'sklearn/gaussian_process/kernels.py')
 
 INF = np.inf
 ANISO = [0.5, 2.0, 1.2]

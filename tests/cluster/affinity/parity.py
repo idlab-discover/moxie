@@ -1,9 +1,12 @@
-"""Dense algorithm and wrapper differential cases against local source bodies."""
+"""Dense algorithm and wrapper differential cases against scikit-learn AffinityPropagation."""
 from pathlib import Path
 from collections import defaultdict
 import argparse,json,os,subprocess,warnings
 import numpy as np
-from oracle import load, verify, ROOT, REV
+import sklearn
+from sklearn.cluster import AffinityPropagation, affinity_propagation
+from sklearn.exceptions import ConvergenceWarning
+ROOT=Path(__file__).resolve().parent
 
 def cases():
     demo=np.array([[1,2],[1,4],[1,0],[4,2],[4,4],[4,0]],dtype='d')
@@ -41,12 +44,12 @@ def main():
     parser.add_argument('--output-dir',type=Path,default=ROOT/'builds')
     options=parser.parse_args()
     options.output_dir.mkdir(parents=True,exist_ok=True)
-    env=load(); results=[]
+    results=[]
     for dtype in [np.float64,np.float32]:
         for name,raw,mode,p,seed,damping,maximum,window,copy,layout in cases():
             x=raw.astype(dtype)
             reference_x=x[::-1,::-1].copy() if layout else x.copy()
-            model=env['AffinityPropagation'](affinity=mode,preference=p,random_state=seed,damping=damping,max_iter=maximum,convergence_iter=window,copy=copy)
+            model=AffinityPropagation(affinity=mode,preference=p,random_state=seed,damping=damping,max_iter=maximum,convergence_iter=window,copy=copy)
             if seed is None:
                 np.random.seed(17)
             with warnings.catch_warnings(record=True) as caught:
@@ -64,7 +67,7 @@ def main():
                     assert int(out['NEXT'][0]) == np.random.randint(2**32, dtype=np.uint32)
                 assert int(out['META'][0])==model.n_iter_,(out['META'],model.n_iter_)
                 assert (out['META'][3]=='True') == (model.n_iter_==0)
-                expected_converged=not any(isinstance(w.message,env['ConvergenceWarning']) for w in caught)
+                expected_converged=not any(isinstance(w.message,ConvergenceWarning) for w in caught)
                 assert (out['META'][2]=='True') == expected_converged
                 actual_labels=arr('LABEL',int)
                 actual_centers=arr('CENTER',int)
@@ -95,13 +98,13 @@ def main():
                         if tied:model.cluster_centers_=reference_x[actual_centers]
                         expected=model.predict(reference_x)
                     np.testing.assert_array_equal(arr('PREDICT',int),expected)
-                # Same unedited public helper's optional return branch.
+                # Same public helper's optional return branch.
                 if mode=='precomputed':
                     with warnings.catch_warnings():
                         warnings.simplefilter('ignore')
                         if seed is None:
                             np.random.seed(17)
-                        helper=env['affinity_propagation'](x[::-1,::-1].copy() if layout else x.copy(),preference=p,random_state=seed,damping=damping,max_iter=maximum,convergence_iter=window,return_n_iter=True)
+                        helper=affinity_propagation(x[::-1,::-1].copy() if layout else x.copy(),preference=p,random_state=seed,damping=damping,max_iter=maximum,convergence_iter=window,return_n_iter=True)
                     np.testing.assert_array_equal(helper[0],model.cluster_centers_indices_)
                     np.testing.assert_array_equal(helper[1],model.labels_)
                     assert helper[2]==model.n_iter_
@@ -109,7 +112,7 @@ def main():
                 (options.output_dir/'parity-failure.json').write_text(json.dumps({'case':context,'args':args,'stdout':proc.stdout,'reference_labels':model.labels_.tolist(),'reference_centers':np.asarray(model.cluster_centers_indices_).tolist(),'reference_iter':model.n_iter_},indent=2))
                 print('FAIL',context,flush=True);raise
             results.append({'case':context,'iterations':model.n_iter_,'centers':len(model.cluster_centers_indices_),'tied_exemplar_roundoff':tied,'warnings':[str(w.message) for w in caught]})
-    report={'revision':REV,'source_hashes':verify(),'driver':str(options.driver.resolve()),'count':len(results),'cases':results}
+    report={'sklearn':sklearn.__version__,'driver':str(options.driver.resolve()),'count':len(results),'cases':results}
     (options.output_dir/'parity.json').write_text(json.dumps(report,indent=2))
-    print(f'PASS {len(results)} dense dtype/algorithm/wrapper differential cases against local sklearn {REV}')
+    print(f'PASS {len(results)} dense dtype/algorithm/wrapper differential cases against scikit-learn {sklearn.__version__}')
 if __name__=='__main__':main()

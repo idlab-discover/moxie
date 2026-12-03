@@ -1,19 +1,14 @@
-"""Differential parity of the native PLS estimators against pinned scikit-learn.
+"""Differential parity of the native PLS estimators against scikit-learn 1.9.1.
 
-The reference is the unedited `sklearn/cross_decomposition/_pls.py` from the
-pinned local checkout, executed as its own module; the installed wheel only
-supplies infrastructure (BaseEstimator, validation, r2_score). Python writes
-fixtures and compares; all estimator arithmetic runs in the compiled Mojo
+The reference is `sklearn.cross_decomposition._pls` from the scikit-learn
+1.9.1 wheel in the pixi environment. Python writes fixtures and compares; all estimator arithmetic runs in the compiled Mojo
 `builds/parity_runner` (its SHA-256 is recorded with the report).
 
 Environment:
-  MOXIE_WORKSPACE      workspace root (default: three levels above this child)
   MOXIE_PARITY_REPORT  report path (default: builds/parity/report.json)
 """
 from pathlib import Path
 import hashlib
-import importlib.util
-import inspect
 import json
 import os
 import subprocess
@@ -22,13 +17,11 @@ import warnings
 import zlib
 
 import numpy as np
+import sklearn
 from sklearn import config_context
+from sklearn.cross_decomposition import _pls
 
 ROOT = Path(__file__).resolve().parents[3]
-WORKSPACE = Path(os.environ.get("MOXIE_WORKSPACE", ROOT.parent)).resolve()
-REFERENCE = WORKSPACE / "scikit-learn"
-REVISION = "4358542a1bd39af2e7e1cbace8b9fed067473c5b"
-SOURCE = "sklearn/cross_decomposition/_pls.py"
 RUNNER = ROOT / "builds/tests/cross_decomposition/pls/parity_runner"
 OUT = ROOT / "builds/cross_decomposition/pls/parity"
 REPORT = Path(os.environ.get("MOXIE_PARITY_REPORT", OUT / "report.json"))
@@ -47,25 +40,6 @@ REPORT = Path(os.environ.get("MOXIE_PARITY_REPORT", OUT / "report.json"))
 # below k) are compared by per-component objective values instead.
 DEFAULT_TOL = 1e-10
 LOOSE_TOL = 1e-5
-
-
-def verify_reference():
-    head = subprocess.check_output(["git", "-C", REFERENCE, "rev-parse", "HEAD"], text=True).strip()
-    assert head == REVISION, f"reference drift: {head}"
-    dirty = subprocess.check_output(["git", "-C", REFERENCE, "status", "--porcelain", "--", SOURCE], text=True)
-    assert not dirty.strip(), f"reference source modified: {dirty}"
-
-
-def load_reference():
-    spec = importlib.util.spec_from_file_location("pinned_pls", REFERENCE / SOURCE)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    for name in ("PLSRegression", "PLSCanonical", "CCA"):
-        cls = getattr(module, name)
-        assert cls.__module__ == "pinned_pls"
-        assert module._PLS.fit.__wrapped__.__code__.co_filename == str(REFERENCE / SOURCE)
-        assert inspect.unwrap(module._PLS.transform).__code__.co_filename == str(REFERENCE / SOURCE)
-    return module
 
 
 def enc(a):
@@ -218,7 +192,7 @@ def fixture_line(i, case):
 
 
 def reference(module, case, perturb=0.0):
-    """Run the pinned estimator exactly as a scikit-learn user would.
+    """Run the reference estimator exactly as a scikit-learn user would.
 
     perturb > 0 adds perturb * column_std * N(0,1) noise (in Float64) to
     measure the reference's own sensitivity to rounding-level changes.
@@ -480,8 +454,7 @@ def sensitivity(module, case, ref):
 
 
 def main():
-    verify_reference()
-    module = load_reference()
+    module = _pls
     OUT.mkdir(parents=True, exist_ok=True)
     all_cases = cases()
     fixture = OUT / "fixture.txt"
@@ -501,7 +474,7 @@ def main():
             failures.append(f"{label}: {message}")
     REPORT.parent.mkdir(parents=True, exist_ok=True)
     REPORT.write_text(json.dumps(dict(
-        reference=REVISION, source=SOURCE, runner_sha256=hashlib.sha256(RUNNER.read_bytes()).hexdigest(),
+        sklearn=sklearn.__version__, runner_sha256=hashlib.sha256(RUNNER.read_bytes()).hexdigest(),
         default_tol=DEFAULT_TOL, loose_tol=LOOSE_TOL, cases=rows), indent=1) + "\n")
     worst = max((r["worst_relative_error"] for r in rows if r["ok"]), default=0.0)
     unstable = [r["case"] for r in rows if r["unstable"]]

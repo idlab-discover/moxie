@@ -1,6 +1,7 @@
 """Differential draws, fitted state, maps and actual kernel approximation."""
 import json,subprocess
 import numpy as np
+import sklearn
 from oracle import load,ROOT
 oracle=load();count=0
 worst={'32':0.,'64':0.}
@@ -60,7 +61,7 @@ for dtype in [np.float32,np.float64]:
         error=float(np.max(abs(z@z.T-exact)))
         assert error<.08
         kernel_errors.append(dict(kind=kind,dtype=np.dtype(dtype).name,max_gram_error=error))
-# Native negative capability checks complement original method-body comparisons.
+# Native negative capability checks complement the scikit-learn comparisons.
 for kind,bits,n,p,m,seed,value,mode,values in [
     ('rbf','64',1,1,0,42,'1','numeric',['0']),
     ('rbf','64',1,1,1,42,'-1','numeric',['0']),
@@ -71,6 +72,6 @@ for kind,bits,n,p,m,seed,value,mode,values in [
     ('rbf','64',1,1,1,42,'1','numeric',['inf'])]:
     result=subprocess.run([ROOT/'builds/tests/kernel_approximation/fourier/evaluate',kind,bits,str(n),str(p),str(m),str(seed),value,mode,*values],capture_output=True,text=True)
     assert result.returncode and 'ValueError' in result.stderr+result.stdout, (kind,result.stdout,result.stderr)
-report={'cases':count,'max_absolute_error':worst,'conditioned_max_absolute_error':conditioned_worst,'ill_conditioned_phase_diagnostics':ill_conditioned,'kernel_errors':kernel_errors,'oracle_revision':__import__('oracle').REV}
+report={'cases':count,'max_absolute_error':worst,'conditioned_max_absolute_error':conditioned_worst,'ill_conditioned_phase_diagnostics':ill_conditioned,'kernel_errors':kernel_errors,'sklearn':sklearn.__version__}
 (ROOT/'docs/private/fourier/parity.json').write_text(json.dumps(report,indent=2)+'\n')
 print('PASS',report)

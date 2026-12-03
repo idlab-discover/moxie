@@ -3,11 +3,12 @@ import json
 import subprocess
 
 import numpy as np
+import sklearn
 from joblib import parallel_backend
 from sklearn.base import BaseEstimator, ClassifierMixin
 from sklearn.multiclass import OneVsRestClassifier
 
-from ovr_parity import ROOT, OUT, REVISION, driver, lit, matrix, parse
+from ovr_parity import ROOT, OUT, driver, lit, matrix, parse
 
 
 class OnlineClassifier(ClassifierMixin, BaseEstimator):
@@ -63,10 +64,6 @@ def vector(values, dtype):
 
 def rejection_cases():
     """Exercise fresh calls, declarations, widths and nonincremental fit state."""
-    from pathlib import Path
-    import inspect
-    from sklearn.preprocessing import LabelBinarizer
-    assert Path(inspect.getfile(LabelBinarizer)).read_bytes() == (ROOT.parent / 'scikit-learn/sklearn/preprocessing/_label.py').read_bytes()
     X = np.array([[1.0], [2.0]])
     Y = np.array([[0, 1, 0], [1, 0, 1]])
     cases = []
@@ -104,7 +101,6 @@ def rejection_cases():
 
 
 def main():
-    # Importing ovr_parity verifies the local revision and installed source bytes.
     source = driver([]).split('def main() raises:')[0]
     source += '\nfrom ovr_incremental_fixtures import OnlineClassifier\n'
     expected, names = [], []
@@ -201,9 +197,9 @@ def main():
             if not ok:
                 failures.append((name, key, a.tolist(), b.tolist()))
     (OUT / 'ovr-partial-fit-parity-report.json').write_text(json.dumps(
-        dict(revision=REVISION, checkpoints=len(expected), rejections=rejections, failures=failures), indent=2))
+        dict(sklearn=sklearn.__version__, checkpoints=len(expected), rejections=rejections, failures=failures), indent=2))
     assert not failures, failures
-    print(f'PASS: {len(expected)} dense OvR incremental checkpoints and {rejections} rejections match pinned sklearn')
+    print(f'PASS: {len(expected)} dense OvR incremental checkpoints and {rejections} rejections match sklearn {sklearn.__version__}')
 
 
 if __name__ == '__main__':

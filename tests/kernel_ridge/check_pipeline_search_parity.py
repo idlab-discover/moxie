@@ -1,11 +1,8 @@
-"""Compare pipeline grid search and precomputed CV with the pinned sklearn oracle."""
+"""Compare pipeline grid search and precomputed CV with the scikit-learn wheel."""
 from collections import defaultdict
 from pathlib import Path
-import os
-import subprocess
 
 import numpy as np
-import sklearn
 from sklearn.kernel_ridge import KernelRidge
 from sklearn.metrics.pairwise import rbf_kernel
 from sklearn.model_selection import GridSearchCV, cross_val_score
@@ -15,19 +12,9 @@ from sklearn.preprocessing import StandardScaler
 from check import compile, run
 
 ROOT = Path(__file__).resolve().parents[1]
-REVISION = "4358542a1bd39af2e7e1cbace8b9fed067473c5b"
 
 
 def main():
-    # The oracle import must come from the private install of the pinned source.
-    oracle = Path(os.environ["MOXIE_SKLEARN_ORACLE"]).resolve()
-    assert Path(sklearn.__file__).resolve().is_relative_to(oracle)
-    reference = ROOT.parents[2] / "scikit-learn"
-    revision = subprocess.check_output(
-        ["git", "-C", reference, "rev-parse", "HEAD"], text=True
-    ).strip()
-    assert revision == REVISION
-
     binary = ROOT / "builds/test_composition"
     compile(ROOT / "tests/test_composition.mojo", binary)
     result = run(binary, "parity", capture=True)

@@ -1,11 +1,14 @@
-"""Compare native Shift_JIS and CP932 decoding to pinned sklearn."""
+"""Compare native Shift_JIS and CP932 decoding to scikit-learn 1.9.1."""
 
 from encodings.aliases import aliases
 from itertools import chain, product
 from random import Random
 
+import sklearn
+from sklearn.feature_extraction.text import CountVectorizer
+
 import count_parity as count
-from parity import BUILD, REVISION
+from parity import BUILD
 from windows_parity import check_vectorizers, validate
 
 
@@ -96,7 +99,7 @@ def check_multibyte_decoding(reference, codecs, sample, stem, *, extra_cases=tup
         [count.HEADER, count.DECODING_CHECKS, CORPUS_CHECK, "\n".join(cases)],
         ["check_dialects"],
     )
-    print(f"PASS: {checks} decode comparisons for {', '.join(codecs)} against sklearn {REVISION}, "
+    print(f"PASS: {checks} decode comparisons for {', '.join(codecs)} against sklearn {sklearn.__version__}, "
           f"including every single byte, every byte pair, seeded sequences and codec aliases{coverage}",
           flush=True)
 
@@ -128,7 +131,7 @@ def vectorizer_inputs():
 
 
 def main():
-    reference = count.reference_text()["CountVectorizer"]
+    reference = CountVectorizer
     check_decoding(reference)
     check_vectorizers(reference, vectorizer_inputs(), "shift_jis")
 

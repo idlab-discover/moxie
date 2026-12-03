@@ -1,4 +1,4 @@
-"""Compare native count vectorization to the pinned sklearn text.py bodies."""
+"""Compare native count vectorization to scikit-learn 1.9.1 text vectorizers."""
 
 from contextlib import ExitStack
 from codecs import BOM_UTF8, BOM_UTF16_BE, BOM_UTF16_LE, BOM_UTF32_BE, BOM_UTF32_LE
@@ -10,9 +10,11 @@ import unicodedata
 import warnings
 
 import numpy as np
+import sklearn
 import sklearn.feature_extraction.text as sklearn_text
+from sklearn.feature_extraction.text import CountVectorizer
 
-from parity import BUILD, MOXIE, REFERENCE, REVISION, compiler_command, pinned_definitions
+from parity import BUILD, MOXIE, compiler_command
 
 
 HEADER = """from std.testing import assert_equal, assert_raises
@@ -95,20 +97,6 @@ def document_type(documents, file_input):
     return "List[UInt8]" if isinstance(documents[0], bytes) else "String"
 
 
-def reference_text():
-    path = "sklearn/feature_extraction/text.py"
-    git = ["git", "-C", str(REFERENCE)]
-    assert subprocess.check_output([*git, "rev-parse", "HEAD"], text=True).strip() == REVISION
-    assert not subprocess.check_output([*git, "status", "--porcelain", "--", path])
-    return pinned_definitions(
-        path,
-        {"CountVectorizer", "_VectorizerMixin", "_preprocess", "_analyze", "_check_stop_list",
-         "_document_frequency", "_make_int_array", "strip_accents_ascii",
-         "strip_accents_unicode", "strip_tags"},
-        vars(sklearn_text).copy(),
-    )
-
-
 def literal(value):
     if value is prefix_marker:
         return "prefix_marker"
@@ -130,7 +118,7 @@ def matrix(value):
     return f"Shape({value.shape[0]}, {value.shape[1]}), {literal(value.astype(int).ravel().tolist())}"
 
 
-# The train corpus and pattern come from the pinned custom-token regression.
+# The train corpus and pattern come from the scikit-learn custom-token regression test.
 ORDINAL_PATTERN = r"[0-9]{1,3}(?:st|nd|rd|th)\s\b(\w{2,})\b"
 ORDINAL_TRAIN = [
     "This is the 1st document in my corpus.",
@@ -246,7 +234,7 @@ def unicode_case(reference):
     ])
 
 
-def accent_case(definitions):
+def accent_case():
     assert unicodedata.unidata_version == "16.0.0"
     # Distinguish adjacent results, including empty mappings. Check mixed
     # sequences separately to exercise canonical ordering across code points.
@@ -263,7 +251,7 @@ def accent_case(definitions):
     for mode in ("ascii", "unicode"):
         name = f"strip_accents_{mode}"
         expected = BUILD / f"accent-{mode}.txt"
-        expected.write_bytes(definitions[name](text).encode())
+        expected.write_bytes(getattr(sklearn_text, name)(text).encode())
         forms.extend([
             f'    var {mode}_expected = open({literal(str(expected))}, "r").read()',
             f"    assert_equal({mode}_expected.byte_length(), {expected.stat().st_size})",
@@ -841,8 +829,7 @@ def ignore_case_count_cases(reference, start):
 
 
 def main():
-    definitions = reference_text()
-    reference = definitions["CountVectorizer"]
+    reference = CountVectorizer
     train = ["Tea tea steep; Café", "Café COFFEE and the tea", "coffee tea latte tea", "the and"]
     query = ["TEA tea Latte latte", "unknown", "Café; and the"]
     settings = [
@@ -1057,11 +1044,11 @@ def main():
     tags = ["a<a>é</a>ß", "<> <<x> <a", "<a\nλ>text", "α>", "<\nab> b <x<<>"]
     extra = [
         unicode_case(reference),
-        accent_case(definitions),
+        accent_case(),
         latin1_byte_range(reference),
         wide_cases,
         "def tags() raises:\n" + "\n".join(
-            f"    assert_equal(strip_tags({literal(s)}), {literal(definitions['strip_tags'](s))})"
+            f"    assert_equal(strip_tags({literal(s)}), {literal(sklearn_text.strip_tags(s))})"
             for s in tags
         ),
     ]
@@ -1095,7 +1082,7 @@ def main():
             result.check_returncode()
     print(f"PASS: {len(cases)} dense CountVectorizer differential cases, Latin-1 byte sweep, "
           f"{comparisons[16]} UTF-16, {comparisons[32]} UTF-32 decode comparisons, Unicode/tag fixtures "
-          f"and both accent helpers over all Unicode scalar values against sklearn {REVISION}")
+          f"and both accent helpers over all Unicode scalar values against sklearn {sklearn.__version__}")
 
 
 if __name__ == "__main__":

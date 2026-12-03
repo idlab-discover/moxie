@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 
 sys.dont_write_bytecode = True
-from pls.parity import load_reference, verify_reference
+from sklearn import cross_decomposition
 
 
 def check_values(encoded, expected, tolerance=1e-10, case=""):
@@ -132,8 +132,7 @@ def check_fit_validation(records, reference, x, y):
 
 
 def main(runner):
-    verify_reference()
-    reference = load_reference()
+    reference = cross_decomposition
     records = {}
     for line in subprocess.check_output([runner.resolve()], text=True).splitlines():
         name, operation, *values = line.split("|")
@@ -187,7 +186,7 @@ def main(runner):
     check_values(encoded, reference_prediction)
     comparisons += 1
     assert not records, records
-    print(f"PASS: {comparisons} pinned sklearn comparisons and native named-target contracts")
+    print(f"PASS: {comparisons} sklearn comparisons and native named-target contracts")
 
 
 if __name__ == "__main__":

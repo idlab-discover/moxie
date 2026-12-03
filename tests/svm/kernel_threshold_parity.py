@@ -1,4 +1,4 @@
-"""Compare native fixed thresholds for SVC and NuSVC with pinned sklearn."""
+"""Compare native fixed thresholds for SVC and NuSVC with the scikit-learn 1.9.1 wheel."""
 
 import ast
 from pathlib import Path
@@ -9,28 +9,14 @@ import warnings
 import numpy as np
 from sklearn import config_context
 from sklearn.exceptions import UndefinedMetricWarning
-from sklearn.metrics import _classification, _ranking, _regression, _scorer, get_scorer
-from sklearn.model_selection import (
-    FixedThresholdClassifier,
-    TunedThresholdClassifierCV,
-    _classification_threshold,
-)
-from sklearn.svm import LinearSVC, NuSVC, SVC, _base, _classes
+from sklearn.metrics import get_scorer
+from sklearn.model_selection import FixedThresholdClassifier, TunedThresholdClassifierCV
+from sklearn.svm import LinearSVC, NuSVC, SVC
 
 ROOT = Path(__file__).resolve().parent
-REFERENCE = ROOT.parents[2] / "scikit-learn"
-REVISION = "4358542a1bd39af2e7e1cbace8b9fed067473c5b"
 
 
 def main(executable):
-    assert subprocess.check_output(
-        ["git", "-C", REFERENCE, "rev-parse", "HEAD"], text=True
-    ).strip() == REVISION
-    for module in (_classification_threshold, _classification, _ranking, _regression, _scorer, _base, _classes):
-        source = Path(*module.__name__.split(".")).with_suffix(".py")
-        expected = subprocess.check_output(["git", "-C", REFERENCE, "show", f"{REVISION}:{source}"])
-        assert Path(module.__file__).read_bytes() == expected, module.__file__
-
     X = np.array([-4, -3, -2, -0.25, 0.25, 2, 3, 4]).reshape(-1, 1)
     query = np.array([-3, -1, 0, 1, 3]).reshape(-1, 1)
     y = np.repeat([-3, 7], 4)
@@ -189,7 +175,7 @@ def main(executable):
     assert actual["nu-svc-proba-enabled-after-fit"] == hasattr(nu_svc, "predict_proba")
     nu_svc.set_params(probability=False)
     assert actual["nu-svc-proba-disabled-after-fit"] == hasattr(nu_svc, "predict_proba")
-    print("PASS pinned sklearn fixed, Int32 and Boolean tuned thresholds, named objectives, feature counts and probability availability")
+    print("PASS sklearn 1.9.1 fixed, Int32 and Boolean tuned thresholds, named objectives, feature counts and probability availability")
 
 
 if __name__ == "__main__":

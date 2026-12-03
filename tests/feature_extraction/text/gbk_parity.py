@@ -1,4 +1,6 @@
-"""Compare native GBK and GB2312 text vectorization to pinned sklearn."""
+"""Compare native GBK and GB2312 text vectorization to scikit-learn 1.9.1."""
+
+from sklearn.feature_extraction.text import CountVectorizer
 
 import count_parity as count
 from parity import BUILD
@@ -28,7 +30,7 @@ def vectorizer_inputs():
 
 
 def main():
-    reference = count.reference_text()["CountVectorizer"]
+    reference = CountVectorizer
     # These pairs differ between GB2312 and GBK, followed by malformed input.
     sample = b"\xa1\xa4\xa1\xaa\xa8\x44\x81\x40\xff"
     check_multibyte_decoding(reference, ("gbk", "gb2312"), sample, "gbk")

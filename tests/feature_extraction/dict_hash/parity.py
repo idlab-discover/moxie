@@ -1,11 +1,12 @@
-"""Generate native assertions from the pinned sklearn encoder, then execute them."""
+"""Generate native assertions from the scikit-learn 1.9.1 DictVectorizer, then execute them."""
 from pathlib import Path
 import hashlib,json,re,sys,warnings
 import numpy as np
-from oracle import load,ROOT,REV
+import sklearn
+from sklearn.feature_extraction import DictVectorizer as DV
+ROOT=Path(__file__).resolve().parent
 sys.path.insert(0,str(ROOT/'tools'))
 from check import compile,run
-DV=load()
 def string(s):return json.dumps(s,ensure_ascii=False)
 def key(k):return f'FeatureKey({string(k) if isinstance(k,str) else k})'
 def val(v):
@@ -190,4 +191,4 @@ for start in range(0, len(entries), batch_size):
 print(f'PASS: {len(records)} encoder and {len(array_cases)} array API sklearn parity cases')
 report = ROOT.parents[2]/'docs/private/feature_extraction/dict_vectorizer/parity.json'
 report.parent.mkdir(parents=True, exist_ok=True)
-report.write_text(json.dumps(dict(reference=REV,cases=records,array_api_cases=len(array_cases),compiler_batch_size=batch_size,tolerance='exact equality after dtype conversion; NaN masks compared',numpy=np.__version__,generated_sha256=hashlib.sha256(source.read_bytes()).hexdigest(),oracle='local unchanged class AST; decorator/base/check_array tooling adapters; no sklearn wheel'),indent=2)+'\n')
+report.write_text(json.dumps(dict(sklearn=sklearn.__version__,cases=records,array_api_cases=len(array_cases),compiler_batch_size=batch_size,tolerance='exact equality after dtype conversion; NaN masks compared',numpy=np.__version__,generated_sha256=hashlib.sha256(source.read_bytes()).hexdigest()),indent=2)+'\n')

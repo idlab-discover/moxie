@@ -1,16 +1,19 @@
-"""Exact labels/core indices against pinned DBSCAN fit and Cython expansion."""
+"""Exact labels/core indices against scikit-learn DBSCAN."""
 from collections import defaultdict
 import json
 import platform
 import subprocess
 import sys
+from pathlib import Path
 import numpy as np
 from scipy.spatial.distance import cdist
-from oracle import load, FAMILY, REV
+import sklearn
+from sklearn.cluster import DBSCAN
+
+FAMILY = Path(__file__).resolve().parents[1]
 
 
 def main():
-    reference, hashes = load()
     rng = np.random.RandomState(381)
     reports = []
     reduction_cases = 0
@@ -58,7 +61,7 @@ def main():
         for name,x,eps,minimum,w,metric,p in cases:
             for algorithm in ['brute','kd_tree','ball_tree','auto']:
                 if metric == 'precomputed' and algorithm not in ['brute','auto']: continue
-                expected = reference(eps=eps,min_samples=minimum,metric=metric,p=p,algorithm=algorithm).fit(x,sample_weight=w)
+                expected = DBSCAN(eps=eps,min_samples=minimum,metric=metric,p=p,algorithm=algorithm).fit(x,sample_weight=w)
                 args = [FAMILY/'builds/dbscan_driver',32 if dtype==np.float32 else 64,len(x),x.shape[1],eps,minimum,algorithm,metric,p,'plain' if w is None else 'weighted',*map(float,x.ravel())]
                 if w is not None: args.extend(map(float,w))
                 proc = subprocess.run(list(map(str,args)), capture_output=True, text=True)
@@ -73,7 +76,7 @@ def main():
                 # Mojo's printed scalar representation is checked at dtype precision.
                 np.testing.assert_array_equal(np.array(out['COMPONENT'],dtype=dtype).reshape(expected.components_.shape),expected.components_,err_msg=context)
                 reports.append(context)
-    result=dict(assembly_receipt=json.loads((FAMILY/'builds/deps/ASSEMBLY.json').read_text()), reduction_cases=reduction_cases, revision=REV,source_hashes=hashes,cases=reports,numpy=np.__version__,python=sys.version,platform=platform.platform(),flags=['-O3','--fp-mode=contract=off'],seed=381,threads=1,oracle='original DBSCAN.fit and compiled _dbscan_inner; independent SciPy cdist radius membership',tolerance='exact labels, core indices and components')
+    result=dict(assembly_receipt=json.loads((FAMILY/'builds/deps/ASSEMBLY.json').read_text()), reduction_cases=reduction_cases, sklearn=sklearn.__version__,cases=reports,numpy=np.__version__,python=sys.version,platform=platform.platform(),flags=['-O3','--fp-mode=contract=off'],seed=381,threads=1,oracle='scikit-learn DBSCAN.fit with its NearestNeighbors radius queries and compiled _dbscan_inner',tolerance='exact labels, core indices and components')
     (FAMILY/'builds/dbscan-parity.json').write_text(json.dumps(result,indent=2)+'\n')
     print(f'PASS: {len(reports)} DBSCAN differential configurations and {reduction_cases} signed reductions')
 

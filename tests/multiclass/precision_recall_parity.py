@@ -5,7 +5,6 @@ integer LinearSVC seed. Python supplies Iris and the split indices. The native
 driver builds the noise and indicators and runs the estimator and metrics.
 """
 
-from pathlib import Path
 import subprocess
 
 import numpy as np
@@ -18,7 +17,7 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler, label_binarize
 from sklearn.svm import LinearSVC
 
-from ovr_parity import OUT, REFERENCE, REVISION, ROOT, driver, matrix, parse
+from ovr_parity import OUT, ROOT, driver, matrix, parse
 
 
 def native(iris, labels, train, test):
@@ -124,15 +123,6 @@ def main() raises:
 
 
 def main():
-    installed = Path(sklearn.__file__).parent
-    for module in ("metrics/_ranking.py", "pipeline.py", "preprocessing/_data.py",
-                   "preprocessing/_label.py", "svm/_classes.py"):
-        pinned = subprocess.check_output([
-            "git", "-C", REFERENCE, "show", f"{REVISION}:sklearn/{module}",
-        ])
-        assert (REFERENCE / "sklearn" / module).read_bytes() == pinned, module
-        assert (installed / module).read_bytes() == pinned, module
-
     iris, labels = load_iris(return_X_y=True)
     rng = np.random.RandomState(0)
     X = np.concatenate([iris, rng.randn(len(iris), 200 * iris.shape[1])], axis=1)
@@ -162,7 +152,7 @@ def main():
               else average_precision_score(target, margins))
         np.testing.assert_allclose(got[f"{key}_ap"], ap, rtol=0, atol=1e-15, err_msg=key)
     print(f"PASS: 75 noisy Iris test rows, three label curves and micro-average "
-          f"against scikit-learn {REVISION}; maximum margin error "
+          f"against scikit-learn {sklearn.__version__}; maximum margin error "
           f"{np.max(np.abs(got['scores'] - scores)):.3g}")
 
 

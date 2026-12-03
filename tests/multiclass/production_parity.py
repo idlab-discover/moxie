@@ -29,7 +29,7 @@ string labels; Float32 and Float64 features; seeded OutputCode codebooks.
 The svc-multilabel group checks weighted OvR with dense indicator targets.
 
 Run with the locked toolchain and current sources assembled in builds/deps:
-    builds/reference-env/bin/python tests/multiclass/production_parity.py --group svc
+    pixi run python tests/multiclass/production_parity.py --group svc
 
 Tolerances:
 - classes, component counts, codebooks, predictions and scores must match exactly;
@@ -41,7 +41,7 @@ Tolerances:
 - LogisticRegression uses L-BFGS with tol=1e-10 and the linear-model
   parity bounds. Absolute tolerances for margins and probabilities are
   5e-6 and 2e-6 in Float64, and 3e-3 and 9e-4 in Float32. The native
-  solver evaluates the objective in Float64, while the pinned Float32
+  solver evaluates the objective in Float64, while the sklearn Float32
   objective rounds intermediate values.
 - tree probabilities are leaf class frequencies (exact ratios of small
   integers) and must agree within 1e-15; OvO tree decisions combine them with
@@ -77,29 +77,26 @@ Tolerances:
   distance weighting allows 1e-12 relative / 1e-14 absolute for rounding.
 """
 import argparse
-import inspect
 import json
 import subprocess
 import sys
 from fractions import Fraction
-from pathlib import Path
 from warnings import catch_warnings, filterwarnings
 
 import numpy as np
 import sklearn
-from sklearn import discriminant_analysis, naive_bayes
+from sklearn import naive_bayes
 from sklearn.discriminant_analysis import LinearDiscriminantAnalysis, QuadraticDiscriminantAnalysis
 from sklearn.dummy import DummyClassifier
 from sklearn.kernel_ridge import KernelRidge
 from sklearn.linear_model import LogisticRegression, RidgeClassifier
 from sklearn.multiclass import OneVsOneClassifier, OneVsRestClassifier, OutputCodeClassifier, _predict_binary
 from sklearn.naive_bayes import GaussianNB
-from sklearn.neighbors import KNeighborsClassifier, _classification as neighbors_classification
-from sklearn.svm import LinearSVC, NuSVC, SVC, _base as svm_base, _classes as svm_classes
+from sklearn.neighbors import KNeighborsClassifier
+from sklearn.svm import LinearSVC, NuSVC, SVC
 from sklearn.tree import DecisionTreeClassifier
-from sklearn.tree import _classes as tree_classes
 
-from ovr_parity import OUT, REFERENCE, REVISION, ROOT, driver, lit, matrix, parse
+from ovr_parity import OUT, ROOT, driver, lit, matrix, parse
 
 TOLERANCE = {
     "ridge64": (1e-9, 1e-11),
@@ -732,36 +729,7 @@ def main():
             continue  # The combined ridge-tree group already covers native trees.
         if selection not in ("all", group):
             continue
-        if group in ("ridge-tree", "tree"):
-            assert Path(inspect.getfile(tree_classes)).read_bytes() == (
-                REFERENCE / "sklearn/tree/_classes.py"
-            ).read_bytes(), "install the pinned local scikit-learn checkout"
-        if group in ("logistic", "logistic-int32-labels", "output-code-stream"):
-            assert Path(inspect.getfile(LogisticRegression)).read_bytes() == (
-                REFERENCE / "sklearn/linear_model/_logistic.py"
-            ).read_bytes(), "install the pinned local scikit-learn checkout"
-        if group in (*LINEAR_SVC_GROUPS, "logistic-int32-labels", "output-code-stream", *GAUSSIAN_NB_COMPONENTS):
-            assert Path(inspect.getfile(OutputCodeClassifier)).read_bytes() == (
-                REFERENCE / "sklearn/multiclass.py"
-            ).read_bytes(), "install the pinned local scikit-learn checkout"
-        if group in (*LINEAR_SVC_GROUPS, "svc", "typed-svc", "svc-multilabel"):
-            for module in (svm_classes, svm_base):
-                source = Path(inspect.getfile(module))
-                assert source.read_bytes() == (
-                    REFERENCE / "sklearn/svm" / source.name
-                ).read_bytes(), "install the pinned local scikit-learn checkout"
-        if group in ("lda", "qda"):
-            assert Path(inspect.getfile(discriminant_analysis)).read_bytes() == (
-                REFERENCE / "sklearn/discriminant_analysis.py"
-            ).read_bytes(), "install the pinned local scikit-learn checkout"
-        if group in ("knn", "knn-precomputed"):
-            assert Path(inspect.getfile(neighbors_classification)).read_bytes() == (
-                REFERENCE / "sklearn/neighbors/_classification.py"
-            ).read_bytes(), "install the pinned local scikit-learn checkout"
         if group == "kernel-ridge":
-            assert Path(inspect.getfile(KernelRidge)).read_bytes() == (
-                REFERENCE / "sklearn/kernel_ridge.py"
-            ).read_bytes(), "install the pinned local scikit-learn checkout"
             with np.testing.assert_raises_regex(ValueError, "estimator"):
                 OutputCodeClassifier(KernelRidge()).fit([[0.0], [1.0]], [0, 1])
         batch = svc_multilabel_cases() if group == "svc-multilabel" else cases(components)
@@ -783,9 +751,6 @@ def main():
                 for c in batch if c["wrapper"] == "oc"
             ]
         if group in GAUSSIAN_NB_COMPONENTS or group in DISCRETE_NB:
-            assert Path(inspect.getfile(naive_bayes)).read_bytes() == (
-                REFERENCE / "sklearn/naive_bayes.py"
-            ).read_bytes(), "install the pinned local scikit-learn checkout"
             batch += [
                 dict(c, name=c["name"] + "-incremental", incremental=True)
                 for c in batch if c["wrapper"] in ("ovr", "ovo")
@@ -797,13 +762,6 @@ def main():
                 for c in batch if c["wrapper"] in ("ovr", "ovo")
                 and not c.get("incremental") and c["labels"] in ("int64", "float32-features")
             ]
-        if group == "dummy":
-            assert Path(inspect.getfile(DummyClassifier)).read_bytes() == (
-                REFERENCE / "sklearn/dummy.py"
-            ).read_bytes(), "install the pinned local scikit-learn checkout"
-            assert Path(inspect.getfile(OneVsRestClassifier)).read_bytes() == (
-                REFERENCE / "sklearn/multiclass.py"
-            ).read_bytes(), "install the pinned local scikit-learn checkout"
         ref = [reference(c) for c in batch]
         native = run_native(group, batch, ref)
         if group in LINEAR_SVC_GROUPS:
@@ -858,7 +816,7 @@ def main():
         bad = [k for k, ok in checks.items() if not ok]
         if bad:
             failures.append((c["name"], bad))
-    report = dict(sklearn=sklearn.__version__, revision=REVISION, cases=len(all_cases),
+    report = dict(sklearn=sklearn.__version__, cases=len(all_cases),
                   tolerance=TOLERANCE, max_absolute_error=worst, exact_ties=tied_rows,
                   failures=failures)
     report_name = "production-parity-report.json" if selection == "all" else f"production-{selection}-report.json"

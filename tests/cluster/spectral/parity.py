@@ -1,8 +1,6 @@
-"""Compare dense native label assignment and learned affinity with pinned sklearn."""
+"""Compare dense native label assignment and learned affinity with scikit-learn."""
 
 from contextlib import redirect_stdout
-import hashlib
-import importlib.util
 from io import StringIO
 import itertools
 import json
@@ -16,38 +14,12 @@ import scipy
 import sklearn
 from scipy.linalg import eigh
 from scipy.sparse.csgraph import laplacian
+from sklearn.cluster import _spectral
 from sklearn.datasets import make_moons
 
 FAMILY = Path(__file__).resolve().parents[1]
-SOURCE = FAMILY.parents[2] / "scikit-learn"
-REVISION = "4358542a1bd39af2e7e1cbace8b9fed067473c5b"
 DRIVER = FAMILY / "builds/spectral_driver"
 ASSIGNMENTS = ("kmeans", "discretize", "cluster_qr")
-
-
-def pinned(relative, name, hashes):
-    path = SOURCE / relative
-    source = subprocess.check_output(["git", "-C", SOURCE, "show", f"{REVISION}:{relative}"])
-    assert path.read_bytes() == source, f"{relative} differs from {REVISION}"
-    hashes[relative] = hashlib.sha256(source).hexdigest()
-    spec = importlib.util.spec_from_file_location(name, path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-def oracle():
-    hashes = {}
-    cluster = pinned("sklearn/cluster/_spectral.py", "sklearn.cluster._pinned_spectral", hashes)
-    embedding = pinned(
-        "sklearn/manifold/_spectral_embedding.py", "sklearn.manifold._pinned_spectral", hashes,
-    )
-    kmeans = pinned("sklearn/cluster/_kmeans.py", "sklearn.cluster._pinned_kmeans", hashes)
-    cluster._spectral_embedding = embedding._spectral_embedding
-    cluster.k_means = kmeans.k_means
-    pairwise = pinned("sklearn/metrics/pairwise.py", "sklearn.metrics._pinned_pairwise", hashes)
-    cluster.pairwise_kernels = pairwise.pairwise_kernels
-    return cluster, hashes
 
 
 def dense_lapack(adjacency, *, n_components, drop_first, **_):
@@ -348,7 +320,7 @@ def compare_callback_streams(reference):
 
 
 def main():
-    reference, hashes = oracle()
+    reference = _spectral
     records = []
     functions = 0
     for case, raw, affinity, clusters, components, gamma in cases():
@@ -380,12 +352,12 @@ def main():
     callback_streams = compare_callback_streams(reference)
     rejected = rejections(reference)
     (FAMILY / "builds/spectral-parity.json").write_text(json.dumps({
-        "revision": REVISION, "sources": hashes, "numpy": np.__version__,
-        "scipy": scipy.__version__, "sklearn_support": sklearn.__version__,
+        "sklearn": sklearn.__version__, "numpy": np.__version__,
+        "scipy": scipy.__version__,
         "estimator_cases": records, "function_cases": functions, "rejections": rejected,
         "borrowed_stream_cases": borrowed_streams,
         "callback_stream_cases": callback_streams,
-        "embedding_oracle": "Pinned sklearn ARPACK and dense LAPACK, independent SciPy LAPACK on native dense moons and kernel fixtures",
+        "embedding_oracle": "scikit-learn ARPACK and LOBPCG, independent SciPy LAPACK on native dense moons and kernel fixtures",
         "threads": 1, "flags": ["-O3", "--fp-mode=contract=off"],
     }, indent=2) + "\n")
     print(f"PASS: {len(records)} estimator fits, {functions} function comparisons and {rejected} rejections")

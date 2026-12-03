@@ -1,30 +1,17 @@
-"""Check direct SVM scores with numeric arrays against the pinned sklearn."""
+"""Check direct SVM scores with numeric arrays against the scikit-learn 1.9.1 wheel."""
 
 from pathlib import Path
 import subprocess
 
 import numpy as np
 from pandas import DataFrame
-from sklearn.svm import LinearSVC, NuSVC, SVC, _base, _classes
-from sklearn.utils import validation
+from sklearn.svm import LinearSVC, NuSVC, SVC
 
 
 ROOT = Path(__file__).resolve().parent
-REFERENCE = ROOT.parents[2] / "scikit-learn"
-REVISION = "4358542a1bd39af2e7e1cbace8b9fed067473c5b"
 
 
 def main():
-    assert subprocess.check_output(
-        ["git", "-C", REFERENCE, "rev-parse", "HEAD"], text=True
-    ).strip() == REVISION
-    for module in (_base, _classes, validation):
-        source = Path(*module.__name__.split(".")).with_suffix(".py")
-        expected = subprocess.check_output(
-            ["git", "-C", REFERENCE, "show", f"{REVISION}:{source}"]
-        )
-        assert Path(module.__file__).read_bytes() == expected, module.__file__
-
     X = np.array([-4, -3, -2, -0.25, 0.25, 2, 3, 4]).reshape(-1, 1)
     X32 = X.astype(np.float32)
     y = np.repeat([-3, 7], 4)
@@ -70,7 +57,7 @@ def main():
         np.testing.assert_allclose(scores[name + "-named"], expected_named, rtol=0, atol=1e-15)
         with np.testing.assert_raises_regex(ValueError, "same order"):
             estimator.score(named_plain[["bias", "position"]], truth)
-    print("PASS pinned sklearn array targets on named and unnamed input for all three SVM classifiers")
+    print("PASS sklearn 1.9.1 array targets on named and unnamed input for all three SVM classifiers")
 
 
 if __name__ == "__main__":

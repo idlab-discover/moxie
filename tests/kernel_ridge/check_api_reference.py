@@ -1,20 +1,21 @@
-"""Pinned reference checks for the behaviors asserted in test_api.mojo.
+"""scikit-learn wheel reference checks for the behaviors asserted in test_api.mojo.
 
-Column extraction is adapted to the native API's explicit string-name list;
-the validation and request-selection bodies are the unedited pinned sources.
+Feature names are checked through `_check_feature_names` on pandas frames whose
+columns carry the native API's explicit string-name list.
 """
-import ast
-import builtins
 from types import SimpleNamespace
-import sklearn.utils._metadata_requests as routing_support
+import pandas as pd
 from sklearn.utils import get_tags
+from sklearn.utils._metadata_requests import MethodMetadataRequest as Request, UnsetMetadataPassedError
+from sklearn.utils.validation import _check_feature_names
 from reference import *
 
-validation = {'np': np, 'warnings': warnings,
-              '_get_feature_names': lambda names: names}
-load_functions(REFERENCE / 'sklearn/utils/validation.py',
-               ['_check_feature_names'], validation)
-check_names = validation['_check_feature_names']
+
+def check_names(estimator, names, *, reset):
+    frame = None if names is None else pd.DataFrame(np.zeros((1, len(names))), columns=names)
+    _check_feature_names(estimator, frame, reset=reset)
+
+
 estimator = SimpleNamespace()
 names = np.array(['height', 'width'], dtype=object)
 check_names(estimator, names, reset=True)
@@ -34,14 +35,6 @@ with warnings.catch_warnings():
     assert not hasattr(estimator, 'feature_names_in_')
     check_names(estimator, names, reset=False)
 
-path = REFERENCE / 'sklearn/utils/_metadata_requests.py'
-assert not subprocess.check_output(['git', '-C', str(REFERENCE), 'status',
-                                    '--porcelain', '--', str(path)], text=True).strip()
-namespace = dict(vars(routing_support))
-node = next(n for n in ast.parse(path.read_text()).body
-            if isinstance(n, ast.ClassDef) and n.name == 'MethodMetadataRequest')
-exec(builtins.compile(ast.Module(body=[node], type_ignores=[]), str(path), 'exec'), namespace)
-Request = namespace['MethodMetadataRequest']
 metadata = {'sample_weight': 2., 'weights': 3.}
 for setting, expected in [(True, {'sample_weight': 2.}), (False, {}),
                           ('weights', {'sample_weight': 3.})]:
@@ -51,7 +44,7 @@ for setting, expected in [(True, {'sample_weight': 2.}), (False, {}),
 request.add_request(param='sample_weight', alias=None)
 try:
     request._route_params(params=metadata, parent='Parent', caller='fit')
-except namespace['UnsetMetadataPassedError']:
+except UnsetMetadataPassedError:
     pass
 else:
     raise AssertionError('reference accepted unset metadata')
@@ -70,4 +63,4 @@ with warnings.catch_warnings(record=True) as captured:
 assert [(item.category, str(item.message)) for item in captured] == [
     (UserWarning, 'Singular matrix in solving dual problem. Using least-squares solution instead.')
 ]
-print('Pinned feature-name, metadata, tag and singular-fit reference checks passed')
+print('scikit-learn feature-name, metadata, tag and singular-fit reference checks passed')

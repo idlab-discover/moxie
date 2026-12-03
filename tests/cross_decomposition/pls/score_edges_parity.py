@@ -1,29 +1,16 @@
-"""Compare PLS and CCA score validation with the pinned estimator and metric."""
+"""Compare PLS and CCA score validation with scikit-learn 1.9.1."""
 
-import importlib.util
 from pathlib import Path
 import subprocess
 import sys
 import warnings
-from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
+from sklearn import cross_decomposition
 from sklearn.base import RegressorMixin
 from sklearn.exceptions import NotFittedError, UndefinedMetricWarning
 
-from parity import REFERENCE, load_reference, verify_reference
-
-
-def load_pinned(name, path):
-    modified = subprocess.check_output(
-        ["git", "-C", REFERENCE, "status", "--porcelain", "--", path], text=True
-    )
-    assert not modified, f"reference source modified: {path}"
-    spec = importlib.util.spec_from_file_location(name, REFERENCE / path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 
 
 def check_mixed_score(estimator, name, records):
@@ -62,11 +49,6 @@ def check_mixed_score(estimator, name, records):
 
 
 def main(runner):
-    verify_reference()
-    estimators = load_reference()
-    metrics = load_pinned("sklearn.metrics._pinned_regression", "sklearn/metrics/_regression.py")
-    validation = load_pinned("sklearn.utils._pinned_validation", "sklearn/utils/validation.py")
-
     records = {}
     for line in subprocess.check_output([runner.resolve()], text=True).splitlines():
         name, case, value = line.split("|", 2)
@@ -122,20 +104,14 @@ def main(runner):
         ("text_target", named_x, text, None),
         ("numeric_named_target", named_x, named_y, None),
     ]
-    # RegressorMixin imports the wheel's public metric at call time.
-    # Substitute the pinned metric and the validators used for these cases.
     with (
-        patch("sklearn.metrics.r2_score", metrics.r2_score),
-        patch.object(metrics, "check_array", validation.check_array),
-        patch.object(metrics, "check_consistent_length", validation.check_consistent_length),
-        patch.object(metrics, "_check_sample_weight", validation._check_sample_weight),
         np.errstate(over="ignore", under="ignore", invalid="ignore"),
         warnings.catch_warnings(),
     ):
         warnings.simplefilter("ignore", UndefinedMetricWarning)
         warnings.filterwarnings("ignore", message="X has feature names, but .* was fitted")
         for name in ("PLSRegression", "PLSCanonical", "CCA"):
-            estimator = getattr(estimators, name)
+            estimator = getattr(cross_decomposition, name)
             check_mixed_score(estimator, name, records)
             model = estimator(n_components=1)
             for case, features, target in [
@@ -173,7 +149,7 @@ def main(runner):
                     else:
                         np.testing.assert_allclose(float(actual), expected, rtol=1e-12, atol=1e-12)
     assert not records, records
-    print(f"{count} PLS/CCA score edge cases matched pinned scikit-learn")
+    print(f"{count} PLS/CCA score edge cases matched scikit-learn 1.9.1")
 
 
 if __name__ == "__main__":

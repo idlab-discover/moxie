@@ -1,4 +1,4 @@
-"""Record and compare unmodified pinned sklearn dense promotion branches."""
+"""Record and compare the scikit-learn wheel's dense KernelRidge promotion branches."""
 from reference import *
 import itertools
 
@@ -71,9 +71,8 @@ for xd, yd, zd, weight in itertools.product(
 (out / 'reference.json').write_text(json.dumps(records, indent=2))
 (out / 'fixtures.txt').write_text('\n'.join(fixtures) + '\n')
 (out / 'metadata.json').write_text(json.dumps(dict(
-    revision=REV, numpy=np.__version__, scipy=scipy.__version__,
-    support_sklearn=__import__("sklearn").__version__, cases=len(records),
-    source_hashes={p: hashlib.sha256((REFERENCE / p).read_bytes()).hexdigest() for p in paths},
+    sklearn=sklearn.__version__, numpy=np.__version__, scipy=scipy.__version__,
+    cases=len(records),
     tolerances={'float32_inputs': 2e-4, 'otherwise': 3e-9},
     note='Float32 rounding is retained at kernel, regularization, and output-storage boundaries.',
 ), indent=2))

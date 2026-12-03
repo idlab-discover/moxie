@@ -1,12 +1,16 @@
-"""MeanShift differential coverage; no Python participates in the native runtime."""
+"""MeanShift differential coverage against scikit-learn; no Python participates in the native runtime."""
 from collections import defaultdict
 import json
 import platform
 import subprocess
 import sys
 import warnings
+from pathlib import Path
 import numpy as np
-from oracle import load, FAMILY, REV
+import sklearn
+from sklearn.cluster import MeanShift, estimate_bandwidth, get_bin_seeds
+
+FAMILY = Path(__file__).resolve().parents[1]
 
 def run(dtype, mode, x, options, seeds=None):
     args=[FAMILY/'builds/mean_shift_driver',32 if dtype==np.float32 else 64,mode,*x.shape,*options]
@@ -20,7 +24,7 @@ def run(dtype, mode, x, options, seeds=None):
     return {key:np.array(values,dtype=float if key in ['CENTER','BANDWIDTH'] else int) for key,values in result.items()}
 
 def main():
-    oracle,hashes=load(); rng=np.random.RandomState(72); reports=[]
+    rng=np.random.RandomState(72); reports=[]
     boundary_cases = {
         np.float32: [-.25, -1.125, -3.375, 3.875, -3.75, -.75, 4],
         np.float64: [1.4, -1.5, -.5, 0, -1.2, 1.3, .7],
@@ -29,9 +33,9 @@ def main():
         tol=3e-5 if dtype==np.float32 else 1e-12
         # Scaling precision changes first-neighborhood membership at the radius.
         boundary = np.array(boundary_cases[dtype], dtype=dtype).reshape(-1, 1)
-        estimated = float(oracle['estimate_bandwidth'](boundary))
-        auto = oracle['MeanShift'](bin_seeding=True, max_iter=0).fit(boundary)
-        explicit = oracle['MeanShift'](bandwidth=estimated, bin_seeding=True, max_iter=0).fit(boundary)
+        estimated = float(estimate_bandwidth(boundary))
+        auto = MeanShift(bin_seeding=True, max_iter=0).fit(boundary)
+        explicit = MeanShift(bandwidth=estimated, bin_seeding=True, max_iter=0).fit(boundary)
         assert auto.cluster_centers_.shape != explicit.cluster_centers_.shape
         for bandwidth, expected in [(-1, auto), (estimated, explicit)]:
             out = run(dtype, 'fit', boundary, [bandwidth, 1, 1, 0, -1])
@@ -54,7 +58,7 @@ def main():
                         for binning in [False,True]:
                             config=dict(bandwidth=bandwidth,max_iter=max_iter,cluster_all=cluster_all,bin_seeding=binning)
                             with warnings.catch_warnings():
-                                warnings.simplefilter('ignore'); expected=oracle['MeanShift'](**config).fit(data)
+                                warnings.simplefilter('ignore'); expected=MeanShift(**config).fit(data)
                             mode='fit' if cluster_all else 'orphans'
                             out=run(dtype,mode,data,[-1 if bandwidth is None else bandwidth,int(binning),1,max_iter,-1])
                             context=f'{dtype.__name__}/{name}/{config}'
@@ -65,7 +69,7 @@ def main():
                             assert out['ITER'][0]==expected.n_iter_,context
                             reports.append(context)
         for seed_data in [x[:3],np.array([[99,99,99],[-3,-3,-3]],dtype=dtype),np.vstack([x[0],x[0]])]:
-            expected=oracle['MeanShift'](bandwidth=1,seeds=seed_data,cluster_all=False).fit(x)
+            expected=MeanShift(bandwidth=1,seeds=seed_data,cluster_all=False).fit(x)
             out=run(dtype,'orphans',x,[1,1,99,300,len(seed_data)],seed_data)
             np.testing.assert_allclose(out['CENTER'].reshape(expected.cluster_centers_.shape),expected.cluster_centers_,rtol=tol,atol=tol)
             np.testing.assert_array_equal(out['LABEL'],expected.labels_)
@@ -73,12 +77,12 @@ def main():
             reports.append(f'{dtype.__name__}/explicit-seeds/{len(seed_data)}')
         for quantile in [0,.3,.5,1]:
             for samples in [None,1,7,100]:
-                expected=oracle['estimate_bandwidth'](x,quantile=quantile,n_samples=samples,random_state=17)
+                expected=estimate_bandwidth(x,quantile=quantile,n_samples=samples,random_state=17)
                 out=run(dtype,'bandwidth',x,[quantile,samples or 0,17,0,0])
                 np.testing.assert_allclose(out['BANDWIDTH'][0],expected,rtol=tol,atol=tol)
                 reports.append(f'{dtype.__name__}/bandwidth/{quantile}/{samples}')
         large=rng.normal(size=(503,2)).astype(dtype)
-        expected=oracle['estimate_bandwidth'](large,quantile=.03)
+        expected=estimate_bandwidth(large,quantile=.03)
         out=run(dtype,'bandwidth',large,[.03,0,0,0,0])
         np.testing.assert_allclose(out['BANDWIDTH'][0],expected,rtol=tol,atol=tol)
         reports.append(f'{dtype.__name__}/bandwidth/batch-boundary')
@@ -86,12 +90,12 @@ def main():
         for size in [0,.01,.3,1]:
             for freq in [1,2,99]:
                 with warnings.catch_warnings():
-                    warnings.simplefilter('ignore'); expected=oracle['get_bin_seeds'](bins,size,freq)
+                    warnings.simplefilter('ignore'); expected=get_bin_seeds(bins,size,freq)
                 out=run(dtype,'bins',bins,[size,freq,0,0,0])
                 np.testing.assert_array_equal(out['SHAPE'], [len(expected), bins.shape[1]])
                 np.testing.assert_allclose(out.get('CENTER',np.array([])),expected.ravel(),rtol=tol,atol=tol)
                 reports.append(f'{dtype.__name__}/bins/{size}/{freq}')
-    result=dict(revision=REV,source_hashes=hashes,cases=reports,numpy=np.__version__,python=sys.version,platform=platform.platform(),flags=['-O3','--fp-mode=contract=off'],seed=72,threads=1,tolerances='exact labels, shape and n_iter; centers/bandwidth Float32 3e-5, Float64 1e-12 (shared widened reduction)',oracle='Pinned sklearn MeanShift and helper bodies with independent SciPy cdist queries and serial task executor',assembly_receipt=json.loads((FAMILY/'builds/deps/ASSEMBLY.json').read_text()))
+    result=dict(sklearn=sklearn.__version__,cases=reports,numpy=np.__version__,python=sys.version,platform=platform.platform(),flags=['-O3','--fp-mode=contract=off'],seed=72,threads=1,tolerances='exact labels, shape and n_iter; centers/bandwidth Float32 3e-5, Float64 1e-12 (shared widened reduction)',oracle='scikit-learn MeanShift, estimate_bandwidth and get_bin_seeds with their NearestNeighbors queries',assembly_receipt=json.loads((FAMILY/'builds/deps/ASSEMBLY.json').read_text()))
     (FAMILY/'builds/mean_shift-parity.json').write_text(json.dumps(result,indent=2)+'\n')
     print(f'PASS: {len(reports)} MeanShift differential configurations')
 

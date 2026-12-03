@@ -1,4 +1,4 @@
-"""Compare dense TF-IDF vectorization to the pinned sklearn text.py bodies."""
+"""Compare dense TF-IDF vectorization to the scikit-learn 1.9.1 TfidfVectorizer."""
 
 from contextlib import ExitStack
 from codecs import BOM_UTF8, BOM_UTF32_BE, BOM_UTF32_LE
@@ -7,6 +7,8 @@ import subprocess
 import warnings
 
 import numpy as np
+import sklearn
+from sklearn.feature_extraction.text import CountVectorizer, TfidfVectorizer
 
 from count_parity import (
     ACCENT_CALLBACK,
@@ -37,17 +39,13 @@ from count_parity import (
     literal,
     prefix_marker,
     reference_documents,
-    reference_text,
 )
 from parity import (
     BUILD,
     MOJO,
     MOXIE,
-    REVISION,
     compiler_command,
     mojo_values,
-    pinned_definitions,
-    reference_transformer,
 )
 
 
@@ -103,14 +101,6 @@ def mojo_case(index, reference, train, query, **options):
         f"    compare(cloned.transform(query), {mojo_values(fit_only_query.toarray())})",
     ])
     return "\n".join(lines)
-
-
-def reference_vectorizer():
-    namespace = reference_text()
-    namespace["TfidfTransformer"] = reference_transformer()
-    return pinned_definitions(
-        "sklearn/feature_extraction/text.py", {"TfidfVectorizer"}, namespace,
-    )["TfidfVectorizer"]
 
 
 def windows1251_vectorizer_cases(reference, start):
@@ -357,7 +347,7 @@ def inverse_cases(count_reference, tfidf_reference):
 
 
 def main():
-    reference = reference_vectorizer()
+    reference = TfidfVectorizer
     train = ["Tea tea steep; Café", "Café COFFEE and the tea", "coffee tea latte tea", "the and"]
     query = ["TEA tea Latte latte", "unknown", "Café; and the"]
     settings = [
@@ -479,7 +469,7 @@ def main():
     cases.extend(verbose_vectorizer_cases(reference, len(cases)))
     cases.extend(scoped_flag_vectorizer_cases(reference, len(cases)))
     cases.extend(ignore_case_vectorizer_cases(reference, len(cases)))
-    inverse = inverse_cases(reference_text()["CountVectorizer"], reference)
+    inverse = inverse_cases(CountVectorizer, reference)
     calls = "\n".join([
         *(f"    case_{i}()" for i in range(len(cases))),
         *(f"    {name}()" for name, _ in inverse),
@@ -500,8 +490,8 @@ def main():
         source, "-o", output,
     ]), check=True, cwd=MOXIE)
     subprocess.run([output], check=True)
-    print(f"PASS: {len(cases)} dense TfidfVectorizer differential cases against sklearn {REVISION}")
-    print(f"PASS: CountVectorizer and TfidfVectorizer dense inverse cases against sklearn {REVISION}")
+    print(f"PASS: {len(cases)} dense TfidfVectorizer differential cases against sklearn {sklearn.__version__}")
+    print(f"PASS: CountVectorizer and TfidfVectorizer dense inverse cases against sklearn {sklearn.__version__}")
 
 
 if __name__ == "__main__":

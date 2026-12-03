@@ -1,5 +1,6 @@
-"""Bounded public lifecycle comparisons against the local pinned RBM methods."""
-from kernel_parity import RBM, ROOT, REVISION
+"""Bounded public lifecycle comparisons against the scikit-learn wheel's BernoulliRBM."""
+from kernel_parity import RBM, ROOT
+import sklearn
 import subprocess
 import numpy as np
 from numpy.testing import assert_allclose, assert_array_equal
@@ -35,4 +36,4 @@ for dtype in (np.float64, np.float32):
                 compare('online_weights', online.components_, dtype)
                 compare('online_transform', online.transform(X), dtype)
 assert next(lines, None) is None
-print('PASS six public RBM fit/refit/transform/score/Gibbs cases and three Float64 incremental cases against', REVISION)
+print('PASS six public RBM fit/refit/transform/score/Gibbs cases and three Float64 incremental cases against scikit-learn wheel', sklearn.__version__)

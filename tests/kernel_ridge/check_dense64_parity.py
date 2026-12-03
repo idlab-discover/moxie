@@ -1,12 +1,9 @@
 #!/usr/bin/env python3
 """Generate sklearn/SciPy parity fixtures and run a native Mojo test binary.
 
-The exact local estimator AND shared solver are loaded against a pinned sklearn
-support wheel. Python and external linear algebra are validation tools only.
+The scikit-learn wheel's KernelRidge (and its shared Cholesky solver) is the
+oracle. Python and external linear algebra are validation tools only.
 """
-import argparse
-import ast
-import importlib.util
 import json
 from pathlib import Path
 import platform
@@ -17,37 +14,11 @@ import numpy as np
 import scipy
 from scipy.linalg import lstsq
 import sklearn
+from sklearn.kernel_ridge import KernelRidge
 from sklearn.metrics.pairwise import pairwise_kernels
 
 ROOT = Path(__file__).resolve().parents[1]
-REVISION = "4358542a1bd39af2e7e1cbace8b9fed067473c5b"
 SEED = 681094
-
-
-def load_module(name, path):
-    spec = importlib.util.spec_from_file_location(name, path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-def reference(checkout):
-    revision = subprocess.check_output(
-        ["git", "-C", str(checkout), "rev-parse", "HEAD"], text=True
-    ).strip()
-    if revision != REVISION:
-        raise RuntimeError(f"Expected {REVISION}, found {revision}")
-    estimator = load_module("sklearn._moxie_kernel_ridge", checkout / "sklearn/kernel_ridge.py")
-    # The full dev _ridge module imports newer support APIs than the wheel.
-    # Compile its exact solver function, without rewriting its algorithm.
-    solver_path = checkout / "sklearn/linear_model/_ridge.py"
-    tree = ast.parse(solver_path.read_text(), filename=str(solver_path))
-    solver = next(node for node in tree.body if isinstance(node, ast.FunctionDef)
-                  and node.name == "_solve_cholesky_kernel")
-    namespace = {"np": np, "linalg": scipy.linalg, "warnings": warnings}
-    exec(compile(ast.Module(body=[solver], type_ignores=[]), str(solver_path), "exec"), namespace)
-    estimator._solve_cholesky_kernel = namespace["_solve_cholesky_kernel"]
-    return estimator.KernelRidge
 
 
 def encode_array(value):
@@ -67,10 +38,6 @@ def encode_parameter(value):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--sklearn-checkout", type=Path, default=ROOT.parents[2] / "scikit-learn")
-    args = parser.parse_args()
-    KernelRidge = reference(args.sklearn_checkout.resolve())
     rng = np.random.default_rng(SEED)
     records = []
     counts = {}
@@ -93,7 +60,7 @@ def main():
                 raise AssertionError("Reference unexpectedly accepted invalid case")
             return
         # Native all-zero weight lists are an explicit retained extension.
-        # New support validators reject these arrays; scalar zero gives the
+        # sklearn's weight validator rejects these arrays; scalar zero gives the
         # identical reference system and bypasses that array-only restriction.
         reference_weights = (0.0 if weights is not None and np.ndim(weights) > 0
                              and np.all(np.asarray(weights) == 0) else weights)
@@ -213,9 +180,9 @@ def main():
     output.mkdir(parents=True, exist_ok=True)
     fixture = output / "reference.txt"
     fixture.write_text("\n".join(records) + "\n")
-    metadata = {"seed": SEED, "cases": counts, "reference_revision": REVISION,
+    metadata = {"seed": SEED, "cases": counts, "sklearn": sklearn.__version__,
                 "python": platform.python_version(), "numpy": np.__version__, "scipy": scipy.__version__,
-                "sklearn_support_wheel": sklearn.__version__, "platform": platform.platform(),
+                "platform": platform.platform(),
                 "pairwise_tolerance": 2e-12, "fit_tolerance": 2e-9, "lstsq_tolerance": 2e-8}
     metadata["mojo"] = subprocess.check_output(["mojo", "--version"], cwd=ROOT, text=True).strip()
     (output / "environment.json").write_text(json.dumps(metadata, indent=2) + "\n")

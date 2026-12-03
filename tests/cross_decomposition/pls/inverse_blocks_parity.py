@@ -1,18 +1,17 @@
-"""Compare mixed-dtype and named score reconstruction with pinned scikit-learn."""
+"""Compare mixed-dtype and named score reconstruction with scikit-learn 1.9.1."""
 
 import subprocess
 import sys
 
 import numpy as np
 import pandas as pd
+from sklearn import cross_decomposition
 from sklearn.exceptions import NotFittedError
 
-from parity import dec, load_reference, verify_reference
+from parity import dec
 
 
 def main(runner):
-    verify_reference()
-    reference = load_reference()
     records = subprocess.check_output([runner], text=True).splitlines()
     x_index = np.arange(18)
     x = ((x_index * x_index + 3 * x_index) % 19 - 9).reshape(6, 3)
@@ -24,7 +23,7 @@ def main(runner):
         actual_name, x_back, y_back, rounded_y_back = record.split("|")
         assert actual_name == name
         params = {"algorithm": "svd"} if name == "PLSCanonical" else {}
-        model = getattr(reference, name)(n_components=2, **params)
+        model = getattr(cross_decomposition, name)(n_components=2, **params)
         named_x = pd.DataFrame(x_scores, columns=["second", "first"])
         named_y = pd.DataFrame(y_scores, columns=["target_b", "target_a"])
         with np.testing.assert_raises(NotFittedError):

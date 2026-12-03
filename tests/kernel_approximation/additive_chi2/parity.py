@@ -1,4 +1,4 @@
-"""Differential comparison of the native map against the pinned sklearn method bodies.
+"""Differential comparison of the native map against the scikit-learn wheel's AdditiveChi2Sampler.
 
 Tolerance: every output entry is a short chain of correctly-rounded-ish
 elementary functions (sqrt, log, cos/sin) of the same input-dtype operands,
@@ -8,7 +8,8 @@ so the native and NumPy results may differ by a few ulp of the output scale:
 import json, subprocess, tempfile
 from pathlib import Path
 import numpy as np
-from oracle import load, ROOT, REV
+import sklearn
+from oracle import load, ROOT
 Sampler = load()
 count = 0
 worst = {'float32': 0.0, 'float64': 0.0}
@@ -80,7 +81,7 @@ approx = both[:30] @ both[30:].T
 kernel_error = float(np.max(np.abs(approx - exact)))
 # sklearn's own test uses assert_array_almost_equal(decimal=1): |error| < 1.5e-1.
 assert kernel_error < 0.15, kernel_error
-report = dict(cases=count, max_absolute_error=worst, kernel_max_absolute_error_steps3=kernel_error, oracle_revision=REV)
+report = dict(cases=count, max_absolute_error=worst, kernel_max_absolute_error_steps3=kernel_error, sklearn=sklearn.__version__)
 out = ROOT / 'docs/private/additive_chi2/parity.json'
 out.parent.mkdir(parents=True, exist_ok=True)
 out.write_text(json.dumps(report, indent=2) + '\n')

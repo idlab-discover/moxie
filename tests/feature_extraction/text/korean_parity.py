@@ -1,6 +1,8 @@
-"""Compare native EUC-KR and CP949 decoding and vectorization to pinned sklearn."""
+"""Compare native EUC-KR and CP949 decoding and vectorization to scikit-learn 1.9.1."""
 
 from itertools import product
+
+from sklearn.feature_extraction.text import CountVectorizer
 
 import count_parity as count
 from parity import BUILD
@@ -52,7 +54,7 @@ def vectorizer_inputs():
 
 
 def main():
-    reference = count.reference_text()["CountVectorizer"]
+    reference = CountVectorizer
     sample = "갂 서울".encode("euc_kr") + b"\x81\x41\xa4\xd4\x20"
     check_multibyte_decoding(
         reference, ("euc_kr", "cp949"), sample, "korean", extra_cases=hangul_sequences,

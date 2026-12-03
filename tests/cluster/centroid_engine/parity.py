@@ -1,10 +1,13 @@
-"""Compare native kernels with unmodified, locally compiled sklearn Cython."""
+"""Compare native kernels with the compiled scikit-learn k-means Cython kernels."""
 import json, os, subprocess
 from pathlib import Path
 import numpy as np
-from oracle import load
+import sklearn
+from sklearn.cluster import _k_means_common as common
+from sklearn.cluster import _k_means_elkan as elkan
+from sklearn.cluster import _k_means_lloyd as lloyd
+from sklearn.cluster import _k_means_minibatch as mini
 ROOT=Path(__file__).resolve().parent
-common,lloyd,elkan,mini=load()
 records=[]
 failures=[]
 for dtype_name,dtype,tol in [('f32',np.float32,3e-5),('f64',np.float64,1e-12)]:
@@ -79,12 +82,12 @@ for dtype_name,dtype,tol in [('f32',np.float32,3e-5),('f64',np.float64,1e-12)]:
             records.append(case)
         except AssertionError as exc:
             failures.append(str(exc))
-report={'passed':records,'failures':failures,'tolerances':{'float32':3e-5,'float64':1e-12},'threads':1}
+report={'sklearn':sklearn.__version__,'passed':records,'failures':failures,'tolerances':{'float32':3e-5,'float64':1e-12},'threads':1}
 (ROOT.parents[2]/'docs/private/cluster/centroid/parity.json').write_text(json.dumps(report,indent=2))
 if failures:
     print('\n\n'.join(failures[:5]))
     raise AssertionError(f'{len(failures)} failing cases; {len(records)} passed; see docs/private/cluster/centroid/parity.json')
-print(f'PASS {len(records)} dense kernel cases, 4 iterations each, local Cython oracle')
+print(f'PASS {len(records)} dense kernel cases, 4 iterations each, scikit-learn {sklearn.__version__} Cython kernels')
 
 from selection_parity import main as selection_parity
 selection_parity(common)

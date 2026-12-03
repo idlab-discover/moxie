@@ -1,7 +1,5 @@
-"""Split-level differential checks against original sklearn bodies and Cython."""
-import ast
+"""Split-level differential checks against scikit-learn BisectingKMeans and its Cython kernels."""
 from collections import defaultdict
-import hashlib
 import json
 from pathlib import Path
 import platform
@@ -9,24 +7,16 @@ import subprocess
 import sys
 import warnings
 import numpy as np
+import sklearn
+import sklearn.cluster._bisect_k_means as bisect
 FAMILY = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(FAMILY/'kmeans'))
-from oracle import load, SOURCE, REV
+from oracle import load
 
 
 def oracle():
-    env = load()
-    path = SOURCE/'sklearn/cluster/_bisect_k_means.py'
-    assert not subprocess.check_output(['git','-C',str(SOURCE),'status','--porcelain','--',str(path)],text=True)
-    tree = ast.parse(path.read_text())
-    classes = []
-    for original in tree.body:
-        if not isinstance(original, ast.ClassDef): continue
-        methods = [n for n in original.body if isinstance(n, ast.FunctionDef)]
-        for n in methods: n.decorator_list = []
-        cls = ast.ClassDef(name=original.name, bases=[] if original.name=='_BisectingTree' else [ast.Name(id='_BaseKMeans',ctx=ast.Load())],keywords=[],body=methods,decorator_list=[])
-        ast.copy_location(cls, original); classes.append(cls)
-    exec(compile(ast.fix_missing_locations(ast.Module(body=classes,type_ignores=[])),str(path),'exec'),env)
+    env = dict(load())
+    env['BisectingKMeans'] = bisect.BisectingKMeans
     env['restart_trace'] = []
     def trace_single(original):
         def traced(x, w, centers, **kwargs):
@@ -35,8 +25,9 @@ def oracle():
             env['restart_trace'].append((x.copy(), initial, result[1]))
             return result
         return traced
+    # BisectingKMeans.fit resolves the single-run solvers from its module globals.
     for name in ('_kmeans_single_lloyd', '_kmeans_single_elkan'):
-        env[name] = trace_single(env[name])
+        setattr(bisect, name, trace_single(getattr(bisect, name)))
     base = env['BisectingKMeans']
     class Traced(base):
         def _bisect(self, X, norms, weights, node):
@@ -48,7 +39,6 @@ def oracle():
                 labels = np.zeros(len(ix),dtype=np.int32)
                 self.stats.append((weights[ix].sum(dtype=X.dtype),env['_inertia_dense'](X[ix],weights[ix],child.center.reshape(1,-1),labels,1)))
     env['Traced'] = Traced
-    env['bisect_hash'] = hashlib.sha256(path.read_bytes()).hexdigest()
     return env
 
 
@@ -153,7 +143,7 @@ def main():
     assert any(case.get("tree_differs_from_nearest", False) for case in reports)
     assert any(case["case"].startswith("weighted-singleton-split/") and 1 in case.get("split_sizes", []) for case in reports)
     gaps = sum(case.get("label_roundoff", False) for case in reports)
-    report=dict(label_roundoff_cases=gaps,exact_label_cases=len(reports)-error_cases-gaps,revision=REV,source_hash=env['bisect_hash'],count=len(reports),expected_errors=error_cases,cases=reports,numpy=np.__version__,python=sys.version,compiler=subprocess.check_output(['mojo','--version'],text=True).strip(),platform=platform.platform(),machine=platform.machine(),threads=1,flags=['-O3','--fp-mode=contract=off'])
+    report=dict(label_roundoff_cases=gaps,exact_label_cases=len(reports)-error_cases-gaps,sklearn=sklearn.__version__,count=len(reports),expected_errors=error_cases,cases=reports,numpy=np.__version__,python=sys.version,compiler=subprocess.check_output(['mojo','--version'],text=True).strip(),platform=platform.platform(),machine=platform.machine(),threads=1,flags=['-O3','--fp-mode=contract=off'])
     (FAMILY/'builds/bisecting-parity.json').write_text(json.dumps(report,indent=2))
     print('PASS',len(reports),'BisectingKMeans differential cases;',error_cases,'matching sampling errors;',gaps,'documented label-roundoff cases')
 

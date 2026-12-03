@@ -1,4 +1,4 @@
-"""Pinned sklearn parity for string domains and all three wrappers.
+"""scikit-learn 1.9.1 wheel parity for string domains and all three wrappers.
 
 Labels, classes, counts and predictions compare exactly; decisions/probabilities
 use 5e-11 relative, 1e-13 absolute tolerance for fixture arithmetic. Weighted
@@ -8,10 +8,11 @@ import json
 import subprocess
 
 import numpy as np
+import sklearn
 from sklearn.multiclass import OneVsRestClassifier, OneVsOneClassifier, OutputCodeClassifier
 from joblib import parallel_backend
 
-from ovr_parity import OVR_COMPONENTS, OUT, ROOT, REVISION, driver, matrix, parse
+from ovr_parity import OVR_COMPONENTS, OUT, ROOT, driver, matrix, parse
 from ovr_partial_fit_parity import OnlineClassifier
 
 class StringOnlineClassifier(OnlineClassifier):
@@ -148,12 +149,12 @@ def main():
                 ok = np.shape(ref[key]) == np.shape(got[key]) and np.allclose(ref[key], got[key], rtol=tolerance, atol=1e-15 if key == 'wscore' else 1e-13)
             if not ok:
                 failures.append([i, key])
-    report = dict(revision=REVISION, cases=len(all_cases), failures=failures, command=list(map(str, command)))
+    report = dict(sklearn=sklearn.__version__, cases=len(all_cases), failures=failures, command=list(map(str, command)))
     (OUT/'string-labels-report.json').write_text(json.dumps(report, indent=2)+'\n')
     (OUT/'string-labels-expected.json').write_text(json.dumps(expected, ensure_ascii=False, indent=2)+'\n')
     (OUT/'string-labels-actual.json').write_text(json.dumps(actual, ensure_ascii=False, indent=2)+'\n')
     assert not failures, failures
-    print(f'PASS: {len(all_cases)} string-label cases match pinned sklearn')
+    print(f'PASS: {len(all_cases)} string-label cases match sklearn {sklearn.__version__}')
 
 
 if __name__ == '__main__':

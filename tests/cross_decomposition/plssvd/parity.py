@@ -1,7 +1,7 @@
-"""Differential parity of native PLSSVD against the pinned scikit-learn source.
+"""Differential parity of native PLSSVD against scikit-learn 1.9.1.
 
-Executes the unedited pinned `_pls.py` (via the PLS child's parity helpers,
-which verify revision and cleanliness) and the compiled `builds/parity_runner`.
+Runs `sklearn.cross_decomposition._pls` from the 1.9.1 wheel (sharing the PLS
+child's fixture and comparison helpers) and the compiled `builds/parity_runner`.
 Tolerance: the reference and native both take one Float64 SVD of X.T @ y;
 Jacobi vs LAPACK and summation order give ~1e-14 differences, so 1e-10 scaled
 (1e-5 for ill-conditioned/tiny inputs) is used. Cases whose reference moves
@@ -17,6 +17,8 @@ import sys
 import zlib
 
 import numpy as np
+import sklearn
+from sklearn.cross_decomposition import _pls
 
 ROOT = Path(__file__).resolve().parents[3]
 spec = importlib.util.spec_from_file_location("pls_parity", ROOT / "tests/cross_decomposition/pls/parity.py")
@@ -125,9 +127,7 @@ def unstable(module, c, ref, tol):
 
 
 def main():
-    base.verify_reference()
-    module = base.load_reference()
-    assert module.PLSSVD.__module__ == "pinned_pls"
+    module = _pls
     OUT.mkdir(parents=True, exist_ok=True)
     all_cases = cases()
     fixture = OUT / "fixture.txt"
@@ -192,7 +192,7 @@ def main():
         if not ok:
             failures.append(f"{label}: {message}")
     (OUT / "report.json").write_text(json.dumps(dict(
-        reference=base.REVISION, runner_sha256=hashlib.sha256(RUNNER.read_bytes()).hexdigest(),
+        sklearn=sklearn.__version__, runner_sha256=hashlib.sha256(RUNNER.read_bytes()).hexdigest(),
         cases=rows), indent=1) + "\n")
     print(f"parity: {len(rows) - len(failures)}/{len(rows)} PLSSVD cases passed; worst scaled error {worst:.2e}; "
           f"{sum(r['unstable'] for r in rows)} rounding-sensitive cases compared by score spectra")

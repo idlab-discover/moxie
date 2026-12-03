@@ -1,6 +1,8 @@
-"""Compare native EUC-JP decoding and vectorization to pinned sklearn."""
+"""Compare native EUC-JP decoding and vectorization to scikit-learn 1.9.1."""
 
 from itertools import product
+
+from sklearn.feature_extraction.text import CountVectorizer
 
 import count_parity as count
 from parity import BUILD
@@ -40,7 +42,7 @@ def vectorizer_inputs():
 
 
 def main():
-    reference = count.reference_text()["CountVectorizer"]
+    reference = CountVectorizer
     sample = "東京 丂ｶ".encode("euc_jp") + b"\x8f\x20"
     check_multibyte_decoding(
         reference, ("euc_jp",), sample, "euc_jp", extra_cases=supplementary_sequences,

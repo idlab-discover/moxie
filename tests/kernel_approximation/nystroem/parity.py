@@ -1,4 +1,4 @@
-"""Differential comparison with the pinned sklearn Nystroem and pairwise kernel bodies.
+"""Differential comparison with the scikit-learn wheel's Nystroem and pairwise kernels.
 
 Exact: component_indices_ and the next RNG draw (permutation consumption).
 Numerical: normalization_ = U diag(clip(S,1e-12))^-1/2 V^T is a conditioned
@@ -19,7 +19,9 @@ import json, subprocess, tempfile, warnings
 from pathlib import Path
 import numpy as np
 from joblib import effective_n_jobs
-from oracle import load, REF, ROOT, REV
+import sklearn
+from sklearn.datasets import load_digits
+from oracle import load, ROOT
 Nystroem, pairwise = load()
 count = 0
 worst = {'float32': 0.0, 'float64': 0.0}
@@ -140,9 +142,9 @@ for dtype in (np.float32, np.float64):
         for kernel in ('rbf', 'laplacian', 'linear', 'chi2'):
             compare(kernel, x, y, m=3, n_jobs=jobs)
 
-# Exercise the notebook's RBF basis size using the pinned digits data.
-digits = np.loadtxt(REF / 'sklearn/datasets/data/digits.csv.gz', delimiter=',')
-digits = digits[digits[:, -1] < 9, :-1] / 16
+# Exercise the notebook's RBF basis size using sklearn's digits data.
+digits, target = load_digits(return_X_y=True)
+digits = digits[target < 9] / 16
 digits -= digits.mean(axis=0)
 split = len(digits) // 2
 for dtype in (np.float32, np.float64):
@@ -175,8 +177,7 @@ for dtype in (np.float32, np.float64):
             analytic.append(dict(dtype=np.dtype(dtype).name, scale=scale, small=small,
                                  gram_error=float(error), bound=float(bound)))
             count += 1
-report = dict(cases=count, worst_error_over_bound=worst, ill_conditioned=ill, analytic_spectra=analytic, oracle_revision=REV,
-              support_wheel=__import__('sklearn').__version__)
+report = dict(cases=count, worst_error_over_bound=worst, ill_conditioned=ill, analytic_spectra=analytic, sklearn=sklearn.__version__)
 out = ROOT / 'docs/private/nystroem/parity.json'
 out.write_text(json.dumps(report, indent=2) + '\n')
 print('PASS', {k: v for k, v in report.items() if k not in ('ill_conditioned', 'analytic_spectra')}, 'ill-conditioned:', len(ill))

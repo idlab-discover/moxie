@@ -1,14 +1,13 @@
-"""Compare complete public MLP incremental sequences with pinned scikit-learn."""
+"""Compare complete public MLP incremental sequences with the scikit-learn wheel."""
 
 import argparse
 from pathlib import Path
-import runpy
 import subprocess
 import warnings
 
 import numpy as np
 
-from mlp_parity import FAMILY, ORACLE, compare, indicators, load_reference
+from mlp_parity import FAMILY, compare, indicators, load_reference
 
 
 def snapshots(reference):
@@ -70,11 +69,8 @@ def routed_snapshots(reference):
     from sklearn.base import clone
     from sklearn.utils.metadata_routing import process_routing
 
-    assert not subprocess.check_output(
-        ["git", "-C", ORACLE, "status", "--porcelain", "--", "sklearn/multioutput.py"],
-        text=True,
-    ).strip()
-    multioutput = runpy.run_path(str(ORACLE / "sklearn/multioutput.py"))["MultiOutputClassifier"]
+    from sklearn.multioutput import MultiOutputClassifier as multioutput
+
     with config_context(enable_metadata_routing=True):
         for dtype, label_dtype in (
             (np.float32, np.int64), (np.float64, np.int64),
@@ -174,17 +170,17 @@ def main():
     actual = iter(subprocess.check_output([args.binary], text=True).splitlines())
     reference = load_reference()
     count, worst = compare(actual, snapshots(reference), expect_end=False)
-    print(f"PASS {count} public MLP incremental sequence snapshots against pinned sklearn")
+    print(f"PASS {count} public MLP incremental sequence snapshots against the scikit-learn wheel")
     print("Maximum absolute differences", {str(dtype): float(error) for dtype, error in worst.items()})
     count, worst = compare(actual, routed_snapshots(reference), expect_end=False)
-    print(f"PASS {count} routed MultiOutputClassifier MLP snapshots against pinned sklearn")
+    print(f"PASS {count} routed MultiOutputClassifier MLP snapshots against the scikit-learn wheel")
     print("Maximum absolute differences", {str(dtype): float(error) for dtype, error in worst.items()})
     count, worst = compare(actual, boolean_snapshots(reference), expect_end=False)
-    print(f"PASS {count} MLP Boolean target snapshots against pinned sklearn")
+    print(f"PASS {count} MLP Boolean target snapshots against the scikit-learn wheel")
     print("Maximum absolute differences", {str(dtype): float(error) for dtype, error in worst.items()})
 
     count, worst = compare(actual, floating_snapshots(reference))
-    print(f"PASS {count} MLP floating target snapshots against pinned sklearn")
+    print(f"PASS {count} MLP floating target snapshots against the scikit-learn wheel")
     print("Maximum absolute differences", {str(dtype): float(error) for dtype, error in worst.items()})
 
 

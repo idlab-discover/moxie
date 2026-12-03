@@ -1,6 +1,5 @@
-"""Compare finite feature linkage and flat clustering with pinned sklearn."""
+"""Compare finite feature linkage and flat clustering with scikit-learn HDBSCAN."""
 
-import hashlib
 import itertools
 import json
 import platform
@@ -8,13 +7,14 @@ import subprocess
 import sys
 
 import numpy as np
+import scipy
+import sklearn
+from sklearn.cluster._hdbscan import _tree as oracle_tree
+from sklearn.cluster._hdbscan.hdbscan import _hdbscan_brute as brute
+from sklearn.cluster._hdbscan.hdbscan import _hdbscan_prims as prims
 from sklearn.neighbors import KDTree, BallTree
 
-from hierarchy_parity import (
-    BUILD, REFERENCE, REVISION, SOURCE, pinned_linkage_oracles,
-    cython_version, scipy, sklearn,
-)
-from tree_parity import pinned_tree_oracle
+from hierarchy_parity import BUILD
 
 
 DRIVER = BUILD / "hdbscan_feature_driver"
@@ -49,8 +49,6 @@ def compare(result, expected, labels, probabilities, metric, context):
 
 
 def main():
-    brute, prims, hashes = pinned_linkage_oracles()
-    oracle_tree = pinned_tree_oracle()
     rng = np.random.default_rng(26)
     groups = rng.permutation(np.vstack([
         rng.normal(loc=center, scale=0.15, size=(11, 3))
@@ -128,16 +126,11 @@ def main():
                 dtype.__name__, error, result.returncode, output,
             )
 
-    for path in (REFERENCE / "_tree.pyx", REFERENCE / "_tree.pxd"):
-        hashes[str(path)] = hashlib.sha256((SOURCE / path).read_bytes()).hexdigest()
     receipt = {
-        "revision": REVISION,
-        "source_hashes": hashes,
+        "sklearn": sklearn.__version__,
         "python": sys.version,
         "numpy": np.__version__,
         "scipy": scipy.__version__,
-        "sklearn_extension_abi": sklearn.__version__,
-        "cython": cython_version,
         "platform": platform.platform(),
         "seed": 26,
         "flags": ["-O3", "--fp-mode=contract=off"],

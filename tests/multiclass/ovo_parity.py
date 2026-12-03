@@ -1,10 +1,9 @@
-"""Compare moxie OneVsOneClassifier with the pinned local scikit-learn.
+"""Compare moxie OneVsOneClassifier with the scikit-learn 1.9.1 wheel.
 
-Setup is shared with tests/ovr_parity.py (builds/reference-env). Run after
-`pixi run build`:
-    builds/reference-env/bin/python tests/multiclass/ovo_parity.py
+Run after `pixi run build`:
+    pixi run python tests/multiclass/ovo_parity.py
 
-scikit-learn's own OneVsOneClassifier wraps the Python twins of the Mojo test
+sklearn's own OneVsOneClassifier wraps the Python twins of the Mojo test
 components defined in ovr_parity.py. Python only creates fixtures, launches the
 native driver and compares results; the library runtime is pure Mojo.
 """
@@ -19,7 +18,7 @@ import sklearn
 from sklearn import multiclass
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from ovr_parity import OVR_COMPONENTS as COMPONENTS, OUT, REVISION, ROOT, lit, matrix, parse  # noqa: E402
+from ovr_parity import OVR_COMPONENTS as COMPONENTS, OUT, ROOT, lit, matrix, parse  # noqa: E402
 
 # Margin-component decision values repeat sklearn's Float64 operation order
 # (votes + s / (3 * (|s| + 1)) with s accumulated pair by pair), so only FMA
@@ -184,7 +183,7 @@ def main():
         bad = [k for k, ok in checks.items() if not ok]
         if bad:
             failures.append((c["name"], bad))
-    report = dict(sklearn=sklearn.__version__, revision=REVISION, cases=len(all_cases),
+    report = dict(sklearn=sklearn.__version__, cases=len(all_cases),
                   tolerance=TOLERANCE, max_absolute_error=worst,
                   bitwise_equal_decisions=exact_decisions, failures=failures)
     (OUT / "ovo-parity-report.json").write_text(json.dumps(report, indent=2))

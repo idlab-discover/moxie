@@ -35,7 +35,7 @@ pixi run notebooks-lab             # browse interactively
 | Path | Contents |
 | --- | --- |
 | `src/moxie/` | Shared base, metrics, utils, vendored `_linalg`/`_optimize`, and the families developed in the root |
-| `families/<family>/` | Larger families: `src/`, `algorithms/*/src`, `shared/*/src` engines, tests, examples |
+| `families/<family>/` | Families not yet moved into `src/moxie/`: `src/`, `algorithms/*/src`, `shared/*/src` engines, tests, examples |
 | `DEPENDENCIES.json` | Which file provides each `moxie.*` module and each package's exports |
 | `third_party/` | Git submodules: NuMojo v0.12.0, numax v0.3.1, balsa v0.2.1, mojo-snappy v0.2.1 |
 | `notebooks/` | scikit-learn gallery replays with parity checks; `_support/` holds the harness |

@@ -121,7 +121,7 @@ var probabilities = model.predict_proba(X)
 
 ## Internal structure
 
-Code lives in `families/semi_supervised/src/moxie/semi_supervised/`:
+Code lives in `src/moxie/semi_supervised/`:
 `_label_propagation.mojo` (shared `GraphClassifier`), `_affinity.mojo` and
 `_probability.mojo` (RBF affinity, normalization), `_self_training.mojo` and
 `_contracts.mojo` (wrapper and adapter traits), and one `_*_adapter.mojo` file

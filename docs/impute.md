@@ -137,11 +137,12 @@ var output = model.fit_transform(StringMatrix(cells, 3, 1))
 
 ## Internal structure
 
-Code lives under `families/impute/`: shared masks and `MissingValue` in
-`src/moxie/impute/_plumbing.mojo`; simple, integer, string, categorical and
-indicator estimators in `algorithms/simple/src/moxie/impute/`; KNN (reusing
-the `moxie.neighbors` brute-force engine) in `algorithms/knn/`; iterative in
-`algorithms/iterative/`.
+Code lives in `src/moxie/impute/`: shared masks and `MissingValue` in
+`_plumbing.mojo` / `_base.mojo`; simple, integer, string, categorical and
+indicator estimators in `_simple.mojo`, `_string.mojo`,
+`_categorical_numeric.mojo` and `_indicator.mojo`; KNN (reusing the
+`moxie.neighbors` brute-force engine) in `_knn.mojo`; iterative in
+`_iterative.mojo`.
 
 ## Notebooks
 

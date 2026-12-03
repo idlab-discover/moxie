@@ -802,6 +802,99 @@
         },
         "moxie.utils._libm": {
           "file": "src/moxie/utils/_libm.mojo"
+        },
+        "moxie.impute._base": {
+          "file": "src/moxie/impute/_base.mojo"
+        },
+        "moxie.impute._indicator": {
+          "file": "src/moxie/impute/_indicator.mojo"
+        },
+        "moxie.impute._knn": {
+          "file": "src/moxie/impute/_knn.mojo"
+        },
+        "moxie.impute._plumbing": {
+          "file": "src/moxie/impute/_plumbing.mojo"
+        },
+        "moxie.impute._simple": {
+          "file": "src/moxie/impute/_simple.mojo"
+        },
+        "moxie.impute._categorical_numeric": {
+          "file": "src/moxie/impute/_categorical_numeric.mojo"
+        },
+        "moxie.impute._string": {
+          "file": "src/moxie/impute/_string.mojo"
+        },
+        "moxie.impute._iterative": {
+          "file": "src/moxie/impute/_iterative.mojo"
+        },
+        "moxie.semi_supervised._affinity": {
+          "file": "src/moxie/semi_supervised/_affinity.mojo"
+        },
+        "moxie.semi_supervised._api": {
+          "file": "src/moxie/semi_supervised/_api.mojo"
+        },
+        "moxie.semi_supervised._base": {
+          "file": "src/moxie/semi_supervised/_base.mojo"
+        },
+        "moxie.semi_supervised._calibrated_adapter": {
+          "file": "src/moxie/semi_supervised/_calibrated_adapter.mojo"
+        },
+        "moxie.semi_supervised._contracts": {
+          "file": "src/moxie/semi_supervised/_contracts.mojo"
+        },
+        "moxie.semi_supervised._gaussian_adapter": {
+          "file": "src/moxie/semi_supervised/_gaussian_adapter.mojo"
+        },
+        "moxie.semi_supervised._label_propagation": {
+          "file": "src/moxie/semi_supervised/_label_propagation.mojo"
+        },
+        "moxie.semi_supervised._logistic_adapter": {
+          "file": "src/moxie/semi_supervised/_logistic_adapter.mojo"
+        },
+        "moxie.semi_supervised._numeric_adapter": {
+          "file": "src/moxie/semi_supervised/_numeric_adapter.mojo"
+        },
+        "moxie.semi_supervised._probability": {
+          "file": "src/moxie/semi_supervised/_probability.mojo"
+        },
+        "moxie.semi_supervised._self_training": {
+          "file": "src/moxie/semi_supervised/_self_training.mojo"
+        },
+        "moxie.semi_supervised._svc_adapter": {
+          "file": "src/moxie/semi_supervised/_svc_adapter.mojo"
+        },
+        "moxie.manifold._barnes_hut_tsne": {
+          "file": "src/moxie/manifold/_barnes_hut_tsne.mojo"
+        },
+        "moxie.manifold._base": {
+          "file": "src/moxie/manifold/_base.mojo"
+        },
+        "moxie.manifold._classical_mds": {
+          "file": "src/moxie/manifold/_classical_mds.mojo"
+        },
+        "moxie.manifold._isomap": {
+          "file": "src/moxie/manifold/_isomap.mojo"
+        },
+        "moxie.manifold._mds": {
+          "file": "src/moxie/manifold/_mds.mojo"
+        },
+        "moxie.manifold._smacof": {
+          "file": "src/moxie/manifold/_smacof.mojo"
+        },
+        "moxie.manifold._plumbing": {
+          "file": "src/moxie/manifold/_plumbing.mojo"
+        },
+        "moxie.manifold._t_sne": {
+          "file": "src/moxie/manifold/_t_sne.mojo"
+        },
+        "moxie.manifold._lle_reconstruction": {
+          "file": "src/moxie/manifold/_lle_reconstruction.mojo"
+        },
+        "moxie.manifold._locally_linear": {
+          "file": "src/moxie/manifold/_locally_linear.mojo"
+        },
+        "moxie.manifold._spectral_embedding": {
+          "file": "src/moxie/manifold/_spectral_embedding.mojo"
         }
       },
       "assets": {
@@ -823,7 +916,10 @@
         "licenses/random-NumPy-distributions.md": "LICENSES/NumPy-distributions.md",
         "licenses/random-NumPy-random.md": "LICENSES/NumPy-random.md",
         "licenses/random-NumPy.txt": "LICENSES/NumPy.txt",
-        "licenses/fdlibm.txt": "LICENSES/fdlibm.txt"
+        "licenses/fdlibm.txt": "LICENSES/fdlibm.txt",
+        "licenses/impute-sklearn.txt": "LICENSES/scikit-learn.txt",
+        "licenses/semi-supervised-scikit-learn.txt": "LICENSES/scikit-learn.txt",
+        "licenses/manifold-scikit-learn.txt": "LICENSES/scikit-learn.txt"
       },
       "exports": {
         "packages": {
@@ -1349,6 +1445,67 @@
             "betaln": "moxie._special.gamma",
             "bessel_kv": "moxie._special.bessel",
             "bessel_kv_scaled": "moxie._special.bessel"
+          },
+          "moxie.impute": {
+            "Imputer": "moxie.impute._base",
+            "IntegerSimpleImputer": "moxie.impute._simple",
+            "IterativeImputer": "moxie.impute._iterative",
+            "KNNImputer": "moxie.impute._knn",
+            "MissingIndicator": "moxie.impute._indicator",
+            "SimpleImputer": "moxie.impute._simple",
+            "StringImputationResult": "moxie.impute._string",
+            "StringMatrix": "moxie.impute._string",
+            "CategoricalNumericImputer": "moxie.impute._categorical_numeric",
+            "CategoricalStringImputer": "moxie.impute._string",
+            "MixedStringSimpleImputer": "moxie.impute._string",
+            "StringSimpleImputer": "moxie.impute._string",
+            "StringMissingIndicator": "moxie.impute._string",
+            "IterativeBound": "moxie.impute._iterative",
+            "IterativeParams": "moxie.impute._iterative",
+            "IterativePosteriorRegressor": "moxie.impute._iterative"
+          },
+          "moxie.semi_supervised": {
+            "SemiSupervisedClassifier": "moxie.semi_supervised._base",
+            "LabelPropagation": "moxie.semi_supervised._label_propagation",
+            "LabelSpreading": "moxie.semi_supervised._label_propagation",
+            "SelfTrainingClassifier": "moxie.semi_supervised._self_training",
+            "GraphClassifierAdapter": "moxie.semi_supervised._self_training",
+            "GaussianNBAdapter": "moxie.semi_supervised._gaussian_adapter",
+            "LogisticRegressionAdapter": "moxie.semi_supervised._logistic_adapter",
+            "ClassifierAdapter": "moxie.semi_supervised._numeric_adapter",
+            "adapt_floating_classifier": "moxie.semi_supervised._numeric_adapter",
+            "adapt_boolean_classifier": "moxie.semi_supervised._numeric_adapter",
+            "adapt_integral_classifier": "moxie.semi_supervised._numeric_adapter",
+            "NumericClassifierAdapter": "moxie.semi_supervised._numeric_adapter",
+            "CalibratedClassifierAdapter": "moxie.semi_supervised._calibrated_adapter",
+            "SVCAdapter": "moxie.semi_supervised._svc_adapter",
+            "CallableSVCAdapter": "moxie.semi_supervised._svc_adapter",
+            "adapt_floating_svc": "moxie.semi_supervised._svc_adapter"
+          },
+          "moxie.manifold": {
+            "EmbeddingEstimator": "moxie.manifold._base",
+            "OutOfSampleEmbedding": "moxie.manifold._base",
+            "MDS": "moxie.manifold._mds",
+            "MDSMetric": "moxie.manifold._mds",
+            "MDSMetricParams": "moxie.manifold._mds",
+            "MDSParams": "moxie.manifold._mds",
+            "NormalizedStress": "moxie.manifold._smacof",
+            "SMACOFResult": "moxie.manifold._smacof",
+            "TSNE": "moxie.manifold._t_sne",
+            "TSNEParams": "moxie.manifold._t_sne",
+            "TSNEMetricParams": "moxie.manifold._t_sne",
+            "ClassicalMDS": "moxie.manifold._classical_mds",
+            "Isomap": "moxie.manifold._isomap",
+            "IsomapParams": "moxie.manifold._isomap",
+            "LocallyLinearEmbedding": "moxie.manifold._locally_linear",
+            "SpectralEmbedding": "moxie.manifold._spectral_embedding",
+            "locally_linear_embedding": "moxie.manifold._locally_linear",
+            "smacof": "moxie.manifold._smacof",
+            "spectral_embedding": "moxie.manifold._spectral_embedding",
+            "trustworthiness": "moxie.manifold._t_sne",
+            "LocallyLinearEmbeddingParams": "moxie.manifold._locally_linear",
+            "LocallyLinearEmbeddingResult": "moxie.manifold._locally_linear",
+            "SpectralEmbeddingParams": "moxie.manifold._spectral_embedding"
           }
         },
         "schema": 1
@@ -2012,64 +2169,6 @@
           }
         }
       }
-    },
-    {
-      "assets": {
-        "licenses/impute-sklearn.txt": "LICENSES/sklearn.txt"
-      },
-      "exports": {
-        "packages": {
-          "moxie": {},
-          "moxie.impute": {
-            "Imputer": "moxie.impute._base",
-            "IntegerSimpleImputer": "moxie.impute._simple",
-            "IterativeImputer": "moxie.impute._iterative",
-            "KNNImputer": "moxie.impute._knn",
-            "MissingIndicator": "moxie.impute._indicator",
-            "SimpleImputer": "moxie.impute._simple",
-            "StringImputationResult": "moxie.impute._string",
-            "StringMatrix": "moxie.impute._string",
-            "CategoricalNumericImputer": "moxie.impute._categorical_numeric",
-            "CategoricalStringImputer": "moxie.impute._string",
-            "MixedStringSimpleImputer": "moxie.impute._string",
-            "StringSimpleImputer": "moxie.impute._string",
-            "StringMissingIndicator": "moxie.impute._string",
-            "IterativeBound": "moxie.impute._iterative",
-            "IterativeParams": "moxie.impute._iterative",
-            "IterativePosteriorRegressor": "moxie.impute._iterative"
-          },
-          "moxie.utils": {}
-        },
-        "schema": 1
-      },
-      "id": "impute",
-      "modules": {
-        "moxie.impute._base": {
-          "file": "src/moxie/impute/_base.mojo"
-        },
-        "moxie.impute._indicator": {
-          "file": "algorithms/simple/src/moxie/impute/_indicator.mojo"
-        },
-        "moxie.impute._knn": {
-          "file": "algorithms/knn/src/moxie/impute/_knn.mojo"
-        },
-        "moxie.impute._plumbing": {
-          "file": "src/moxie/impute/_plumbing.mojo"
-        },
-        "moxie.impute._simple": {
-          "file": "algorithms/simple/src/moxie/impute/_simple.mojo"
-        },
-        "moxie.impute._categorical_numeric": {
-          "file": "algorithms/simple/src/moxie/impute/_categorical_numeric.mojo"
-        },
-        "moxie.impute._string": {
-          "file": "algorithms/simple/src/moxie/impute/_string.mojo"
-        },
-        "moxie.impute._iterative": {
-          "file": "algorithms/iterative/src/moxie/impute/_iterative.mojo"
-        }
-      },
-      "path": "families/impute"
     },
     {
       "assets": {
@@ -2788,148 +2887,6 @@
         "packages": {
           "moxie": {},
           "moxie.neural_network": {}
-        }
-      }
-    },
-    {
-      "id": "semi-supervised",
-      "path": "families/semi_supervised",
-      "modules": {
-        "moxie.semi_supervised._affinity": {
-          "file": "src/moxie/semi_supervised/_affinity.mojo"
-        },
-        "moxie.semi_supervised._api": {
-          "file": "src/moxie/semi_supervised/_api.mojo"
-        },
-        "moxie.semi_supervised._base": {
-          "file": "src/moxie/semi_supervised/_base.mojo"
-        },
-        "moxie.semi_supervised._calibrated_adapter": {
-          "file": "src/moxie/semi_supervised/_calibrated_adapter.mojo"
-        },
-        "moxie.semi_supervised._contracts": {
-          "file": "src/moxie/semi_supervised/_contracts.mojo"
-        },
-        "moxie.semi_supervised._gaussian_adapter": {
-          "file": "src/moxie/semi_supervised/_gaussian_adapter.mojo"
-        },
-        "moxie.semi_supervised._label_propagation": {
-          "file": "src/moxie/semi_supervised/_label_propagation.mojo"
-        },
-        "moxie.semi_supervised._logistic_adapter": {
-          "file": "src/moxie/semi_supervised/_logistic_adapter.mojo"
-        },
-        "moxie.semi_supervised._numeric_adapter": {
-          "file": "src/moxie/semi_supervised/_numeric_adapter.mojo"
-        },
-        "moxie.semi_supervised._probability": {
-          "file": "src/moxie/semi_supervised/_probability.mojo"
-        },
-        "moxie.semi_supervised._self_training": {
-          "file": "src/moxie/semi_supervised/_self_training.mojo"
-        },
-        "moxie.semi_supervised._svc_adapter": {
-          "file": "src/moxie/semi_supervised/_svc_adapter.mojo"
-        }
-      },
-      "assets": {
-        "licenses/semi-supervised-scikit-learn.txt": "LICENSES/scikit-learn.txt"
-      },
-      "exports": {
-        "schema": 1,
-        "packages": {
-          "moxie": {},
-          "moxie.semi_supervised": {
-            "SemiSupervisedClassifier": "moxie.semi_supervised._base",
-            "LabelPropagation": "moxie.semi_supervised._label_propagation",
-            "LabelSpreading": "moxie.semi_supervised._label_propagation",
-            "SelfTrainingClassifier": "moxie.semi_supervised._self_training",
-            "GraphClassifierAdapter": "moxie.semi_supervised._self_training",
-            "GaussianNBAdapter": "moxie.semi_supervised._gaussian_adapter",
-            "LogisticRegressionAdapter": "moxie.semi_supervised._logistic_adapter",
-            "ClassifierAdapter": "moxie.semi_supervised._numeric_adapter",
-            "adapt_floating_classifier": "moxie.semi_supervised._numeric_adapter",
-            "adapt_boolean_classifier": "moxie.semi_supervised._numeric_adapter",
-            "adapt_integral_classifier": "moxie.semi_supervised._numeric_adapter",
-            "NumericClassifierAdapter": "moxie.semi_supervised._numeric_adapter",
-            "CalibratedClassifierAdapter": "moxie.semi_supervised._calibrated_adapter",
-            "SVCAdapter": "moxie.semi_supervised._svc_adapter",
-            "CallableSVCAdapter": "moxie.semi_supervised._svc_adapter",
-            "adapt_floating_svc": "moxie.semi_supervised._svc_adapter"
-          }
-        }
-      }
-    },
-    {
-      "id": "manifold",
-      "path": "families/manifold",
-      "modules": {
-        "moxie.manifold._barnes_hut_tsne": {
-          "file": "src/moxie/manifold/_barnes_hut_tsne.mojo"
-        },
-        "moxie.manifold._base": {
-          "file": "src/moxie/manifold/_base.mojo"
-        },
-        "moxie.manifold._classical_mds": {
-          "file": "src/moxie/manifold/_classical_mds.mojo"
-        },
-        "moxie.manifold._isomap": {
-          "file": "src/moxie/manifold/_isomap.mojo"
-        },
-        "moxie.manifold._mds": {
-          "file": "src/moxie/manifold/_mds.mojo"
-        },
-        "moxie.manifold._smacof": {
-          "file": "src/moxie/manifold/_smacof.mojo"
-        },
-        "moxie.manifold._plumbing": {
-          "file": "src/moxie/manifold/_plumbing.mojo"
-        },
-        "moxie.manifold._t_sne": {
-          "file": "src/moxie/manifold/_t_sne.mojo"
-        },
-        "moxie.manifold._lle_reconstruction": {
-          "file": "src/moxie/manifold/_lle_reconstruction.mojo"
-        },
-        "moxie.manifold._locally_linear": {
-          "file": "src/moxie/manifold/_locally_linear.mojo"
-        },
-        "moxie.manifold._spectral_embedding": {
-          "file": "src/moxie/manifold/_spectral_embedding.mojo"
-        }
-      },
-      "assets": {
-        "licenses/manifold-scikit-learn.txt": "LICENSES/scikit-learn.txt"
-      },
-      "exports": {
-        "schema": 1,
-        "packages": {
-          "moxie": {},
-          "moxie.manifold": {
-            "EmbeddingEstimator": "moxie.manifold._base",
-            "OutOfSampleEmbedding": "moxie.manifold._base",
-            "MDS": "moxie.manifold._mds",
-            "MDSMetric": "moxie.manifold._mds",
-            "MDSMetricParams": "moxie.manifold._mds",
-            "MDSParams": "moxie.manifold._mds",
-            "NormalizedStress": "moxie.manifold._smacof",
-            "SMACOFResult": "moxie.manifold._smacof",
-            "TSNE": "moxie.manifold._t_sne",
-            "TSNEParams": "moxie.manifold._t_sne",
-            "TSNEMetricParams": "moxie.manifold._t_sne",
-            "ClassicalMDS": "moxie.manifold._classical_mds",
-            "Isomap": "moxie.manifold._isomap",
-            "IsomapParams": "moxie.manifold._isomap",
-            "LocallyLinearEmbedding": "moxie.manifold._locally_linear",
-            "SpectralEmbedding": "moxie.manifold._spectral_embedding",
-            "locally_linear_embedding": "moxie.manifold._locally_linear",
-            "smacof": "moxie.manifold._smacof",
-            "spectral_embedding": "moxie.manifold._spectral_embedding",
-            "trustworthiness": "moxie.manifold._t_sne",
-            "LocallyLinearEmbeddingParams": "moxie.manifold._locally_linear",
-            "LocallyLinearEmbeddingResult": "moxie.manifold._locally_linear",
-            "SpectralEmbeddingParams": "moxie.manifold._spectral_embedding"
-          }
         }
       }
     },

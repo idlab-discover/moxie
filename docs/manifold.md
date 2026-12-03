@@ -121,7 +121,7 @@ print(result.stress, result.n_iter.value())
 
 ## Internal structure
 
-Code lives in `families/manifold/src/moxie/manifold/`: `_t_sne.mojo` and
+Code lives in `src/moxie/manifold/`: `_t_sne.mojo` and
 `_barnes_hut_tsne.mojo` (TSNE, trustworthiness), `_isomap.mojo`,
 `_mds.mojo` / `_smacof.mojo`, `_classical_mds.mojo`,
 `_locally_linear.mojo` / `_lle_reconstruction.mojo`,

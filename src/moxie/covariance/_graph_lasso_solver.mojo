@@ -8,7 +8,7 @@ Work is Float64 (sklearn's emp_cov is Float64 from np.cov); results keep the
 estimator dtype. LARS uses the private least-angle Gram path.
 """
 import numojo as nm
-from moxie.covariance._param_update import NullableUpdate
+from moxie.utils._parameter_update import ParameterUpdate
 from numojo import NDArray, Shape
 from std.math import abs, isfinite
 from std.sys import stderr
@@ -273,7 +273,7 @@ struct GraphicalLasso[dtype: DType = DType.float64](CovarianceEstimator, Copyabl
         ref[origin] self, *,
         alpha: Optional[Float64] = None,
         mode: Optional[String] = None,
-        covariance: NullableUpdate[String] = NullableUpdate[String](),
+        covariance: ParameterUpdate[String] = ParameterUpdate[String](),
         tol: Optional[Float64] = None,
         enet_tol: Optional[Float64] = None,
         max_iter: Optional[Int] = None,

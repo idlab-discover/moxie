@@ -1,7 +1,7 @@
 # Adapted from scikit-learn sklearn/covariance/_graph_lasso.py.
 # Authors: scikit-learn developers. SPDX-License-Identifier: BSD-3-Clause
 """Cross-validated graphical lasso."""
-from moxie.covariance._param_update import NullableUpdate
+from moxie.utils._parameter_update import ParameterUpdate
 from std.sys import llvm_intrinsic, num_logical_cores, stderr
 from numojo import NDArray, Shape, Item, zeros
 from std.math import isfinite, sqrt, log10
@@ -201,12 +201,12 @@ struct GraphicalLassoCV[dtype: DType = DType.float64](CovarianceEstimator, Copya
         ref[origin] self, *,
         alphas: Optional[AlphaGrid] = None,
         n_refinements: Optional[Int] = None,
-        cv: NullableUpdate[Int] = NullableUpdate[Int](),
+        cv: ParameterUpdate[Int] = ParameterUpdate[Int](),
         tol: Optional[Float64] = None,
         enet_tol: Optional[Float64] = None,
         max_iter: Optional[Int] = None,
         mode: Optional[String] = None,
-        n_jobs: NullableUpdate[Int] = NullableUpdate[Int](),
+        n_jobs: ParameterUpdate[Int] = ParameterUpdate[Int](),
         verbose: Optional[Bool] = None,
         eps: Optional[Float64] = None,
         assume_centered: Optional[Bool] = None,
@@ -240,12 +240,12 @@ struct GraphicalLassoCV[dtype: DType = DType.float64](CovarianceEstimator, Copya
         ref[origin] self, *,
         alphas: AlphaGrid,
         n_refinements: Optional[Int] = None,
-        cv: NullableUpdate[Int] = NullableUpdate[Int](),
+        cv: ParameterUpdate[Int] = ParameterUpdate[Int](),
         tol: Optional[Float64] = None,
         enet_tol: Optional[Float64] = None,
         max_iter: Optional[Int] = None,
         mode: Optional[String] = None,
-        n_jobs: NullableUpdate[Int] = NullableUpdate[Int](),
+        n_jobs: ParameterUpdate[Int] = ParameterUpdate[Int](),
         verbose: Optional[Bool] = None,
         eps: Optional[Float64] = None,
         assume_centered: Optional[Bool] = None,

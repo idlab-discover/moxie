@@ -6,7 +6,7 @@ Fits the same MinCovDet state (`RobustFit`) and adds `offset_`, the
 `100 * contamination` percentile of the negative robust distances.
 """
 import numojo as nm
-from moxie.covariance._param_update import NullableUpdate
+from moxie.utils._parameter_update import ParameterUpdate
 from numojo import NDArray, Shape
 from std.math import floor, isfinite
 from moxie.utils._random import RandomState, entropy_state
@@ -92,9 +92,9 @@ struct EllipticEnvelope[dtype: DType = DType.float64](RobustCovarianceDetector, 
         ref[origin] self, *,
         store_precision: Optional[Bool] = None,
         assume_centered: Optional[Bool] = None,
-        support_fraction: NullableUpdate[Float64] = NullableUpdate[Float64](),
+        support_fraction: ParameterUpdate[Float64] = ParameterUpdate[Float64](),
         contamination: Optional[Float64] = None,
-        random_state: NullableUpdate[Int] = NullableUpdate[Int](),
+        random_state: ParameterUpdate[Int] = ParameterUpdate[Int](),
     ) raises -> ref[self] Self:
         """Update supplied constructor parameters without changing fitted state."""
         if store_precision:

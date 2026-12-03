@@ -16,26 +16,7 @@ from moxie.utils.validation import (
     EstimatorClassName, check_array_shape, check_consistent_length, check_is_fitted,
     check_n_features,
 )
-
-struct _NullableForestParam[T: Copyable & Deinitable](Copyable, Movable, Defaultable):
-    """Distinguish an omitted keyword from an explicit None reset."""
-    var supplied: Bool
-    var value: Optional[Self.T]
-
-    @implicit
-    def __init__(out self, var value: Self.T):
-        self.supplied = True
-        self.value = value^
-
-    @implicit
-    def __init__(out self, var value: Optional[Self.T]):
-        self.supplied = True
-        self.value = value^
-
-    @implicit
-    def __init__(out self, none: NoneType._mlir_type):
-        self.supplied = True
-        self.value = None
+from moxie.utils._parameter_update import ParameterUpdate
 
 
 @fieldwise_init
@@ -201,23 +182,23 @@ struct Forest[
         ref[origin] self, *,
         n_estimators: Optional[Int] = None,
         criterion: Optional[String] = None,
-        max_depth: _NullableForestParam[Int] = _NullableForestParam[Int](),
+        max_depth: ParameterUpdate[Int] = ParameterUpdate[Int](),
         min_samples_split: Optional[SampleCount] = None,
         min_samples_leaf: Optional[SampleCount] = None,
         min_weight_fraction_leaf: Optional[Float64] = None,
         max_features: Optional[FeatureCount] = None,
-        max_leaf_nodes: _NullableForestParam[Int] = _NullableForestParam[Int](),
+        max_leaf_nodes: ParameterUpdate[Int] = ParameterUpdate[Int](),
         min_impurity_decrease: Optional[Float64] = None,
         bootstrap: Optional[Bool] = None,
         oob_score: Optional[Bool] = None,
-        n_jobs: _NullableForestParam[Int] = _NullableForestParam[Int](),
-        random_state: _NullableForestParam[Int] = _NullableForestParam[Int](),
+        n_jobs: ParameterUpdate[Int] = ParameterUpdate[Int](),
+        random_state: ParameterUpdate[Int] = ParameterUpdate[Int](),
         verbose: Optional[Int] = None,
         warm_start: Optional[Bool] = None,
         class_weight: Optional[Self.Weights] = None,
         ccp_alpha: Optional[Float64] = None,
         max_samples: Optional[MaxSamples] = None,
-        monotonic_cst: _NullableForestParam[List[Int]] = _NullableForestParam[List[Int]](),
+        monotonic_cst: ParameterUpdate[List[Int]] = ParameterUpdate[List[Int]](),
     ) raises -> ref[self] Self:
         """Update supplied configuration; fitted members remain until the next fit."""
         if n_estimators:

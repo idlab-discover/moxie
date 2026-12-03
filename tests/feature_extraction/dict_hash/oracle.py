@@ -14,14 +14,14 @@ from pathlib import Path
 import hashlib,json,subprocess,types
 import numpy as np
 import scipy.sparse as sp
-ROOT=Path(__file__).resolve().parents[1]
-SK=ROOT.parents[4]/'scikit-learn'
+ROOT=Path(__file__).resolve().parent
+SK=ROOT.parents[3]/'scikit-learn'
 REV='4358542a1bd39af2e7e1cbace8b9fed067473c5b'
 def load():
     assert subprocess.check_output(['git','-C',str(SK),'rev-parse','HEAD'],text=True).strip()==REV
     source=SK/'sklearn/feature_extraction/_dict_vectorizer.py'
     assert not subprocess.check_output(['git','-C',str(SK),'diff','HEAD','--',str(source)],text=True)
-    pins=json.loads((ROOT/'tests/ORACLE.json').read_text())
+    pins=json.loads((ROOT/'ORACLE.json').read_text())
     for path,digest in pins.items():
         assert hashlib.sha256((SK/path).read_bytes()).hexdigest()==digest,path
     class BaseEstimator: pass

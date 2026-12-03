@@ -1,4 +1,4 @@
-# Unicode 16.0.0 data. See LICENSE.unicode and LICENSE.cpython.
+# Unicode 16.0.0 data. See LICENSES/feature_extraction-Unicode.txt and LICENSES/feature_extraction-CPython.txt.
 # https://www.unicode.org/Public/16.0.0/ucd/NameAliases.txt
 # https://www.unicode.org/Public/16.0.0/ucd/extracted/DerivedName.txt
 # Canonical names from locked CPython 3.14.7 (823f0323ee6ec1402088b73bce1a38473cac36dc).

@@ -11,8 +11,8 @@ import numpy as np
 import sklearn.feature_extraction.text as sklearn_text
 import sklearn.preprocessing._data as sklearn_data
 
-TEXT = Path(__file__).resolve().parents[1]
-MOXIE = TEXT.parents[3]
+TEXT = Path(__file__).resolve().parent
+MOXIE = TEXT.parents[2]
 REFERENCE = MOXIE.parent / "scikit-learn"
 REVISION = "4358542a1bd39af2e7e1cbace8b9fed067473c5b"
 BUILD = TEXT / "builds"

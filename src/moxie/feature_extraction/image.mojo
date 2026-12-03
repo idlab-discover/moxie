@@ -1,5 +1,5 @@
 """Dense image feature extraction on shared NuMojo arrays."""
-# Algorithms adapted from scikit-learn (BSD-3-Clause); see LICENSES.
+# Algorithms adapted from scikit-learn (BSD-3-Clause); see LICENSES/scikit-learn.txt.
 from std.sys import size_of
 from numojo import NDArray, Shape, zeros
 from moxie.feature_extraction._image_contracts import GridGeometry, checked_extent_product

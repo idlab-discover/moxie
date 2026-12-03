@@ -188,6 +188,6 @@ for start in range(0, len(entries), batch_size):
     run(batch.with_suffix(''))
     print(f'PASS: dictionary parity cases {start+1}-{start+len(names)}', flush=True)
 print(f'PASS: {len(records)} encoder and {len(array_cases)} array API sklearn parity cases')
-report = ROOT/'docs/private/dict_vectorizer/parity.json'
+report = ROOT.parents[2]/'docs/private/feature_extraction/dict_vectorizer/parity.json'
 report.parent.mkdir(parents=True, exist_ok=True)
 report.write_text(json.dumps(dict(reference=REV,cases=records,array_api_cases=len(array_cases),compiler_batch_size=batch_size,tolerance='exact equality after dtype conversion; NaN masks compared',numpy=np.__version__,generated_sha256=hashlib.sha256(source.read_bytes()).hexdigest(),oracle='local unchanged class AST; decorator/base/check_array tooling adapters; no sklearn wheel'),indent=2)+'\n')

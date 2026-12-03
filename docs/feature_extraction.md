@@ -127,12 +127,13 @@ var names = vectorizer.get_feature_names_out()
 
 ## Internal structure
 
-- `families/feature_extraction/src/moxie/feature_extraction` — package root,
-  `text.mojo` facade, stop words, shared contracts, raising declarations.
-- `families/feature_extraction/algorithms/dict_hash` — `_dict_vectorizer.mojo`.
-- `families/feature_extraction/algorithms/image` — `image.mojo`.
-- `families/feature_extraction/algorithms/text` — counting, TF-IDF, text
-  analysis/regex, Unicode data and codec tables.
+`src/moxie/feature_extraction/` holds the whole family in one package: the
+package root and `text.mojo` facade, stop words, shared contracts and raising
+declarations; `_dict_vectorizer.mojo`; `image.mojo`; and the counting, TF-IDF,
+text analysis/regex, Unicode data and codec table modules. The CPython and
+Unicode licences for the codec and Unicode tables are
+`LICENSES/feature_extraction-CPython.txt` and
+`LICENSES/feature_extraction-Unicode.txt`.
 
 ## Notebooks
 

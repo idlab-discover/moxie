@@ -1126,6 +1126,81 @@
         },
         "moxie.svm._one_class": {
           "file": "src/moxie/svm/_one_class.mojo"
+        },
+        "moxie.feature_extraction._api": {
+          "file": "src/moxie/feature_extraction/_api.mojo"
+        },
+        "moxie.feature_extraction._api_types": {
+          "file": "src/moxie/feature_extraction/_api_types.mojo"
+        },
+        "moxie.feature_extraction._base": {
+          "file": "src/moxie/feature_extraction/_base.mojo"
+        },
+        "moxie.feature_extraction._big5": {
+          "file": "src/moxie/feature_extraction/_big5.mojo"
+        },
+        "moxie.feature_extraction._count_vectorizer": {
+          "file": "src/moxie/feature_extraction/_count_vectorizer.mojo"
+        },
+        "moxie.feature_extraction._euc_jp": {
+          "file": "src/moxie/feature_extraction/_euc_jp.mojo"
+        },
+        "moxie.feature_extraction._gbk": {
+          "file": "src/moxie/feature_extraction/_gbk.mojo"
+        },
+        "moxie.feature_extraction._image_contracts": {
+          "file": "src/moxie/feature_extraction/_image_contracts.mojo"
+        },
+        "moxie.feature_extraction._iso8859": {
+          "file": "src/moxie/feature_extraction/_iso8859.mojo"
+        },
+        "moxie.feature_extraction._korean": {
+          "file": "src/moxie/feature_extraction/_korean.mojo"
+        },
+        "moxie.feature_extraction._legacy_codecs": {
+          "file": "src/moxie/feature_extraction/_legacy_codecs.mojo"
+        },
+        "moxie.feature_extraction._mapping": {
+          "file": "src/moxie/feature_extraction/_mapping.mojo"
+        },
+        "moxie.feature_extraction._shift_jis": {
+          "file": "src/moxie/feature_extraction/_shift_jis.mojo"
+        },
+        "moxie.feature_extraction._stop_words": {
+          "file": "src/moxie/feature_extraction/_stop_words.mojo"
+        },
+        "moxie.feature_extraction._text_analysis": {
+          "file": "src/moxie/feature_extraction/_text_analysis.mojo"
+        },
+        "moxie.feature_extraction._text_contracts": {
+          "file": "src/moxie/feature_extraction/_text_contracts.mojo"
+        },
+        "moxie.feature_extraction._tfidf": {
+          "file": "src/moxie/feature_extraction/_tfidf.mojo"
+        },
+        "moxie.feature_extraction._tfidf_vectorizer": {
+          "file": "src/moxie/feature_extraction/_tfidf_vectorizer.mojo"
+        },
+        "moxie.feature_extraction._unicode_data": {
+          "file": "src/moxie/feature_extraction/_unicode_data.mojo"
+        },
+        "moxie.feature_extraction._unicode_names": {
+          "file": "src/moxie/feature_extraction/_unicode_names.mojo"
+        },
+        "moxie.feature_extraction._validation": {
+          "file": "src/moxie/feature_extraction/_validation.mojo"
+        },
+        "moxie.feature_extraction._windows_codepages": {
+          "file": "src/moxie/feature_extraction/_windows_codepages.mojo"
+        },
+        "moxie.feature_extraction.text": {
+          "file": "src/moxie/feature_extraction/text.mojo"
+        },
+        "moxie.feature_extraction._dict_vectorizer": {
+          "file": "src/moxie/feature_extraction/_dict_vectorizer.mojo"
+        },
+        "moxie.feature_extraction.image": {
+          "file": "src/moxie/feature_extraction/image.mojo"
         }
       },
       "assets": {
@@ -1171,7 +1246,12 @@
         "licenses/svm-libsvm/scikit-learn.txt": "LICENSES/scikit-learn.txt",
         "licenses/svm-c_svm/scikit-learn.txt": "LICENSES/scikit-learn.txt",
         "licenses/svm-nu_svm/scikit-learn.txt": "LICENSES/scikit-learn.txt",
-        "licenses/svm-one_class/scikit-learn.txt": "LICENSES/scikit-learn.txt"
+        "licenses/svm-one_class/scikit-learn.txt": "LICENSES/scikit-learn.txt",
+        "licenses/feature-extraction-scikit-learn.txt": "LICENSES/scikit-learn.txt",
+        "licenses/feature-extraction-text-cpython.txt": "LICENSES/feature_extraction-CPython.txt",
+        "licenses/feature-extraction-text-unicode.txt": "LICENSES/feature_extraction-Unicode.txt",
+        "licenses/feature-extraction-dictionary-scikit-learn.txt": "LICENSES/scikit-learn.txt",
+        "licenses/feature-extraction-image-scikit-learn.txt": "LICENSES/scikit-learn.txt"
       },
       "exports": {
         "packages": {
@@ -1983,6 +2063,13 @@
             "SVCParams": "moxie.svm._c_svm",
             "SVR": "moxie.svm._c_svm",
             "SVRParams": "moxie.svm._c_svm"
+          },
+          "moxie.feature_extraction": {
+            "DictVectorizer": "moxie.feature_extraction._dict_vectorizer",
+            "FeatureExtractor": "moxie.feature_extraction._base",
+            "FeatureHasher": "moxie.feature_extraction._api",
+            "grid_to_graph": "moxie.feature_extraction.image",
+            "img_to_graph": "moxie.feature_extraction.image"
           }
         },
         "schema": 1
@@ -2583,139 +2670,6 @@
           }
         }
       }
-    },
-    {
-      "assets": {
-        "licenses/feature-extraction-scikit-learn.txt": "algorithms/image/LICENSES/scikit-learn.txt",
-        "licenses/feature-extraction-text-cpython.txt": "algorithms/text/LICENSE.cpython",
-        "licenses/feature-extraction-text-unicode.txt": "algorithms/text/LICENSE.unicode"
-      },
-      "exports": {
-        "schema": 1,
-        "packages": {
-          "moxie": {},
-          "moxie.feature_extraction": {
-            "FeatureExtractor": "moxie.feature_extraction._base",
-            "FeatureHasher": "moxie.feature_extraction._api"
-          }
-        }
-      },
-      "id": "feature_extraction",
-      "modules": {
-        "moxie.feature_extraction._api": {
-          "file": "src/moxie/feature_extraction/_api.mojo"
-        },
-        "moxie.feature_extraction._api_types": {
-          "file": "src/moxie/feature_extraction/_api_types.mojo"
-        },
-        "moxie.feature_extraction._base": {
-          "file": "src/moxie/feature_extraction/_base.mojo"
-        },
-        "moxie.feature_extraction._big5": {
-          "file": "algorithms/text/src/moxie/feature_extraction/_big5.mojo"
-        },
-        "moxie.feature_extraction._count_vectorizer": {
-          "file": "algorithms/text/src/moxie/feature_extraction/_count_vectorizer.mojo"
-        },
-        "moxie.feature_extraction._euc_jp": {
-          "file": "algorithms/text/src/moxie/feature_extraction/_euc_jp.mojo"
-        },
-        "moxie.feature_extraction._gbk": {
-          "file": "algorithms/text/src/moxie/feature_extraction/_gbk.mojo"
-        },
-        "moxie.feature_extraction._image_contracts": {
-          "file": "src/moxie/feature_extraction/_image_contracts.mojo"
-        },
-        "moxie.feature_extraction._iso8859": {
-          "file": "algorithms/text/src/moxie/feature_extraction/_iso8859.mojo"
-        },
-        "moxie.feature_extraction._korean": {
-          "file": "algorithms/text/src/moxie/feature_extraction/_korean.mojo"
-        },
-        "moxie.feature_extraction._legacy_codecs": {
-          "file": "algorithms/text/src/moxie/feature_extraction/_legacy_codecs.mojo"
-        },
-        "moxie.feature_extraction._mapping": {
-          "file": "src/moxie/feature_extraction/_mapping.mojo"
-        },
-        "moxie.feature_extraction._shift_jis": {
-          "file": "algorithms/text/src/moxie/feature_extraction/_shift_jis.mojo"
-        },
-        "moxie.feature_extraction._stop_words": {
-          "file": "src/moxie/feature_extraction/_stop_words.mojo"
-        },
-        "moxie.feature_extraction._text_analysis": {
-          "file": "algorithms/text/src/moxie/feature_extraction/_text_analysis.mojo"
-        },
-        "moxie.feature_extraction._text_contracts": {
-          "file": "src/moxie/feature_extraction/_text_contracts.mojo"
-        },
-        "moxie.feature_extraction._tfidf": {
-          "file": "algorithms/text/src/moxie/feature_extraction/_tfidf.mojo"
-        },
-        "moxie.feature_extraction._tfidf_vectorizer": {
-          "file": "algorithms/text/src/moxie/feature_extraction/_tfidf_vectorizer.mojo"
-        },
-        "moxie.feature_extraction._unicode_data": {
-          "file": "algorithms/text/src/moxie/feature_extraction/_unicode_data.mojo"
-        },
-        "moxie.feature_extraction._unicode_names": {
-          "file": "algorithms/text/src/moxie/feature_extraction/_unicode_names.mojo"
-        },
-        "moxie.feature_extraction._validation": {
-          "file": "src/moxie/feature_extraction/_validation.mojo"
-        },
-        "moxie.feature_extraction._windows_codepages": {
-          "file": "algorithms/text/src/moxie/feature_extraction/_windows_codepages.mojo"
-        },
-        "moxie.feature_extraction.text": {
-          "file": "src/moxie/feature_extraction/text.mojo"
-        }
-      },
-      "path": "families/feature_extraction"
-    },
-    {
-      "assets": {
-        "licenses/feature-extraction-dictionary-scikit-learn.txt": "LICENSE.sklearn"
-      },
-      "exports": {
-        "packages": {
-          "moxie": {},
-          "moxie.feature_extraction": {
-            "DictVectorizer": "moxie.feature_extraction._dict_vectorizer"
-          }
-        },
-        "schema": 1
-      },
-      "id": "feature-extraction-dict_hash",
-      "modules": {
-        "moxie.feature_extraction._dict_vectorizer": {
-          "file": "src/moxie/feature_extraction/_dict_vectorizer.mojo"
-        }
-      },
-      "path": "families/feature_extraction/algorithms/dict_hash"
-    },
-    {
-      "assets": {
-        "licenses/feature-extraction-image-scikit-learn.txt": "LICENSES/scikit-learn.txt"
-      },
-      "exports": {
-        "packages": {
-          "moxie": {},
-          "moxie.feature_extraction": {
-            "grid_to_graph": "moxie.feature_extraction.image",
-            "img_to_graph": "moxie.feature_extraction.image"
-          }
-        },
-        "schema": 1
-      },
-      "id": "feature-extraction-image",
-      "modules": {
-        "moxie.feature_extraction.image": {
-          "file": "src/moxie/feature_extraction/image.mojo"
-        }
-      },
-      "path": "families/feature_extraction/algorithms/image"
     },
     {
       "id": "bicluster",

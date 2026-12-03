@@ -4,10 +4,10 @@ import ast, hashlib, itertools, json, numbers, re, subprocess, sys
 from collections import defaultdict
 import numpy as np
 from scipy import sparse
-ROOT=Path(__file__).resolve().parents[1]
+ROOT=Path(__file__).resolve().parent
 sys.path.insert(0,str(ROOT/'tools'))
 from check import run,FLAGS
-REF=ROOT.parents[4]/'scikit-learn'
+REF=ROOT.parents[3]/'scikit-learn'
 REV='4358542a1bd39af2e7e1cbace8b9fed067473c5b'
 assert subprocess.check_output(['git','-C',str(REF),'rev-parse','HEAD'],text=True).strip()==REV
 files=['sklearn/feature_extraction/image.py','sklearn/feature_extraction/tests/test_image.py','sklearn/base.py']

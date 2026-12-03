@@ -162,8 +162,7 @@ _tree_engine}.mojo` with `VALID_METRICS` in `_metrics.mojo`; the estimators in
 `{_unsupervised,_classification,_regression,_supervised,
 _radius_classification,_radius_regression,_lof,_kde,_kde_sampling,
 _nearest_centroid,_nca}.mojo`; and the shared contracts and traits in
-`{_contracts,_base}.mojo`. `_api.mojo`, `_api_types.mojo` and
-`_trees_api.mojo` hold unassembled deferred API declarations.
+`{_contracts,_base}.mojo`.
 
 See [interfaces](interfaces.md) for the shared estimator contract.
 

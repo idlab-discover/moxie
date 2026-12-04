@@ -3,13 +3,13 @@
 import numojo as nm
 from std.memory import ArcPointer
 from std.math import isfinite
-from ._classifier_targets import NumericListTarget
-from ._calibration_algorithms import Array, vector
-from ._calibration_display import CalibrationDisplayEstimator
-from .utils.multiclass import StringEncoding, StringTarget
+from moxie._classifier_targets import NumericListTarget
+from moxie.calibration._algorithms import Array, vector
+from moxie.calibration._display import CalibrationDisplayEstimator
+from moxie.utils.multiclass import StringEncoding, StringTarget
 from moxie.naive_bayes._dense import NumericDomain
 from moxie.pipeline._contracts import PipelineSteps
-from .base import (
+from moxie.base import (
     BaseEstimator,
     ClassifierClasses,
     ClassifierMixin,
@@ -18,18 +18,18 @@ from .base import (
     WeightedSupervisedEstimator,
     clone,
 )
-from .frozen._base import FrozenEstimatorAPI
-from .frozen._frozen import FrozenEstimator
-from .metadata_routing import (
+from moxie.frozen._base import FrozenEstimatorAPI
+from moxie.frozen._frozen import FrozenEstimator
+from moxie.metadata_routing import (
     FitMetadataRequestProvider,
     FitScoreMetadataRequestProvider,
     FitWeightRouter,
     SampleWeightRequest,
 )
-from .svm._linear import LinearSVC
-from .svm._c_svm import SVC
-from .svm._nu_svm import NuSVC
-from .utils.validation import check_is_fitted
+from moxie.svm._linear import LinearSVC
+from moxie.svm._c_svm import SVC
+from moxie.svm._nu_svm import NuSVC
+from moxie.utils.validation import check_is_fitted
 
 
 def _check_svc_response[

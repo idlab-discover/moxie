@@ -1,8 +1,8 @@
 """Bridge Moxie's frozen ownership wrapper to the calibration response protocol."""
-from .frozen import FrozenEstimator, FrozenParams
-from ._calibration_cv import CalibrationEstimator
-from ._calibration_algorithms import Array
-from .utils.validation import check_is_fitted
+from moxie.frozen import FrozenEstimator, FrozenParams
+from moxie.calibration._cv import CalibrationEstimator
+from moxie.calibration._algorithms import Array
+from moxie.utils.validation import check_is_fitted
 
 
 struct FrozenCalibrationEstimator[E: CalibrationEstimator](CalibrationEstimator):

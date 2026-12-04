@@ -5,7 +5,7 @@ from moxie.calibration import (
     CalibrationAxes,
     CalibratedClassifierCV,
 )
-from moxie._calibration_algorithms import Array
+from moxie.calibration._algorithms import Array
 from calibration_centroid import Centroid
 
 

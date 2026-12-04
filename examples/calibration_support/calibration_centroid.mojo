@@ -1,8 +1,8 @@
 """A small weighted centroid classifier demonstrating the calibration adapter."""
 import numojo as nm
 from moxie.calibration import CalibrationEstimator, CalibrationDisplayEstimator
-from moxie._calibration_algorithms import Array, matrix, vector, weights
-from moxie._calibration_cv import unique, encoded
+from moxie.calibration._algorithms import Array, matrix, vector, weights
+from moxie.calibration._cv import unique, encoded
 
 
 @fieldwise_init

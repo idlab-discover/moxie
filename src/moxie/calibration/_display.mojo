@@ -3,8 +3,8 @@
 import numojo as nm
 from std.math import isfinite
 from std.utils import Variant
-from ._calibration_algorithms import Array, vector, matrix
-from ._calibration_curve import calibration_curve
+from moxie.calibration._algorithms import Array, vector, matrix
+from moxie.calibration._curve import calibration_curve
 
 
 trait CalibrationDisplayEstimator(Movable):

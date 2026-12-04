@@ -5,7 +5,7 @@ from moxie.utils._libm import exp
 from std.math import log
 from std.math import isfinite, log1p
 from moxie.utils.validation import check_consistent_length, not_fitted_error
-from .isotonic import IsotonicRegression
+from moxie.isotonic import IsotonicRegression
 
 comptime Array = nm.NDArray[DType.float64]
 

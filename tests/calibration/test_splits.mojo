@@ -3,7 +3,7 @@ import numojo as nm
 from moxie.calibration import CalibratedClassifierCV, CalibrationCV, CalibrationSplit
 from moxie.base import clone
 from moxie.model_selection import KFold, LeaveOneOut, StratifiedKFold
-from moxie._calibration_algorithms import Array
+from moxie.calibration._algorithms import Array
 from calibration_centroid import Centroid
 
 

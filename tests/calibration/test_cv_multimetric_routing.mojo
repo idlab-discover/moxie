@@ -3,7 +3,7 @@
 
 from std.testing import assert_equal, assert_false, assert_raises, assert_true
 
-from moxie._calibration_model_selection import _CalibratedAccuracy
+from moxie.calibration._model_selection import _CalibratedAccuracy
 from moxie.utils.multiclass import StringTarget
 from moxie.base import SupervisedScorer
 from moxie.metadata_routing import FitScoreMetadataRequestProvider

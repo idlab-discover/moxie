@@ -1,7 +1,7 @@
 """Compose native calibrated classifiers with dense self-training."""
 
 from numojo import NDArray, Shape
-from moxie._calibration_cv import (
+from moxie.calibration._cv import (
     CalibratedClassifierCV,
     CalibrationEstimator,
     MAX_INTEGRAL_LABEL,

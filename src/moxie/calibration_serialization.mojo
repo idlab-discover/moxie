@@ -5,21 +5,21 @@ from numojo import Item, NDArray, Shape
 from std.math import isfinite
 from std.memory import ArcPointer
 from std.utils import Variant
-from ._calibration_adapter import adapt_classifier
-from ._calibration_algorithms import Array, _IsotonicCalibration, _SigmoidCalibration
-from ._calibration_cv import (
+from moxie.calibration._adapter import adapt_classifier
+from moxie.calibration._algorithms import Array, _IsotonicCalibration, _SigmoidCalibration
+from moxie.calibration._cv import (
     CalibratedClassifierCV,
     CalibratedNumericClassifierCV,
     CalibratedStringClassifierCV,
     _CalibratedClassifier,
 )
-from ._calibration_estimator import (
+from moxie.calibration._estimator import (
     CalibrationEstimator,
     ClassifierCalibrationAdapter,
     _check_svc_response,
     validate_integral_labels,
 )
-from ._calibration_splits import CalibrationCV, CalibrationSplit, is_grouped_cv
+from moxie.calibration._splits import CalibrationCV, CalibrationSplit, is_grouped_cv
 from ._classifier_targets import NumericListTarget, numeric_list_dtype
 from .discriminant_analysis._labels import ClassLabel
 from .utils.multiclass import StringTarget, encode_column

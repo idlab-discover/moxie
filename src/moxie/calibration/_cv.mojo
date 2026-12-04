@@ -6,15 +6,15 @@ from std.iter import downcast
 from std.memory import ArcPointer
 from std.sys import num_logical_cores
 from std.utils import Variant
-from ._calibration_splits import (
+from moxie.calibration._splits import (
     CalibrationCV,
     CalibrationSplit,
     is_grouped_cv,
     resolve_splits,
     validate_splits,
 )
-from ._calibration_display import CalibrationDisplayEstimator
-from ._calibration_estimator import (
+from moxie.calibration._display import CalibrationDisplayEstimator
+from moxie.calibration._estimator import (
     CalibrationEstimator,
     ClassifierCalibrationAdapter,
     MAX_INTEGRAL_LABEL,
@@ -24,9 +24,9 @@ from ._calibration_estimator import (
     _numeric_array_dtype,
     validate_integral_labels,
 )
-from .utils.multiclass import StringTarget, encode_column
+from moxie.utils.multiclass import StringTarget, encode_column
 from moxie.naive_bayes._dense import NumericDomain
-from .base import (
+from moxie.base import (
     ClassifierClasses,
     ClassifierMixin,
     EstimatorTags,
@@ -37,11 +37,11 @@ from .base import (
     WeightedSupervisedEstimator,
     clone,
 )
-from .compose._table import ColumnTable
-from .utils.validation import (
+from moxie.compose._table import ColumnTable
+from moxie.utils.validation import (
     check_consistent_length, check_feature_names, check_n_features, not_fitted_error,
 )
-from .metadata_routing import (
+from moxie.metadata_routing import (
     FitGroupsWeightRouter,
     FitScoreMetadataRequest,
     FitScoreMetadataRequestProvider,
@@ -49,9 +49,9 @@ from .metadata_routing import (
     SampleWeightRequest,
     SampleWeightUpdate,
 )
-from .model_selection import SplitLabels
-from .svm._linear import LinearSVC
-from ._calibration_algorithms import (
+from moxie.model_selection import SplitLabels
+from moxie.svm._linear import LinearSVC
+from moxie.calibration._algorithms import (
     Array,
     vector,
     matrix,

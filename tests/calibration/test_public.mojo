@@ -3,7 +3,7 @@ import numojo as nm
 from std.math import nan
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
 from std.sys import argv
-from moxie._calibration_estimator import _cast_calibration_array
+from moxie.calibration._estimator import _cast_calibration_array
 from moxie.base import clone, SupervisedEstimator
 from moxie.calibration import (
     adapt_classifier, CalibratedClassifierCV, CalibrationSplit,

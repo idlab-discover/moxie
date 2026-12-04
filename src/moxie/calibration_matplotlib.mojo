@@ -3,7 +3,7 @@
 
 from std.python import Python, PythonObject
 
-from ._calibration_display import CalibrationDisplay
+from moxie.calibration._display import CalibrationDisplay
 
 
 @fieldwise_init

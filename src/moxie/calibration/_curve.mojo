@@ -4,8 +4,8 @@ from std.utils import Variant
 import numojo as nm
 from moxie.utils._libm import pow_float64
 from moxie.utils.validation import check_consistent_length
-from ._calibration_algorithms import Array, vector, order
-from ._calibration_estimator import _cast_calibration_array
+from moxie.calibration._algorithms import Array, vector, order
+from moxie.calibration._estimator import _cast_calibration_array
 
 
 def _curve_float64(

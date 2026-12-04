@@ -17,7 +17,7 @@ from moxie.calibration import (
     CalibrationEstimator,
     adapt_classifier,
 )
-from moxie._calibration_algorithms import (
+from moxie.calibration._algorithms import (
     Array,
     _SigmoidCalibration,
     _IsotonicCalibration,

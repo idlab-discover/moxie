@@ -135,13 +135,13 @@ display.figure_.value().savefig("reliability.svg")
 
 ## Internal structure
 
-`src/moxie/calibration.mojo` is the facade. Core estimator and wrappers:
-`_calibration_cv.mojo`; sigmoid/isotonic/temperature: `_calibration_algorithms.mojo`;
-adapters: `_calibration_adapter.mojo`, `_calibration_estimator.mojo`,
-`_calibration_frozen.mojo`; splits: `_calibration_splits.mojo`; curves and
-displays: `_calibration_curve.mojo`, `_calibration_display.mojo`,
+`src/moxie/calibration/__init__.mojo` is the facade. Core estimator and wrappers:
+`_cv.mojo`; sigmoid/isotonic/temperature: `_algorithms.mojo`;
+adapters: `_adapter.mojo`, `_estimator.mojo`,
+`_frozen.mojo`; splits: `_splits.mojo`; curves and
+displays: `_curve.mojo`, `_display.mojo`,
 `calibration_matplotlib.mojo`; model-selection adapters:
-`_calibration_model_selection.mojo`. Isotonic fitting delegates to
+`_model_selection.mojo`. Isotonic fitting delegates to
 `moxie.isotonic.IsotonicRegression`.
 
 See also [naive_bayes](naive_bayes.md), [interfaces](interfaces.md).

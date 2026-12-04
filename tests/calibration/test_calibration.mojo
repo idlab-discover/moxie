@@ -7,9 +7,9 @@ from moxie.compose._table import ColumnTable
 from moxie.naive_bayes import GaussianNB
 from moxie.svm import LinearSVC
 from moxie.calibration import CalibrationCV, CalibrationSplit
-from moxie._calibration_cv import _clip_rounding
+from moxie.calibration._cv import _clip_rounding
 from std.utils import Variant
-from moxie._calibration_algorithms import (
+from moxie.calibration._algorithms import (
     Array,
     _SigmoidCalibration,
     _IsotonicCalibration,

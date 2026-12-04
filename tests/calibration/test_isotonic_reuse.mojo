@@ -1,7 +1,7 @@
 """Calibration's array boundary preserves shared isotonic behavior."""
 import numojo as nm
 from std.testing import assert_equal, assert_true, assert_raises
-from moxie._calibration_algorithms import _IsotonicCalibration, _array
+from moxie.calibration._algorithms import _IsotonicCalibration, _array
 from moxie.isotonic import IsotonicRegression
 
 

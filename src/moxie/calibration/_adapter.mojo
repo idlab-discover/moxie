@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """Adapters for production dense classifiers."""
 import numojo as nm
-from ._calibration_algorithms import Array
-from ._calibration_estimator import (
+from moxie.calibration._algorithms import Array
+from moxie.calibration._estimator import (
     ClassifierCalibrationAdapter,
     MAX_INTEGRAL_LABEL,
     _IsNumericArray,
@@ -11,15 +11,15 @@ from ._calibration_estimator import (
     _numeric_array_dtype,
     validate_integral_labels,
 )
-from ._classifier_targets import NumericListTarget
+from moxie._classifier_targets import NumericListTarget
 from moxie.naive_bayes._common import _BuiltinNaiveBayesClassifier
 from moxie.naive_bayes._dense import ClassDomain
-from .base import ClassifierClasses, NumericClassifierClasses, TransformerMixin
-from .discriminant_analysis import (
+from moxie.base import ClassifierClasses, NumericClassifierClasses, TransformerMixin
+from moxie.discriminant_analysis import (
     LinearDiscriminantAnalysis,
     QuadraticDiscriminantAnalysis,
 )
-from .frozen import FrozenEstimator, FrozenEstimatorAPI
+from moxie.frozen import FrozenEstimator, FrozenEstimatorAPI
 from moxie.naive_bayes import (
     BernoulliNB,
     CategoricalNB,
@@ -28,9 +28,9 @@ from moxie.naive_bayes import (
     MultinomialNB,
 )
 from moxie.pipeline import Pipeline, PipelineEstimator
-from .svm import SVC
-from .svm._linear import LinearSVC
-from .svm._nu_svm import NuSVC
+from moxie.svm import SVC
+from moxie.svm._linear import LinearSVC
+from moxie.svm._nu_svm import NuSVC
 
 
 def _numeric_classes(labels: List[Int]) raises -> Array:

@@ -2,8 +2,8 @@
 """Cross-validation configuration and split materialization for calibration."""
 from numojo import Item, Shape, zeros
 from std.utils import Variant
-from ._calibration_algorithms import Array
-from .model_selection import (
+from moxie.calibration._algorithms import Array
+from moxie.model_selection import (
     GroupKFold, IndexArray, KFold, LeaveOneOut, SplitCursor, SplitLabels,
     StratifiedGroupKFold, StratifiedKFold,
 )

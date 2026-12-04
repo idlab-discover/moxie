@@ -4,25 +4,25 @@
 from std.collections import Set
 from std.utils import Variant
 from numojo import Item, NDArray
-from .utils.multiclass import StringTarget, encode_column
+from moxie.utils.multiclass import StringTarget, encode_column
 from moxie.naive_bayes._dense import NumericDomain
-from .base import ClassifierClasses, SupervisedScorer
-from .metadata_routing import (
+from moxie.base import ClassifierClasses, SupervisedScorer
+from moxie.metadata_routing import (
     FitGroupsWeightRouter,
     FitScoreMetadataRequestProvider,
     SampleWeightRequest,
     SampleWeightUpdate,
 )
-from ._calibration_algorithms import Array
-from ._calibration_cv import (
+from moxie.calibration._algorithms import Array
+from moxie.calibration._cv import (
     CalibratedClassifierParams,
     CalibratedClassifierCV,
     CalibratedNumericClassifierCV,
     CalibratedStringClassifierCV,
     _widen_features,
 )
-from ._calibration_estimator import CalibrationEstimator
-from .model_selection import (
+from moxie.calibration._estimator import CalibrationEstimator
+from moxie.model_selection import (
     IndexArray,
     IndexSplit,
     PredictionAdapter,
@@ -36,7 +36,7 @@ from .model_selection import (
     TypedScorer,
     select_rows,
 )
-from .model_selection._validation import _RoutedMultimetricScoringAdapter
+from moxie.model_selection._validation import _RoutedMultimetricScoringAdapter
 
 
 comptime _Weights = Dict[String, Array]

@@ -1,5 +1,5 @@
 """Native probability calibration. See docs/calibration.md for supported inputs."""
-from ._calibration_cv import (
+from moxie.calibration._cv import (
     CalibratedClassifier,
     CalibratedClassifierCV,
     CalibratedNumericClassifierCV,
@@ -9,8 +9,8 @@ from ._calibration_cv import (
     CalibratedClassifierParams,
     make_numeric_calibrator,
 )
-from ._calibration_curve import calibration_curve
-from ._calibration_display import (
+from moxie.calibration._curve import calibration_curve
+from moxie.calibration._display import (
     CalibrationDisplay,
     CalibrationAxes,
     CalibrationFigure,
@@ -18,10 +18,10 @@ from ._calibration_display import (
     CalibrationDisplayEstimator,
 )
 
-from ._calibration_splits import CalibrationCV, CalibrationSplit
+from moxie.calibration._splits import CalibrationCV, CalibrationSplit
 
-from ._calibration_frozen import FrozenCalibrationEstimator
-from ._calibration_model_selection import (
+from moxie.calibration._frozen import FrozenCalibrationEstimator
+from moxie.calibration._model_selection import (
     CalibrationSearchValue,
     CalibratedCVAdapter,
     CalibratedNumericCVAdapter,
@@ -32,4 +32,4 @@ from ._calibration_model_selection import (
     GroupedCalibrationMetadata,
 )
 
-from ._calibration_adapter import ClassifierCalibrationAdapter, adapt_classifier
+from moxie.calibration._adapter import ClassifierCalibrationAdapter, adapt_classifier

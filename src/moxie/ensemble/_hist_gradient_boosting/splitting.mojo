@@ -162,6 +162,9 @@ struct _SplitSearch(Movable):
         gain -= right.sum_gradients * value_right
         if gain > self.best_gain:
             self.best_gain = gain
+            # The stored right child is always total - left, even when the
+            # scan accumulated the right child directly.
+            var stored_right = self.complement(left)
             self.best = _Split(
                 gain,
                 feature,
@@ -169,9 +172,9 @@ struct _SplitSearch(Movable):
                 missing_go_to_left,
                 categories^,
                 left,
-                right,
+                stored_right,
                 value_left,
-                value_right,
+                compute_node_value(stored_right, self.bounds, l2_regularization),
             )
 
     def scan_numeric(
@@ -183,25 +186,32 @@ struct _SplitSearch(Movable):
         has_missing: Bool,
         monotonic: Int,
     ):
-        for direction in range(2 if has_missing else 1):
-            var missing_left = direction == 1
-            var left = _HistogramBin(0.0, 0.0, 0)
-            var stop = n_non_missing - 1
-            if missing_left:
-                self.accumulate(left, bins[missing_bin])
-            elif has_missing:
-                # This includes the candidate that isolates all missing rows.
-                stop += 1
-            for code in range(stop):
-                self.accumulate(left, bins[code])
-                if not self.valid_child(left):
-                    continue
-                var right = self.complement(left)
-                if not self.valid_child(right):
-                    break
-                self.consider(
-                    feature, UInt8(code), missing_left, None, monotonic, left, right
-                )
+        # Missing values go right: scan left to right. The last candidate
+        # sends every non-missing bin left and isolates the missing rows.
+        var left = _HistogramBin(0.0, 0.0, 0)
+        for code in range(n_non_missing - 1 + Int(has_missing)):
+            self.accumulate(left, bins[code])
+            if not self.valid_child(left):
+                continue
+            var right = self.complement(left)
+            if not self.valid_child(right):
+                break
+            self.consider(feature, UInt8(code), False, None, monotonic, left, right)
+        if not has_missing:
+            return
+        # Missing values go left: scan right to left, accumulating the right
+        # child and deriving the left one (scikit-learn 1.9.1, XGBoost algo 3).
+        var right = _HistogramBin(0.0, 0.0, 0)
+        for code in range(n_non_missing - 2, -1, -1):
+            self.accumulate(right, bins[code + 1])
+            if not self.valid_child(right):
+                continue
+            var left_of_missing = self.complement(right)
+            if not self.valid_child(left_of_missing):
+                break
+            self.consider(
+                feature, UInt8(code), True, None, monotonic, left_of_missing, right
+            )
 
     def scan_categorical(
         mut self,

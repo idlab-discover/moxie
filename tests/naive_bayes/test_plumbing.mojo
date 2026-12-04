@@ -2,7 +2,7 @@ import numojo as nm
 from std.math import isnan, log
 from std.testing import assert_equal, assert_true, assert_almost_equal, assert_raises
 from moxie.utils.multiclass import StringTarget
-from moxie._naive_bayes_dense import (
+from moxie.naive_bayes._dense import (
     validate_input, validate_matrix, owned_snapshot, prepare_batch, CountStatistics,
     GaussianStatistics, CategoryStatistics, DenseLikelihood, CountUpdater,
     DenseMatrix, Labels, BatchContract, FeatureAlpha, CategoryMinimum,

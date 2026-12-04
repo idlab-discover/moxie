@@ -7,7 +7,7 @@ from moxie.naive_bayes import (
     NaiveBayesClassifier, NumericDomain, StringDomain,
 )
 from moxie.utils.multiclass import StringTarget
-from moxie._naive_bayes_dense import dense_from_lists
+from moxie.naive_bayes._dense import dense_from_lists
 from moxie.pipeline import make_pipeline
 from moxie.preprocessing import StandardScaler
 

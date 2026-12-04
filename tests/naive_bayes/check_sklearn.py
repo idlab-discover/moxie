@@ -75,7 +75,7 @@ lines = ['''import numojo as nm
 from std.math import isfinite, isnan
 from std.testing import assert_true, assert_equal, assert_raises
 from moxie.utils.multiclass import StringTarget
-from moxie._naive_bayes_dense import dense_from_lists, NumericDomain, StringDomain
+from moxie.naive_bayes._dense import dense_from_lists, NumericDomain, StringDomain
 from moxie.naive_bayes import GaussianNB, MultinomialNB, ComplementNB, BernoulliNB, CategoricalNB
 from moxie.base import clone
 from moxie.pipeline import make_pipeline
@@ -361,7 +361,7 @@ def run_cases():
         directory.mkdir(parents=True, exist_ok=True)
         env[key] = str(directory)
     if cli.round_trip:
-        prefix += f"""from moxie._naive_bayes_dense import ClassDomain
+        prefix += f"""from moxie.naive_bayes._dense import ClassDomain
 from moxie.naive_bayes_serialization import {cli.round_trip}Schema
 from moxie.serialization import dumps, loads
 

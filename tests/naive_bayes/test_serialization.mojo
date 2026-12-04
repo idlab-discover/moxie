@@ -4,7 +4,7 @@ from std.memory import bitcast
 from numojo import NDArrayStrides, Shape, Item, array
 from moxie.utils.multiclass import StringTarget
 from moxie.compose import ColumnTable
-from moxie._naive_bayes_dense import ClassDomain, dense_from_lists
+from moxie.naive_bayes._dense import ClassDomain, dense_from_lists
 from moxie.naive_bayes import IntListDomain, NumericDomain, StringDomain
 from moxie.naive_bayes_serialization import (
     BernoulliNBSchema, CategoricalNBSchema, ComplementNBSchema, GaussianNBSchema, MultinomialNBSchema,

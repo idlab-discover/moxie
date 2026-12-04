@@ -23,7 +23,7 @@ from ._calibration_splits import CalibrationCV, CalibrationSplit, is_grouped_cv
 from ._classifier_targets import NumericListTarget, numeric_list_dtype
 from .discriminant_analysis._labels import ClassLabel
 from .utils.multiclass import StringTarget, encode_column
-from ._naive_bayes_dense import ClassDomain
+from moxie.naive_bayes._dense import ClassDomain
 from .base import ClassifierClasses
 from .discriminant_analysis import LinearDiscriminantAnalysis, QuadraticDiscriminantAnalysis
 from .discriminant_analysis_serialization import (
@@ -34,7 +34,7 @@ from .frozen import FrozenEstimator
 from .isotonic_serialization import IsotonicRegressionSchema
 from .metadata_routing import SampleWeightRequest
 from .model_selection import GroupKFold, KFold, LeaveOneOut, StratifiedGroupKFold, StratifiedKFold
-from .naive_bayes import (
+from moxie.naive_bayes import (
     BernoulliNB,
     CategoricalNB,
     ComplementNB,

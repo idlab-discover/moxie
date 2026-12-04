@@ -47,7 +47,7 @@ def literal(x):
 lines=['''import numojo as nm
 from std.math import isnan, isfinite
 from std.testing import assert_true, assert_equal
-from moxie._nb_counts import MultinomialNB, ComplementNB
+from moxie.naive_bayes._counts import MultinomialNB, ComplementNB
 from moxie.naive_bayes_serialization import MultinomialNBSchema, ComplementNBSchema
 from moxie.serialization import dumps, loads
 

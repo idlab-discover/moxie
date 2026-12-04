@@ -3,7 +3,7 @@ from std.testing import assert_equal, assert_false, assert_raises, assert_true
 from moxie.base import clone
 from moxie.compose._table import ColumnTable
 from moxie.naive_bayes import GaussianNB
-from moxie._naive_bayes_dense import dense_from_lists
+from moxie.naive_bayes._dense import dense_from_lists
 from moxie.naive_bayes_serialization import GaussianNBSchema
 from moxie.serialization import BinaryWriter, dumps, loads
 

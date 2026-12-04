@@ -1,6 +1,6 @@
 import numojo as nm
 from moxie.utils.multiclass import StringTarget
-from moxie._naive_bayes_dense import prepare_batch
+from moxie.naive_bayes._dense import prepare_batch
 from std.testing import assert_equal
 
 def main() raises:

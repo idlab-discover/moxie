@@ -4,7 +4,7 @@ from numojo import Shape, Item
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
 from moxie.utils.multiclass import StringTarget
 from moxie.naive_bayes import MultinomialNB, ComplementNB, BernoulliNB, CategoricalNB
-from moxie._naive_bayes_dense import ClassDomain, NumericDomain, StringDomain, dense_from_lists
+from moxie.naive_bayes._dense import ClassDomain, NumericDomain, StringDomain, dense_from_lists
 
 def check_MultinomialNB[D: ClassDomain, dtype: DType](y: D.Target, other: D.Target, bad: D.Target) raises:
     var data: List[List[Float64]] = [[0.0, 2.0], [0.0, 1.0], [1.0, 0.0], [2.0, 0.0]]

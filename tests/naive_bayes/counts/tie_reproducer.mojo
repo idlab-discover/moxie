@@ -7,7 +7,7 @@ within one ulp of glibc, so the weights are bit-identical and both scores are 3.
 """
 from std.memory import bitcast
 from std.testing import assert_equal
-from moxie._nb_counts import ComplementNB
+from moxie.naive_bayes._counts import ComplementNB
 
 def main() raises:
     var X: List[List[Float64]] = [[6.5, 6.5], [6.0, 4.5]]

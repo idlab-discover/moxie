@@ -3,7 +3,7 @@ from std.testing import assert_equal, assert_raises
 from numojo import NDArray, array
 
 from moxie.utils.multiclass import StringTarget
-from moxie._naive_bayes_dense import dense_from_lists
+from moxie.naive_bayes._dense import dense_from_lists
 from moxie.naive_bayes import GaussianNB, MultinomialNB, NumericDomain, StringDomain
 from moxie.naive_bayes_serialization import GaussianNBSchema, MultinomialNBSchema
 

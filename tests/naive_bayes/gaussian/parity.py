@@ -50,7 +50,7 @@ from std.math import isnan, isfinite
 from std.testing import assert_equal, assert_true
 from moxie.naive_bayes import GaussianNB, NumericDomain, StringDomain
 from moxie.utils.multiclass import StringTarget
-from moxie._naive_bayes_dense import dense_from_lists, ClassDomain
+from moxie.naive_bayes._dense import dense_from_lists, ClassDomain
 
 @no_inline
 def close(actual: Float64, expected: Float64, tolerance: Float64) raises:

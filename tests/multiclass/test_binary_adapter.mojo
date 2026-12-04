@@ -16,7 +16,7 @@ from moxie.dummy import DummyClassifier
 from moxie.linear_model import LogisticRegression
 from moxie.metadata_routing import PartialFitMetadataRequestProvider
 from moxie.multiclass import BinaryAdapter, OneVsRestClassifier, OutputCodeClassifier, StringTarget
-from moxie._naive_bayes_dense import ClassDomain
+from moxie.naive_bayes._dense import ClassDomain
 from moxie.naive_bayes import GaussianNB, IntListDomain, NumericDomain, StringDomain
 from moxie.svm import LinearSVC, SVC
 from std.testing import assert_equal, assert_false, assert_raises, assert_true

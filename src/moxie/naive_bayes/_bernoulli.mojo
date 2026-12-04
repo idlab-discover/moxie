@@ -1,4 +1,4 @@
-"""Native dense CategoricalNB; sklearn 4358542a1bd3 (BSD-3-Clause)."""
+"""Native dense BernoulliNB; sklearn 4358542a1bd3 (BSD-3-Clause)."""
 import numojo as nm
 from moxie.compose._table import ColumnTable
 from moxie.warnings import FitWarning
@@ -8,71 +8,101 @@ from moxie.metadata_routing import (
     ClassesRequest, ClassesUpdate, FitScoreMetadataRequest,
     SampleWeightRequest, SampleWeightUpdate,
 )
-from moxie._naive_bayes_common import (
+from moxie.naive_bayes._common import (
     NaiveBayesMetadataRequestProvider, _NaiveBayesMetadata, 
 )
-from moxie._naive_bayes_common import _alpha_fit_warnings, _scalar_weights
+from moxie.naive_bayes._common import _scalar_weights
 from moxie.base import (
     ClassifierClasses, NumericClassifierClasses, WeightedIncrementalClassifier,
     WeightedSupervisedEstimator,
 )
 from moxie.utils.validation import check_feature_names, check_is_fitted
-from moxie._naive_bayes_common import _BuiltinNaiveBayesClassifier, _Matrix, _alpha, _log, _check_prior, _log_priors
-from moxie._naive_bayes_dense import (
-    ClassDomain, IntListDomain, DenseMatrix, _NumericClassDomain, _prepare, validate_input,
-    dense_from_lists, probability_lists, predict_labels, log_normalize,
-    exp_normalize, weighted_accuracy, CategoryMinimum,
+from moxie.naive_bayes._common import (
+    _BuiltinNaiveBayesClassifier, _Matrix, _alpha, _exp, _log,
+    _check_prior, _log_priors, _check_binarize,
 )
-struct CategoricalNBParams(Copyable, Movable):
+from moxie.naive_bayes._dense import (
+    DenseMatrix, BatchContract, CountStatistics, CountUpdater, FeatureAlpha, validate_input, validate_matrix, _check_batch_width,
+    ClassDomain, IntListDomain, _NumericClassDomain, _prepare, dense_from_lists, probability_lists,
+    predict_labels, log_normalize, exp_normalize, weighted_accuracy,
+)
+
+
+struct BernoulliNBParams(Copyable, Movable):
     var alpha: Float64
     var force_alpha: Bool
     var fit_prior: Bool
     var class_prior: Optional[List[Float64]]
-    var min_categories: Optional[Int]
-    var min_categories_values: Optional[List[Int]]
+    var binarize: Optional[Float64]
+    var alpha_values: Optional[DenseMatrix]
 
-
-    def __init__(
-        out self,
-        alpha: Float64,
-        force_alpha: Bool,
-        fit_prior: Bool,
-        var class_prior: Optional[List[Float64]],
-        min_categories: Optional[Int],
-        var min_categories_values: Optional[List[Int]] = None,
-    ):
+    def __init__(out self, alpha: Float64, force_alpha: Bool, fit_prior: Bool,
+                 var class_prior: Optional[List[Float64]], binarize: Optional[Float64],
+                 var alpha_values: Optional[DenseMatrix] = None):
         self.alpha = alpha
         self.force_alpha = force_alpha
         self.fit_prior = fit_prior
         self.class_prior = class_prior^
-        self.min_categories = min_categories
-        self.min_categories_values = min_categories_values^
+        self.binarize = binarize
+        self.alpha_values = alpha_values.copy()
 
 
+def _binary_value[dtype: DType](value: SIMD[dtype, 1], threshold: Optional[Float64]) -> Float64:
+    if threshold:
+        comptime if dtype == DType.float32 or dtype == DType.float64:
+            # NumPy compares a weak Python scalar in the floating input dtype.
+            return Float64(value > SIMD[dtype, 1](threshold.value()))
+        else:
+            # Integer/bool arrays promote for comparison with a float threshold.
+            return Float64(Float64(value) > threshold.value())
+    return Float64(value)
 
 
+@fieldwise_init
+struct BernoulliCounts(CountUpdater):
+    var binarize: Optional[Float64]
 
-def _validate_categories[dtype: DType, //, E: AnyType](X: NDArray[dtype], expected: Int = 0) raises -> Int:
-    var features = validate_input[E](X, expected)
-    for i in range(X.shape[0]):
-        for f in range(X.shape[1]):
-            var value = Float64(X.item(i, f))
-            # sklearn converts to signed integers before checking nonnegativity.
-            # Int truncates toward zero, so (-1, 0) maps to category zero.
-            # Check the representable index range before converting to Int.
-            if value >= 9223372036854775808.0 or value <= -1.0:
-                raise Error("ValueError: converted categories must be nonnegative representable integers")
-    return features
+    def accumulate(self, X: DenseMatrix, batch: BatchContract,
+                   mut statistics: CountStatistics) raises:
+        self.accumulate_typed(X, batch, statistics)
+
+    def accumulate_typed[dtype: DType](self, X: NDArray[dtype], batch: BatchContract,
+                                     mut statistics: CountStatistics) raises:
+        _check_batch_width(validate_matrix(X), batch)
+        _check_binarize(self.binarize)
+        if batch.targets.ndim != 1 or batch.targets.size != X.shape[0] or len(batch.weights) != X.shape[0]:
+            raise Error("ValueError: Bernoulli batch dimensions differ")
+        if statistics.class_count.ndim != 1 or statistics.feature_count.ndim != 2:
+            raise Error("ValueError: Bernoulli statistics ranks differ")
+        if statistics.class_count.size != batch.n_classes or statistics.feature_count.shape[0] != batch.n_classes or statistics.feature_count.shape[1] != batch.n_features:
+            raise Error("ValueError: Bernoulli statistics dimensions differ")
+        var indicators = nm.zeros[DType.float64](Shape(batch.n_classes, X.shape[0]))
+        var values = nm.zeros[DType.float64](Shape(X.shape[0], batch.n_features))
+        for i in range(X.shape[0]):
+            var c = Int(batch.targets.item(i))
+            if c == -1:
+                continue
+            if c < 0 or c >= batch.n_classes:
+                raise Error("ValueError: Bernoulli class code out of range")
+            indicators[Item(c, i)] = batch.weights[i]
+            for f in range(batch.n_features):
+                values[Item(i, f)] = _binary_value(X.item(i, f), self.binarize)
+        var addition = indicators @ values
+        var totals = sum_axis2d(indicators, 1)
+        for c in range(batch.n_classes):
+            statistics.class_count[Item(c)] = statistics.class_count.item(c) + totals.item(c)
+            for f in range(batch.n_features):
+                statistics.feature_count[Item(c, f)] = statistics.feature_count.item(c, f) + addition.item(c, f)
 
 
-struct CategoricalNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float64](
+struct BernoulliNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float64](
     Copyable, WeightedSupervisedEstimator, WeightedIncrementalClassifier,
     _BuiltinNaiveBayesClassifier, NaiveBayesMetadataRequestProvider, ClassifierClasses,
     NumericClassifierClasses where conforms_to(D, _NumericClassDomain),
 ):
-    """Dense CategoricalNB with weighted counts and incremental fitting."""
+    """Dense BernoulliNB with weighted counts and incremental fitting."""
 
-    comptime Params = CategoricalNBParams
+    comptime Params = BernoulliNBParams
     comptime Input = NDArray[Self.dtype]
     comptime Target = Self.D.Target
     comptime ClassLabelDType where conforms_to(
@@ -85,11 +115,11 @@ struct CategoricalNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float6
     comptime Classes = Self.Target
 
     var alpha: Float64
+    var alpha_values: Optional[DenseMatrix]
     var force_alpha: Bool
     var fit_prior: Bool
     var class_prior: Optional[List[Float64]]
-    var min_categories: Optional[Int]
-    var min_categories_values: Optional[List[Int]]
+    var binarize: Optional[Float64]
     var classes_: Self.Target
     var _domain: Optional[Self.D]
     var _signed_weights: Bool
@@ -99,26 +129,25 @@ struct CategoricalNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float6
     var fit_warnings: List[FitWarning]
     var n_features_in_: Int
     var feature_names_in_: Optional[List[String]]
-    var category_count_: List[DenseMatrix]
-    var feature_log_prob_: List[DenseMatrix]
-    var n_categories_: NDArray[DType.int64]
+    var feature_count_: DenseMatrix
+    var feature_log_prob_: DenseMatrix
 
     def __init__(
         out self,
         *,
         alpha: Float64 = 1.0,
+        var alpha_values: Optional[DenseMatrix] = None,
         force_alpha: Bool = True,
         fit_prior: Bool = True,
         var class_prior: Optional[List[Float64]] = None,
-        min_categories: Optional[Int] = None,
-        var min_categories_values: Optional[List[Int]] = None,
+        binarize: Optional[Float64] = 0.0,
     ) raises:
         self.alpha = alpha
+        self.alpha_values = alpha_values.copy()
         self.force_alpha = force_alpha
         self.fit_prior = fit_prior
         self.class_prior = class_prior^
-        self.min_categories = min_categories
-        self.min_categories_values = min_categories_values^
+        self.binarize = binarize
         self.classes_ = Self.D.empty_target()
         self._domain = None
         self._signed_weights = False
@@ -128,9 +157,8 @@ struct CategoricalNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float6
         self.class_log_prior_ = nm.zeros[DType.float64](Shape(0))
         self.n_features_in_ = 0
         self.feature_names_in_ = None
-        self.category_count_ = List[DenseMatrix]()
-        self.feature_log_prob_ = List[DenseMatrix]()
-        self.n_categories_ = nm.zeros[DType.int64](Shape(0))
+        self.feature_count_ = nm.zeros[DType.float64](Shape(0, 0))
+        self.feature_log_prob_ = nm.zeros[DType.float64](Shape(0, 0))
 
     def get_params(self, deep: Bool = True) raises -> Self.Params:
         return Self.Params(
@@ -138,8 +166,8 @@ struct CategoricalNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float6
             self.force_alpha,
             self.fit_prior,
             self.class_prior.copy(),
-            self.min_categories,
-            self.min_categories_values.copy(),
+            self.binarize,
+            self.alpha_values.copy(),
         )
 
     def set_params[
@@ -150,11 +178,11 @@ struct CategoricalNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float6
         ref[params_origin] params: Self.Params,
     ) raises -> ref[self] Self:
         self.alpha = params.alpha
+        self.alpha_values = params.alpha_values.copy()
         self.force_alpha = params.force_alpha
         self.fit_prior = params.fit_prior
         self.class_prior = params.class_prior.copy()
-        self.min_categories = params.min_categories
-        self.min_categories_values = params.min_categories_values.copy()
+        self.binarize = params.binarize
         return self
 
     def set_params[
@@ -163,25 +191,25 @@ struct CategoricalNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float6
         ref[origin] self,
         *,
         alpha: Optional[Float64] = None,
+        alpha_values: Optional[Optional[DenseMatrix]] = None,
         force_alpha: Optional[Bool] = None,
         fit_prior: Optional[Bool] = None,
         class_prior: Optional[Optional[List[Float64]]] = None,
-        min_categories: Optional[Optional[Int]] = None,
-        min_categories_values: Optional[Optional[List[Int]]] = None,
+        binarize: Optional[Optional[Float64]] = None,
     ) raises -> ref[self] Self:
         if alpha:
             self.alpha = alpha.value()
+            self.alpha_values = None
+        if alpha_values:
+            self.alpha_values = alpha_values.value().copy()
         if force_alpha:
             self.force_alpha = force_alpha.value()
         if fit_prior:
             self.fit_prior = fit_prior.value()
         if class_prior:
             self.class_prior = class_prior.value().copy()
-        if min_categories:
-            self.min_categories = min_categories.value()
-            self.min_categories_values = None
-        if min_categories_values:
-            self.min_categories_values = min_categories_values.value().copy()
+        if binarize:
+            self.binarize = binarize.value()
         return self
 
 
@@ -222,11 +250,11 @@ struct CategoricalNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float6
     def __sklearn_clone__(self) raises -> Self:
         var cloned = Self(
             alpha=self.alpha,
+            alpha_values=self.alpha_values.copy(),
             force_alpha=self.force_alpha,
             fit_prior=self.fit_prior,
             class_prior=self.class_prior.copy(),
-            min_categories=self.min_categories,
-            min_categories_values=self.min_categories_values.copy(),
+            binarize=self.binarize,
         )
         cloned._metadata = self._metadata.copy()
         return cloned^
@@ -314,7 +342,9 @@ struct CategoricalNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float6
         ref[x_origin] X: _Matrix,
         ref[y_origin] y: Self.Target,
     ) raises -> ref[self] Self:
-        _ = self.fit(dense_from_lists(X), y)
+        var fresh = self.__sklearn_clone__()
+        fresh._update(X, y, y.copy(), None)
+        self = fresh^
         return self
 
     def fit[
@@ -329,7 +359,9 @@ struct CategoricalNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float6
         *,
         ref[sample_weight_origin] sample_weight: Self.SampleWeight,
     ) raises -> ref[self] Self:
-        _ = self.fit(dense_from_lists(X), y, sample_weight=sample_weight.copy())
+        var fresh = self.__sklearn_clone__()
+        fresh._update(X, y, y.copy(), sample_weight.copy())
+        self = fresh^
         return self
 
     def partial_fit[
@@ -342,7 +374,9 @@ struct CategoricalNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float6
         ref[y_origin] y: Self.Target,
         classes: Optional[Self.Classes] = None,
     ) raises -> ref[self] Self:
-        _ = self.partial_fit(dense_from_lists(X), y, classes)
+        var updated = self.copy()
+        updated._update(X, y, classes, None)
+        self = updated^
         return self
 
     def partial_fit[
@@ -358,8 +392,14 @@ struct CategoricalNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float6
         *,
         ref[sample_weight_origin] sample_weight: Self.SampleWeight,
     ) raises -> ref[self] Self:
-        _ = self.partial_fit(dense_from_lists(X), y, classes, sample_weight.copy())
+        var updated = self.copy()
+        updated._update(X, y, classes, sample_weight.copy())
+        self = updated^
         return self
+
+    def _update(mut self, X: _Matrix, y: Self.Target,
+                classes: Optional[Self.Classes], sample_weight: Optional[List[Float64]]) raises:
+        self._update_array(dense_from_lists(X), y, classes, sample_weight)
 
     def fit[
         input_dtype: DType,
@@ -370,10 +410,11 @@ struct CategoricalNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float6
         ref[origin] self,
         ref[x_origin] X: NDArray[input_dtype],
         ref[y_origin] y: Self.Target,
+        *,
         sample_weight: Optional[List[Float64]] = None,
     ) raises -> ref[self] Self:
         var fresh = self.__sklearn_clone__()
-        fresh._update(X, y, y.copy(), sample_weight)
+        fresh._update_array(X, y, y.copy(), sample_weight)
         self = fresh^
         return self
 
@@ -387,77 +428,47 @@ struct CategoricalNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float6
         ref[x_origin] X: NDArray[input_dtype],
         ref[y_origin] y: Self.Target,
         classes: Optional[Self.Classes] = None,
+        *,
         sample_weight: Optional[List[Float64]] = None,
     ) raises -> ref[self] Self:
         var updated = self.copy()
-        updated._update(X, y, classes, sample_weight)
+        updated._update_array(X, y, classes, sample_weight)
         self = updated^
         return self
 
-    def _update[input_dtype: DType](
-        mut self, X: NDArray[input_dtype], y: Self.Target,
-        classes: Optional[Self.Classes], sample_weight: Optional[List[Float64]],
-    ) raises:
-        var features = _validate_categories[Self](X, self.n_features_in_)
-        var prepared = _prepare[input_dtype, Self.D, discrete=True](
-            X, y, self._domain, classes, sample_weight, features
-        )
+    def _update_array[input_dtype: DType](mut self, X: NDArray[input_dtype], y: Self.Target,
+            classes: Optional[Self.Classes], sample_weight: Optional[List[Float64]]) raises:
+        var features = validate_input[Self](X, self.n_features_in_)
+        var prepared = _prepare[input_dtype, Self.D, discrete=True](X, y, self._domain, classes, sample_weight, features)
         ref batch = prepared.batch
         self._signed_weights = self._signed_weights or batch.has_negative_weights()
-        var alpha = _alpha(self.alpha, self.force_alpha)
+        var alpha = FeatureAlpha(self.alpha, self.alpha_values.copy())
+        alpha.validate(batch.n_features)
+        _check_binarize(self.binarize)
         _check_prior(self.class_prior, batch.n_classes)
-        var minimum = CategoryMinimum(0, self.min_categories_values.copy())
-        if self.min_categories:
-            minimum.scalar = self.min_categories.value()
-        minimum.validate(batch.n_features)
-        if not self.min_categories_values and self.min_categories:
-            if self.min_categories.value() < 1:
-                raise Error("ValueError: min_categories must be positive")
         if not self.__sklearn_is_fitted__():
             self.classes_ = prepared.domain.class_values()
             self._domain = prepared.domain.copy()
             self.n_features_in_ = batch.n_features
             self.class_count_ = nm.zeros[DType.float64](Shape(batch.n_classes))
-            self.n_categories_ = nm.zeros[DType.int64](Shape(batch.n_features))
-            for _ in range(batch.n_features):
-                self.category_count_.append(nm.zeros[DType.float64](Shape(batch.n_classes, 0)))
-        for f in range(batch.n_features):
-            var categories = minimum.scalar
-            if minimum.values:
-                var index = 0 if len(minimum.values.value()) == 1 else f
-                categories = minimum.values.value()[index]
-            for i in range(X.shape[0]):
-                categories = max(categories, Int(X.item(i, f)) + 1)
-            # Per-batch metadata can shrink, but learned histogram columns cannot.
-            self.n_categories_[Item(f)] = Int64(categories)
-            var previous = self.category_count_[f].shape[1]
-            if categories > previous:
-                var grown = nm.zeros[DType.float64](Shape(batch.n_classes, categories))
-                for c in range(batch.n_classes):
-                    for k in range(previous):
-                        grown[Item(c, k)] = self.category_count_[f].item(c, k)
-                self.category_count_[f] = grown^
-        for i in range(X.shape[0]):
-            var c = Int(batch.targets.item(i))
-            if c == -1:
-                continue
-            self.class_count_[Item(c)] = self.class_count_.item(c) + batch.weights[i]
+            self.feature_count_ = nm.zeros[DType.float64](Shape(batch.n_classes, batch.n_features))
+        var statistics = CountStatistics(self.class_count_.view(), self.feature_count_.view())
+        BernoulliCounts(self.binarize).accumulate_typed(X, batch, statistics)
+        self.feature_log_prob_ = nm.zeros[DType.float64](Shape(batch.n_classes, batch.n_features))
+        for c in range(batch.n_classes):
             for f in range(batch.n_features):
-                var k = Int(X.item(i, f))
-                self.category_count_[f][Item(c, k)] = self.category_count_[f].item(c, k) + batch.weights[i]
-        self.feature_log_prob_ = List[DenseMatrix]()
-        for f in range(batch.n_features):
-            var smoothed = self.category_count_[f].copy()
-            for c in range(batch.n_classes):
-                for k in range(smoothed.shape[1]):
-                    smoothed[Item(c, k)] = smoothed.item(c, k) + alpha
-            var totals = sum_axis2d(smoothed, 1)
-            for c in range(batch.n_classes):
-                for k in range(smoothed.shape[1]):
-                    smoothed[Item(c, k)] = _log(smoothed.item(c, k)) - _log(totals.item(c))
-            self.feature_log_prob_.append(smoothed^)
+                var smoothing = alpha.scalar
+                if alpha.values:
+                    smoothing = alpha.values.value()[Item(f)]
+                smoothing = _alpha(smoothing, self.force_alpha)
+                # Apply each feature's alpha to both outcomes. The pinned sklearn
+                # vector path incorrectly broadcasts alpha against class counts.
+                var denominator = _log(self.class_count_.item(c) + 2.0 * smoothing)
+                self.feature_log_prob_[Item(c, f)] = _log(
+                    self.feature_count_.item(c, f) + smoothing
+                ) - denominator
         self.class_log_prior_ = _log_priors(self.class_count_, self.class_prior, self.fit_prior)
-        self.fit_warnings = _alpha_fit_warnings(self.alpha, self.force_alpha)
+        self.fit_warnings = alpha._fit_warnings(self.force_alpha)
 
     def fit[input_dtype: DType, origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
         ref[origin] self,
@@ -506,17 +517,23 @@ struct CategoricalNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float6
 
     def predict_joint_log_proba[input_dtype: DType](self, X: NDArray[input_dtype]) raises -> DenseMatrix:
         check_is_fitted(self)
-        _ = _validate_categories[Self](X, self.n_features_in_)
+        _ = validate_input[Self](X, self.n_features_in_)
+        _check_binarize(self.binarize)
         var result = nm.zeros[DType.float64](Shape(X.shape[0], self.class_count_.size))
-        for i in range(X.shape[0]):
-            for c in range(self.class_count_.size):
+        for c in range(self.class_count_.size):
+            var negative = nm.zeros[DType.float64](Shape(self.n_features_in_))
+            var negative_sum = Float64(0)
+            for f in range(self.n_features_in_):
+                negative[Item(f)] = _log(1.0 - _exp(self.feature_log_prob_.item(c, f)))
+                negative_sum += negative.item(f)
+            for i in range(X.shape[0]):
                 var joint = Float64(0)
                 for f in range(self.n_features_in_):
-                    var k = Int(X.item(i, f))
-                    if k >= self.feature_log_prob_[f].shape[1]:
-                        raise Error("ValueError: category was not allocated during fit")
-                    joint += self.feature_log_prob_[f].item(c, k)
-                result[Item(i, c)] = joint + self.class_log_prior_.item(c)
+                    # Do not skip zero products: 0 * infinity must remain NaN.
+                    joint += _binary_value(X.item(i, f), self.binarize) * (
+                        self.feature_log_prob_.item(c, f) - negative.item(f)
+                    )
+                result[Item(i, c)] = joint + (self.class_log_prior_.item(c) + negative_sum)
         return result^
 
     def predict[input_dtype: DType](self, X: NDArray[input_dtype]) raises -> Self.Target:

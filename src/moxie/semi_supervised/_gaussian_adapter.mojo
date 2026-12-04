@@ -1,7 +1,7 @@
 """GaussianNB composition using the native classifier owned by Moxie."""
 from numojo import NDArray
-from moxie._nb_gaussian import GaussianNB
-from moxie._naive_bayes_dense import IntListDomain
+from moxie.naive_bayes._gaussian import GaussianNB
+from moxie.naive_bayes._dense import IntListDomain
 from moxie.metadata_routing import SampleWeightRequest
 from ._contracts import ScoreWeightEstimatorAdapter, score_weight_list
 from ._self_training import PredictingEstimatorAdapter, LogProbabilityEstimatorAdapter

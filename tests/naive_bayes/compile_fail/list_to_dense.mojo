@@ -1,4 +1,4 @@
-from moxie._naive_bayes_dense import validate_matrix
+from moxie.naive_bayes._dense import validate_matrix
 
 def main() raises:
     var X: List[List[Float64]] = [[1.0]]

@@ -134,11 +134,11 @@ save_model[GaussianNBSchema[StringDomain, DType.float32]](model, "gnb.moxie")
 
 ## Internal structure
 
-Estimators are in `src/moxie/_nb_gaussian.mojo`, `_nb_counts.mojo`
-(Multinomial, Complement), `_nb_bernoulli.mojo` and `_nb_categorical.mojo`;
+Estimators are in `src/moxie/naive_bayes/`: `_gaussian.mojo`, `_counts.mojo`
+(Multinomial, Complement), `_bernoulli.mojo` and `_categorical.mojo`;
 shared validation, label domains and normalization in
-`_naive_bayes_common.mojo` and `_naive_bayes_dense.mojo`; the public facade is
-`src/moxie/naive_bayes.mojo`.
+`_common.mojo` and `_dense.mojo`; the public facade is
+`src/moxie/naive_bayes/__init__.mojo`.
 
 ## Notebooks
 

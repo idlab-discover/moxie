@@ -1,166 +1,146 @@
-"""Dense GaussianNB; sklearn 4358542a1bd3 (BSD-3-Clause), Chan moment merge."""
+"""Native dense CategoricalNB; sklearn 4358542a1bd3 (BSD-3-Clause)."""
 import numojo as nm
-from numojo import NDArray, Shape, Item
-from std.math import isfinite
 from moxie.compose._table import ColumnTable
+from moxie.warnings import FitWarning
+from numojo import NDArray, Shape, Item
+from moxie.utils.extmath import sum_axis2d
 from moxie.metadata_routing import (
     ClassesRequest, ClassesUpdate, FitScoreMetadataRequest,
     SampleWeightRequest, SampleWeightUpdate,
 )
-from moxie._naive_bayes_common import NaiveBayesMetadataRequestProvider, _NaiveBayesMetadata
-from moxie._naive_bayes_common import _scalar_weights
+from moxie.naive_bayes._common import (
+    NaiveBayesMetadataRequestProvider, _NaiveBayesMetadata, 
+)
+from moxie.naive_bayes._common import _alpha_fit_warnings, _scalar_weights
 from moxie.base import (
     ClassifierClasses, NumericClassifierClasses, WeightedIncrementalClassifier,
     WeightedSupervisedEstimator,
 )
 from moxie.utils.validation import check_feature_names, check_is_fitted
-from moxie._naive_bayes_common import _BuiltinNaiveBayesClassifier, _Matrix, _check_prior, _log
-from moxie._naive_bayes_dense import (
-    ClassDomain, IntListDomain, DenseMatrix, _NumericClassDomain, _prepare, validate_input, validate_matrix, _check_batch_width,
+from moxie.naive_bayes._common import _BuiltinNaiveBayesClassifier, _Matrix, _alpha, _log, _check_prior, _log_priors
+from moxie.naive_bayes._dense import (
+    ClassDomain, IntListDomain, DenseMatrix, _NumericClassDomain, _prepare, validate_input,
     dense_from_lists, probability_lists, predict_labels, log_normalize,
-    exp_normalize, weighted_accuracy, GaussianStatistics, TypedGaussianStatistics,
-    GaussianUpdater, BatchContract,
+    exp_normalize, weighted_accuracy, CategoryMinimum,
 )
-
-@fieldwise_init
-struct GaussianMoments(GaussianUpdater):
-    """Weighted population moments, using the family statistics ABI."""
-    var var_smoothing: Float64
-    var first: Bool
-    var weighted: Bool
-
-    def accumulate(self, X: DenseMatrix, batch: BatchContract,
-                   mut statistics: GaussianStatistics) raises:
-        self.accumulate_typed(X, batch, statistics)
-
-    def accumulate_typed[dtype: DType, state_dtype: DType](
-        self, X: NDArray[dtype], batch: BatchContract,
-        mut statistics: TypedGaussianStatistics[state_dtype],
-    ) raises:
-        comptime T = Scalar[state_dtype]
-        _check_batch_width(validate_matrix(X), batch)
-        var n_classes = batch.n_classes
-        if batch.targets.ndim != 1 or batch.targets.size != X.shape[0] or len(batch.weights) != X.shape[0]:
-            raise Error("ValueError: Gaussian batch dimensions differ")
-        if statistics.class_count.ndim != 1 or statistics.mean.ndim != 2 or statistics.variance.ndim != 2:
-            raise Error("ValueError: Gaussian statistics ranks differ")
-        if statistics.class_count.size != n_classes or statistics.mean.shape[0] != n_classes or statistics.variance.shape[0] != n_classes or statistics.mean.shape[1] != batch.n_features or statistics.variance.shape[1] != batch.n_features:
-            raise Error("ValueError: Gaussian statistics dimensions differ")
-        for i in range(X.shape[0]):
-            if batch.targets.item(i) < 0 or Int(batch.targets.item(i)) >= n_classes:
-                raise Error("ValueError: Gaussian class code out of range")
-        # Two-pass centered moments avoid cancellation in E[X²] - E[X]².
-        # Accumulate in the selected state dtype; NuMojo variance/ddof is excluded.
-        var largest = T(0)
-        for f in range(batch.n_features):
-            var mean = T(0)
-            for i in range(X.shape[0]):
-                mean += T(X.item(i, f))
-            mean /= T(X.shape[0])
-            var variance = T(0)
-            for i in range(X.shape[0]):
-                var delta = T(X.item(i, f)) - mean
-                variance += delta * delta
-            variance /= T(X.shape[0])
-            largest = max(largest, variance)
-        statistics.epsilon = T(self.var_smoothing) * largest
-
-        for c in range(n_classes):
-            var n_new = T(0)
-            for i in range(X.shape[0]):
-                if Int(batch.targets.item(i)) == c:
-                    n_new += T(batch.weights[i])
-            var n_old = statistics.class_count.item(c)
-            for f in range(batch.n_features):
-                var old_variance = statistics.variance.item(c, f)
-                if not self.first:
-                    # The reference subtracts the NEW batch epsilon, not the old.
-                    old_variance -= statistics.epsilon
-                if abs(n_new) > 1e-8 or (not self.weighted and n_new > 0):
-                    var mean = T(0)
-                    for i in range(X.shape[0]):
-                        if Int(batch.targets.item(i)) == c:
-                            mean += T(batch.weights[i]) * T(X.item(i, f))
-                    mean /= n_new
-                    var variance = T(0)
-                    for i in range(X.shape[0]):
-                        if Int(batch.targets.item(i)) == c:
-                            var delta = T(X.item(i, f)) - mean
-                            variance += (delta * delta) * T(batch.weights[i])
-                    variance /= n_new
-                    if n_old == 0:
-                        statistics.mean[Item(c, f)] = mean
-                        old_variance = variance
-                    else:
-                        var total = n_old + n_new
-                        var old_mean = statistics.mean.item(c, f)
-                        var delta = old_mean - mean
-                        old_variance = (n_old * old_variance + n_new * variance
-                            + (n_old * n_new / total) * (delta * delta)) / total
-                        statistics.mean[Item(c, f)] = (n_old * old_mean + n_new * mean) / total
-                statistics.variance[Item(c, f)] = old_variance + statistics.epsilon
-            statistics.class_count[Item(c)] = n_old + n_new
+struct CategoricalNBParams(Copyable, Movable):
+    var alpha: Float64
+    var force_alpha: Bool
+    var fit_prior: Bool
+    var class_prior: Optional[List[Float64]]
+    var min_categories: Optional[Int]
+    var min_categories_values: Optional[List[Int]]
 
 
-@fieldwise_init
-struct GaussianNBParams(Copyable, Movable):
-    var priors: Optional[List[Float64]]
-    var var_smoothing: Float64
+    def __init__(
+        out self,
+        alpha: Float64,
+        force_alpha: Bool,
+        fit_prior: Bool,
+        var class_prior: Optional[List[Float64]],
+        min_categories: Optional[Int],
+        var min_categories_values: Optional[List[Int]] = None,
+    ):
+        self.alpha = alpha
+        self.force_alpha = force_alpha
+        self.fit_prior = fit_prior
+        self.class_prior = class_prior^
+        self.min_categories = min_categories
+        self.min_categories_values = min_categories_values^
 
 
-struct GaussianNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float64](
+
+
+
+def _validate_categories[dtype: DType, //, E: AnyType](X: NDArray[dtype], expected: Int = 0) raises -> Int:
+    var features = validate_input[E](X, expected)
+    for i in range(X.shape[0]):
+        for f in range(X.shape[1]):
+            var value = Float64(X.item(i, f))
+            # sklearn converts to signed integers before checking nonnegativity.
+            # Int truncates toward zero, so (-1, 0) maps to category zero.
+            # Check the representable index range before converting to Int.
+            if value >= 9223372036854775808.0 or value <= -1.0:
+                raise Error("ValueError: converted categories must be nonnegative representable integers")
+    return features
+
+
+struct CategoricalNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float64](
     Copyable, WeightedSupervisedEstimator, WeightedIncrementalClassifier,
     _BuiltinNaiveBayesClassifier, NaiveBayesMetadataRequestProvider, ClassifierClasses,
     NumericClassifierClasses where conforms_to(D, _NumericClassDomain),
 ):
-    """Gaussian classifier; the compile-time domain selects the target type."""
-    comptime Array = NDArray[Self.dtype]
-    comptime ScalarType = Scalar[Self.dtype]
-    comptime Params = GaussianNBParams
+    """Dense CategoricalNB with weighted counts and incremental fitting."""
+
+    comptime Params = CategoricalNBParams
     comptime Input = NDArray[Self.dtype]
     comptime Target = Self.D.Target
     comptime ClassLabelDType where conforms_to(
         Self.D, _NumericClassDomain
     ) = Self.D.LabelDType
     comptime Prediction = Self.Target
-    comptime Classes = Self.Target
-    comptime Probabilities = NDArray[Self.dtype]
+    comptime Probabilities = DenseMatrix
     comptime SampleWeight = List[Float64]
     comptime PartialFitWeight = Self.SampleWeight
+    comptime Classes = Self.Target
 
-    var priors: Optional[List[Float64]]
-    var var_smoothing: Float64
+    var alpha: Float64
+    var force_alpha: Bool
+    var fit_prior: Bool
+    var class_prior: Optional[List[Float64]]
+    var min_categories: Optional[Int]
+    var min_categories_values: Optional[List[Int]]
     var classes_: Self.Target
-    var class_count_: Self.Array
-    var class_prior_: Self.Array
-    var theta_: Self.Array
-    var var_: Self.Array
-    var epsilon_: Self.ScalarType
-    var n_features_in_: Int
-    var feature_names_in_: Optional[List[String]]
     var _domain: Optional[Self.D]
     var _signed_weights: Bool
     var _metadata: _NaiveBayesMetadata
+    var class_count_: DenseMatrix
+    var class_log_prior_: DenseMatrix
+    var fit_warnings: List[FitWarning]
+    var n_features_in_: Int
+    var feature_names_in_: Optional[List[String]]
+    var category_count_: List[DenseMatrix]
+    var feature_log_prob_: List[DenseMatrix]
+    var n_categories_: NDArray[DType.int64]
 
-    def __init__(out self, *, var priors: Optional[List[Float64]] = None,
-                 var_smoothing: Float64 = 1e-9) raises:
-        comptime assert Self.dtype in (DType.float32, DType.float64), "Gaussian dtype must be Float32 or Float64"
-        self.priors = priors^
-        self.var_smoothing = var_smoothing
+    def __init__(
+        out self,
+        *,
+        alpha: Float64 = 1.0,
+        force_alpha: Bool = True,
+        fit_prior: Bool = True,
+        var class_prior: Optional[List[Float64]] = None,
+        min_categories: Optional[Int] = None,
+        var min_categories_values: Optional[List[Int]] = None,
+    ) raises:
+        self.alpha = alpha
+        self.force_alpha = force_alpha
+        self.fit_prior = fit_prior
+        self.class_prior = class_prior^
+        self.min_categories = min_categories
+        self.min_categories_values = min_categories_values^
         self.classes_ = Self.D.empty_target()
-        self.class_count_ = nm.zeros[Self.dtype](Shape(0))
-        self.class_prior_ = nm.zeros[Self.dtype](Shape(0))
-        self.theta_ = nm.zeros[Self.dtype](Shape(0, 0))
-        self.var_ = nm.zeros[Self.dtype](Shape(0, 0))
-        self.epsilon_ = 0
-        self.n_features_in_ = 0
-        self.feature_names_in_ = None
         self._domain = None
         self._signed_weights = False
         self._metadata = _NaiveBayesMetadata()
+        self.class_count_ = nm.zeros[DType.float64](Shape(0))
+        self.fit_warnings = []
+        self.class_log_prior_ = nm.zeros[DType.float64](Shape(0))
+        self.n_features_in_ = 0
+        self.feature_names_in_ = None
+        self.category_count_ = List[DenseMatrix]()
+        self.feature_log_prob_ = List[DenseMatrix]()
+        self.n_categories_ = nm.zeros[DType.int64](Shape(0))
 
     def get_params(self, deep: Bool = True) raises -> Self.Params:
-        return Self.Params(self.priors.copy(), self.var_smoothing)
+        return Self.Params(
+            self.alpha,
+            self.force_alpha,
+            self.fit_prior,
+            self.class_prior.copy(),
+            self.min_categories,
+            self.min_categories_values.copy(),
+        )
 
     def set_params[
         origin: MutOrigin,
@@ -169,8 +149,12 @@ struct GaussianNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float64](
         ref[origin] self,
         ref[params_origin] params: Self.Params,
     ) raises -> ref[self] Self:
-        self.priors = params.priors.copy()
-        self.var_smoothing = params.var_smoothing
+        self.alpha = params.alpha
+        self.force_alpha = params.force_alpha
+        self.fit_prior = params.fit_prior
+        self.class_prior = params.class_prior.copy()
+        self.min_categories = params.min_categories
+        self.min_categories_values = params.min_categories_values.copy()
         return self
 
     def set_params[
@@ -178,13 +162,26 @@ struct GaussianNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float64](
     ](
         ref[origin] self,
         *,
-        priors: Optional[Optional[List[Float64]]] = None,
-        var_smoothing: Optional[Float64] = None,
+        alpha: Optional[Float64] = None,
+        force_alpha: Optional[Bool] = None,
+        fit_prior: Optional[Bool] = None,
+        class_prior: Optional[Optional[List[Float64]]] = None,
+        min_categories: Optional[Optional[Int]] = None,
+        min_categories_values: Optional[Optional[List[Int]]] = None,
     ) raises -> ref[self] Self:
-        if priors:
-            self.priors = priors.value().copy()
-        if var_smoothing:
-            self.var_smoothing = var_smoothing.value()
+        if alpha:
+            self.alpha = alpha.value()
+        if force_alpha:
+            self.force_alpha = force_alpha.value()
+        if fit_prior:
+            self.fit_prior = fit_prior.value()
+        if class_prior:
+            self.class_prior = class_prior.value().copy()
+        if min_categories:
+            self.min_categories = min_categories.value()
+            self.min_categories_values = None
+        if min_categories_values:
+            self.min_categories_values = min_categories_values.value().copy()
         return self
 
 
@@ -223,7 +220,14 @@ struct GaussianNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float64](
         return self._metadata.classes.copy()
 
     def __sklearn_clone__(self) raises -> Self:
-        var cloned = Self(priors=self.priors.copy(), var_smoothing=self.var_smoothing)
+        var cloned = Self(
+            alpha=self.alpha,
+            force_alpha=self.force_alpha,
+            fit_prior=self.fit_prior,
+            class_prior=self.class_prior.copy(),
+            min_categories=self.min_categories,
+            min_categories_values=self.min_categories_values.copy(),
+        )
         cloned._metadata = self._metadata.copy()
         return cloned^
 
@@ -390,14 +394,70 @@ struct GaussianNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float64](
         self = updated^
         return self
 
-    def _check_X[input_dtype: DType](self, X: NDArray[input_dtype]) raises -> Int:
-        var features = validate_input[Self](X, self.n_features_in_)
-        comptime if Self.dtype == DType.float32 and input_dtype != DType.float32:
+    def _update[input_dtype: DType](
+        mut self, X: NDArray[input_dtype], y: Self.Target,
+        classes: Optional[Self.Classes], sample_weight: Optional[List[Float64]],
+    ) raises:
+        var features = _validate_categories[Self](X, self.n_features_in_)
+        var prepared = _prepare[input_dtype, Self.D, discrete=True](
+            X, y, self._domain, classes, sample_weight, features
+        )
+        ref batch = prepared.batch
+        self._signed_weights = self._signed_weights or batch.has_negative_weights()
+        var alpha = _alpha(self.alpha, self.force_alpha)
+        _check_prior(self.class_prior, batch.n_classes)
+        var minimum = CategoryMinimum(0, self.min_categories_values.copy())
+        if self.min_categories:
+            minimum.scalar = self.min_categories.value()
+        minimum.validate(batch.n_features)
+        if not self.min_categories_values and self.min_categories:
+            if self.min_categories.value() < 1:
+                raise Error("ValueError: min_categories must be positive")
+        if not self.__sklearn_is_fitted__():
+            self.classes_ = prepared.domain.class_values()
+            self._domain = prepared.domain.copy()
+            self.n_features_in_ = batch.n_features
+            self.class_count_ = nm.zeros[DType.float64](Shape(batch.n_classes))
+            self.n_categories_ = nm.zeros[DType.int64](Shape(batch.n_features))
+            for _ in range(batch.n_features):
+                self.category_count_.append(nm.zeros[DType.float64](Shape(batch.n_classes, 0)))
+        for f in range(batch.n_features):
+            var categories = minimum.scalar
+            if minimum.values:
+                var index = 0 if len(minimum.values.value()) == 1 else f
+                categories = minimum.values.value()[index]
             for i in range(X.shape[0]):
-                for f in range(X.shape[1]):
-                    if not isfinite(Self.ScalarType(X.item(i, f))):
-                        raise Error("ValueError: X is not finite in the selected Gaussian dtype")
-        return features
+                categories = max(categories, Int(X.item(i, f)) + 1)
+            # Per-batch metadata can shrink, but learned histogram columns cannot.
+            self.n_categories_[Item(f)] = Int64(categories)
+            var previous = self.category_count_[f].shape[1]
+            if categories > previous:
+                var grown = nm.zeros[DType.float64](Shape(batch.n_classes, categories))
+                for c in range(batch.n_classes):
+                    for k in range(previous):
+                        grown[Item(c, k)] = self.category_count_[f].item(c, k)
+                self.category_count_[f] = grown^
+        for i in range(X.shape[0]):
+            var c = Int(batch.targets.item(i))
+            if c == -1:
+                continue
+            self.class_count_[Item(c)] = self.class_count_.item(c) + batch.weights[i]
+            for f in range(batch.n_features):
+                var k = Int(X.item(i, f))
+                self.category_count_[f][Item(c, k)] = self.category_count_[f].item(c, k) + batch.weights[i]
+        self.feature_log_prob_ = List[DenseMatrix]()
+        for f in range(batch.n_features):
+            var smoothed = self.category_count_[f].copy()
+            for c in range(batch.n_classes):
+                for k in range(smoothed.shape[1]):
+                    smoothed[Item(c, k)] = smoothed.item(c, k) + alpha
+            var totals = sum_axis2d(smoothed, 1)
+            for c in range(batch.n_classes):
+                for k in range(smoothed.shape[1]):
+                    smoothed[Item(c, k)] = _log(smoothed.item(c, k)) - _log(totals.item(c))
+            self.feature_log_prob_.append(smoothed^)
+        self.class_log_prior_ = _log_priors(self.class_count_, self.class_prior, self.fit_prior)
+        self.fit_warnings = _alpha_fit_warnings(self.alpha, self.force_alpha)
 
     def fit[input_dtype: DType, origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
         ref[origin] self,
@@ -406,7 +466,7 @@ struct GaussianNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float64](
         sample_weight: Optional[Self.SampleWeight] = None,
     ) raises -> ref[self] Self:
         var names = X.schema().names.copy()
-        _ = self.fit[input_dtype](X._numeric_input(), y, sample_weight)
+        _ = self.fit[input_dtype](X._numeric_input(), y, sample_weight=sample_weight)
         self.feature_names_in_ = names^
         return self
 
@@ -417,7 +477,7 @@ struct GaussianNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float64](
         *,
         sample_weight: Float64,
     ) raises -> ref[self] Self:
-        return self.fit(X, y, _scalar_weights(X.rows(), sample_weight))
+        return self.fit(X, y, sample_weight=_scalar_weights(X.rows(), sample_weight))
 
     def partial_fit[input_dtype: DType, origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
         ref[origin] self,
@@ -429,7 +489,7 @@ struct GaussianNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float64](
         var names = X.schema().names.copy()
         check_feature_names(names.copy(), self.feature_names_in_)
         var first = not self.__sklearn_is_fitted__()
-        _ = self.partial_fit[input_dtype](X._numeric_input(), y, classes, sample_weight)
+        _ = self.partial_fit[input_dtype](X._numeric_input(), y, classes, sample_weight=sample_weight)
         if first:
             self.feature_names_in_ = names^
         return self
@@ -442,82 +502,31 @@ struct GaussianNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float64](
         *,
         sample_weight: Float64,
     ) raises -> ref[self] Self:
-        return self.partial_fit(X, y, classes, _scalar_weights(X.rows(), sample_weight))
+        return self.partial_fit(X, y, classes, sample_weight=_scalar_weights(X.rows(), sample_weight))
 
-    def _update[input_dtype: DType](
-        mut self, X: NDArray[input_dtype], y: Self.Target,
-        classes: Optional[Self.Classes], sample_weight: Optional[List[Float64]],
-    ) raises:
-        var features = self._check_X(X)
-        var prepared = _prepare[input_dtype, Self.D](
-            X, y, self._domain, classes, sample_weight, features
-        )
-        ref batch = prepared.batch
-        self._signed_weights = self._signed_weights or batch.has_negative_weights()
-        comptime if Self.dtype == DType.float32:
-            var has_nonzero_weight = False
-            for weight in batch.weights:
-                if not isfinite(Float32(weight)):
-                    raise Error("ValueError: sample_weight is not finite in Float32")
-                has_nonzero_weight = has_nonzero_weight or Float32(weight) != 0
-            if not has_nonzero_weight:
-                raise Error("ValueError: sample_weight must contain a nonzero Float32 value")
-        var n_classes = batch.n_classes
-        _check_prior(self.priors, n_classes, normalized=True)
-        if not isfinite(self.var_smoothing) or self.var_smoothing < 0:
-            raise Error("ValueError: var_smoothing must be finite and nonnegative")
-        var first = not self.__sklearn_is_fitted__()
-        if first:
-            self.classes_ = prepared.domain.class_values()
-            self._domain = prepared.domain.copy()
-            self.n_features_in_ = batch.n_features
-            self.class_count_ = nm.zeros[Self.dtype](Shape(n_classes))
-            self.class_prior_ = nm.zeros[Self.dtype](Shape(n_classes))
-            self.theta_ = nm.zeros[Self.dtype](Shape(n_classes, batch.n_features))
-            self.var_ = nm.zeros[Self.dtype](Shape(n_classes, batch.n_features))
-            if self.priors:
-                for c in range(n_classes):
-                    self.class_prior_[Item(c)] = Self.ScalarType(self.priors.value()[c])
-
-        # Local views mutate only this transaction's independently owned state.
-        var statistics = TypedGaussianStatistics[Self.dtype](
-            self.class_count_.view(), self.theta_.view(), self.var_.view(), self.epsilon_
-        )
-        GaussianMoments(self.var_smoothing, first, Bool(sample_weight)).accumulate_typed(
-            X, batch, statistics
-        )
-        self.epsilon_ = statistics.epsilon
-        if not self.priors:
-            var total = nm.sum(self.class_count_)
-            for c in range(n_classes):
-                self.class_prior_[Item(c)] = self.class_count_.item(c) / total
-
-    def predict_joint_log_proba[input_dtype: DType](self, X: NDArray[input_dtype]) raises -> Self.Array:
+    def predict_joint_log_proba[input_dtype: DType](self, X: NDArray[input_dtype]) raises -> DenseMatrix:
         check_is_fitted(self)
-        _ = self._check_X(X)
-        var result = nm.zeros[Self.dtype](Shape(X.shape[0], self.class_count_.size))
-        for c in range(self.class_count_.size):
-            var normalization = Self.ScalarType(0)
-            for f in range(self.n_features_in_):
-                var scaled_variance = Self.ScalarType(6.283185307179586) * self.var_.item(c, f)
-                normalization += Self.ScalarType(_log(Float64(scaled_variance)))
-            var log_prior = Self.ScalarType(_log(Float64(self.class_prior_.item(c))))
-            for i in range(X.shape[0]):
-                var distance = Self.ScalarType(0)
+        _ = _validate_categories[Self](X, self.n_features_in_)
+        var result = nm.zeros[DType.float64](Shape(X.shape[0], self.class_count_.size))
+        for i in range(X.shape[0]):
+            for c in range(self.class_count_.size):
+                var joint = Float64(0)
                 for f in range(self.n_features_in_):
-                    var delta = Self.ScalarType(X.item(i, f)) - self.theta_.item(c, f)
-                    distance += delta * delta / self.var_.item(c, f)
-                result[Item(i, c)] = log_prior + (-0.5 * normalization - 0.5 * distance)
+                    var k = Int(X.item(i, f))
+                    if k >= self.feature_log_prob_[f].shape[1]:
+                        raise Error("ValueError: category was not allocated during fit")
+                    joint += self.feature_log_prob_[f].item(c, k)
+                result[Item(i, c)] = joint + self.class_log_prior_.item(c)
         return result^
 
     def predict[input_dtype: DType](self, X: NDArray[input_dtype]) raises -> Self.Target:
         var joint = self.predict_joint_log_proba(X)
         return predict_labels(self._domain.value(), joint)
 
-    def predict_log_proba[input_dtype: DType](self, X: NDArray[input_dtype]) raises -> Self.Array:
+    def predict_log_proba[input_dtype: DType](self, X: NDArray[input_dtype]) raises -> DenseMatrix:
         return log_normalize(self.predict_joint_log_proba(X))
 
-    def predict_proba[input_dtype: DType](self, X: NDArray[input_dtype]) raises -> Self.Array:
+    def predict_proba[input_dtype: DType](self, X: NDArray[input_dtype]) raises -> DenseMatrix:
         return exp_normalize(self.predict_joint_log_proba(X))
 
     def score[input_dtype: DType](self, X: NDArray[input_dtype], y: Self.Target,
@@ -526,7 +535,7 @@ struct GaussianNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float64](
 
     def predict_joint_log_proba[input_dtype: DType](
         self, X: ColumnTable[input_dtype],
-    ) raises -> Self.Array:
+    ) raises -> DenseMatrix:
         check_is_fitted(self)
         check_feature_names(X.schema().names.copy(), self.feature_names_in_)
         return self.predict_joint_log_proba(X._numeric_input())
@@ -535,10 +544,10 @@ struct GaussianNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float64](
         var joint = self.predict_joint_log_proba(X)
         return predict_labels(self._domain.value(), joint)
 
-    def predict_log_proba[input_dtype: DType](self, X: ColumnTable[input_dtype]) raises -> Self.Array:
+    def predict_log_proba[input_dtype: DType](self, X: ColumnTable[input_dtype]) raises -> DenseMatrix:
         return log_normalize(self.predict_joint_log_proba(X))
 
-    def predict_proba[input_dtype: DType](self, X: ColumnTable[input_dtype]) raises -> Self.Array:
+    def predict_proba[input_dtype: DType](self, X: ColumnTable[input_dtype]) raises -> DenseMatrix:
         return exp_normalize(self.predict_joint_log_proba(X))
 
     def score[input_dtype: DType](
@@ -575,8 +584,9 @@ struct GaussianNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float64](
         classes: Optional[Self.Classes] = None,
         *, ref[weight_origin] sample_weight: Self.PartialFitWeight,
     ) raises -> ref[self] Self:
-        _ = self.partial_fit[input_dtype=Self.dtype](X, y, classes, sample_weight=sample_weight.copy())
-        return self
+        return self.partial_fit[input_dtype=Self.dtype](
+            X, y, classes, sample_weight=Optional[List[Float64]](sample_weight.copy()),
+        )
 
     def predict(self, X: Self.Input) raises -> Self.Target:
         return self.predict[input_dtype=Self.dtype](X)

@@ -2,7 +2,7 @@
 import numojo as nm
 from numojo import NDArray, Shape, Item
 from std.testing import assert_equal, assert_true, assert_raises
-from moxie._naive_bayes_dense import validate_matrix, owned_snapshot
+from moxie.naive_bayes._dense import validate_matrix, owned_snapshot
 from moxie.naive_bayes import GaussianNB, MultinomialNB, ComplementNB, BernoulliNB, CategoricalNB
 
 

@@ -1,6 +1,6 @@
 from numojo import zeros, Shape
 from moxie.semi_supervised import LabelPropagation, SelfTrainingClassifier, GaussianNBAdapter
-from moxie._nb_gaussian import GaussianNB
+from moxie.naive_bayes._gaussian import GaussianNB
 
 def main() raises:
     var X = zeros[DType.float64](Shape(6, 1))

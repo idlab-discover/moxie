@@ -5,7 +5,7 @@ from std.testing import assert_equal, assert_true, assert_false, assert_raises
 from moxie.base import clone
 from moxie.naive_bayes import CategoricalNB
 from moxie.naive_bayes import CategoricalNB as ListCategoricalNB
-from moxie._naive_bayes_dense import dense_from_lists
+from moxie.naive_bayes._dense import dense_from_lists
 
 
 def check_dtype[dtype: DType]() raises:

@@ -1,8 +1,8 @@
 from std.testing import assert_equal, assert_false
 from numojo import NDArray, Shape, zeros
 from moxie.semi_supervised import SemiSupervisedClassifier, LabelPropagation, LabelSpreading, SelfTrainingClassifier, GaussianNBAdapter
-from moxie._nb_gaussian import GaussianNB
-from moxie._naive_bayes_dense import IntListDomain
+from moxie.naive_bayes._gaussian import GaussianNB
+from moxie.naive_bayes._dense import IntListDomain
 
 
 def generic_chain[T: SemiSupervisedClassifier](mut model: T, X: T.Input, y: T.Target, params: T.Params) raises -> T.Prediction:

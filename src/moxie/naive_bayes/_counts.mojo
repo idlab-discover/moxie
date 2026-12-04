@@ -5,17 +5,17 @@ from moxie.base import (
     ClassifierClasses, NumericClassifierClasses, WeightedIncrementalClassifier,
 )
 from moxie.warnings import FitWarning
-from moxie._naive_bayes_dense import ClassDomain, _NumericClassDomain, _prepare
+from moxie.naive_bayes._dense import ClassDomain, _NumericClassDomain, _prepare
 from moxie.utils.extmath import sum_axis2d
 from moxie.metadata_routing import (
     ClassesRequest, ClassesUpdate, FitScoreMetadataRequest,
     SampleWeightRequest, SampleWeightUpdate,
 )
-from moxie._naive_bayes_common import (
+from moxie.naive_bayes._common import (
     NaiveBayesMetadataRequestProvider, _NaiveBayesMetadata, 
 )
-from moxie._naive_bayes_common import _alpha, _log
-from moxie._naive_bayes_dense import (
+from moxie.naive_bayes._common import _alpha, _log
+from moxie.naive_bayes._dense import (
     DenseMatrix, BatchContract, CountStatistics, CountUpdater,
     FeatureAlpha, DiscreteFinalizer, validate_matrix, _check_batch_width,
 )
@@ -89,13 +89,13 @@ struct CountsFinalizer[complement: Bool](DiscreteFinalizer):
                         result[nm.Item(c, f)] = -result.item(c, f)
         return result^
 
-from moxie._naive_bayes_common import _scalar_weights
+from moxie.naive_bayes._common import _scalar_weights
 from moxie.base import WeightedSupervisedEstimator
 from moxie.utils.validation import check_feature_names, check_is_fitted
-from moxie._naive_bayes_common import (
+from moxie.naive_bayes._common import (
     _BuiltinNaiveBayesClassifier, _Matrix, _check_prior, _log_priors,
 )
-from moxie._naive_bayes_dense import (
+from moxie.naive_bayes._dense import (
     IntListDomain, dense_from_lists, exp_normalize, log_normalize,
     predict_labels, probability_lists, weighted_accuracy, validate_input,
 )

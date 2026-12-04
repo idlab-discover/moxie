@@ -25,7 +25,7 @@ from ._calibration_estimator import (
     validate_integral_labels,
 )
 from .utils.multiclass import StringTarget, encode_column
-from ._naive_bayes_dense import NumericDomain
+from moxie.naive_bayes._dense import NumericDomain
 from .base import (
     ClassifierClasses,
     ClassifierMixin,

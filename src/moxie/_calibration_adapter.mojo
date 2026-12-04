@@ -12,15 +12,15 @@ from ._calibration_estimator import (
     validate_integral_labels,
 )
 from ._classifier_targets import NumericListTarget
-from ._naive_bayes_common import _BuiltinNaiveBayesClassifier
-from ._naive_bayes_dense import ClassDomain
+from moxie.naive_bayes._common import _BuiltinNaiveBayesClassifier
+from moxie.naive_bayes._dense import ClassDomain
 from .base import ClassifierClasses, NumericClassifierClasses, TransformerMixin
 from .discriminant_analysis import (
     LinearDiscriminantAnalysis,
     QuadraticDiscriminantAnalysis,
 )
 from .frozen import FrozenEstimator, FrozenEstimatorAPI
-from .naive_bayes import (
+from moxie.naive_bayes import (
     BernoulliNB,
     CategoricalNB,
     ComplementNB,

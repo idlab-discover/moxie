@@ -1,5 +1,5 @@
 import numojo as nm
-from moxie._naive_bayes_dense import prepare_batch, int_classes
+from moxie.naive_bayes._dense import prepare_batch, int_classes
 from std.testing import assert_equal
 
 def main() raises:

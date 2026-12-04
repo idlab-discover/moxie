@@ -7,7 +7,7 @@ from moxie.utils.multiclass import (
     encode_column, _array, _codes, _find, _index, _numeric_column, _string_column,
     _unique,
 )
-from moxie._naive_bayes_common import _alpha_fit_warnings, _exp, _log, _weights
+from moxie.naive_bayes._common import _alpha_fit_warnings, _exp, _log, _weights
 from moxie.warnings import FitWarning
 from moxie.utils.validation import check_array_shape, check_n_features
 
@@ -432,7 +432,7 @@ struct IntListDomain(_NumericClassDomain):
 
 
 def dense_from_lists(X: List[List[Float64]]) raises -> DenseMatrix:
-    from moxie._naive_bayes_common import _check_X
+    from moxie.naive_bayes._common import _check_X
     var features = _check_X(X)
     var result = nm.zeros[DType.float64](Shape(len(X), features))
     for i in range(len(X)):

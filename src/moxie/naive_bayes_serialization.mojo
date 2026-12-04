@@ -5,8 +5,8 @@ from std.sys import size_of
 from numojo import NDArray, Item, Shape, array, zeros
 from moxie.utils.extmath import sum_axis2d
 from moxie.utils.multiclass import StringTarget
-from moxie._naive_bayes_common import _NaiveBayesMetadata
-from moxie._naive_bayes_dense import ClassDomain, DenseMatrix
+from moxie.naive_bayes._common import _NaiveBayesMetadata
+from moxie.naive_bayes._dense import ClassDomain, DenseMatrix
 from moxie.naive_bayes import (
     BernoulliNB, CategoricalNB, ComplementNB, GaussianNB, IntListDomain, MultinomialNB,
     NumericDomain, StringDomain,

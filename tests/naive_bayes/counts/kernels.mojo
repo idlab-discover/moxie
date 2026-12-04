@@ -1,7 +1,7 @@
 import numojo as nm
 from std.testing import assert_equal, assert_true, assert_raises
-from moxie._naive_bayes_dense import CountStatistics, FeatureAlpha, prepare_batch
-from moxie._nb_counts import CountsUpdater, CountsFinalizer, MultinomialNB, ComplementNB
+from moxie.naive_bayes._dense import CountStatistics, FeatureAlpha, prepare_batch
+from moxie.naive_bayes._counts import CountsUpdater, CountsFinalizer, MultinomialNB, ComplementNB
 
 def test_alpha_layouts[complement: Bool](norm: Bool) raises:
     var counts = CountStatistics(

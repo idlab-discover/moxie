@@ -3,8 +3,8 @@ import numojo as nm
 from max.algorithm import sum as max_sum
 from moxie.utils.extmath import sum_axis2d
 from std.testing import assert_equal, assert_true
-from moxie._naive_bayes_dense import prepare_batch, int_classes, FeatureAlpha
-from moxie._naive_bayes_common import _alpha
+from moxie.naive_bayes._dense import prepare_batch, int_classes, FeatureAlpha
+from moxie.naive_bayes._common import _alpha
 from moxie.naive_bayes import BernoulliNB
 
 def main() raises:

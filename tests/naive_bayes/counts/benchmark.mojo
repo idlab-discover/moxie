@@ -1,7 +1,7 @@
 import numojo as nm
 from std.time import perf_counter_ns
 from std.sys import argv
-from moxie._nb_counts import MultinomialNB
+from moxie.naive_bayes._counts import MultinomialNB
 
 def main() raises:
     var args = argv()

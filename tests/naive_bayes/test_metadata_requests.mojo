@@ -1,6 +1,6 @@
 from std.testing import assert_equal, assert_false, assert_raises, assert_true
 
-from moxie._naive_bayes_dense import dense_from_lists
+from moxie.naive_bayes._dense import dense_from_lists
 from moxie.base import WeightedIncrementalClassifier, clone
 from moxie.metadata_routing import FitScoreMetadataRequestProvider
 from moxie.naive_bayes import NaiveBayesMetadataRequestProvider

@@ -2,7 +2,7 @@ from std.testing import assert_equal, assert_false, assert_raises
 from numojo import NDArray, Shape, array, zeros
 from moxie.base import clone
 from moxie.compose import ColumnTable
-from moxie._naive_bayes_dense import dense_from_lists
+from moxie.naive_bayes._dense import dense_from_lists
 from moxie.naive_bayes_serialization import (
     BernoulliNBSchema, CategoricalNBSchema, ComplementNBSchema, MultinomialNBSchema,
 )

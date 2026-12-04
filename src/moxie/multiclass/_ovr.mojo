@@ -5,7 +5,7 @@ import numojo as nm
 from moxie.utils.multiclass import StringTarget
 from std.collections import Set
 from std.iter import downcast
-from moxie._multiclass_labels import MulticlassLabels, NumericLabels, StringLabels
+from moxie.multiclass._labels import MulticlassLabels, NumericLabels, StringLabels
 from moxie.preprocessing._label import (
     LabelBinarizer,
     NumericLabels as BinarizerNumericLabels,
@@ -38,7 +38,7 @@ from moxie.metadata_routing import (
     FitScoreMetadataRequestProvider, FitWeightRouter, GroupsRequest,
     PartialFitMetadataRequestProvider, SampleWeightRequest,
 )
-from moxie._multiclass_binary import (
+from moxie.multiclass._binary import (
     BinaryTarget,
     SupportsBinaryTarget,
     fit_binary_target,
@@ -50,7 +50,7 @@ from moxie._multiclass_binary import (
     n_workers,
     positive_probability,
 )
-from moxie._multiclass_contracts import (
+from moxie.multiclass._contracts import (
     MulticlassClassifier,
     PairwiseInput,
     pairwise_input,

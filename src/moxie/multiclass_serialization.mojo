@@ -2,13 +2,13 @@
 """Opt-in native model schemas for dense multiclass estimators."""
 
 from numojo import NDArray, Item, Shape, zeros
-from ._multiclass_labels import MulticlassLabels, NumericLabels, StringLabels
-from ._multiclass_contracts import pairwise_input
+from moxie.multiclass._labels import MulticlassLabels, NumericLabels, StringLabels
+from moxie.multiclass._contracts import pairwise_input
 from .base import (
     ClassifierClasses, ClassifierMixin, DecisionFunction, IncrementalClassifier,
     Predictor, SupervisedEstimator,
 )
-from .multiclass import (
+from moxie.multiclass import (
     BinaryAdapter, BinaryComponent, OneVsOneClassifier, OneVsRestClassifier,
     OutputCodeClassifier,
 )

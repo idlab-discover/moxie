@@ -3,7 +3,7 @@
 from numojo import NDArray, Shape, Item
 import numojo as nm
 from moxie.utils.multiclass import StringTarget
-from moxie._multiclass_labels import MulticlassLabels, NumericLabels, StringLabels, _column_target_warnings
+from moxie.multiclass._labels import MulticlassLabels, NumericLabels, StringLabels, _column_target_warnings
 from std.iter import downcast
 from std.math import isfinite, inf
 from moxie.base import (
@@ -19,9 +19,9 @@ from moxie.metadata_routing import (
 )
 from moxie.warnings import FitWarning
 from moxie.utils._random import RandomState, check_random_state
-from moxie._multiclass_binary import BinaryTarget, predict_binary, fit_components, n_workers
-from moxie._multiclass_contracts import MulticlassClassifier
-from moxie._multiclass_ovr import (
+from moxie.multiclass._binary import BinaryTarget, predict_binary, fit_components, n_workers
+from moxie.multiclass._contracts import MulticlassClassifier
+from moxie.multiclass._ovr import (
     BinaryComponent, _FitMetadataWeight, _RoutesFitWeight, _RoutesLeafFitWeight,
     _validate_fit_metadata,
 )

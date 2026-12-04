@@ -11,7 +11,7 @@ from std.testing import (
 )
 from moxie.base import ClassifierMixin, DecisionFunction
 from moxie.multiclass import OneVsOneClassifier, OneVsRestClassifier
-from moxie._multiclass_binary import n_workers
+from moxie.multiclass._binary import n_workers
 from ovr_fixtures import Binary, Matrix, MarginClassifier
 
 comptime N_CLASSES = 7

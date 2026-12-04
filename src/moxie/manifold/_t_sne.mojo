@@ -14,7 +14,7 @@ from moxie.utils._libm import pow_float64
 from moxie.utils.validation import (
     FeatureNamesOut, InputFeatureCount, check_feature_names_in, not_fitted_error,
 )
-from moxie._multiclass_contracts import PairwiseInput
+from moxie.multiclass._contracts import PairwiseInput
 from moxie._linalg import covariance_inverse
 from moxie.utils._random import check_random_state
 from moxie.decomposition._matrix import machine_epsilon

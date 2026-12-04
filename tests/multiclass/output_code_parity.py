@@ -102,7 +102,7 @@ def driver(all_cases):
     header = ovr_driver([]).split('def main() raises:')[0].replace(
         'from moxie.multiclass import OneVsRestClassifier',
         'from moxie.multiclass import OutputCodeClassifier\n'
-        'from moxie._multiclass_binary import predict_binary\n'
+        'from moxie.multiclass._binary import predict_binary\n'
         'from moxie.utils._random import seed_global_random_state')
     header += 'from ovr_fixtures import Float32DecisionRegressor, ProbabilityRegressor\n'
     body = []

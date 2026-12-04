@@ -6,7 +6,7 @@ import numojo as nm
 from moxie.utils.multiclass import StringTarget
 from std.collections import Set
 from std.iter import downcast
-from moxie._multiclass_labels import (
+from moxie.multiclass._labels import (
     MulticlassLabels, NumericLabels, StringLabels, _column_target_warnings, _shape_repr,
 )
 from std.math import isnan
@@ -23,7 +23,7 @@ from moxie.base import (
     WeightedIncrementalClassifier,
     clone,
 )
-from moxie._multiclass_binary import (
+from moxie.multiclass._binary import (
     BinaryTarget,
     SupportsBinaryTarget,
     SupportsRegressorPrediction,
@@ -33,7 +33,7 @@ from moxie._multiclass_binary import (
     fit_components,
     n_workers,
 )
-from moxie._multiclass_contracts import (
+from moxie.multiclass._contracts import (
     MulticlassClassifier, MulticlassDecision, PairwiseInput, pairwise_input,
 )
 from moxie.compose._table import ColumnTable
@@ -45,7 +45,7 @@ from moxie.metadata_routing import (
     GroupsRequest, PartialFitMetadataRequestProvider, SampleWeightRequest,
 )
 from moxie.model_selection._split import SplitLabels
-from moxie._multiclass_ovr import (
+from moxie.multiclass._ovr import (
     _FitMetadataWeight, _RoutesLeafFitWeight, _validate_fit_metadata,
 )
 from moxie.warnings import FitWarning

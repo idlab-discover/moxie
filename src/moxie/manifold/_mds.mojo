@@ -5,7 +5,7 @@ from numojo import NDArray, Shape, zeros
 from std.math import isfinite, nan
 from std.utils import Variant
 from moxie.utils.validation import InputFeatureCount
-from moxie._multiclass_contracts import PairwiseInput
+from moxie.multiclass._contracts import PairwiseInput
 from moxie.manifold._base import EmbeddingEstimator
 from moxie.manifold._classical_mds import ClassicalMDS
 from moxie.manifold._plumbing import validate_input, validate_matrix

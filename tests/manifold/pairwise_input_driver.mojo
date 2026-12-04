@@ -1,4 +1,4 @@
-from moxie._multiclass_contracts import pairwise_input
+from moxie.multiclass._contracts import pairwise_input
 from moxie.base import clone
 from moxie.manifold import ClassicalMDS, MDS, TSNE
 

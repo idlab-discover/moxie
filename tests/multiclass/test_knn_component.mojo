@@ -1,6 +1,6 @@
 """Native KNN component ownership and response validation."""
 import numojo as nm
-from moxie._multiclass_binary import positive_probability
+from moxie.multiclass._binary import positive_probability
 from moxie.base import clone
 from moxie.multiclass import OneVsOneClassifier, OneVsRestClassifier, pairwise_input
 from moxie.neighbors import KNeighborsClassifier

@@ -4,7 +4,7 @@ from std.iter import downcast
 from numojo import Item, NDArray, Shape
 from moxie.utils.multiclass import StringTarget
 from moxie.utils.validation import not_fitted_error
-from moxie._multiclass_contracts import pairwise_input
+from moxie.multiclass._contracts import pairwise_input
 from moxie.base import (
     ClassifierClasses,
     DecisionFunction,

@@ -171,11 +171,11 @@ Decisions must be `(n,)` or `(n, 1)`; probabilities a dense `(n, 2)` array or a
 
 ## Internal structure
 
-`src/moxie/multiclass.mojo` re-exports from `_multiclass_ovr.mojo`,
-`_multiclass_ovo.mojo`, `_multiclass_output_code.mojo`,
-`_multiclass_contracts.mojo` (traits), `_multiclass_labels.mojo` (numeric and
-string label kinds) and `_multiclass_binary.mojo` (binary-component helpers).
-`BinaryAdapter` lives in `src/moxie/_classifier_binary_adapter.mojo`.
+`src/moxie/multiclass/__init__.mojo` re-exports from `_ovr.mojo`,
+`_ovo.mojo`, `_output_code.mojo`,
+`_contracts.mojo` (traits), `_labels.mojo` (numeric and
+string label kinds) and `_binary.mojo` (binary-component helpers).
+`BinaryAdapter` lives in `src/moxie/multiclass/_binary_adapter.mojo`.
 Persistence is in `src/moxie/multiclass_serialization.mojo`; pass the child's
 schema as a type parameter (see [serialization](serialization.md)).
 

@@ -7,7 +7,7 @@ from moxie._linalg import symmetric_eigh
 from moxie.utils.extmath import sum_axis2d
 from moxie.utils.validation import InputFeatureCount
 from moxie.metrics._pairwise_kernels import pairwise
-from moxie._multiclass_contracts import PairwiseInput
+from moxie.multiclass._contracts import PairwiseInput
 from moxie.utils._random import RandomState, check_random_state
 from moxie.manifold._base import EmbeddingEstimator
 from moxie.manifold._plumbing import (

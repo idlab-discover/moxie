@@ -9,7 +9,7 @@ from moxie.base import (
     TargetTags,
     WeightedSupervisedEstimator,
 )
-from moxie._multiclass_contracts import PairwiseInput
+from moxie.multiclass._contracts import PairwiseInput
 from moxie.utils.validation import (
     check_array_shape,
     check_consistent_length,

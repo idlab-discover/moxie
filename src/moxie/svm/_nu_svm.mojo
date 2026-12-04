@@ -5,7 +5,7 @@ from std.math import log
 from moxie.compose._table import ColumnTable
 from moxie.base import ClassifierClasses, NumericClassifierClasses, WeightedSupervisedEstimator
 from moxie.utils.validation import InputFeatureCount
-from moxie._multiclass_contracts import PairwiseInput
+from moxie.multiclass._contracts import PairwiseInput
 from moxie.utils.validation import check_is_fitted
 from moxie.utils.validation import check_consistent_length, not_fitted_error
 from moxie.svm._contracts import Dense, Indices, KernelModel, KernelSpec, KernelOptions, KernelProvider, TrainingSnapshot, validate_matrix, validate_vector

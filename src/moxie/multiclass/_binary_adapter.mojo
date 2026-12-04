@@ -17,7 +17,7 @@ from moxie.base import (
     WeightedSupervisedEstimator,
     clone,
 )
-from moxie._multiclass_contracts import PairwiseInput, pairwise_input
+from moxie.multiclass._contracts import PairwiseInput, pairwise_input
 from moxie.dummy import Label as DummyLabel
 from moxie.metadata_routing import (
     FitScoreMetadataRequest,

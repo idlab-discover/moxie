@@ -9,7 +9,7 @@ from std.utils import Variant
 
 from moxie.utils.validation import InputFeatureCount
 from moxie.utils.multiclass import StringTarget, type_of_target
-from moxie._multiclass_contracts import pairwise_input
+from moxie.multiclass._contracts import pairwise_input
 from moxie.utils._random import RandomState
 from moxie.base import (
     ClassifierClasses, DecisionFunction, LogProbabilityPredictor, NumericClassifierClasses,

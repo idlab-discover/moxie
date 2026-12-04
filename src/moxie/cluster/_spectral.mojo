@@ -9,7 +9,7 @@ from moxie.utils.validation import InputFeatureCount
 from moxie.metrics._pairwise_kernels import KernelParameters, RowKernel, pairwise, pairwise_callable, validate_kernel
 from moxie.utils._dense import dense_cast
 from moxie.utils._parameter_update import ParameterUpdate
-from moxie._multiclass_contracts import PairwiseInput
+from moxie.multiclass._contracts import PairwiseInput
 from moxie.utils._random import RandomState, check_random_state
 from moxie.cluster._base import Clusterer
 from moxie.cluster._contracts import validate_input

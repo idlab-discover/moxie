@@ -1,7 +1,7 @@
 """Dense KNeighborsClassifier; see docs/estimators.md for native type adaptations."""
 import numojo as nm
 from moxie.base import BaseEstimator
-from moxie._multiclass_contracts import PairwiseInput
+from moxie.multiclass._contracts import PairwiseInput
 from moxie.neighbors._base import KNeighborsClassifierAPI
 from moxie.neighbors._classification_targets import ClassificationTargets, LabelOps
 from moxie.neighbors._distance import Metric

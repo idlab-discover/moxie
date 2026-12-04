@@ -42,7 +42,7 @@ from moxie.base import (
     ClusterIdentity,
 )
 from moxie.utils.validation import FeatureNamesOut, InputFeatureCount
-from moxie._multiclass_contracts import PairwiseInput
+from moxie.multiclass._contracts import PairwiseInput
 from moxie._pipeline import (
     _PredictCopyRoutingPipeline, _ProjectionCopyPipeline,
     _InferenceCopyRoutingPipeline, _ProbabilityCopyRoutingPipeline,

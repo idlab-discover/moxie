@@ -19,7 +19,7 @@ from moxie.base import (
     WeightedSupervisedEstimator,
 )
 from moxie.compose._table import ColumnTable
-from moxie._isotonic_adapters import (
+from moxie.isotonic._adapters import (
     IsotonicCVAdapter,
     IsotonicRoutedMetadata,
     IsotonicScorer,

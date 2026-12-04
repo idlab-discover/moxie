@@ -4,7 +4,7 @@ from moxie.utils.validation import check_consistent_length
 from std.collections import Set
 from std.utils import Variant
 
-from moxie.isotonic import Increasing, IsotonicRegression, _column
+from moxie.isotonic._isotonic import Increasing, IsotonicRegression, _column
 from moxie.metadata_routing import SampleWeightRequest, SampleWeightUpdate
 from moxie.metrics import NamedScorer
 from moxie.model_selection import (

@@ -2,7 +2,7 @@
 """Native List calibration archives."""
 import numojo as nm
 from std.testing import assert_equal, assert_false, assert_raises, assert_true
-from moxie._classifier_targets import NumericListTarget
+from moxie.utils._classifier_targets import NumericListTarget
 from moxie.base import ClassifierClasses, clone
 from moxie.calibration import CalibratedNumericClassifierCV
 from moxie.calibration_serialization import (

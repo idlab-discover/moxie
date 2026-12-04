@@ -1,5 +1,5 @@
 """Row selection preserves table storage, ownership, and category identity."""
-from moxie._categorical import NumericCategories, categorical_column
+from moxie.utils._categorical import NumericCategories, categorical_column
 from moxie.compose import ColumnTable
 from numojo import NDArrayStrides, Shape, zeros
 from std.testing import assert_equal, assert_false, assert_raises

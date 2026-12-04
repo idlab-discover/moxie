@@ -1,6 +1,6 @@
 import numojo as nm
 from std.testing import assert_equal, assert_true, assert_raises
-from moxie._categorical import categorical_column, StringCategories, CategoricalColumn
+from moxie.utils._categorical import categorical_column, StringCategories, CategoricalColumn
 from moxie.tree import TreeTable, TreeColumn, StringColumn, DecisionTreeClassifier, DecisionTreeRegressor, ExtraTreeClassifier, ExtraTreeRegressor
 from moxie.utils._random import RandomState
 

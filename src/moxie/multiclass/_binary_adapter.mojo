@@ -2,7 +2,7 @@
 
 import numojo as nm
 from std.iter import downcast
-from moxie._classifier_targets import NumericListTarget
+from moxie.utils._classifier_targets import NumericListTarget
 from moxie.utils.multiclass import StringTarget
 from moxie.base import (
     ClassifierClasses,

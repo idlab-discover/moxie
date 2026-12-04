@@ -4,7 +4,7 @@
 
 from std.utils import Variant
 from numojo import NDArray, NDArrayStrides, Shape
-from moxie._categorical import categorical_column
+from moxie.utils._categorical import categorical_column
 from moxie.utils.validation import check_2d, FeatureNamesOut, InputFeatureCount
 from moxie.utils._random import RandomState, check_random_state
 from moxie.base import (

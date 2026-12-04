@@ -1,5 +1,5 @@
 """A nullable feature with a fixed dictionary and lossless row selection."""
-from moxie._categorical import categorical_column
+from moxie.utils._categorical import categorical_column
 from numojo import Shape, Item
 import numojo as nm
 

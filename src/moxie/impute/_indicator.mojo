@@ -1,7 +1,7 @@
 """Dense missing indicators using the family-owned missingness layout."""
 import numojo as nm
 from std.utils import Variant
-from moxie._categorical import (
+from moxie.utils._categorical import (
     CategoricalColumn, CategoryDomain, NumericCategories, StringCategories,
 )
 from moxie.compose._table import ColumnSchema, ColumnTable

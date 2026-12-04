@@ -26,7 +26,7 @@ from moxie.utils.validation import FeatureNamesOut as NativeFeatureNamesOut
 from std.math import isnan
 from std.utils import Variant
 from numojo import NDArray, Shape, Item
-from moxie._categorical import CategoricalColumn
+from moxie.utils._categorical import CategoricalColumn
 from moxie.utils._random import RandomState, check_random_state
 from moxie.base import ConfigurableTransformOutput, LabeledTransformer
 from moxie.compose._table import ColumnTable

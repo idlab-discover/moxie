@@ -1,6 +1,6 @@
 """Int64 features in a mixed numeric pipeline with a categorical branch."""
 from column_copy_probe import CopyProbe, selected_output
-from moxie._categorical import categorical_column
+from moxie.utils._categorical import categorical_column
 from moxie.base import clone
 from moxie.compose import (
     ColumnEntry, ColumnTable, ColumnTransformer,

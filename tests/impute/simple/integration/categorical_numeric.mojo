@@ -2,7 +2,7 @@ import numojo as nm
 from std.math import nan
 from std.testing import assert_equal, assert_false, assert_raises
 from moxie import clone
-from moxie._categorical import CategoricalColumn, NumericCategories
+from moxie.utils._categorical import CategoricalColumn, NumericCategories
 from moxie.compose import ColumnEntry, ColumnTable, ColumnTransformer
 from moxie.impute import CategoricalNumericImputer, MissingIndicator
 from moxie.pipeline import make_pipeline

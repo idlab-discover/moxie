@@ -62,7 +62,7 @@ Categorical string features and string labels:
 
 ```mojo
 from moxie.utils.multiclass import StringTarget
-from moxie._categorical import categorical_column
+from moxie.utils._categorical import categorical_column
 from moxie.tree import DecisionTreeClassifier, TreeTable, TreeColumn
 
 var colors: List[Optional[String]] = [String("red"), String("blue"), String("red")]

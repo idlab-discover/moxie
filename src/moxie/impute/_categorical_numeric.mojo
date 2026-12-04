@@ -1,7 +1,7 @@
 """Simple imputation for ordered numeric category dictionaries."""
 import numojo as nm
 from std.math import isfinite
-from moxie._categorical import CategoricalColumn, NumericCategories
+from moxie.utils._categorical import CategoricalColumn, NumericCategories
 from moxie.utils.validation import (
     EstimatorClassName, FeatureNamesOut, FittedState, check_array_shape,
 )

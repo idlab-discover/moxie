@@ -2,7 +2,7 @@
 import numojo as nm
 from std.collections import Set
 from std.utils import Variant
-from moxie._categorical import CategoricalColumn, StringCategories, categorical_column
+from moxie.utils._categorical import CategoricalColumn, StringCategories, categorical_column
 from moxie.utils.validation import check_feature_names_length, EstimatorClassName, FeatureNamesOut, check_array_shape
 from moxie.base import (
     ConfigurableTransformOutput, FitTransformer, LabeledTransformer,

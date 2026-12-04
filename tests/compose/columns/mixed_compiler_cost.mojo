@@ -1,6 +1,6 @@
 """Exercise typed entry-list reuse and growth in a scoped compiler probe."""
 
-from moxie._categorical import categorical_column
+from moxie.utils._categorical import categorical_column
 from moxie.compose import (
     ColumnComponent,
     ColumnEntry,

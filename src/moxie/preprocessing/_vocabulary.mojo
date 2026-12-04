@@ -12,7 +12,7 @@ rows-long Int64 code vector; no table-sized masks or code matrices exist.
 from std.builtin.sort import sort
 from numojo import NDArray, Shape, Item
 import numojo as nm
-from moxie._categorical import CategoryDomain, CategoricalColumn, StringCategories, NumericCategories
+from moxie.utils._categorical import CategoryDomain, CategoricalColumn, StringCategories, NumericCategories
 from moxie.preprocessing._contracts import CategoryVocabulary
 
 

@@ -150,7 +150,7 @@ NaN or infinite labels raise. Python objects, bytes, mixed types, null,
 sparse or ragged targets are not supported. Strings compare by UTF-8 bytes
 without normalization.
 
-## Categorical feature columns (`moxie._categorical`)
+## Categorical feature columns (`moxie.utils._categorical`)
 
 Nullable categorical storage for feature columns, used by `ColumnTable` and
 categorical transformers (see [compose.md](compose.md),
@@ -158,7 +158,7 @@ categorical transformers (see [compose.md](compose.md),
 identity, sorting and validation follow `sklearn/utils/_encode.py`.
 
 ```mojo
-from moxie._categorical import categorical_column
+from moxie.utils._categorical import categorical_column
 
 var cells: List[Optional[String]] = [
     Optional[String]("blue"), None, Optional[String]("amber"),

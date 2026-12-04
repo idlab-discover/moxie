@@ -1,6 +1,6 @@
 """Use a mixed ColumnTable as the input of a native predictive pipeline."""
 from moxie.base import clone
-from moxie._categorical import categorical_column
+from moxie.utils._categorical import categorical_column
 from moxie.compose import ColumnEntry, ColumnTable, ColumnTransformer, TransformedTargetRegressor
 from moxie.impute import SimpleImputer
 from moxie.isotonic import IsotonicRegression

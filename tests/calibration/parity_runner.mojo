@@ -4,7 +4,7 @@ from std.utils import Variant
 from std.math import isfinite, nan
 import numojo as nm
 from moxie.base import ClassifierClasses, clone
-from moxie._classifier_targets import NumericListTarget
+from moxie.utils._classifier_targets import NumericListTarget
 from moxie.compose._table import ColumnTable
 from moxie.model_selection import KFold, StratifiedKFold
 from moxie.calibration import (

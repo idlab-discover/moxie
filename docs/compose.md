@@ -34,7 +34,7 @@ Native additions: `ColumnTable`, `ColumnSchema`, `ColumnEntry`, `ColumnKey`,
 Mixed numeric and categorical columns from a named table:
 
 ```mojo
-from moxie._categorical import categorical_column
+from moxie.utils._categorical import categorical_column
 from moxie.compose import ColumnEntry, ColumnTable, ColumnTransformer, make_column_selector
 from moxie.impute import SimpleImputer
 from moxie.pipeline import make_pipeline

@@ -20,7 +20,7 @@ from moxie.calibration._estimator import (
     validate_integral_labels,
 )
 from moxie.calibration._splits import CalibrationCV, CalibrationSplit, is_grouped_cv
-from ._classifier_targets import NumericListTarget, numeric_list_dtype
+from moxie.utils._classifier_targets import NumericListTarget, numeric_list_dtype
 from .discriminant_analysis._labels import ClassLabel
 from .utils.multiclass import StringTarget, encode_column
 from moxie.naive_bayes._dense import ClassDomain

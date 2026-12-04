@@ -1,5 +1,5 @@
 """Ordinal and cross-fitted target encoding on a mixed ColumnTable."""
-from moxie._categorical import categorical_column
+from moxie.utils._categorical import categorical_column
 from moxie.base import clone
 from moxie.compose import ColumnEntry, ColumnTable, ColumnTransformer
 from moxie.model_selection import LeaveOneOut, LeavePOut, PredefinedSplit, RepeatedStratifiedKFold, StratifiedKFold

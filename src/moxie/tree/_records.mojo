@@ -3,7 +3,7 @@
 """Shared tree records. Algorithms live in their designated child owners."""
 from numojo import NDArray, Shape, empty
 from std.utils import Variant
-from moxie._categorical import CategoricalColumn, StringCategories
+from moxie.utils._categorical import CategoricalColumn, StringCategories
 
 comptime TREE_LEAF = -1
 comptime TREE_UNDEFINED = -2

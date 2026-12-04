@@ -1,5 +1,5 @@
 from numojo import Shape, zeros
-from moxie._categorical import categorical_column
+from moxie.utils._categorical import categorical_column
 from std.utils import Variant
 from std.testing import assert_equal, assert_raises
 from moxie.base import ConfigurableTransformOutput, LabeledTransformer, clone

@@ -12,7 +12,7 @@ from moxie.model_selection import (
     RepeatedKFold, RepeatedStratifiedKFold, SplitLabels, StratifiedGroupKFold,
     SplitSize, StratifiedKFold, StratifiedShuffleSplit, TimeSeriesSplit,
 )
-from moxie._categorical import categorical_column, CategoricalColumn, StringCategories, NumericCategories
+from moxie.utils._categorical import categorical_column, CategoricalColumn, StringCategories, NumericCategories
 from moxie.utils._random import RandomState, seed_global_random_state
 from moxie.preprocessing import TargetEncoder, TargetEncoderSplits, TargetPreprocessor
 from moxie.preprocessing._label import StringLabels, NumericLabels

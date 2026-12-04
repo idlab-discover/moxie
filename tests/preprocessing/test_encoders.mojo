@@ -4,7 +4,7 @@ from std.math import isnan
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
 from moxie.base import ConfigurableTransformOutput, LabeledTransformer, clone
 from moxie.compose._table import ColumnTable
-from moxie._categorical import categorical_column, CategoricalColumn, StringCategories, NumericCategories
+from moxie.utils._categorical import categorical_column, CategoricalColumn, StringCategories, NumericCategories
 from moxie.preprocessing import InvertiblePreprocessor, OneHotEncoder, OrdinalEncoder
 from moxie.preprocessing._vocabulary import StringKind, StringNaNKind, NumericKind
 

@@ -9,7 +9,7 @@ from std.utils import Variant
 
 from numojo import NDArray, Shape
 
-from moxie._categorical import CategoricalColumn, CategoryDomain, NumericCategories, StringCategories
+from moxie.utils._categorical import CategoricalColumn, CategoryDomain, NumericCategories, StringCategories
 from moxie.utils._random import check_random_state
 from moxie.compose._table import ColumnSchema, ColumnTable
 from moxie.utils.validation import check_feature_names

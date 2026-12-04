@@ -28,7 +28,7 @@ def expect(case, name, value, kind='exact'):
 
 
 d.prelude('''
-from moxie._categorical import categorical_column, CategoricalColumn, CategoryDomain, StringCategories, NumericCategories
+from moxie.utils._categorical import categorical_column, CategoricalColumn, CategoryDomain, StringCategories, NumericCategories
 from moxie.preprocessing._vocabulary import CategoryKind, StringKind, StringNaNKind, NumericKind
 
 comptime MISSING = "<missing>"

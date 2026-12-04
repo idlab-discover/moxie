@@ -1,7 +1,7 @@
 """Prepared-input tree engine: encode once, build many with per-tree weights and seeds."""
 import numojo as nm
 from std.testing import assert_equal, assert_true, assert_raises
-from moxie._categorical import categorical_column
+from moxie.utils._categorical import categorical_column
 from moxie.utils._random import RandomState
 from moxie.tree import TreeTable, TreeColumn, DecisionTreeClassifier, DecisionTreeRegressor, ExtraTreeClassifier, ExtraTreeRegressor
 from moxie.tree._classes import ClassWeightMap

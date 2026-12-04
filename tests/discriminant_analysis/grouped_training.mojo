@@ -4,7 +4,7 @@ from std.testing import assert_equal, assert_false, assert_raises
 
 from numojo import NDArray
 
-from moxie._categorical import categorical_column
+from moxie.utils._categorical import categorical_column
 from moxie.base import clone
 from moxie.compose import ColumnTable
 from moxie.discriminant_analysis import LinearDiscriminantAnalysis

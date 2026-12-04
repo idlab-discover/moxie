@@ -3,7 +3,7 @@
 import numojo as nm
 from std.memory import ArcPointer
 from std.math import isfinite
-from moxie._classifier_targets import NumericListTarget
+from moxie.utils._classifier_targets import NumericListTarget
 from moxie.calibration._algorithms import Array, vector
 from moxie.calibration._display import CalibrationDisplayEstimator
 from moxie.utils.multiclass import StringEncoding, StringTarget

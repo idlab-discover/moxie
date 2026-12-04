@@ -11,7 +11,7 @@ from moxie.calibration._estimator import (
     _numeric_array_dtype,
     validate_integral_labels,
 )
-from moxie._classifier_targets import NumericListTarget
+from moxie.utils._classifier_targets import NumericListTarget
 from moxie.naive_bayes._common import _BuiltinNaiveBayesClassifier
 from moxie.naive_bayes._dense import ClassDomain
 from moxie.base import ClassifierClasses, NumericClassifierClasses, TransformerMixin

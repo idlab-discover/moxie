@@ -1,7 +1,7 @@
 import numojo as nm
 from std.testing import assert_equal, assert_false, assert_raises
 from moxie import clone
-from moxie._categorical import CategoricalColumn, CategoryDomain, NumericCategories, StringCategories
+from moxie.utils._categorical import CategoricalColumn, CategoryDomain, NumericCategories, StringCategories
 from moxie.compose import ColumnTable
 from moxie.impute import MissingIndicator
 from moxie.impute._plumbing import MissingValue

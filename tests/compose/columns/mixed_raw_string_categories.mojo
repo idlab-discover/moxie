@@ -1,5 +1,5 @@
 """Route raw strings and nullable string categories into the same encoder."""
-from moxie._categorical import categorical_column
+from moxie.utils._categorical import categorical_column
 from moxie.base import clone
 from moxie.compose import ColumnEntry, ColumnTable, ColumnTransformer, make_column_selector
 from moxie.impute import SimpleImputer

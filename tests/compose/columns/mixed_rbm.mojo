@@ -1,7 +1,7 @@
 """BernoulliRBM feature names through a mixed ColumnTransformer."""
 from std.math import inf, nan
 from std.testing import assert_equal, assert_raises
-from moxie._categorical import categorical_column
+from moxie.utils._categorical import categorical_column
 from moxie.base import clone
 from moxie.compose import ColumnEntry, ColumnTable, ColumnTransformer, make_column_selector
 from moxie.impute import SimpleImputer

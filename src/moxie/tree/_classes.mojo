@@ -7,7 +7,7 @@ from std.utils import Variant
 from moxie.base import BaseEstimator, FeatureImportancesProvider, InputEstimator, Predictor, SupervisedEstimator, SupervisedScorer, WeightedSupervisedEstimator
 from moxie.tree._dense_api import DenseDecisionTreeClassifierAPI, DenseDecisionTreeRegressorAPI, DenseTreeInspection
 from moxie.utils.multiclass import StringTarget, LabelIndex, encode_column, type_of_target
-from moxie._categorical import NumericCategories, StringCategories, categorical_column
+from moxie.utils._categorical import NumericCategories, StringCategories, categorical_column
 from moxie.utils._random import RandomState, entropy_state
 from moxie.utils.validation import (
     EstimatorClassName, check_array_shape, check_consistent_length, check_feature_names,

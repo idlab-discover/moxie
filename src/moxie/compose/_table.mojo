@@ -1,7 +1,7 @@
 """Owned named numeric, categorical, and text feature columns."""
 from numojo import NDArray, NDArrayStrides, Shape, zeros
 from std.utils import Variant
-from moxie._categorical import CategoricalColumn, CategoryDomain, NumericCategories, StringCategories, categorical_column
+from moxie.utils._categorical import CategoricalColumn, CategoryDomain, NumericCategories, StringCategories, categorical_column
 
 comptime StringColumn = CategoricalColumn[StringCategories]
 comptime NumericColumn[dtype: DType] = CategoricalColumn[NumericCategories[dtype]]

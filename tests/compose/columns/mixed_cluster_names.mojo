@@ -1,6 +1,6 @@
 """Clustering feature names in a ColumnTransformer with mixed inputs."""
 from std.testing import assert_equal, assert_raises
-from moxie._categorical import categorical_column
+from moxie.utils._categorical import categorical_column
 from moxie.utils.validation import FeatureNamesOut
 from moxie.cluster import Birch, BisectingKMeans, FeatureAgglomeration, KMeans, MiniBatchKMeans
 from moxie.compose import ColumnEntry, ColumnTable, ColumnTransformer, make_column_selector

@@ -2,7 +2,7 @@ import numojo as nm
 from std.testing import assert_equal, assert_true, assert_raises
 from moxie.tree import DecisionTreeClassifier, DecisionTreeRegressor, ExtraTreeClassifier, plot_tree, export_graphviz, TreeTable, TreeColumn, StringColumn
 from moxie.utils.multiclass import StringTarget
-from moxie._categorical import categorical_column
+from moxie.utils._categorical import categorical_column
 
 
 def main() raises:

@@ -1,5 +1,5 @@
 """Load typed Titanic columns exchanged by the mixed-types notebook."""
-from moxie._categorical import categorical_column
+from moxie.utils._categorical import categorical_column
 from moxie.compose import ColumnTable
 from moxie_nb_io import load, load_strings
 

@@ -1,7 +1,7 @@
 import numojo as nm
 from moxie.tree._classes import BaseDecisionTree, CategoricalFeatures
 from moxie.tree import TreeTable, TreeColumn, export_text
-from moxie._categorical import categorical_column
+from moxie.utils._categorical import categorical_column
 
 def mixed(X: nm.NDArray[DType.float32]) raises -> TreeTable:
     var strings = List[Optional[String]]()

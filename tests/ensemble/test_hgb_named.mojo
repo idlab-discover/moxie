@@ -2,7 +2,7 @@ from std.memory import bitcast
 from std.sys import argv
 from std.testing import TestSuite, assert_equal, assert_false, assert_raises
 
-from moxie._categorical import CategoricalColumn, StringCategories, categorical_column
+from moxie.utils._categorical import CategoricalColumn, StringCategories, categorical_column
 from moxie.base import clone
 from moxie.compose import ColumnTable
 from moxie.ensemble import (

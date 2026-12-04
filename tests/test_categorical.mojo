@@ -1,4 +1,4 @@
-from moxie._categorical import CategoricalColumn, StringCategories, NumericCategories, categorical_column
+from moxie.utils._categorical import CategoricalColumn, StringCategories, NumericCategories, categorical_column
 from numojo import Shape, Item
 import numojo as nm
 from std.testing import assert_equal, assert_true, assert_false, assert_raises

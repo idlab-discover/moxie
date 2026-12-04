@@ -70,7 +70,7 @@ def main() raises:
 Category encoders take one typed categorical column per feature:
 
 ```mojo
-from moxie._categorical import categorical_column, CategoricalColumn, StringCategories
+from moxie.utils._categorical import categorical_column, CategoricalColumn, StringCategories
 from moxie.preprocessing import OneHotEncoder, OrdinalEncoder
 from moxie.preprocessing._vocabulary import StringNaNKind
 

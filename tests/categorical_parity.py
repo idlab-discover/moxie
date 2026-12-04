@@ -67,7 +67,7 @@ def main():
                     values[::3] = np.nan
                 cases.append((dtype, values.tolist()))
     lines = [
-        'from moxie._categorical import categorical_column',
+        'from moxie.utils._categorical import categorical_column',
         'from std.testing import assert_equal, assert_false',
         'from std.math import nan',
         'from numojo import Shape, Item', 'import numojo as nm', '',

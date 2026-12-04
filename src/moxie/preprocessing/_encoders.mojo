@@ -12,7 +12,7 @@ from moxie.utils.validation import FeatureNamesOut as NativeFeatureNamesOut
 from std.math import isnan, isfinite, nan
 from std.utils import Variant
 from numojo import NDArray, Shape, Item
-from moxie._categorical import (
+from moxie.utils._categorical import (
     CategoricalColumn, CategoryDomain, NumericCategories, StringCategories,
 )
 from moxie.base import ConfigurableTransformOutput, LabeledTransformer

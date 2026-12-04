@@ -1,5 +1,5 @@
 """Numeric category domains in a mixed table with native preprocessing."""
-from moxie._categorical import NumericCategories, categorical_column
+from moxie.utils._categorical import NumericCategories, categorical_column
 from moxie.base import clone
 from moxie.compose import ColumnEntry, ColumnTable, ColumnTransformer, make_column_selector
 from moxie.impute import SimpleImputer

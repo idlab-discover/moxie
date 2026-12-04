@@ -1,7 +1,7 @@
 import numojo as nm
 from std.testing import assert_equal, assert_false, assert_raises
 from moxie.base import BaseEstimator
-from moxie._multioutput import validate_targets, clone_outputs, ChainOrder, target_column, stack_predictions, augment_features, ChainResponses
+from moxie.multioutput._utils import validate_targets, clone_outputs, ChainOrder, target_column, stack_predictions, augment_features, ChainResponses
 
 struct CloneProbe(BaseEstimator):
     comptime Params = List[Int]

@@ -22,14 +22,14 @@ from moxie.metadata_routing import (
     FitWeightRouter,
     PartialFitMetadataRequestProvider, SampleWeightRequest,
 )
-from moxie._multioutput_contracts import (
+from moxie.multioutput._contracts import (
     MultiOutputClassifierAPI, MultiOutputClassifierPartialFitMetadata,
     MultiOutputClassifierPartialFitParameters,
     MultiOutputFitMetadata, MultiOutputFitParameters, MultiOutputProbability,
     MultiOutputRegressorAPI, MultiOutputRegressorPartialFitMetadata,
     MultiOutputRegressorPartialFitParameters,
 )
-from moxie._multioutput import (
+from moxie.multioutput._utils import (
     validate_targets, clone_outputs, target_column, stack_predictions,
     augment_features, ChainOrder, ChainResponses, output_workers, fit_outputs,
     partial_fit_outputs, validate_n_jobs,

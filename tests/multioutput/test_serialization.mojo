@@ -8,7 +8,7 @@ from moxie.compose import ColumnTable
 from moxie.dummy import DummyClassifier, DummyRegressor, Label
 from moxie.dummy_serialization import DummyClassifierSchema, DummyRegressorSchema
 from moxie.model_selection import KFold, StratifiedKFold
-from moxie.multioutput import (
+from moxie.multioutput._multioutput import (
     ChainCV, ChainFolds, ChainSplitter, ClassifierChain, MultiOutputClassifier, MultiOutputRegressor, RegressorChain,
     StringTarget, _SplitterResponses,
 )

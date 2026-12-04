@@ -1,6 +1,6 @@
 """Prepare two output columns; this example does not train an estimator."""
 import numojo as nm
-from moxie._multioutput import target_column, stack_predictions, ChainOrder
+from moxie.multioutput._utils import target_column, stack_predictions, ChainOrder
 
 def main() raises:
     var targets = nm.zeros[DType.float64](nm.Shape(2, 2))

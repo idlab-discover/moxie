@@ -7,10 +7,10 @@ from std.builtin.sort import sort
 from std.math import floor, isfinite
 
 from .base import ClassifierClasses, Predictor, SupervisedEstimator
-from ._multioutput import ChainOrder
+from moxie.multioutput._utils import ChainOrder
 from .model_selection import IndexSplit, KFold, StratifiedKFold
 from .model_selection._indices import IndexArray
-from .multioutput import (
+from moxie.multioutput._multioutput import (
     ChainCV, ChainFolds, ChainMethod, ChainSplitter, ClassifierChain, MultiOutputClassifier,
     MultiOutputRegressor, RegressorChain, _supports_chain_method,
 )

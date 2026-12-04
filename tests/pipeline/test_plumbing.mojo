@@ -1,7 +1,7 @@
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
-from moxie._pipeline import CompositionStep
+from moxie.pipeline._composition import CompositionStep
 from moxie.base import BaseEstimator, clone
-from moxie._pipeline import NamedStep, StepPair, PairParams, validate_names, resolve_step, StepMode, validate_mode, require_nonempty_pipeline, check_union_rows
+from moxie.pipeline._composition import NamedStep, StepPair, PairParams, validate_names, resolve_step, StepMode, validate_mode, require_nonempty_pipeline, check_union_rows
 from moxie.utils.validation import FittedState
 
 struct Probe(CompositionStep):

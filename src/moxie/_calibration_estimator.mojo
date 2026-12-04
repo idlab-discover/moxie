@@ -8,7 +8,7 @@ from ._calibration_algorithms import Array, vector
 from ._calibration_display import CalibrationDisplayEstimator
 from .utils.multiclass import StringEncoding, StringTarget
 from moxie.naive_bayes._dense import NumericDomain
-from ._pipeline_contracts import PipelineSteps
+from moxie.pipeline._contracts import PipelineSteps
 from .base import (
     BaseEstimator,
     ClassifierClasses,

@@ -134,10 +134,10 @@ common target type: `make_union[target_type=List[Int]](PCA(n_components=2), Sele
 
 ## Internal structure
 
-`src/moxie/pipeline.mojo` is the facade. Sequential engines live in
-`src/moxie/_pipeline_sequential.mojo`, step/slice views in
-`_pipeline_contracts.mojo`, FeatureUnion in `_pipeline_union.mojo`, factories
-in `_pipeline_api.mojo`, and name/mode validation in `_pipeline.mojo`.
+`src/moxie/pipeline/__init__.mojo` is the facade. Sequential engines live in
+`src/moxie/pipeline/_sequential.mojo`, step/slice views in
+`_contracts.mojo`, FeatureUnion in `_union.mojo`, factories
+in `_api.mojo`, and name/mode validation in `_composition.mojo`.
 
 ## Notebooks
 

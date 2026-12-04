@@ -2,7 +2,7 @@
 
 from std.testing import assert_equal, assert_false, assert_raises
 from numojo import NDArray
-from moxie._pipeline import _ProjectionCopyRoutingPipeline
+from moxie.pipeline._composition import _ProjectionCopyRoutingPipeline
 from moxie.metadata_routing import FitTransformWeightRouter
 from moxie.base import TransformerMixin, clone
 from moxie.compose import ColumnEntry, ColumnTable, ColumnTransformer

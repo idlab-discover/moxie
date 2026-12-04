@@ -14,14 +14,14 @@ from std.memory import Pointer
 from std.utils import Variant
 from max.algorithm import parallelize
 from moxie.utils.validation import EstimatorClassName, estimator_name, FeatureNamesOut as NativeFeatureNamesOut, InputFeatureCount
-from moxie._pipeline import (
+from moxie.pipeline._composition import (
     _ProjectionCopyRoutingPipeline,
     _TrainingCopyRouter, _TrainingCopyWeightRouter,
     _project_step_with_copy,
     _resolve_projection_step,
     _validate_copy_metadata,
 )
-from moxie._pipeline_sequential import (
+from moxie.pipeline._sequential import (
     _LabeledProjectionCopyRoutingPipeline,
     _LabeledTrainingCopyRouter,
     _OutputProjectionCopyRoutingPipeline,

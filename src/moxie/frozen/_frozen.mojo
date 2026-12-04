@@ -43,18 +43,18 @@ from moxie.base import (
 )
 from moxie.utils.validation import FeatureNamesOut, InputFeatureCount
 from moxie.multiclass._contracts import PairwiseInput
-from moxie._pipeline import (
+from moxie.pipeline._composition import (
     _PredictCopyRoutingPipeline, _ProjectionCopyPipeline,
     _InferenceCopyRoutingPipeline, _ProbabilityCopyRoutingPipeline,
     _LogProbabilityCopyRoutingPipeline, _DecisionCopyRoutingPipeline,
     _InverseCopyRoutingPipeline,
     _LabeledProjectionCopyPipeline, _OutputProjectionCopyPipeline,
 )
-from moxie._pipeline_sequential import (
+from moxie.pipeline._sequential import (
     _OptionalScoreCopyRoutingPipeline, _ScoreCopyRoutingPipeline,
     _ScoreRoutingPipeline, _resolve_score_weight,
 )
-from moxie._pipeline_contracts import PipelineSlice, PipelineSteps, _SliceBound
+from moxie.pipeline._contracts import PipelineSlice, PipelineSteps, _SliceBound
 from moxie.compose._base import NamedColumnTransformers
 from moxie.metadata_routing import (
     ClassesRequest,

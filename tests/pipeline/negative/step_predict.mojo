@@ -1,4 +1,4 @@
-from moxie._pipeline import NamedStep
+from moxie.pipeline._composition import NamedStep
 from test_plumbing import Probe
 
 def main() raises:

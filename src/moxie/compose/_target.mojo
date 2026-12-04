@@ -18,7 +18,7 @@ from moxie.utils.validation import (
     EstimatorClassName, check_feature_names, check_is_fitted, check_n_features,
 )
 from moxie.utils.validation import InputFeatureCount
-from moxie._pipeline_sequential import _resolve_fit_weight
+from moxie.pipeline._sequential import _resolve_fit_weight
 from moxie.metadata_routing import (
     FitMetadataRequestProvider,
     FitScoreMetadataRequestProvider,

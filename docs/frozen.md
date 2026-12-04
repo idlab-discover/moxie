@@ -144,7 +144,7 @@ var labels = model.predict(X_test)
 `src/moxie/frozen/_frozen.mojo` holds `FrozenEstimator`, `FrozenParams` and
 `FrozenPipelineSlice`; `src/moxie/frozen/_base.mojo` declares
 `FrozenEstimatorAPI`. Pipeline step traits come from
-`src/moxie/_pipeline_contracts.mojo` (see [pipeline](pipeline.md)); shared
+`src/moxie/pipeline/_contracts.mojo` (see [pipeline](pipeline.md)); shared
 estimator traits are described in [interfaces](interfaces.md).
 
 ## Notebooks

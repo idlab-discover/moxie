@@ -2,7 +2,7 @@ from numojo import NDArray, Shape, NDArrayStrides, array, zeros
 from std.math import nan
 from moxie.base import clone
 from moxie.pipeline import FeatureUnion, UnionPair, UnionSentinel, union_step
-from moxie._pipeline import StepMode
+from moxie.pipeline._composition import StepMode
 from moxie.preprocessing import StandardScaler
 from union_fixtures import TestTransformer
 

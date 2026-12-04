@@ -4,8 +4,8 @@
 from numojo import NDArray
 from moxie.utils.validation import estimator_name
 from moxie.base import TransformerMixin, SupervisedEstimator, UnsupervisedEstimator, Predictor
-from moxie._pipeline_sequential import Pipeline, UnsupervisedPipeline
-from moxie._pipeline_union import FeatureUnion, UnionStep, UnionPair, union_step
+from moxie.pipeline._sequential import Pipeline, UnsupervisedPipeline
+from moxie.pipeline._union import FeatureUnion, UnionStep, UnionPair, union_step
 
 
 def _name_estimators(var names: List[String]) -> List[String]:

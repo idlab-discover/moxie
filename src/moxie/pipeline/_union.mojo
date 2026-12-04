@@ -11,7 +11,7 @@ from moxie.base import (
 )
 from moxie.utils.validation import FeatureNamesOut as UnionFeatureNames, InputFeatureCount
 from moxie.frozen._base import FrozenEstimatorAPI
-from moxie._pipeline import (
+from moxie.pipeline._composition import (
     CompositionStep, PairParams, StepMode, validate_names, check_union_rows,
     _ProjectionCopyRoutingPipeline, _TrainingCopyRouter, _fit_transform_with_training_copy,
     _project_step_with_copy,

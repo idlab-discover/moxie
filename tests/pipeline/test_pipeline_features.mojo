@@ -3,7 +3,7 @@ from numojo import NDArray, Shape, zeros
 from std.testing import assert_equal, assert_false, assert_raises
 from moxie.base import clone
 from moxie.pipeline import Pipeline, FeatureUnion, UnionSentinel, UnionPair, UnionInputFeatures
-from moxie._pipeline import StepMode
+from moxie.pipeline._composition import StepMode
 from moxie.dummy import DummyRegressor
 from union_fixtures import TestTransformer
 from test_real_pipeline import CopyStep

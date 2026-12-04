@@ -19,7 +19,7 @@ from moxie.base import (
     ClusterIdentity, ClusterMixin, DensityMixin, FitPredictor, OutlierMixin,
     UnsupervisedScorer, WeightedUnsupervisedScorer,
 )
-from moxie._pipeline import (
+from moxie.pipeline._composition import (
     validate_names, _PredictCopyRoutingPipeline, _ProjectionCopyPipeline, _ProjectionCopyRoutingPipeline, _TrainingCopyRouter,
     _fit_transform_with_training_copy, _has_independent_dense_copy,
     _project_step_with_copy, _resolve_copy_request, _resolve_projection_step,
@@ -32,12 +32,12 @@ from moxie._pipeline import (
     _OutputProjectionCopyPipeline,
     _LabeledProjectionCopyRoutingPipeline, _OutputProjectionCopyRoutingPipeline,
 )
-from moxie._pipeline_contracts import (
+from moxie.pipeline._contracts import (
     FlatPipelineSlice, FlatPipelineSteps, PipelineEstimator, PipelineSteps,
     PredictivePipeline, SliceablePipeline, TransformingPipeline,
     _ConfigurablePipelineSteps, _PassthroughStep, _set_flat_step_params, _set_named_step_params,
 )
-from moxie._pipeline_union import UnionFeatureNames, UnionInputFeatures
+from moxie.pipeline._union import UnionFeatureNames, UnionInputFeatures
 from moxie.metadata_routing import (
     FitMetadataRequestProvider, FitPredictWeightRequestProvider,
     FitGroupsRequestProvider, FitGroupsWeightRouter, FitScoreMetadataRequestProvider,

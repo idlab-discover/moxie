@@ -27,7 +27,7 @@ from moxie.naive_bayes import (
     GaussianNB,
     MultinomialNB,
 )
-from .pipeline import Pipeline, PipelineEstimator
+from moxie.pipeline import Pipeline, PipelineEstimator
 from .svm import SVC
 from .svm._linear import LinearSVC
 from .svm._nu_svm import NuSVC

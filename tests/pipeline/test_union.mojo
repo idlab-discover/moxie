@@ -2,7 +2,7 @@ from numojo import NDArray, Shape, NDArrayStrides, array, zeros
 from std.math import nan, isnan
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
 from moxie.base import clone, TransformerMixin, FitTransformer
-from moxie._pipeline import StepMode
+from moxie.pipeline._composition import StepMode
 from moxie.frozen import FrozenEstimator
 from moxie.preprocessing import StandardScaler
 from moxie.pipeline import FeatureUnion, UnionPair, UnionSentinel, union_step, make_union, Pipeline

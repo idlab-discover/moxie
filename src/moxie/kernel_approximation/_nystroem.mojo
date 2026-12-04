@@ -15,8 +15,8 @@ from max.algorithm import parallelize
 from std.math import sqrt, isfinite
 from moxie._linalg import svd, symmetric_eigh, NumericalError
 from moxie.utils._random import RandomState, check_random_state
-from moxie._kernel_features import check_transform_input, prefixed_feature_names, validate_input, component_width, basis_width
-from moxie._kernel_approximation_contracts import KernelFeatureMap
+from moxie.kernel_approximation._features import check_transform_input, prefixed_feature_names, validate_input, component_width, basis_width
+from moxie.kernel_approximation._contracts import KernelFeatureMap
 from moxie.utils.validation import FeatureNamesOut, FittedState, InputFeatureCount
 from moxie.metrics._pairwise_kernels import pairwise, pairwise_callable, RowKernel
 

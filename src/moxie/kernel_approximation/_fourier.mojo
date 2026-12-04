@@ -4,8 +4,8 @@ from std.math import sqrt, cos, tan, isfinite, log
 from std.algorithm import vectorize
 from std.sys import simd_width_of
 from moxie.utils._random import RandomState, check_random_state
-from moxie._kernel_features import check_transform_input, prefixed_feature_names, validate_input, component_width
-from moxie._kernel_approximation_contracts import KernelFeatureMap
+from moxie.kernel_approximation._features import check_transform_input, prefixed_feature_names, validate_input, component_width
+from moxie.kernel_approximation._contracts import KernelFeatureMap
 from moxie.utils.validation import FeatureNamesOut, FittedState, InputFeatureCount
 
 comptime PI = 3.14159265358979323846

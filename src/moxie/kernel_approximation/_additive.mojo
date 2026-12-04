@@ -10,8 +10,8 @@ for j = 1 .. sample_steps-1. Zeros map to zeros (no log(0) is evaluated).
 """
 from numojo import NDArray, Shape, zeros
 from std.math import sqrt, cos, sin, isfinite, log
-from moxie._kernel_features import validate_input, additive_width
-from moxie._kernel_approximation_contracts import KernelFeatureMap
+from moxie.kernel_approximation._features import validate_input, additive_width
+from moxie.kernel_approximation._contracts import KernelFeatureMap
 from moxie.utils.validation import FeatureNamesOut, FittedState, InputFeatureCount
 from moxie.utils._libm import exp
 

@@ -1,5 +1,5 @@
 from numojo import NDArray, Item, Shape, NDArrayStrides, zeros
-from moxie._kernel_features import validate_matrix, owned_snapshot, component_width, additive_width, basis_width, check_transform_input, prefixed_feature_names
+from moxie.kernel_approximation._features import validate_matrix, owned_snapshot, component_width, additive_width, basis_width, check_transform_input, prefixed_feature_names
 from moxie.kernel_approximation import RBFSampler
 from moxie.utils.validation import FittedState
 from moxie.utils._random import RandomState

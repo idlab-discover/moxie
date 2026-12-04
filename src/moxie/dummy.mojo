@@ -3,11 +3,10 @@
 # SPDX-License-Identifier: BSD-3-Clause
 # See LICENSES/scikit-learn.txt for the retained notice.
 """Dense baseline estimators. See docs/dummy.md for native type adaptations."""
-from moxie._dummy_contracts import BaselineClassifier, BaselineRegressor
 from moxie.utils.validation import InputFeatureCount
 from moxie.base import (
-    ClassifierClasses, EstimatorTags, EstimatorTagsProvider, InputTags,
-    TargetTags, WeightedSupervisedEstimator,
+    ClassifierClasses, ClassifierMixin, EstimatorTags, EstimatorTagsProvider, InputTags,
+    LogProbabilityPredictor, RegressorMixin, TargetTags, WeightedSupervisedEstimator,
 )
 from moxie.metadata_routing import (
     FitScoreMetadataRequest, FitScoreMetadataRequestProvider,
@@ -20,6 +19,16 @@ import numojo as nm
 from std.math import isfinite, nan, floor, log
 
 comptime Dense = NDArray[DType.float64]
+
+
+trait BaselineClassifier(ClassifierMixin, LogProbabilityPredictor):
+    """Capabilities shared by the dense Dummy classifiers."""
+    pass
+
+
+trait BaselineRegressor(RegressorMixin):
+    """Capabilities shared by the dense Dummy regressors."""
+    pass
 
 
 def _dummy_tags(multioutput: Bool) -> EstimatorTags:
